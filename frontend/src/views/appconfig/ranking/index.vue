@@ -53,15 +53,15 @@
                     <span>排行结果 <em v-if="executed">共 {{ result.total }} 个标的</em>
                     </span>
                     <span>
-                        <el-button :disabled="!executed" @click="save">保存结果</el-button>
-                        <el-button type="primary" :disabled="!selectedCodes.length" @click="goCompare">进入对比</el-button>
+                        <el-button :disabled="!executed || loading" @click="save">保存结果</el-button>
+                        <el-button type="primary" :disabled="!executed || loading || !selectedCodes.length" @click="goCompare">进入对比</el-button>
                     </span>
                 </div>
             </template>
             <el-alert v-if="!executed" title="设置范围和排行指标后生成结果" type="info" :closable="false" show-icon />
-            <el-table v-else :data="result.rows" border stripe
+            <el-table v-else v-loading="loading" :data="result.rows" row-key="targetCode" border stripe
                 @selection-change="selectedCodes = $event.map((row: any) => row.targetCode)">
-                <el-table-column type="selection" width="48" />
+                <el-table-column type="selection" :reserve-selection="true" width="48" />
                 <el-table-column prop="rank" label="排名" width="72" />
                 <el-table-column prop="targetCode" label="代码" min-width="120" />
                 <el-table-column prop="targetName" label="名称" min-width="120" />
@@ -72,6 +72,10 @@
                         metricCatalog[rule.metricCode]?.unit) }}</template>
                 </el-table-column>
             </el-table>
+            <el-pagination v-if="executed" :current-page="result.pageNo || 1" :page-size="pageSize"
+                :total="result.total" :page-sizes="[20, 50, 100, 200]" :disabled="loading" background
+                layout="total, sizes, prev, pager, next, jumper" class="result-pagination"
+                @current-change="loadResultPage($event)" @size-change="loadResultPage(1, $event)" />
         </el-card>
         <TargetScopeSelector :open="scopeDialogVisible" :target-type="targetType" :value="scope"
             :board-options="scopeOptions.board" :watch-group-options="scopeOptions.watchGroup"
@@ -85,7 +89,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { onMounted, ref, watch } from 'vue';
 
 import { ElMessage } from 'element-plus';
 
@@ -101,7 +105,7 @@ import type { SelectableMetric } from '/@/api/commonSelectorApi';
 
 import { queryScreeningScopeOptions } from '/@/api/screeningApi';
 
-import { queryRanking, saveRankingResult } from '/@/api/rankingApi';
+import { queryRanking, queryRankingPage, saveRankingResult } from '/@/api/rankingApi';
 
 import { emptyTargetScope, type TargetScope, type TargetScopeOptions, type TargetType } from '/@/types/targetScope';
 
@@ -131,6 +135,18 @@ const executed = ref(false);
 const scopeDialogVisible = ref(false);
 const metricDialogVisible = ref(false);
 const dragIndex = ref(-1);
+const pageSize = ref(20);
+let resultRequestVersion = 0;
+
+function invalidateResult() {
+    resultRequestVersion++;
+    executed.value = false;
+    loading.value = false;
+    selectedCodes.value = [];
+    result.value = { total: 0, rows: [] };
+}
+
+watch([targetType, scope, asOfTime, rules, topN], invalidateResult, { deep: true, flush: 'sync' });
 
 onMounted(loadOptions);
 
@@ -202,32 +218,49 @@ function request(): RankingQueryRequest {
 
 async function execute() {
     if (!rules.value.length) return ElMessage.warning('请至少添加一个排行指标');
+    invalidateResult();
+    const version = ++resultRequestVersion;
     loading.value = true;
     try {
-        result.value = await queryRanking(request());
+        const response = await queryRanking(request(), 1, pageSize.value);
+        if (version !== resultRequestVersion) return;
+        result.value = response;
         executed.value = true;
-        selectedCodes.value = [];
     } finally {
-        loading.value = false;
+        if (version === resultRequestVersion) loading.value = false;
+    }
+}
+
+async function loadResultPage(pageNo: number, nextPageSize = pageSize.value) {
+    const queryId = result.value.queryId;
+    if (!queryId || !executed.value) return;
+    const version = ++resultRequestVersion;
+    loading.value = true;
+    try {
+        const response = await queryRankingPage(queryId, pageNo, nextPageSize);
+        if (version !== resultRequestVersion) return;
+        result.value = response;
+        pageSize.value = nextPageSize;
+    } catch (error: any) {
+        if (version === resultRequestVersion && error?.code === 41001) invalidateResult();
+    } finally {
+        if (version === resultRequestVersion) loading.value = false;
     }
 }
 
 
 async function save() {
-    const snapshot = await saveRankingResult({
-        request: request(),
-        result: result.value
-    });
+    const queryId = result.value.queryId;
+    if (!executed.value || !queryId) return;
+    const snapshot = await saveRankingResult({ queryId });
     ElMessage.success(`已保存排行结果 ${snapshot.resultId}`);
 }
 
 
 async function goCompare() {
-
-    const snapshot = await saveRankingResult({
-        request: request(),
-        result: result.value
-    });
+    const queryId = result.value.queryId;
+    if (!executed.value || !queryId || !selectedCodes.value.length) return;
+    const snapshot = await saveRankingResult({ queryId });
 
     router.push({
         path: '/app/ranking-compare',
@@ -249,6 +282,11 @@ function display(value: unknown, unit?: string) {
 </script>
 
 <style scoped lang="scss">
+.result-pagination {
+    margin-top: 16px;
+    justify-content: flex-end;
+}
+
 .analysis-page {
     display: grid;
     gap: 16px

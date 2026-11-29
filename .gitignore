@@ -33,7 +33,14 @@ logs/
 target/
 **/target/
 
-backend/**/test
+# Keep the pagination regression tests while preserving the other local test ignores.
+!backend/**/test/
+backend/**/test/**/*
+!backend/**/test/**/
+!backend/data-analytics/data-analytics-server/src/test/java/com/exchange/platform/analytics/service/ResultCacheFixture.java
+!backend/data-analytics/data-analytics-server/src/test/java/com/exchange/platform/analytics/service/AnalysisResultPaginationTest.java
+!backend/data-analytics/data-analytics-server/src/test/java/com/exchange/platform/analytics/service/AnalysisResultCacheIntegrationTest.java
+!backend/data-analytics/data-analytics-server/src/test/java/com/exchange/platform/analytics/service/MarketTargetServiceTest.java
 
 build/
 **/build/
@@ -78,7 +85,9 @@ dist-ssr/
 coverage/
 **/coverage/
 
-frontend/tests
+!frontend/tests/
+frontend/tests/*
+!frontend/tests/analysis-pagination.test.cjs
 
 npm-debug.log*
 yarn-debug.log*

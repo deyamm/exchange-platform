@@ -78,7 +78,7 @@ public class CollectionDatasetMetadataClient {
 
         try {
             ApiResponse<List<MetricDatasetExecutionView>> response = dataCollectionClient
-                    .queryMetricDatasetExecutions(new MetricDatasetQueryRequest(datasetCodes));
+                .queryMetricDatasetExecutions(new MetricDatasetQueryRequest(datasetCodes));
             if (!isSuccessful(response)) {
                 throw new BusinessException(40001, "读取数据集指标取数绑定失败，错误原因：" + response.message());
             }

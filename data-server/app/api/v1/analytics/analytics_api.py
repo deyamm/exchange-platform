@@ -349,7 +349,7 @@ async def get_index_detail(
 async def get_index_market_data(
     full_symbol: str = Query(..., alias="fullSymbol", description="指数代码"),
     trade_date: Optional[str] = Query(None, alias="tradeDate", description="指定交易日期，格式 YYYY-MM-DD；为空时返回最新数据"),
-    history_limit: int = Query(250, alias="historyLimit", description="获取历史数据的数量，默认为 250"),
+    range_code: str = Query('1Y', alias="rangeCode", description="时间范围编码：1M/3M/6M/1Y/2Y等"),
     service: IndexService = Depends(get_index_service)
 ):
     """
@@ -357,9 +357,9 @@ async def get_index_market_data(
 
     返回指定指数的历史行情、图表数据、区间表现等。
     """
-    logger.info("get_index_market called, full_symbol=%s, trade_date=%s, history_limit=%s", full_symbol, trade_date, history_limit)
+    logger.info("get_index_market called, full_symbol=%s, trade_date=%s, range_code=%s", full_symbol, trade_date, range_code)
 
-    return await service.get_index_market(full_symbol=full_symbol, trade_date=trade_date, history_limit=history_limit)
+    return await service.get_index_market(full_symbol=full_symbol, trade_date=trade_date, range_code=range_code)
 
 # /api/v1/data-analytics/index-detail/constituents
 @router.get(

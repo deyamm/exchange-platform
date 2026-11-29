@@ -1,11 +1,7 @@
 package com.exchange.platform.analytics.api.request;
 
-import javax.validation.Valid;
-import javax.validation.constraints.NotNull;
-
-import com.exchange.platform.analytics.api.response.RankingResultView;
+import javax.validation.constraints.NotBlank;
 
 public record RankingResultSaveRequest(
-        @NotNull @Valid RankingQueryRequest request,
-        @NotNull RankingResultView result) {
+        @NotBlank(message = "查询结果标识不能为空") String queryId) {
 }

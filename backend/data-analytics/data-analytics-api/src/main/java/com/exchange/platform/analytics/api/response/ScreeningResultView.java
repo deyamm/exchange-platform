@@ -4,9 +4,12 @@ import java.util.List;
 
 import lombok.Data;
 
-/** 一次筛选的完整结果，前端可安全按服务端已经完成的全量排序渲染。 */
+/** 一次筛选结果的一页；total 是完整命中数，queryId 用于继续读取本次执行的缓存。 */
 @Data
 public class ScreeningResultView {
+    private String queryId;
+    private Integer pageNo;
+    private Integer pageSize;
     private long total;
     private List<ScreeningResultRowView> rows;
 }

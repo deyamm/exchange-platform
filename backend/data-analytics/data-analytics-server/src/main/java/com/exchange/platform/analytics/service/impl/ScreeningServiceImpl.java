@@ -21,7 +21,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
-import com.alibaba.fastjson.JSON;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.exchange.platform.analytics.api.request.MetricConditionGroupRequest;
 import com.exchange.platform.analytics.api.request.MetricConditionRequest;
@@ -39,6 +41,7 @@ import com.exchange.platform.analytics.mapper.AppResultMapper;
 import com.exchange.platform.analytics.service.MetricValueQueryService;
 import com.exchange.platform.analytics.service.ScreeningService;
 import com.exchange.platform.analytics.service.support.MarketTargetService;
+import com.exchange.platform.analytics.service.support.AnalysisResultCache;
 import com.exchange.platform.analytics.service.support.MarketTargetService.TargetRef;
 import com.exchange.platform.common.core.enums.MarketAssetType;
 import com.exchange.platform.common.core.exception.BusinessException;
@@ -54,27 +57,34 @@ import com.exchange.platform.common.core.exception.BusinessException;
 public class ScreeningServiceImpl implements ScreeningService {
 
     private static final Logger log = LoggerFactory.getLogger(ScreeningServiceImpl.class);
-    private static final Set<String> NUMERIC_OPERATORS = Set.of("GT", "GTE", "LT", "LTE", "BETWEEN");
-    private static final Set<String> VALUE_OPERATORS = Set.of("EQ", "NE", "GT", "GTE", "LT", "LTE", "BETWEEN", "IN", "NOT_IN");
+    private static final Set<String> NUMERIC_OPERATORS = Set.of("GT", "GTE", "LT", "LTE");
+    private static final Set<String> VALUE_OPERATORS = Set.of("EQ", "NE", "GT", "GTE", "LT", "LTE", "IN", "NOT_IN");
     private static final Set<String> NULL_OPERATORS = Set.of("IS_NULL", "IS_NOT_NULL");
 
     private final MetricValueQueryService metricValueQueryService;
     private final MarketTargetService marketTargetService;
     private final AppResultMapper appResultMapper;
+    private final AnalysisResultCache resultCache;
+    private final ObjectMapper objectMapper;
 
     public ScreeningServiceImpl(MetricValueQueryService metricValueQueryService,
-            MarketTargetService marketTargetService, AppResultMapper appResultMapper) {
+            MarketTargetService marketTargetService, AppResultMapper appResultMapper, AnalysisResultCache resultCache,
+            ObjectMapper objectMapper) {
         this.metricValueQueryService = metricValueQueryService;
         this.marketTargetService = marketTargetService;
         this.appResultMapper = appResultMapper;
+        this.resultCache = resultCache;
+        this.objectMapper = objectMapper.copy().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
     }
 
     @Override
     @Transactional(readOnly = true)
-    public ScreeningResultView execute(ScreeningQueryRequest request) {
+    public ScreeningResultView execute(ScreeningQueryRequest request, int pageNo, int pageSize) {
         log.info("[Service] execute request={}", request);
         validateRequest(request);
+        AnalysisResultCache.validatePage(pageNo, pageSize);
         
+        // 解析标的范围
         Map<String, TargetRef> targets = marketTargetService
             .resolveScope(request.targetType(), request.targetScope()).stream()
             .collect(Collectors.toMap(TargetRef::targetCode, target -> target, (first, ignored) -> first, LinkedHashMap::new));
@@ -88,11 +98,13 @@ public class ScreeningServiceImpl implements ScreeningService {
             matrix.put(targetCode, values);
         });
         if (!targets.isEmpty()) {
+            // 从数据源查询指标值
             List<MetricValueView> metricValues = metricValueQueryService.queryMetricValues(
                 new MetricQueryRequest(
                     request.targetType(), new ArrayList<>(targets.keySet()), metricCodes, request.asOfTime()
                 )
             );
+            // 将指标值填入 标的代码 * 指标 矩阵
             for (MetricValueView metricValue : metricValues) {
                 Map<String, Object> targetValues = matrix.get(metricValue.getTargetCode());
                 if (targetValues != null && targetValues.containsKey(metricValue.getMetricCode())) {
@@ -112,11 +124,28 @@ public class ScreeningServiceImpl implements ScreeningService {
                 rows.add(row);
             }
         }
-        sortRows(rows, request.sortMetricCode(), request.sortDirection(), metricCodes);
+        // 保留原始命中顺序，所有排序视图都引用同一份指标值，取消排序时可恢复。
+        String queryId = resultCache.store(ResultType.FILTERING, request, rows);
+        return getResultPage(queryId, pageNo, pageSize);
+    }
 
+    @Override
+    public ScreeningResultView getResultPage(String queryId, int pageNo, int pageSize) {
+        return getResultPage(queryId, pageNo, pageSize, null, null);
+    }
+
+    @Override
+    public ScreeningResultView getResultPage(String queryId, int pageNo, int pageSize,
+            String sortMetricCode, String sortDirection) {
+        var cached = resultCache.orderedPage(ResultType.FILTERING, queryId, pageNo, pageSize,
+                ScreeningQueryRequest.class, ScreeningResultRowView.class,
+                request -> rowOrder(resolveSort(request, sortMetricCode, sortDirection)));
         ScreeningResultView result = new ScreeningResultView();
-        result.setTotal(rows.size());
-        result.setRows(rows);
+        result.setQueryId(queryId);
+        result.setPageNo(pageNo);
+        result.setPageSize(pageSize);
+        result.setTotal(cached.total());
+        result.setRows(cached.rows());
         return result;
     }
 
@@ -132,24 +161,35 @@ public class ScreeningServiceImpl implements ScreeningService {
     @Transactional(rollbackFor = Exception.class)
     public ScreeningSnapshotView saveResult(ScreeningResultSaveRequest saveRequest) {
         log.info("[Service] saveResult request={}", saveRequest);
-        // 保存前复用完整请求校验，防止调用方绕过范围/操作符的协议约束写入不可回放数据。
-        validateRequest(saveRequest.request());
+        var cached = resultCache.all(ResultType.FILTERING, saveRequest.queryId(),
+                ScreeningQueryRequest.class, ScreeningResultRowView.class);
+        var request = resolveSort(cached.request(), saveRequest.sortMetricCode(), saveRequest.sortDirection());
+        var order = rowOrder(request);
+        List<ScreeningResultRowView> rows = new ArrayList<>(cached.rows());
+        if (order != null) rows.sort(order.comparator());
         LocalDateTime executedAt = LocalDateTime.now();
         ScreeningSnapshotView snapshot = new ScreeningSnapshotView();
         snapshot.setResultId(java.util.UUID.randomUUID().toString().replace("-", ""));
-        snapshot.setExecutedAt(executedAt);
-        snapshot.setRequest(saveRequest.request());
-        snapshot.setResult(saveRequest.result());
+        snapshot.setExecutedAt(cached.executedAt());
+        snapshot.setRequest(request);
+        ScreeningResultView fullResult = new ScreeningResultView();
+        fullResult.setTotal(cached.total());
+        fullResult.setRows(rows);
+        snapshot.setResult(fullResult);
 
         AppResult entity = new AppResult();
         entity.setResultId(snapshot.getResultId())
                 .setResultType(ResultType.FILTERING)
                 .setRelatedObjectType("SCREENING_SNAPSHOT")
-                .setResultSummaryJson(JSON.toJSONString(snapshot))
+                .setResultSummaryJson(objectMapper.valueToTree(snapshot).toString())
                 // asOfTime 是用户声明的历史边界；null 明确表示当时按“最新”执行。
-                .setSourceDataTime(saveRequest.request().asOfTime())
+                .setSourceDataTime(cached.request().asOfTime())
                 .setCreatedAt(executedAt);
         appResultMapper.insert(entity);
+        // 持久化完整结果，但响应仍只返回第一页。
+        fullResult.setRows(AnalysisResultCache.slice(rows, 1, AnalysisResultCache.DEFAULT_PAGE_SIZE));
+        fullResult.setPageNo(1);
+        fullResult.setPageSize(AnalysisResultCache.DEFAULT_PAGE_SIZE);
         return snapshot;
     }
 
@@ -166,7 +206,23 @@ public class ScreeningServiceImpl implements ScreeningService {
         if (entity == null || !StringUtils.hasText(entity.getResultSummaryJson())) {
             throw new BusinessException(40001, "筛选结果快照不存在：" + resultId);
         }
-        return JSON.parseObject(entity.getResultSummaryJson(), ScreeningSnapshotView.class);
+        try {
+            return objectMapper.readValue(entity.getResultSummaryJson(), ScreeningSnapshotView.class);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("读取筛选结果快照失败", e);
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ScreeningSnapshotView getSavedResult(String resultId, int pageNo, int pageSize) {
+        AnalysisResultCache.validatePage(pageNo, pageSize);
+        ScreeningSnapshotView snapshot = getSavedResult(resultId);
+        snapshot.getResult().setTotal(snapshot.getResult().getRows().size());
+        snapshot.getResult().setRows(AnalysisResultCache.slice(snapshot.getResult().getRows(), pageNo, pageSize));
+        snapshot.getResult().setPageNo(pageNo);
+        snapshot.getResult().setPageSize(pageSize);
+        return snapshot;
     }
 
     private void validateRequest(ScreeningQueryRequest request) {
@@ -186,20 +242,23 @@ public class ScreeningServiceImpl implements ScreeningService {
             if (group == null || group.conditions() == null || group.conditions().isEmpty()) {
                 throw new BusinessException(40001, "条件组至少需要一个条件");
             }
-            normalizeLogic(group.operator(), "条件组连接符");
-            for (MetricConditionRequest condition : group.conditions()) {
+            for (int index = 0; index < group.conditions().size(); index++) {
+                MetricConditionRequest condition = group.conditions().get(index);
                 validateCondition(condition);
+                if (index < group.conditions().size() - 1) {
+                    normalizeLogic(condition.nextOperator(), "条件项连接符");
+                } else if (condition.nextOperator() != null) {
+                    throw new BusinessException(40001, "条件组最后一项不能设置连接符");
+                }
             }
         }
-        if (StringUtils.hasText(request.sortMetricCode()) && !collectMetricCodes(request.conditionGroups()).contains(request.sortMetricCode().trim())) {
-            throw new BusinessException(40001, "排序指标必须属于本次筛选指标");
-        }
-        if (StringUtils.hasText(request.sortDirection()) && !Set.of("ASC", "DESC").contains(normalized(request.sortDirection()))) {
-            throw new BusinessException(40001, "排序方向只支持 ASC 或 DESC");
-        }
+        rowOrder(request);
     }
 
     private void validateCondition(MetricConditionRequest condition) {
+        if (condition == null || !StringUtils.hasText(condition.metricCode())) {
+            throw new BusinessException(40001, "指标条件及指标编码不能为空");
+        }
         String operator = normalized(condition.operator());
         if (!VALUE_OPERATORS.contains(operator) && !NULL_OPERATORS.contains(operator)) {
             throw new BusinessException(40001, "不支持的条件操作符：" + condition.operator());
@@ -210,15 +269,11 @@ public class ScreeningServiceImpl implements ScreeningService {
         if (condition.value() == null) {
             throw new BusinessException(40001, "操作符 " + operator + " 必须提供比较值");
         }
-        if ("BETWEEN".equals(operator) && valueList(condition.value()).size() != 2) {
-            throw new BusinessException(40001, "BETWEEN 必须提供两个边界值");
-        }
         if (("IN".equals(operator) || "NOT_IN".equals(operator)) && valueList(condition.value()).isEmpty()) {
             throw new BusinessException(40001, operator + " 必须提供至少一个比较值");
         }
         if (NUMERIC_OPERATORS.contains(operator)) {
-            List<Object> numbers = "BETWEEN".equals(operator) ? valueList(condition.value()) : List.of(condition.value());
-            numbers.forEach(value -> toNumber(value, "比较值必须是数值"));
+            toNumber(condition.value(), "比较值必须是数值");
         }
     }
 
@@ -232,12 +287,19 @@ public class ScreeningServiceImpl implements ScreeningService {
         return result;
     }
 
+    /** 连续 AND 条件先求值，再将各段按 OR 合并，避免展开造成条件项倍增。 */
     private boolean matchesGroup(Map<String, Object> values, MetricConditionGroupRequest group) {
-        boolean useAnd = "AND".equals(normalizeLogic(group.operator(), "条件组连接符"));
-        boolean result = useAnd;
-        for (MetricConditionRequest condition : group.conditions()) {
+        boolean result = false;
+        boolean andRun = true;
+        for (int index = 0; index < group.conditions().size(); index++) {
+            MetricConditionRequest condition = group.conditions().get(index);
             boolean conditionMatched = matchesCondition(values.get(condition.metricCode().trim()), condition);
-            result = useAnd ? result && conditionMatched : result || conditionMatched;
+            andRun = andRun && conditionMatched;
+            if (index == group.conditions().size() - 1
+                    || "OR".equals(normalized(condition.nextOperator()))) {
+                result = result || andRun;
+                andRun = true;
+            }
         }
         return result;
     }
@@ -251,12 +313,6 @@ public class ScreeningServiceImpl implements ScreeningService {
         if ("IN".equals(operator) || "NOT_IN".equals(operator)) {
             boolean contains = valueList(condition.value()).stream().anyMatch(expected -> valuesEqual(actual, expected));
             return "IN".equals(operator) ? contains : !contains;
-        }
-        if ("BETWEEN".equals(operator)) {
-            List<Object> boundaries = valueList(condition.value());
-            BigDecimal number = toNumber(actual, "指标值不是数值，不能执行范围比较");
-            return number.compareTo(toNumber(boundaries.get(0), "比较值必须是数值")) >= 0
-                    && number.compareTo(toNumber(boundaries.get(1), "比较值必须是数值")) <= 0;
         }
         if (NUMERIC_OPERATORS.contains(operator)) {
             int comparison = toNumber(actual, "指标值不是数值，不能执行数值比较")
@@ -273,15 +329,31 @@ public class ScreeningServiceImpl implements ScreeningService {
         return "EQ".equals(operator) ? equal : !equal;
     }
 
-    private void sortRows(List<ScreeningResultRowView> rows, String sortMetricCode, String sortDirection, List<String> metricCodes) {
-        if (!StringUtils.hasText(sortMetricCode)) return;
-        String metricCode = sortMetricCode.trim();
-        if (!metricCodes.contains(metricCode)) return;
-        boolean descending = "DESC".equals(normalized(sortDirection));
+    private ScreeningQueryRequest resolveSort(ScreeningQueryRequest request, String metricCode, String direction) {
+        // 未传参数兼容原执行请求；显式空字符串用于取消排序。
+        if (metricCode == null && direction == null) return request;
+        return new ScreeningQueryRequest(request.targetType(), request.targetScope(), request.asOfTime(),
+                request.conditionGroups(), request.groupOperator(), metricCode, direction);
+    }
+
+    private AnalysisResultCache.RowOrder<ScreeningResultRowView> rowOrder(ScreeningQueryRequest request) {
+        if (StringUtils.hasText(request.sortDirection()) && !Set.of("ASC", "DESC").contains(normalized(request.sortDirection()))) {
+            throw new BusinessException(40001, "排序方向只支持 ASC 或 DESC");
+        }
+        if (!StringUtils.hasText(request.sortMetricCode())) {
+            if (StringUtils.hasText(request.sortDirection())) throw new BusinessException(40001, "请选择排序指标");
+            return null;
+        }
+        String metricCode = request.sortMetricCode().trim();
+        if (!collectMetricCodes(request.conditionGroups()).contains(metricCode)) {
+            throw new BusinessException(40001, "排序指标必须属于本次筛选指标");
+        }
+        boolean descending = "DESC".equals(normalized(request.sortDirection()));
         Comparator<ScreeningResultRowView> comparator = (left, right) -> compareNullable(
                 left.getMetricValues().get(metricCode), right.getMetricValues().get(metricCode), descending);
         // 相同指标值按代码稳定排序，使服务端返回顺序可复现。
-        rows.sort(comparator.thenComparing(ScreeningResultRowView::getTargetCode, Comparator.nullsLast(String::compareTo)));
+        return new AnalysisResultCache.RowOrder<>(metricCode + ":" + (descending ? "DESC" : "ASC"),
+                comparator.thenComparing(ScreeningResultRowView::getTargetCode, Comparator.nullsLast(String::compareTo)));
     }
 
     private int compareNullable(Object left, Object right, boolean descending) {
@@ -297,6 +369,7 @@ public class ScreeningServiceImpl implements ScreeningService {
         return descending ? -compared : compared;
     }
 
+    /** 收集所有条件中涉及的指标编码。 */
     private List<String> collectMetricCodes(List<MetricConditionGroupRequest> groups) {
         LinkedHashSet<String> codes = new LinkedHashSet<>();
         groups.forEach(group -> group.conditions().forEach(condition -> codes.add(condition.metricCode().trim())));

@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -33,9 +34,18 @@ public class RankingController {
     public RankingController(RankingService rankingService) { this.rankingService = rankingService; }
 
     @PostMapping("/query")
-    public ApiResponse<RankingResultView> query(@Valid @RequestBody RankingQueryRequest body, HttpServletRequest request) {
+    public ApiResponse<RankingResultView> query(@Valid @RequestBody RankingQueryRequest body,
+            @RequestParam(defaultValue = "1") int pageNo, @RequestParam(defaultValue = "20") int pageSize,
+            HttpServletRequest request) {
         log.info("[Controller] Executing ranking query with request: {}", body);
-        return ApiResponse.success(rankingService.execute(body), RequestIdHolder.getRequestId(request));
+        return ApiResponse.success(rankingService.execute(body, pageNo, pageSize), RequestIdHolder.getRequestId(request));
+    }
+
+    @GetMapping("/queries/{queryId}/rows")
+    public ApiResponse<RankingResultView> page(@PathVariable String queryId,
+            @RequestParam(defaultValue = "1") int pageNo, @RequestParam(defaultValue = "20") int pageSize,
+            HttpServletRequest request) {
+        return ApiResponse.success(rankingService.getResultPage(queryId, pageNo, pageSize), RequestIdHolder.getRequestId(request));
     }
 
     @PostMapping("/results")
@@ -45,7 +55,9 @@ public class RankingController {
     }
 
     @GetMapping("/results/{resultId}")
-    public ApiResponse<RankingSnapshotView> get(@PathVariable String resultId, HttpServletRequest request) {
-        return ApiResponse.success(rankingService.getSavedResult(resultId), RequestIdHolder.getRequestId(request));
+    public ApiResponse<RankingSnapshotView> get(@PathVariable String resultId,
+            @RequestParam(defaultValue = "1") int pageNo, @RequestParam(defaultValue = "20") int pageSize,
+            HttpServletRequest request) {
+        return ApiResponse.success(rankingService.getSavedResult(resultId, pageNo, pageSize), RequestIdHolder.getRequestId(request));
     }
 }

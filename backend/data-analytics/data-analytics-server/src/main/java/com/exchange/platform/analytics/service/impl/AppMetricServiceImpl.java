@@ -59,9 +59,13 @@ public class AppMetricServiceImpl extends ServiceImpl<MetricMapper, AppMetric> i
         LambdaQueryWrapper<AppMetric> wrapper = new LambdaQueryWrapper<>();
         wrapper
             .and(StringUtils.hasText(keyword), nested -> nested.like(AppMetric::getMetricName, keyword).or().like(AppMetric::getMetricCode, keyword))
-            .eq(StringUtils.hasText(metricCategory), AppMetric::getMetricCategory, metricCategory)
-            .eq(targetType != null, AppMetric::getTargetType, targetType.getValue())
-            .eq(status != null, AppMetric::getStatus, status);
+            .eq(StringUtils.hasText(metricCategory), AppMetric::getMetricCategory, metricCategory);
+        if (targetType != null) {
+            wrapper.eq(AppMetric::getTargetType, targetType.getValue());
+        }
+        if (status != null) {
+            wrapper.eq(AppMetric::getStatus, status);
+        }
 
         Page<AppMetric> page = this.page(new Page<>(safePageNo, safePageSize), wrapper);
         Map<String, MetricDatasetConfigView> bindings = collectionDatasetMetadataClient.getDatasetsForMetricConfiguration(

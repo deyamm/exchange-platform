@@ -3,11 +3,12 @@ package com.exchange.platform.analytics.api.request;
 import javax.validation.constraints.NotBlank;
 
 /**
- * 单个指标筛选条件。value 保留为 JSON 值，便于 BETWEEN 使用两个数值、IN 使用数组；
- * 实际比较、数值解析与缺失值处理全部由服务端完成。
+ * 单个指标筛选条件。IN/NOT_IN 使用数组，其他比较使用单值。
+ * nextOperator 连接下一条件，组内 AND 优先于 OR；最后一项必须为空。
  */
 public record MetricConditionRequest(
-        @NotBlank(message = "指标编码不能为空") String metricCode,
-        @NotBlank(message = "比较操作符不能为空") String operator,
-        Object value) {
-}
+    @NotBlank(message = "指标编码不能为空") String metricCode,
+    @NotBlank(message = "比较操作符不能为空") String operator,
+    Object value,
+    String nextOperator
+) {}

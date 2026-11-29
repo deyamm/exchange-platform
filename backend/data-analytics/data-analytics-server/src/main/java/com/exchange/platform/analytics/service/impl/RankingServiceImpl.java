@@ -18,7 +18,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
-import com.alibaba.fastjson.JSON;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.exchange.platform.analytics.api.enums.ResultType;
 import com.exchange.platform.analytics.api.request.MetricQueryRequest;
@@ -34,6 +36,7 @@ import com.exchange.platform.analytics.mapper.AppResultMapper;
 import com.exchange.platform.analytics.service.MetricValueQueryService;
 import com.exchange.platform.analytics.service.RankingService;
 import com.exchange.platform.analytics.service.support.MarketTargetService;
+import com.exchange.platform.analytics.service.support.AnalysisResultCache;
 import com.exchange.platform.analytics.service.support.MarketTargetService.TargetRef;
 import com.exchange.platform.common.core.enums.MarketAssetType;
 import com.exchange.platform.common.core.exception.BusinessException;
@@ -46,19 +49,24 @@ public class RankingServiceImpl implements RankingService {
     private final MetricValueQueryService metricValueQueryService;
     private final MarketTargetService marketTargetService;
     private final AppResultMapper appResultMapper;
+    private final AnalysisResultCache resultCache;
+    private final ObjectMapper objectMapper;
 
     public RankingServiceImpl(MetricValueQueryService metricValueQueryService, MarketTargetService marketTargetService,
-            AppResultMapper appResultMapper) {
+            AppResultMapper appResultMapper, AnalysisResultCache resultCache, ObjectMapper objectMapper) {
         this.metricValueQueryService = metricValueQueryService;
         this.marketTargetService = marketTargetService;
         this.appResultMapper = appResultMapper;
+        this.resultCache = resultCache;
+        this.objectMapper = objectMapper.copy().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
     }
 
     @Override
     @Transactional(readOnly = true)
-    public RankingResultView execute(RankingQueryRequest request) {
+    public RankingResultView execute(RankingQueryRequest request, int pageNo, int pageSize) {
         log.info("[Service] execute request={}", request);
         validate(request);
+        AnalysisResultCache.validatePage(pageNo, pageSize);
         Map<String, TargetRef> targets = marketTargetService
             .resolveScope(request.targetType(), request.targetScope()).stream()
             .collect(Collectors.toMap(TargetRef::targetCode, target -> target, (first, ignored) -> first, LinkedHashMap::new));
@@ -97,14 +105,24 @@ public class RankingServiceImpl implements RankingService {
         }
         rows.sort(comparator);
         int topN = request.topN() == null ? 50 : request.topN();
-        long total = rows.size();
         if (topN > 0 && rows.size() > topN)
             rows = new ArrayList<>(rows.subList(0, topN));
         for (int i = 0; i < rows.size(); i++)
             rows.get(i).setRank(i + 1L);
+        String queryId = resultCache.store(ResultType.RANKING, request, rows);
+        return getResultPage(queryId, pageNo, pageSize);
+    }
+
+    @Override
+    public RankingResultView getResultPage(String queryId, int pageNo, int pageSize) {
+        var cached = resultCache.page(ResultType.RANKING, queryId, pageNo, pageSize,
+                RankingQueryRequest.class, RankingResultRowView.class);
         RankingResultView result = new RankingResultView();
-        result.setTotal(total);
-        result.setRows(rows);
+        result.setQueryId(queryId);
+        result.setPageNo(pageNo);
+        result.setPageSize(pageSize);
+        result.setTotal(cached.total());
+        result.setRows(cached.rows());
         return result;
     }
 
@@ -112,15 +130,22 @@ public class RankingServiceImpl implements RankingService {
     @Transactional(rollbackFor = Exception.class)
     public RankingSnapshotView saveResult(RankingResultSaveRequest save) {
         log.info("[Service] saveResult request={}", save);
-        validate(save.request());
+        var cached = resultCache.all(ResultType.RANKING, save.queryId(),
+                RankingQueryRequest.class, RankingResultRowView.class);
         RankingSnapshotView snapshot = new RankingSnapshotView();
         snapshot.setResultId(java.util.UUID.randomUUID().toString().replace("-", ""));
-        snapshot.setExecutedAt(LocalDateTime.now());
-        snapshot.setRequest(save.request());
-        snapshot.setResult(save.result());
+        snapshot.setExecutedAt(cached.executedAt());
+        snapshot.setRequest(cached.request());
+        RankingResultView fullResult = new RankingResultView();
+        fullResult.setTotal(cached.total());
+        fullResult.setRows(cached.rows());
+        snapshot.setResult(fullResult);
         appResultMapper.insert(new AppResult().setResultId(snapshot.getResultId()).setResultType(ResultType.RANKING)
-                .setRelatedObjectType("RANKING_SNAPSHOT").setResultSummaryJson(JSON.toJSONString(snapshot))
-                .setSourceDataTime(save.request().asOfTime()).setCreatedAt(snapshot.getExecutedAt()));
+                .setRelatedObjectType("RANKING_SNAPSHOT").setResultSummaryJson(objectMapper.valueToTree(snapshot).toString())
+                .setSourceDataTime(cached.request().asOfTime()).setCreatedAt(LocalDateTime.now()));
+        fullResult.setRows(AnalysisResultCache.slice(cached.rows(), 1, AnalysisResultCache.DEFAULT_PAGE_SIZE));
+        fullResult.setPageNo(1);
+        fullResult.setPageSize(AnalysisResultCache.DEFAULT_PAGE_SIZE);
         return snapshot;
     }
 
@@ -134,7 +159,24 @@ public class RankingServiceImpl implements RankingService {
                 .eq(AppResult::getResultId, resultId.trim()).eq(AppResult::getResultType, ResultType.RANKING));
         if (entity == null || !StringUtils.hasText(entity.getResultSummaryJson()))
             throw new BusinessException(40001, "排行结果不存在：" + resultId);
-        return JSON.parseObject(entity.getResultSummaryJson(), RankingSnapshotView.class);
+        try {
+            return objectMapper.readValue(entity.getResultSummaryJson(), RankingSnapshotView.class);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("读取排行结果快照失败", e);
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public RankingSnapshotView getSavedResult(String resultId, int pageNo, int pageSize) {
+        AnalysisResultCache.validatePage(pageNo, pageSize);
+        RankingSnapshotView snapshot = getSavedResult(resultId);
+        // 旧快照的 total 可能是截取 Top N 前的范围总数，回看时按真实行数分页。
+        snapshot.getResult().setTotal(snapshot.getResult().getRows().size());
+        snapshot.getResult().setRows(AnalysisResultCache.slice(snapshot.getResult().getRows(), pageNo, pageSize));
+        snapshot.getResult().setPageNo(pageNo);
+        snapshot.getResult().setPageSize(pageSize);
+        return snapshot;
     }
 
     private void validate(RankingQueryRequest request) {

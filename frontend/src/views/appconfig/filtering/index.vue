@@ -93,14 +93,14 @@
                             <em v-if="hasExecuted">命中 {{ result.total }} 个标的</em>
                         </span>
                         <span>
-                            <el-button :disabled="!hasExecuted" @click="saveResultSnapshot">保存结果</el-button>
-                            <el-button type="primary" :disabled="!selectedTargetCodes.length" @click="goCompare">进入对比</el-button>
+                            <el-button :disabled="!hasExecuted || loading" @click="saveResultSnapshot">保存结果</el-button>
+                            <el-button type="primary" :disabled="!hasExecuted || loading || !selectedTargetCodes.length" @click="goCompare">进入对比</el-button>
                         </span>
                     </div>
                 </template>
                 <el-alert v-if="!hasExecuted" title="设置范围与条件后执行筛选" type="info" :closable="false" show-icon />
-                <el-table v-else :data="result.rows" border stripe class="result-table" @sort-change="handleSortChange" @selection-change="selectedTargetCodes = $event.map((row: any) => row.targetCode)">
-                    <el-table-column type="selection" width="48" />
+                <el-table v-else ref="resultTable" v-loading="loading" :data="result.rows" :default-sort="defaultSort" row-key="targetCode" border stripe class="result-table" @sort-change="handleSortChange" @selection-change="selectedTargetCodes = $event.map((row: any) => row.targetCode)">
+                    <el-table-column type="selection" :reserve-selection="true" width="48" />
                     <el-table-column prop="targetCode" label="代码" min-width="120" />
                     <el-table-column prop="targetName" label="名称" min-width="130" />
                     <el-table-column v-for="metricCode in usedMetricCodes" :key="metricCode"
@@ -111,6 +111,10 @@
                         </template>
                     </el-table-column>
                 </el-table>
+                <el-pagination v-if="hasExecuted" :current-page="result.pageNo || 1" :page-size="pageSize"
+                    :total="result.total" :page-sizes="[20, 50, 100, 200]" :disabled="loading" background
+                    layout="total, sizes, prev, pager, next, jumper" class="result-pagination"
+                    @current-change="loadResultPage($event)" @size-change="loadResultPage(1, $event)" />
             </el-card>
         </div>
         <TargetScopeSelector 
@@ -135,17 +139,18 @@
 </template>
 
 <script setup lang="ts" name="pagesFiltering">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { router } from '/@/router';
 import { ElMessage } from 'element-plus';
+import type { TableInstance } from 'element-plus';
 import AsOfTimePicker from '/@/components/common/AsOfTimePicker.vue';
 import MetricSelector from '/@/components/common/MetricSelector.vue';
 import TargetScopeSelector from '/@/components/common/TargetScopeSelector.vue';
 import TargetScopeSummary from '/@/components/common/TargetScopeSummary.vue';
 import type { SelectableMetric } from '/@/api/commonSelectorApi';
-import { serializeConditionGroups } from './conditionExpression';
 import {
     queryScreeningResult,
+    queryScreeningResultPage,
     queryScreeningScopeOptions,
     saveScreeningResult
 } from '/@/api/screeningApi';
@@ -156,25 +161,15 @@ import {
     type TargetType
 } from '/@/types/targetScope';
 import type {
+    EditableCondition,
+    EditableGroup,
     LogicOperator,
+    MetricConditionGroup,
     MetricConditionOperator,
     ScreeningQueryRequest,
     ScreeningResult,
     SortDirection
 } from '/@/types/screening';
-
-interface EditableCondition {
-    id: string;
-    metricCode: string;
-    operator: MetricConditionOperator;
-    value: string;
-    nextOperator: LogicOperator;
-}
-
-interface EditableGroup {
-    id: string;
-    conditions: EditableCondition[];
-}
 
 const targetType = ref<TargetType>('STOCK');
 const scope = ref<TargetScope>(emptyTargetScope(targetType.value));
@@ -189,6 +184,7 @@ const conditionGroups = ref<EditableGroup[]>([newGroup()]);
 const groupOperator = ref<LogicOperator>('AND');
 const metricCatalog = ref<Record<string, SelectableMetric>>({});
 const result = ref<ScreeningResult>({ total: 0, rows: [] });
+const resultTable = ref<TableInstance>();
 const hasExecuted = ref(false);
 const loading = ref(false);
 const scopeDialogVisible = ref(false);
@@ -196,7 +192,25 @@ const metricDialogVisible = ref(false);
 const metricDialogGroupId = ref<string>();
 const sortMetricCode = ref<string>();
 const sortDirection = ref<SortDirection>();
+const defaultSort = computed(() => ({
+    prop: sortMetricCode.value ? `metricValues.${sortMetricCode.value}` : undefined,
+    order: sortDirection.value === 'ASC' ? 'ascending' : sortDirection.value === 'DESC' ? 'descending' : null
+}));
 const selectedTargetCodes = ref<string[]>([]);
+const pageSize = ref(20);
+let resultRequestVersion = 0;
+let appliedSortMetricCode: string | undefined;
+let appliedSortDirection: SortDirection | undefined;
+
+function invalidateResult() {
+    resultRequestVersion++;
+    hasExecuted.value = false;
+    loading.value = false;
+    selectedTargetCodes.value = [];
+    result.value = { total: 0, rows: [] };
+}
+
+watch([targetType, scope, asOfTime, conditionGroups, groupOperator], invalidateResult, { deep: true, flush: 'sync' });
 
 const operatorOptions: Array<{ label: string; value: MetricConditionOperator }> = [
     { label: '= 等于', value: 'EQ' },
@@ -343,14 +357,14 @@ function toComparableValue(value: string): string | number {
 }
 
 function toRequest(): ScreeningQueryRequest | undefined {
-    if (!conditionGroups.value.every((group) => group.conditions.length)) {
+    if (!conditionGroups.value.length || !conditionGroups.value.every((group) => group.conditions.length)) {
         ElMessage.warning('每个条件组至少需要一个指标条件');
         return undefined;
     }
 
     try {
-        const groups = serializeConditionGroups(conditionGroups.value.map((group) =>
-            group.conditions.map((condition) => {
+        const groups: MetricConditionGroup[] = conditionGroups.value.map((group) => ({
+            conditions: group.conditions.map((condition, index) => {
                 let value: unknown;
 
                 if (
@@ -375,11 +389,11 @@ function toRequest(): ScreeningQueryRequest | undefined {
                 return {
                     metricCode: condition.metricCode,
                     operator: condition.operator,
-                    nextOperator: condition.nextOperator,
+                    ...(index < group.conditions.length - 1 ? { nextOperator: condition.nextOperator } : {}),
                     ...(value !== undefined ? { value } : {})
                 };
             })
-        ), groupOperator.value);
+        }));
 
         return {
             targetType: targetType.value,
@@ -404,13 +418,51 @@ async function executeScreening() {
     const request = toRequest();
     if (!request) return;
 
+    invalidateResult();
+    const version = ++resultRequestVersion;
     loading.value = true;
     try {
-        result.value = await queryScreeningResult(request);
+        const response = await queryScreeningResult(request, 1, pageSize.value);
+        if (version !== resultRequestVersion) return;
+        result.value = response;
+        appliedSortMetricCode = request.sortMetricCode;
+        appliedSortDirection = request.sortDirection;
         hasExecuted.value = true;
-        selectedTargetCodes.value = [];
     } finally {
-        loading.value = false;
+        if (version === resultRequestVersion) loading.value = false;
+    }
+}
+
+async function loadResultPage(pageNo: number, nextPageSize = pageSize.value) {
+    const queryId = result.value.queryId;
+    if (!queryId || !hasExecuted.value) return;
+    const requestedMetricCode = sortMetricCode.value;
+    const requestedDirection = sortDirection.value;
+    const version = ++resultRequestVersion;
+    loading.value = true;
+    try {
+        const response = await queryScreeningResultPage(queryId, pageNo, nextPageSize,
+            requestedMetricCode || '', requestedDirection || '');
+        if (version !== resultRequestVersion) return;
+        result.value = response;
+        appliedSortMetricCode = requestedMetricCode;
+        appliedSortDirection = requestedDirection;
+        pageSize.value = nextPageSize;
+    } catch (error: any) {
+        if (version === resultRequestVersion) {
+            sortMetricCode.value = appliedSortMetricCode;
+            sortDirection.value = appliedSortDirection;
+            if (error?.code === 41001) {
+                invalidateResult();
+            } else if (appliedSortMetricCode && appliedSortDirection) {
+                resultTable.value?.sort(`metricValues.${appliedSortMetricCode}`,
+                    appliedSortDirection === 'ASC' ? 'ascending' : 'descending');
+            } else {
+                resultTable.value?.clearSort();
+            }
+        }
+    } finally {
+        if (version === resultRequestVersion) loading.value = false;
     }
 }
 
@@ -427,16 +479,20 @@ function handleSortChange({
 
     if (!metricCode) return;
 
-    sortMetricCode.value = order ? metricCode : undefined;
-    sortDirection.value =
+    const nextMetricCode = order ? metricCode : undefined;
+    const nextDirection =
         order === 'ascending'
             ? 'ASC'
             : order === 'descending'
                 ? 'DESC'
                 : undefined;
+    // 初始表头和失败恢复也会触发 sort-change；相同状态无需再次请求。
+    if (nextMetricCode === sortMetricCode.value && nextDirection === sortDirection.value) return;
+    sortMetricCode.value = nextMetricCode;
+    sortDirection.value = nextDirection;
 
-    // 后端已拥有完整命中集，点击列头后重新执行，避免只排序当前页造成错误全局顺序。
-    executeScreening();
+    // 在同一 queryId 的完整缓存上排序，回到第一页，不重新取数或筛选。
+    return loadResultPage(1);
 }
 
 function displayMetricValue(value: unknown, unit?: string) {
@@ -445,21 +501,18 @@ function displayMetricValue(value: unknown, unit?: string) {
 }
 
 async function saveResultSnapshot() {
-    const request = toRequest();
-    if (!request) return;
-
-    // 保存已经执行的返回值而非仅保存条件；回看快照时不会用“当前最新值”重新计算历史结果。
-    const snapshot = await saveScreeningResult({
-        request,
-        result: result.value
-    });
+    const queryId = result.value.queryId;
+    if (!hasExecuted.value || !queryId) return;
+    const snapshot = await saveScreeningResult({ queryId,
+        sortMetricCode: appliedSortMetricCode || '', sortDirection: appliedSortDirection || '' });
     ElMessage.success(`已保存筛选结果快照（${snapshot.resultId}）`);
 }
 
 async function goCompare() {
-    const request = toRequest();
-    if (!request) return;
-    const snapshot = await saveScreeningResult({ request, result: result.value });
+    const queryId = result.value.queryId;
+    if (!hasExecuted.value || !queryId || !selectedTargetCodes.value.length) return;
+    const snapshot = await saveScreeningResult({ queryId,
+        sortMetricCode: appliedSortMetricCode || '', sortDirection: appliedSortDirection || '' });
     router.push({
         path: '/app/ranking-compare',
         query: {
@@ -473,6 +526,11 @@ async function goCompare() {
 </script>
 
 <style scoped lang="scss">
+.result-pagination {
+    margin-top: 16px;
+    justify-content: flex-end;
+}
+
 .screening-page {
     min-width: 0;
 }

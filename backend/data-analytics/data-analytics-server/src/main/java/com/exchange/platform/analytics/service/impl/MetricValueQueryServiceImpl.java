@@ -51,6 +51,9 @@ public class MetricValueQueryServiceImpl implements MetricValueQueryService {
         this.dataServiceClient = dataServiceClient;
     }
 
+    /**
+     * 根据不同的应用指标，按数据集分组查询指标值；每个指标值对应一个标的的一个指标值，所以多个指标值会出现重复的标的。
+     */
     @Override
     @Transactional(readOnly = true)
     public List<MetricValueView> queryMetricValues(MetricQueryRequest request) {
@@ -58,37 +61,57 @@ public class MetricValueQueryServiceImpl implements MetricValueQueryService {
 
         List<String> targetCodes = normalizeCodes(request.targetCodes(), "标的编码");
         List<String> metricCodes = normalizeCodes(request.metricCodes(), "指标编码");
+        // 指标代码->指标配置
         Map<String, AppMetric> metrics = loadAndValidateMetrics(metricCodes, request);
+        // 按数据集聚合指标，数据集代码->指标列表
         Map<String, List<AppMetric>> metricsByDataset = metrics.values()
             .stream()
-            .collect(Collectors.groupingBy(AppMetric::getDatasetCode, LinkedHashMap::new, Collectors.toList()));
-        Map<String, MetricDatasetExecutionView> bindings = datasetMetadataClient
-                .getDatasetsForMetricExecution(metricsByDataset.keySet());
+            .collect(
+                Collectors.groupingBy(AppMetric::getDatasetCode, LinkedHashMap::new, Collectors.toList())
+            );
+        
+        // 数据集物理表配置
+        Map<String, MetricDatasetExecutionView> bindings = datasetMetadataClient.getDatasetsForMetricExecution(metricsByDataset.keySet());
 
         List<MetricValueView> result = new ArrayList<>();
         for (Map.Entry<String, List<AppMetric>> entry : metricsByDataset.entrySet()) {
+            // 对每个数据集
             String datasetCode = entry.getKey();
             MetricDatasetExecutionView binding = bindings.get(datasetCode);
             validateBinding(datasetCode, binding, request.targetType().getValue(), entry.getValue());
-            List<MetricFieldQuery> fieldQueries = entry.getValue().stream().map(metric ->
-                    new MetricFieldQuery(metric.getMetricCode(), metric.getFieldCode(),
+            // 为该数据集的每个指标构建字段查询
+            List<MetricFieldQuery> fieldQueries = entry.getValue().stream().map(
+                metric -> new MetricFieldQuery(metric.getMetricCode(), metric.getFieldCode(),
                             binding.getFields().get(metric.getFieldCode())))
                     .collect(Collectors.toList());
-            List<MetricValue> values = dataServiceClient.queryDatasetMetricValues(new DatasetMetricValueQuery(
-                    request.targetType().getValue(), datasetCode, binding.getStorageType(), binding.getDataSourceCode(),
-                    binding.getSchemaName(), binding.getTableName(), binding.getTargetCodeColumn(), binding.getDataTimeColumn(),
-                    targetCodes, fieldQueries, request.asOfTime()));
+            // 一次性从 python 端查询该数据集的所有指标值，每个MetricValue对应一个标的的一个指标值，所以多个指标值会出现重复的标的
+            List<MetricValue> values = dataServiceClient.queryDatasetMetricValues(
+                new DatasetMetricValueQuery(
+                    request.targetType().getValue(), datasetCode, binding.getStorageType(), binding.getDataSourceCode(), binding.getSchemaName(), binding.getTableName(), binding.getTargetCodeColumn(), binding.getDataTimeColumn(), targetCodes, fieldQueries, request.asOfTime()
+                )
+            );
             if (values != null) {
                 values.forEach(value -> result.add(toView(value)));
             }
         }
         return result;
     }
-
+    
+    /**
+     * 加载并验证指标配置；返回指标代码->指标配置的映射。
+     * @param metricCodes
+     * @param request
+     * @return
+     */
     private Map<String, AppMetric> loadAndValidateMetrics(List<String> metricCodes, MetricQueryRequest request) {
-        List<AppMetric> entities = metricMapper.selectList(new LambdaQueryWrapper<AppMetric>()
-                .in(AppMetric::getMetricCode, metricCodes));
-        Map<String, AppMetric> result = entities.stream().collect(Collectors.toMap(AppMetric::getMetricCode,
+        // 各指标配置
+        List<AppMetric> entities = metricMapper.selectList(
+            new LambdaQueryWrapper<AppMetric>()
+                .in(AppMetric::getMetricCode, metricCodes)
+        );
+        // 指标代码->指标配置
+        Map<String, AppMetric> result = entities.stream().collect(
+            Collectors.toMap(AppMetric::getMetricCode,
                 metric -> metric, (left, right) -> left, LinkedHashMap::new));
         for (String metricCode : metricCodes) {
             AppMetric metric = result.get(metricCode);
@@ -110,6 +133,7 @@ public class MetricValueQueryServiceImpl implements MetricValueQueryService {
 
     private void validateBinding(String datasetCode, MetricDatasetExecutionView binding, String targetType,
             Collection<AppMetric> metrics) {
+        log.info(binding == null ? "[Service] validateBinding datasetCode={} binding=null" : "[Service] validateBinding datasetCode={} binding={}", datasetCode, binding);
         if (binding == null) {
             throw new BusinessException(40001, "指标来源数据集不存在：" + datasetCode);
         }

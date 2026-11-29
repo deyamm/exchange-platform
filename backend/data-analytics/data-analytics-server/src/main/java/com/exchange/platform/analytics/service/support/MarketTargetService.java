@@ -47,7 +47,11 @@ public class MarketTargetService {
     }
 
     /** 业务标的契约，不改变通用主数据的逻辑字段名。 */
-    public record TargetRef(MarketAssetType targetType, String targetCode, String targetName) {}
+    public record TargetRef(
+        MarketAssetType targetType, 
+        String targetCode, 
+        String targetName
+    ) {}
 
     public List<TargetRef> findByCodes(MarketAssetType type, Collection<String> codes) {
         MasterDataType masterType = masterType(type);
@@ -61,6 +65,9 @@ public class MarketTargetService {
         return List.copyOf(result.values());
     }
 
+    /** 
+     * 根据标的类型MarketAssetType和范围请求TargetScopeRequest解析出标的列表。
+     */
     public List<TargetRef> resolveScope(MarketAssetType type, TargetScopeRequest scope) {
         validateScope(type, scope);
         List<String> values = normalizeCodes(scope.scopeValues());

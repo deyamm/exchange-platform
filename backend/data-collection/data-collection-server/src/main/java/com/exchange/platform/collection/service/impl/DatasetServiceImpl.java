@@ -75,6 +75,7 @@ import com.exchange.platform.collection.utils.JdbcUtils;
 public class DatasetServiceImpl implements DatasetService, DatasetExecutionService {
     private static final Logger log = LoggerFactory.getLogger(DatasetServiceImpl.class);
     private static final String STORAGE = "STORAGE";
+    private static final String BUSINESS = "BUSINESS";
     private static final Pattern IDENTIFIER = Pattern.compile("[A-Za-z0-9_]{1,64}");
     private static final DateTimeFormatter ISO_TIME = DateTimeFormatter.ISO_DATE_TIME;
 
@@ -417,7 +418,7 @@ public class DatasetServiceImpl implements DatasetService, DatasetExecutionServi
                 .selectList(
                     new LambdaQueryWrapper<DatasetMetadata>()
                         .in(DatasetMetadata::getDatasetId, datasetIds)
-                        .eq(DatasetMetadata::getMetadataGroup, STORAGE)
+                        .eq(DatasetMetadata::getMetadataGroup, BUSINESS)
                         .eq(DatasetMetadata::getMetadataKey, "data_time_field"))
                 .stream()
                 .collect(
@@ -476,6 +477,8 @@ public class DatasetServiceImpl implements DatasetService, DatasetExecutionServi
         String targetCodeColumn = physicalColumns.get("full_symbol");
         String dataTimeField = context.dataTimeFields().get(dataset.getId());
         String dataTimeColumn = physicalColumns.get(dataTimeField);
+        log.info(dataTimeField + " " + dataTimeColumn);
+        log.info(physicalColumns.toString());
         // if (!StringUtils.hasText(targetCodeColumn) || !StringUtils.hasText(dataTimeColumn)) {
         //     throw new BusinessException(40006, "数据集缺少标的代码或数据时间字段映射：" + dataset.getDatasetCode());
         // }
