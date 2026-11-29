@@ -1,10 +1,11 @@
+import { queryPublishedMasterData } from '/@/api/masterdata/masterDataApi';
 import { queryAppMetricPage } from '/@/api/appmetric/appMetricApi';
 import { queryTargetGroupPage } from '/@/api/watchtarget/watchTargetApi';
 import type { AppMetric } from '/@/types/appmetric/entity';
 import type { MetricCategoryFilter } from '/@/types/appmetric/constants';
 import type { PageResult } from '/@/types/common';
 import type { TargetGroup } from '/@/types/watchtarget/entity';
-import type { TargetScopeOption, TargetScopeOptions, TargetType } from '/@/types/targetScope';
+import type { TargetScopeOption, TargetRef, TargetType } from '/@/types/targetScope';
 
 /** MetricSelector 可见的最小指标信息，刻意不暴露 Dataset 或物理来源字段。 */
 export interface SelectableMetric {
@@ -59,5 +60,19 @@ export async function queryEnabledTargetScopeGroups(): Promise<TargetScopeOption
     return ((page.records || []) as TargetGroup[]).map((group) => ({
         code: group.groupCode,
         name: group.groupName,
+    }));
+}
+
+/** 标的选择器复用已发布主数据查询，向业务页面只返回统一的标的字段。 */
+export async function searchMarketTargets(keyword: string, targetType: TargetType = 'STOCK', limit = 10): Promise<TargetRef[]> {
+    const typeCode = targetType === 'INDEX' ? 'MARKET_ASSET_INDEX'
+        : targetType === 'STOCK' ? 'MARKET_ASSET_STOCK' : undefined;
+    if (!typeCode) throw new Error('当前仅支持股票和指数');
+    const page = await queryPublishedMasterData({
+        typeCode, keywords: keyword, keywordFields: ['assetCode', 'assetName'],
+        orderBy: 'assetCode', ascending: true, pageNo: 1, pageSize: Math.min(Math.max(limit, 1), 200),
+    });
+    return page.records.map((row: Record<string, unknown>) => ({
+        targetType, targetCode: String(row.assetCode), targetName: String(row.assetName || row.assetCode),
     }));
 }

@@ -15,9 +15,9 @@ import com.exchange.platform.common.core.enums.MarketAssetType;
  * SW、EM、THS 的同名行业合并为一个范围。</p>
  */
 public record TargetScopeRequest(
-        @NotNull(message = "范围标的类型不能为空") MarketAssetType targetType,
-        @NotBlank(message = "范围类型不能为空") String scopeType,
-        List<String> scopeValues,
-        String industryPublisherCode,
-        Integer industryLevel) {
-}
+    @NotNull(message = "范围标的类型不能为空") MarketAssetType targetType,
+    @NotBlank(message = "范围类型不能为空") String scopeType,
+    List<String> scopeValues,
+    String industryPublisherCode,
+    Integer industryLevel
+) {}

@@ -3,7 +3,6 @@ package com.exchange.platform.analytics.service.impl;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -26,18 +25,16 @@ import com.exchange.platform.analytics.api.request.MetricQueryRequest;
 import com.exchange.platform.analytics.api.request.RankingQueryRequest;
 import com.exchange.platform.analytics.api.request.RankingResultSaveRequest;
 import com.exchange.platform.analytics.api.request.RankingRuleRequest;
-import com.exchange.platform.analytics.api.request.TargetScopeRequest;
 import com.exchange.platform.analytics.api.response.MetricValueView;
 import com.exchange.platform.analytics.api.response.RankingResultRowView;
 import com.exchange.platform.analytics.api.response.RankingResultView;
 import com.exchange.platform.analytics.api.response.RankingSnapshotView;
 import com.exchange.platform.analytics.entity.AppResult;
-import com.exchange.platform.analytics.entity.WatchTarget;
 import com.exchange.platform.analytics.mapper.AppResultMapper;
-import com.exchange.platform.analytics.mapper.WatchTargetMapper;
 import com.exchange.platform.analytics.service.MetricValueQueryService;
 import com.exchange.platform.analytics.service.RankingService;
-import com.exchange.platform.analytics.service.MasterDataService;
+import com.exchange.platform.analytics.service.support.MarketTargetService;
+import com.exchange.platform.analytics.service.support.MarketTargetService.TargetRef;
 import com.exchange.platform.common.core.enums.MarketAssetType;
 import com.exchange.platform.common.core.exception.BusinessException;
 
@@ -47,15 +44,13 @@ public class RankingServiceImpl implements RankingService {
 
     private static final Logger log = LoggerFactory.getLogger(RankingServiceImpl.class);
     private final MetricValueQueryService metricValueQueryService;
-    private final MasterDataService masterDataService;
-    private final WatchTargetMapper watchTargetMapper;
+    private final MarketTargetService marketTargetService;
     private final AppResultMapper appResultMapper;
 
-    public RankingServiceImpl(MetricValueQueryService metricValueQueryService, MasterDataService masterDataService,
-            WatchTargetMapper watchTargetMapper, AppResultMapper appResultMapper) {
+    public RankingServiceImpl(MetricValueQueryService metricValueQueryService, MarketTargetService marketTargetService,
+            AppResultMapper appResultMapper) {
         this.metricValueQueryService = metricValueQueryService;
-        this.masterDataService = masterDataService;
-        this.watchTargetMapper = watchTargetMapper;
+        this.marketTargetService = marketTargetService;
         this.appResultMapper = appResultMapper;
     }
 
@@ -64,7 +59,9 @@ public class RankingServiceImpl implements RankingService {
     public RankingResultView execute(RankingQueryRequest request) {
         log.info("[Service] execute request={}", request);
         validate(request);
-        LinkedHashMap<String, Map<String, Object>> targets = resolveTargets(request.targetType(), request.targetScope());
+        Map<String, TargetRef> targets = marketTargetService
+            .resolveScope(request.targetType(), request.targetScope()).stream()
+            .collect(Collectors.toMap(TargetRef::targetCode, target -> target, (first, ignored) -> first, LinkedHashMap::new));
         List<RankingRuleRequest> rules = orderedRules(request.rankingRules());
         List<String> metrics = rules.stream().map(r -> r.metricCode().trim()).toList();
         Map<String, Map<String, Object>> matrix = new LinkedHashMap<>();
@@ -85,7 +82,7 @@ public class RankingServiceImpl implements RankingService {
         List<RankingResultRowView> rows = targets.entrySet().stream().map(entry -> {
             RankingResultRowView row = new RankingResultRowView();
             row.setTargetCode(entry.getKey());
-            row.setTargetName((String) entry.getValue().get("targetName"));
+            row.setTargetName(entry.getValue().targetName());
             row.setMetricValues(matrix.get(entry.getKey()));
             return row;
         }).collect(Collectors.toCollection(ArrayList::new));
@@ -148,7 +145,7 @@ public class RankingServiceImpl implements RankingService {
             throw new BusinessException(40001, "当前仅支持股票和指数排行");
         if (request.targetScope().targetType() != request.targetType())
             throw new BusinessException(40001, "请求标的类型与范围标的类型不一致");
-        validateScopeProtocol(request.targetType(), request.targetScope());
+        marketTargetService.validateScope(request.targetType(), request.targetScope());
         Set<String> codes = new LinkedHashSet<>();
         for (RankingRuleRequest rule : request.rankingRules()) {
             if (rule == null || !StringUtils.hasText(rule.metricCode()))
@@ -181,49 +178,6 @@ public class RankingServiceImpl implements RankingService {
             compared = String.valueOf(left).compareTo(String.valueOf(right));
         }
         return descending ? -compared : compared;
-    }
-
-    private LinkedHashMap<String, Map<String, Object>> resolveTargets(MarketAssetType type, TargetScopeRequest scope) {
-        String kind = scope.scopeType().trim().toUpperCase();
-        List<String> values = normalize(scope.scopeValues());
-        List<Map<String, Object>> targets;
-        if ("WATCH_GROUP".equals(kind)) {
-            targets = watchTargetMapper.selectList(
-                new LambdaQueryWrapper<WatchTarget>()
-                    .eq(WatchTarget::getTargetType, type.getValue())
-                    .in(WatchTarget::getGroupCode, values)
-                    .orderByAsc(WatchTarget::getSortNo)).stream().map(w -> {
-                        Map<String, Object> target = new LinkedHashMap<>();
-                        target.put("targetCode", w.getTargetCode());
-                        target.put("targetName", w.getTargetName());
-                        return target;
-                    }).toList();
-        } else
-            targets = masterDataService.resolveScope(type, kind, values);
-        return targets.stream().filter(t -> StringUtils.hasText((String) t.get("targetCode")))
-                .collect(Collectors.toMap(t -> t.get("targetCode").toString(), t -> t, (a, b) -> a, LinkedHashMap::new));
-    }
-
-    private void validateScopeProtocol(MarketAssetType type, TargetScopeRequest scope) {
-        String kind = scope.scopeType().trim().toUpperCase();
-        Set<String> supported = type == MarketAssetType.STOCK ? Set.of("ALL", "BOARD", "WATCH_GROUP")
-                : Set.of("ALL", "INDEX_TYPE", "PUBLISHER", "MARKET", "WATCH_GROUP");
-        if (!supported.contains(kind))
-            throw new BusinessException(40001, "不支持的范围类型：" + kind);
-        List<String> values = normalize(scope.scopeValues());
-        if ("ALL".equals(kind) && !values.isEmpty())
-            throw new BusinessException(40001, "ALL 范围不允许传范围值");
-        if (!"ALL".equals(kind) && values.isEmpty())
-            throw new BusinessException(40001, "范围值不能为空");
-        if (type == MarketAssetType.STOCK && "BOARD".equals(kind)
-                && (!StringUtils.hasText(scope.industryPublisherCode()) || scope.industryLevel() == null
-                        || scope.industryLevel() < 1))
-            throw new BusinessException(40001, "板块范围必须指定行业发布方和层级");
-    }
-
-    private List<String> normalize(Collection<String> values) {
-        return values == null ? List.of()
-                : values.stream().filter(StringUtils::hasText).map(String::trim).distinct().toList();
     }
 
     private String normalizeDirection(String value) {

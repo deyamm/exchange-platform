@@ -33,7 +33,8 @@ import com.exchange.platform.analytics.mapper.AppResultMapper;
 import com.exchange.platform.analytics.mapper.MetricMapper;
 import com.exchange.platform.analytics.service.ComparisonService;
 import com.exchange.platform.analytics.service.MetricValueQueryService;
-import com.exchange.platform.analytics.service.MasterDataService;
+import com.exchange.platform.analytics.service.support.MarketTargetService;
+import com.exchange.platform.analytics.service.support.MarketTargetService.TargetRef;
 import com.exchange.platform.common.core.enums.MarketAssetType;
 import com.exchange.platform.common.core.exception.BusinessException;
 
@@ -45,14 +46,14 @@ public class ComparisonServiceImpl implements ComparisonService {
     private final MetricValueQueryService metricValueQueryService;
     private final MetricMapper metricMapper;
     private final AppResultMapper appResultMapper;
-    private final MasterDataService masterDataService;
+    private final MarketTargetService marketTargetService;
 
     public ComparisonServiceImpl(MetricValueQueryService metricValueQueryService, MetricMapper metricMapper,
-            AppResultMapper appResultMapper, MasterDataService masterDataService) {
+            AppResultMapper appResultMapper, MarketTargetService marketTargetService) {
         this.metricValueQueryService = metricValueQueryService;
         this.metricMapper = metricMapper;
         this.appResultMapper = appResultMapper;
-        this.masterDataService = masterDataService;
+        this.marketTargetService = marketTargetService;
     }
 
     @Override
@@ -83,8 +84,8 @@ public class ComparisonServiceImpl implements ComparisonService {
         });
         ComparisonResultView result = new ComparisonResultView();
         result.setTargetType(request.targetType());
-        Map<String, String> targetNames = masterDataService.findByCodes(request.targetType(), targets)
-                .stream().collect(Collectors.toMap(target -> target.get("assetCode").toString(), target -> target.get("assetName").toString(), (left, right) -> left));
+        Map<String, String> targetNames = marketTargetService.findByCodes(request.targetType(), targets)
+                .stream().collect(Collectors.toMap(TargetRef::targetCode, TargetRef::targetName, (left, right) -> left));
         result.setTargets(targets.stream()
                 .map(code -> new ComparisonTargetView(code, targetNames.getOrDefault(code, code))).toList());
         result.setRows(metrics.stream().map(metric -> {

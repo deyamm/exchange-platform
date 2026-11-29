@@ -1,8 +1,8 @@
 import { useRouter, type RouteLocationRaw } from 'vue-router'
 import type { WatchTarget } from '/@/types/watchtarget/entity'
-import type { MasterDataAsset } from '/@/types/masterdata'
+import type { TargetRef } from '/@/types/targetScope'
 
-type NavigableAsset = WatchTarget | MasterDataAsset
+type NavigableAsset = WatchTarget | TargetRef
 
 /**
  * 标的详情页面路由配置
@@ -27,7 +27,7 @@ interface TargetNavigationOptions {
  * 标的搜索结果导航 Composable
  *
  * 负责：
- * 1. 接收已发布 Asset 或既有 WatchTarget
+ * 1. 接收市场标的 或既有 WatchTarget
  * 2. 解析完整标的代码
  * 3. 根据标的类型确定目标路由
  * 4. 执行页面跳转
@@ -52,7 +52,7 @@ export function useTargetNavigation(
      */
     function getTargetFullSymbol(target: NavigableAsset): string {
 
-        const code = ('assetCode' in target ? target.assetCode : target.targetCode)?.trim()
+        const code = target.targetCode?.trim()
 
         if (!code) {
             return ''
@@ -62,7 +62,7 @@ export function useTargetNavigation(
             return code
         }
 
-        const marketCode = ('exchangeCode' in target ? target.exchangeCode : target.marketCode)?.trim()
+        const marketCode = ('marketCode' in target ? target.marketCode : undefined)?.trim()
 
         return marketCode
             ? `${code}.${marketCode}`
@@ -88,7 +88,7 @@ export function useTargetNavigation(
         }
 
         // 指数类型
-        const assetType = ('assetType' in target ? target.assetType : target.targetType)?.toUpperCase()
+        const assetType = target.targetType?.toUpperCase()
         if (assetType === 'INDEX') {
 
             return {

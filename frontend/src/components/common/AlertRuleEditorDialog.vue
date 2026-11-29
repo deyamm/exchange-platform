@@ -59,7 +59,7 @@ import { querySelectableMetrics, type SelectableMetric } from '/@/api/commonSele
 import { saveOrUpdateAlertRule } from '/@/api/alertrule/alertRuleApi'
 import { createDefaultAlertRule, type AlertRule } from '/@/types/alertrule/entity'
 import type { TargetType } from '/@/types/targetScope'
-import type { MasterDataAsset } from '/@/types/masterdata'
+import type { TargetRef } from '/@/types/targetScope'
 
 const NUMERIC_TYPES = ['INTEGER', 'DECIMAL', 'NUMBER', 'NUMERIC', 'FLOAT', 'DOUBLE']
 const OPERATORS = [
@@ -79,7 +79,7 @@ const emit = defineEmits<{ (e: 'update:open', value: boolean): void; (e: 'succes
 const formRef = ref<FormInstance>()
 const saving = ref(false)
 const metricDialogVisible = ref(false)
-const selectedTarget = ref<MasterDataAsset | null>(null)
+const selectedTarget = ref<TargetRef | null>(null)
 const metrics = ref<SelectableMetric[]>([])
 const form = reactive<AlertRule>(createDefaultAlertRule())
 const lockedTarget = computed(() => props.targetCode ? { targetCode: props.targetCode, targetName: props.targetName || props.targetCode } : null)
@@ -107,8 +107,13 @@ async function loadMetrics() {
     const page = await querySelectableMetrics({ targetType: form.targetType as TargetType, allowedValueTypes: NUMERIC_TYPES, pageNo: 1, pageSize: 200 })
     metrics.value = page.records || []
 }
-function onTargetSelect(target: MasterDataAsset) { selectedTarget.value = target; form.targetCode = target.assetCode }
-function selectMetric(codes: string[]) { form.metricCode = codes[0] || ''; metricDialogVisible.value = false }
+function onTargetSelect(target: TargetRef) { selectedTarget.value = target; form.targetCode = target.targetCode }
+function selectMetric(codes: string[], selected: SelectableMetric[]) {
+    const catalog = new Map(metrics.value.map((metric) => [metric.metricCode, metric]))
+    selected.forEach((metric) => catalog.set(metric.metricCode, metric))
+    metrics.value = [...catalog.values()]
+    form.metricCode = codes[0] || ''; metricDialogVisible.value = false
+}
 function clearMetric() { form.metricCode = '' }
 function close() { emit('update:open', false) }
 async function submit() {

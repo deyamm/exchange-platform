@@ -239,12 +239,10 @@ import {
   updateAppMetricStatus,
 } from '/@/api/appmetric/appMetricApi';
 import {
-  ASSET_TYPE_OPTIONS,
-  ASSET_TYPE_TEXT,
   METRIC_CATEGORY_TEXT,
-  type AssetType,
   type MetricCategoryFilter,
 } from '/@/types/appmetric/constants';
+import { ASSET_TYPE_OPTIONS, ASSET_TYPE_TEXT, type AssetType } from '/@/types/asset';
 import {
   createDefaultAppMetric,
   type AppMetric,

@@ -34,7 +34,7 @@ const currentOptions = computed(() => {
     if (props.scope.scopeType === 'BOARD') return props.options.board || [];
     if (props.scope.scopeType === 'WATCH_GROUP') return props.options.watchGroup || [];
     if (props.scope.scopeType === 'INDEX_TYPE') return props.options.indexType || [];
-    if (props.scope.scopeType === 'PUBLISHER' || props.scope.scopeType === 'MARKET') return props.options.market || [];
+    if (props.scope.scopeType === 'PUBLISHER' || props.scope.scopeType === 'MARKET') return props.options.publisher || [];
     return [];
 });
 const detailText = computed(() => {

@@ -82,12 +82,12 @@ import type { ComparisonQueryRequest, ComparisonResult, ComparisonTarget } from 
 
 import type { TargetType } from '/@/types/targetScope';
 
-import type { MasterDataAsset } from '/@/types/masterdata';
+import type { TargetRef } from '/@/types/targetScope';
 
 const route = useRoute();
 const targetType = ref<TargetType>((route.query.targetType as TargetType) || 'STOCK');
 const targets = ref<ComparisonTarget[]>([]);
-const searchTarget = ref<MasterDataAsset | null>(null);
+const searchTarget = ref<TargetRef | null>(null);
 const asOfTime = ref<string | null>(null);
 const selectedMetrics = ref<SelectableMetric[]>([]);
 const metricCatalog = ref<Record<string, SelectableMetric>>({});
@@ -128,11 +128,11 @@ function resetTargets() {
 }
 
 
-function addTarget(target: MasterDataAsset) {
-    if (target.assetType !== targetType.value) return ElMessage.warning('只能添加同一标的类型');
-    if (!targets.value.some(item => item.targetCode === target.assetCode)) targets.value.push({
-        targetCode: target.assetCode,
-        targetName: target.assetName
+function addTarget(target: TargetRef) {
+    if (target.targetType !== targetType.value) return ElMessage.warning('只能添加同一标的类型');
+    if (!targets.value.some(item => item.targetCode === target.targetCode)) targets.value.push({
+        targetCode: target.targetCode,
+        targetName: target.targetName
     });
     searchTarget.value = null;
 }
@@ -144,9 +144,9 @@ function removeTarget(code: string) {
 }
 
 
-async function selectMetrics(codes: string[]) {
+function selectMetrics(codes: string[], metrics: SelectableMetric[]) {
     metricDialogVisible.value = false;
-    await loadMetrics();
+    metrics.forEach((metric) => { metricCatalog.value[metric.metricCode] = metric; });
     selectedMetrics.value = codes.map(code => metricCatalog.value[code]).filter(Boolean);
     executed.value = false;
 }

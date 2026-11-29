@@ -75,7 +75,7 @@
         </el-card>
         <TargetScopeSelector :open="scopeDialogVisible" :target-type="targetType" :value="scope"
             :board-options="scopeOptions.board" :watch-group-options="scopeOptions.watchGroup"
-            :index-type-options="scopeOptions.indexType" :index-market-options="scopeOptions.market"
+            :index-type-options="scopeOptions.indexType" :index-publisher-options="scopeOptions.publisher"
             @confirm="confirmScope" @cancel="scopeDialogVisible = false" />
         <MetricSelector :open="metricDialogVisible" :target-type="targetType" selection-mode="MULTIPLE"
             :allowed-value-types="['INTEGER', 'DECIMAL', 'NUMBER', 'NUMERIC', 'FLOAT', 'DOUBLE']"
@@ -97,7 +97,7 @@ import TargetScopeSelector from '/@/components/common/TargetScopeSelector.vue';
 
 import TargetScopeSummary from '/@/components/common/TargetScopeSummary.vue';
 
-import { querySelectableMetrics, type SelectableMetric } from '/@/api/commonSelectorApi';
+import type { SelectableMetric } from '/@/api/commonSelectorApi';
 
 import { queryScreeningScopeOptions } from '/@/api/screeningApi';
 
@@ -115,7 +115,7 @@ const scopeOptions = ref<TargetScopeOptions>({
     board: [],
     watchGroup: [],
     indexType: [],
-    market: []
+    publisher: []
 });
 const asOfTime = ref<string | null>(null);
 const rules = ref<RankingRule[]>([]);
@@ -160,7 +160,7 @@ function confirmScope(value: TargetScope) {
 }
 
 
-async function selectMetrics(codes: string[]) {
+function selectMetrics(codes: string[], metrics: SelectableMetric[]) {
     metricDialogVisible.value = false;
     const old = new Map(rules.value.map(rule => [rule.metricCode, rule]));
     rules.value = codes.map((code, index) => old.get(code) || ({
@@ -168,13 +168,7 @@ async function selectMetrics(codes: string[]) {
         sortDirection: 'DESC',
         priority: index
     } as RankingRule));
-    const page = await querySelectableMetrics({
-        targetType: targetType.value,
-        allowedValueTypes: ['INTEGER', 'DECIMAL', 'NUMBER', 'NUMERIC', 'FLOAT', 'DOUBLE'],
-        pageNo: 1,
-        pageSize: 200
-    });
-    metricCatalog.value = Object.fromEntries(page.records.map(metric => [metric.metricCode, metric]));
+    metrics.forEach((metric) => { metricCatalog.value[metric.metricCode] = metric; });
 }
 
 

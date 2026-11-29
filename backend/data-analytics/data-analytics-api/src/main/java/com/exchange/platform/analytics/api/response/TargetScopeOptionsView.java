@@ -10,5 +10,5 @@ public class TargetScopeOptionsView {
     private List<TargetScopeOptionView> board;
     private List<TargetScopeOptionView> watchGroup;
     private List<TargetScopeOptionView> indexType;
-    private List<TargetScopeOptionView> market;
+    private List<TargetScopeOptionView> publisher;
 }

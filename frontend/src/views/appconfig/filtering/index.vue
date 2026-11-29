@@ -35,10 +35,7 @@
                         <div class="group-toolbar">
                             <span>条件组 {{ groupIndex + 1 }}</span>
                             <div class="group-actions">
-                                <el-select v-model="group.operator" size="small" class="logic-select">
-                                    <el-option label="AND" value="AND" />
-                                    <el-option label="OR" value="OR" />
-                                </el-select>
+                                <el-button size="small" @click="openMetricSelector(group.id)">+ 添加指标</el-button>
                                 <el-button v-if="conditionGroups.length > 1" link type="danger"
                                     @click="removeGroup(groupIndex)">
                                     删除组
@@ -48,35 +45,41 @@
                         <div v-if="!group.conditions.length" class="empty-group">请添加指标条件</div>
                         <div v-for="(condition, conditionIndex) in group.conditions" :key="condition.id"
                             class="condition-row">
-                            <div class="metric-name">
-                                <span>{{ metricInfo(condition.metricCode)?.metricName || condition.metricCode }}</span>
-                                <small>{{ condition.metricCode }}</small>
+                            <div class="condition-heading">
+                                <div class="metric-name">
+                                    <span>{{ metricInfo(condition.metricCode)?.metricName || condition.metricCode }}</span>
+                                    <small>{{ condition.metricCode }}</small>
+                                </div>
+                                <el-button link type="danger" @click="removeCondition(groupIndex, conditionIndex)">
+                                    删除指标
+                                </el-button>
                             </div>
-                            <el-select v-model="condition.operator" class="operator-select"
-                                @change="resetConditionValue(condition)">
-                                <el-option v-for="operator in operatorOptions" :key="operator.value"
-                                    :label="operator.label" :value="operator.value" />
-                            </el-select>
-                            <template v-if="condition.operator === 'BETWEEN'">
-                                <el-input v-model="condition.value" class="value-input" placeholder="最小值" />
-                                <span class="between-separator">至</span>
-                                <el-input v-model="condition.secondValue" class="value-input" placeholder="最大值" />
-                            </template>
-                            <el-input v-else-if="!isNullOperator(condition.operator)" v-model="condition.value"
-                                class="value-input" :placeholder="valuePlaceholder(condition.operator)" />
-                            <span v-else class="null-description">
-                                {{ condition.operator === 'IS_NULL' ? '指标缺失时命中' : '指标存在时命中' }}
-                            </span>
-                            <span class="metric-unit">{{ metricInfo(condition.metricCode)?.unit || '' }}</span>
-                            <el-button link type="danger" @click="removeCondition(groupIndex, conditionIndex)">
-                                移除
-                            </el-button>
+                            <div class="condition-inputs">
+                                <el-select v-model="condition.operator" class="operator-select"
+                                    @change="resetConditionValue(condition)">
+                                    <el-option v-for="operator in operatorOptions" :key="operator.value"
+                                        :label="operator.label" :value="operator.value" />
+                                </el-select>
+                                <el-input v-model="condition.value" class="value-input"
+                                    :disabled="isNullOperator(condition.operator)"
+                                    :placeholder="isNullOperator(condition.operator) ? '无需填写' : valuePlaceholder(condition.operator)">
+                                    <template v-if="metricInfo(condition.metricCode)?.unit" #suffix>
+                                        {{ metricInfo(condition.metricCode)?.unit }}
+                                    </template>
+                                </el-input>
+                                <el-select v-if="conditionIndex < group.conditions.length - 1"
+                                    v-model="condition.nextOperator" class="logic-select" size="small"
+                                    aria-label="与下一个指标条件的关系">
+                                    <el-option label="AND" value="AND" />
+                                    <el-option label="OR" value="OR" />
+                                </el-select>
+                            </div>
                         </div>
                     </div>
                     <div class="condition-actions">
-                        <el-button @click="metricDialogVisible = true">+ 添加指标</el-button>
                         <el-button @click="addGroup">+ 添加条件组</el-button>
                     </div>
+                    <p class="section-hint">组内 AND 优先于 OR；区间可用同一指标的两个条件表示。</p>
                 </section>
                 <div class="configuration-footer">
                     <el-button type="primary" :loading="loading" @click="executeScreening">执行筛选</el-button>
@@ -117,7 +120,7 @@
             :board-options="scopeOptions.board" 
             :watch-group-options="scopeOptions.watchGroup"
             :index-type-options="scopeOptions.indexType" 
-            :index-market-options="scopeOptions.market"
+            :index-publisher-options="scopeOptions.publisher"
             @confirm="confirmScope" 
             @cancel="scopeDialogVisible = false" 
         />
@@ -125,7 +128,6 @@
             :open="metricDialogVisible" 
             :target-type="targetType" 
             selection-mode="MULTIPLE"
-            :selected-metric-codes="usedMetricCodes" 
             @confirm="addMetrics" 
             @cancel="metricDialogVisible = false" 
         />
@@ -140,7 +142,8 @@ import AsOfTimePicker from '/@/components/common/AsOfTimePicker.vue';
 import MetricSelector from '/@/components/common/MetricSelector.vue';
 import TargetScopeSelector from '/@/components/common/TargetScopeSelector.vue';
 import TargetScopeSummary from '/@/components/common/TargetScopeSummary.vue';
-import { querySelectableMetrics, type SelectableMetric } from '/@/api/commonSelectorApi';
+import type { SelectableMetric } from '/@/api/commonSelectorApi';
+import { serializeConditionGroups } from './conditionExpression';
 import {
     queryScreeningResult,
     queryScreeningScopeOptions,
@@ -165,12 +168,11 @@ interface EditableCondition {
     metricCode: string;
     operator: MetricConditionOperator;
     value: string;
-    secondValue: string;
+    nextOperator: LogicOperator;
 }
 
 interface EditableGroup {
     id: string;
-    operator: LogicOperator;
     conditions: EditableCondition[];
 }
 
@@ -180,7 +182,7 @@ const scopeOptions = ref<TargetScopeOptions>({
     board: [],
     watchGroup: [],
     indexType: [],
-    market: []
+    publisher: []
 });
 const asOfTime = ref<string | null>(null);
 const conditionGroups = ref<EditableGroup[]>([newGroup()]);
@@ -191,6 +193,7 @@ const hasExecuted = ref(false);
 const loading = ref(false);
 const scopeDialogVisible = ref(false);
 const metricDialogVisible = ref(false);
+const metricDialogGroupId = ref<string>();
 const sortMetricCode = ref<string>();
 const sortDirection = ref<SortDirection>();
 const selectedTargetCodes = ref<string[]>([]);
@@ -202,7 +205,6 @@ const operatorOptions: Array<{ label: string; value: MetricConditionOperator }> 
     { label: '≥ 大于等于', value: 'GTE' },
     { label: '< 小于', value: 'LT' },
     { label: '≤ 小于等于', value: 'LTE' },
-    { label: '介于', value: 'BETWEEN' },
     { label: '属于', value: 'IN' },
     { label: '不属于', value: 'NOT_IN' },
     { label: '为空', value: 'IS_NULL' },
@@ -220,7 +222,7 @@ const usedMetricCodes = computed(() => [
 onMounted(loadScopeOptions);
 
 function newGroup(): EditableGroup {
-    return { id: crypto.randomUUID(), operator: 'AND', conditions: [] };
+    return { id: crypto.randomUUID(), conditions: [] };
 }
 
 async function loadScopeOptions() {
@@ -234,9 +236,11 @@ async function changeTargetType() {
         board: [],
         watchGroup: [],
         indexType: [],
-        market: []
+        publisher: []
     };
     conditionGroups.value = [newGroup()];
+    metricDialogVisible.value = false;
+    metricDialogGroupId.value = undefined;
     metricCatalog.value = {};
     result.value = { total: 0, rows: [] };
     hasExecuted.value = false;
@@ -258,6 +262,10 @@ function addGroup() {
 }
 
 function removeGroup(index: number) {
+    if (conditionGroups.value[index].id === metricDialogGroupId.value) {
+        metricDialogVisible.value = false;
+        metricDialogGroupId.value = undefined;
+    }
     conditionGroups.value.splice(index, 1);
     hasExecuted.value = false;
 }
@@ -267,49 +275,33 @@ function removeCondition(groupIndex: number, conditionIndex: number) {
     hasExecuted.value = false;
 }
 
-async function addMetrics(selectedCodes: string[]) {
+function openMetricSelector(groupId: string) {
+    metricDialogGroupId.value = groupId;
+    metricDialogVisible.value = true;
+}
+
+function addMetrics(selectedCodes: string[], selectedMetrics: SelectableMetric[]) {
     metricDialogVisible.value = false;
+    const targetGroup = conditionGroups.value.find((group) => group.id === metricDialogGroupId.value);
+    metricDialogGroupId.value = undefined;
+    if (!targetGroup || !selectedCodes.length) return;
 
-    // MetricSelector 的确认值是“最终选择集合”，因此先移除用户在弹窗中取消的指标，
-    // 再为新增指标创建条件项，避免条件区残留已经取消的指标。
-    const selectedSet = new Set(selectedCodes);
-    conditionGroups.value.forEach((group) => {
-        group.conditions = group.conditions.filter((condition) =>
-            selectedSet.has(condition.metricCode)
-        );
-    });
-
-    const newCodes = selectedCodes.filter(
-        (code) => !usedMetricCodes.value.includes(code)
-    );
-    if (!newCodes.length) {
-        hasExecuted.value = false;
+    // 确认值仅代表本次添加；元数据由选择器跨页缓存，不再重查第一页。
+    const selected = new Map(selectedMetrics.map((metric) => [metric.metricCode, metric]));
+    if (selectedCodes.some((code) => !selected.has(code))) {
+        ElMessage.warning('所选指标信息不完整，请重新选择');
         return;
     }
-
-    const page = await querySelectableMetrics({
-        targetType: targetType.value,
-        pageNo: 1,
-        pageSize: 200
-    });
-    const selected = page.records.filter((metric) =>
-        newCodes.includes(metric.metricCode)
-    );
-
-    selected.forEach((metric) => {
-        metricCatalog.value[metric.metricCode] = metric;
-    });
-
-    const targetGroup = conditionGroups.value[conditionGroups.value.length - 1];
-    selected.forEach((metric) =>
+    selectedCodes.forEach((code) => {
+        metricCatalog.value[code] = selected.get(code)!;
         targetGroup.conditions.push({
             id: crypto.randomUUID(),
-            metricCode: metric.metricCode,
+            metricCode: code,
             operator: 'LT',
             value: '',
-            secondValue: ''
-        })
-    );
+            nextOperator: 'AND'
+        });
+    });
 
     hasExecuted.value = false;
 }
@@ -340,7 +332,6 @@ function valuePlaceholder(operator: MetricConditionOperator) {
 
 function resetConditionValue(condition: EditableCondition) {
     condition.value = '';
-    condition.secondValue = '';
     hasExecuted.value = false;
 }
 
@@ -358,20 +349,11 @@ function toRequest(): ScreeningQueryRequest | undefined {
     }
 
     try {
-        const groups = conditionGroups.value.map((group) => ({
-            operator: group.operator,
-            conditions: group.conditions.map((condition) => {
+        const groups = serializeConditionGroups(conditionGroups.value.map((group) =>
+            group.conditions.map((condition) => {
                 let value: unknown;
 
-                if (condition.operator === 'BETWEEN') {
-                    if (!condition.value.trim() || !condition.secondValue.trim())
-                        throw new Error('BETWEEN 需要填写两个边界值');
-
-                    value = [
-                        toComparableValue(condition.value),
-                        toComparableValue(condition.secondValue)
-                    ];
-                } else if (
+                if (
                     condition.operator === 'IN' ||
                     condition.operator === 'NOT_IN'
                 ) {
@@ -393,10 +375,11 @@ function toRequest(): ScreeningQueryRequest | undefined {
                 return {
                     metricCode: condition.metricCode,
                     operator: condition.operator,
+                    nextOperator: condition.nextOperator,
                     ...(value !== undefined ? { value } : {})
                 };
             })
-        }));
+        ), groupOperator.value);
 
         return {
             targetType: targetType.value,
@@ -615,14 +598,11 @@ async function goCompare() {
 }
 
 .logic-select {
-    width: 86px;
+    width: 72px;
+    flex-shrink: 0;
 }
 
 .condition-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
     padding: 10px 0;
     border-top: 1px dashed var(--el-border-color-lighter);
 }
@@ -631,11 +611,24 @@ async function goCompare() {
     border-top: 0;
 }
 
+.condition-heading,
+.condition-inputs {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.condition-heading {
+    justify-content: space-between;
+    margin-bottom: 8px;
+}
+
 .metric-name {
     display: flex;
-    flex: 1 1 128px;
+    flex: 1;
     flex-direction: column;
-    min-width: 128px;
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 .metric-name small {
@@ -643,18 +636,13 @@ async function goCompare() {
 }
 
 .operator-select {
-    width: 108px;
+    width: 96px;
+    flex-shrink: 0;
 }
 
 .value-input {
-    width: 112px;
-}
-
-.between-separator,
-.metric-unit,
-.null-description {
-    color: var(--el-text-color-secondary);
-    font-size: 13px;
+    flex: 1;
+    min-width: 0;
 }
 
 .empty-group {
@@ -732,16 +720,6 @@ async function goCompare() {
 
     .configuration-section {
         padding: 12px;
-    }
-
-    .condition-row {
-        align-items: stretch;
-    }
-
-    .operator-select,
-    .value-input {
-        flex: 1 1 120px;
-        width: auto;
     }
 }
 </style>

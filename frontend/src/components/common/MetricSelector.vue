@@ -1,46 +1,44 @@
 <template>
-  <el-dialog :model-value="open" title="选择指标" width="760px" destroy-on-close @close="handleCancel">
-    <div class="metric-groups" aria-label="指标分类">
-      <el-button
-        v-for="group in metricGroups"
-        :key="group.value"
-        :type="currentMetricGroup === group.value ? 'primary' : 'default'"
-        @click="currentMetricGroup = group.value"
-      >{{ group.label }}</el-button>
-    </div>
-    <el-input v-model="keyword" class="metric-search" clearable placeholder="搜索指标名称或编码" />
+	<el-dialog :model-value="open" title="选择指标" width="760px" destroy-on-close @close="handleCancel">
+		<div class="metric-groups" aria-label="指标分类">
+			<el-button v-for="group in metricGroups" :key="group.value"
+				:type="currentMetricGroup === group.value ? 'primary' : 'default'"
+				@click="currentMetricGroup = group.value">{{ group.label }}</el-button>
+		</div>
+		<el-input v-model="keyword" class="metric-search" clearable placeholder="搜索指标名称或编码" />
 
-    <section class="selected-metrics" aria-label="已选指标">
-      <div class="selected-label">已选指标</div>
-      <div class="selected-tags">
-        <el-tag
-          v-for="metric in selectedMetrics"
-          :key="metric.metricCode"
-          closable
-          @close="removeMetric(metric.metricCode)"
-        >{{ metric.metricName }}</el-tag>
-        <span v-if="selectedMetrics.length === 0" class="empty-selected">暂未选择指标</span>
-      </div>
-    </section>
+		<section class="selected-metrics" aria-label="已选指标">
+			<div class="selected-label">已选指标</div>
+			<div class="selected-tags">
+				<el-tag v-for="metric in selectedMetrics" :key="metric.metricCode" closable
+					@close="removeMetric(metric.metricCode)">{{ metric.metricName }}</el-tag>
+				<span v-if="selectedMetrics.length === 0" class="empty-selected">暂未选择指标</span>
+			</div>
+		</section>
 
-    <div v-loading="loading" class="metric-list">
-      <el-radio-group v-if="selectionMode === 'SINGLE'" v-model="singleSelectedCode" class="metric-options">
-        <el-radio v-for="metric in visibleMetrics" :key="metric.metricCode" :label="metric.metricCode">
-          {{ metric.metricName }}
-        </el-radio>
-      </el-radio-group>
-      <el-checkbox-group v-else v-model="multipleSelectedCodes" class="metric-options">
-        <el-checkbox v-for="metric in visibleMetrics" :key="metric.metricCode" :label="metric.metricCode">
-          {{ metric.metricName }}
-        </el-checkbox>
-      </el-checkbox-group>
-      <el-empty v-if="!loading && visibleMetrics.length === 0" :image-size="64" description="暂无可选指标" />
-    </div>
-    <template #footer>
-      <el-button @click="handleCancel">取消</el-button>
-      <el-button type="primary" @click="handleConfirm">确定</el-button>
-    </template>
-  </el-dialog>
+		<div v-loading="loading" class="metric-list">
+			<el-radio-group v-if="selectionMode === 'SINGLE'" v-model="singleSelectedCode" class="metric-options">
+				<el-radio v-for="metric in metrics" :key="metric.metricCode" :label="metric.metricCode">
+					{{ metric.metricName }}
+				</el-radio>
+			</el-radio-group>
+			<el-checkbox-group v-else v-model="multipleSelectedCodes" class="metric-options">
+				<el-checkbox v-for="metric in metrics" :key="metric.metricCode" :label="metric.metricCode">
+					{{ metric.metricName }}
+				</el-checkbox>
+			</el-checkbox-group>
+			<el-alert v-if="loadError" title="指标加载失败，请重试" type="error" :closable="false">
+				<el-button size="small" @click="loadMetrics">重试</el-button>
+			</el-alert>
+			<el-empty v-else-if="!loading && metrics.length === 0" :image-size="64" description="本页暂无可选指标" />
+		</div>
+		<el-pagination v-model:current-page="pageNo" class="metric-pagination" :page-size="pageSize"
+			:total="total" layout="total, prev, pager, next" :pager-count="5" />
+		<template #footer>
+			<el-button @click="handleCancel">取消</el-button>
+			<el-button type="primary" :disabled="loading || loadError" @click="handleConfirm">确定</el-button>
+		</template>
+	</el-dialog>
 </template>
 
 <script setup lang="ts">
@@ -50,95 +48,157 @@ import { METRIC_CATEGORY_TEXT, type MetricCategoryFilter } from '/@/types/appmet
 import type { TargetType } from '/@/types/targetScope';
 
 const props = withDefaults(defineProps<{
-  open: boolean;
-  targetType: TargetType;
-  selectionMode: 'SINGLE' | 'MULTIPLE';
-  selectedMetricCodes?: string[];
-  allowedValueTypes?: string[];
+	open: boolean;
+	targetType: TargetType;
+	selectionMode: 'SINGLE' | 'MULTIPLE';
+	selectedMetricCodes?: string[];
+	allowedValueTypes?: string[];
 }>(), {
-  selectedMetricCodes: () => [],
-  allowedValueTypes: () => [],
+	selectedMetricCodes: () => [],
+	allowedValueTypes: () => [],
 });
 
 const emit = defineEmits<{
-  (e: 'confirm', metricCodes: string[]): void;
-  (e: 'cancel'): void;
+	(e: 'confirm', metricCodes: string[], metrics: SelectableMetric[]): void;
+	(e: 'cancel'): void;
 }>();
 
 const metricGroups: Array<{ label: string; value: MetricCategoryFilter }> = (Object.keys(METRIC_CATEGORY_TEXT) as MetricCategoryFilter[])
-  .map((value) => ({ value, label: METRIC_CATEGORY_TEXT[value] }));
+	.map((value) => ({ value, label: METRIC_CATEGORY_TEXT[value] }));
 const currentMetricGroup = ref<MetricCategoryFilter>('ALL');
 const keyword = ref('');
 const loading = ref(false);
+const loadError = ref(false);
 const metrics = ref<SelectableMetric[]>([]);
+const metricCache = ref<Record<string, SelectableMetric>>({});
 const selectedCodes = ref(new Set<string>());
+const pageNo = ref(1);
+const pageSize = 20;
+const total = ref(0);
+let requestVersion = 0;
 
-const visibleMetrics = computed(() => metrics.value.filter((metric) => {
-  const matchesGroup = currentMetricGroup.value === 'ALL' || metric.metricCategory === currentMetricGroup.value;
-  const normalizedKeyword = keyword.value.trim().toLowerCase();
-  const matchesKeyword = !normalizedKeyword || metric.metricName.toLowerCase().includes(normalizedKeyword)
-    || metric.metricCode.toLowerCase().includes(normalizedKeyword);
-  return matchesGroup && matchesKeyword;
-}));
-const selectedMetrics = computed(() => metrics.value.filter((metric) => selectedCodes.value.has(metric.metricCode)));
+const selectedMetrics = computed(() => [...selectedCodes.value].map((code) =>
+	metricCache.value[code] || { metricCode: code, metricName: code, metricCategory: '' }
+));
 const multipleSelectedCodes = computed<string[]>({
-  get: () => [...selectedCodes.value],
-  set: (codes) => { selectedCodes.value = new Set(codes); },
+	get: () => [...selectedCodes.value],
+	set: (codes) => { selectedCodes.value = new Set(codes); },
 });
 const singleSelectedCode = computed<string>({
-  get: () => [...selectedCodes.value][0] || '',
-  set: (code) => { selectedCodes.value = new Set(code ? [code] : []); },
+	get: () => [...selectedCodes.value][0] || '',
+	set: (code) => { selectedCodes.value = new Set(code ? [code] : []); },
 });
 
-watch(() => [props.open, props.targetType] as const, async ([visible]) => {
-  if (!visible) return;
-  currentMetricGroup.value = 'ALL';
-  keyword.value = '';
-  selectedCodes.value = new Set(props.selectionMode === 'SINGLE'
-    ? props.selectedMetricCodes.slice(0, 1)
-    : props.selectedMetricCodes);
-  await loadMetrics();
+watch(() => [props.open, props.targetType] as const, ([visible]) => {
+	if (!visible) return;
+	currentMetricGroup.value = 'ALL';
+	keyword.value = '';
+	pageNo.value = 1;
+	metrics.value = [];
+	metricCache.value = {};
+	total.value = 0;
+	// 筛选页不传父级编码，每次打开都是独立的添加会话；保留其他调用方的回显能力。
+	selectedCodes.value = new Set(props.selectionMode === 'SINGLE'
+		? props.selectedMetricCodes.slice(0, 1)
+		: props.selectedMetricCodes);
+}, { immediate: true });
+
+watch([currentMetricGroup, keyword], () => { pageNo.value = 1; }, { flush: 'sync' });
+
+watch(() => [props.open, props.targetType, currentMetricGroup.value, keyword.value, pageNo.value,
+	props.allowedValueTypes.join(',')], () => {
+	if (props.open) {
+		void loadMetrics();
+	} else {
+		// 关闭弹窗后返回的旧响应不能污染下一次选择会话。
+		requestVersion++;
+		loading.value = false;
+	}
 }, { immediate: true });
 
 async function loadMetrics() {
-  loading.value = true;
-  try {
-    // 组件始终传 targetType + ENABLED；分类和关键字在已加载集合中切换，因此不会丢失跨分类选择。
-    const page = await querySelectableMetrics({
-      targetType: props.targetType,
-      allowedValueTypes: props.allowedValueTypes,
-      pageNo: 1,
-      pageSize: 200,
-    });
-    metrics.value = page.records;
-    const availableCodes = new Set(metrics.value.map((metric) => metric.metricCode));
-    selectedCodes.value = new Set([...selectedCodes.value].filter((code) => availableCodes.has(code)));
-  } finally {
-    loading.value = false;
-  }
+	const version = ++requestVersion;
+	loading.value = true;
+	loadError.value = false;
+	metrics.value = [];
+	try {
+		const page = await querySelectableMetrics({
+			targetType: props.targetType,
+			allowedValueTypes: props.allowedValueTypes,
+			metricCategory: currentMetricGroup.value,
+			keyword: keyword.value.trim(),
+			pageNo: pageNo.value,
+			pageSize,
+		});
+		if (version !== requestVersion || !props.open) return;
+		metrics.value = page.records;
+		total.value = page.total;
+		page.records.forEach((metric) => { metricCache.value[metric.metricCode] = metric; });
+	} catch {
+		if (version === requestVersion && props.open) loadError.value = true;
+	} finally {
+		if (version === requestVersion) loading.value = false;
+	}
 }
 
 function removeMetric(metricCode: string) {
-  const next = new Set(selectedCodes.value);
-  next.delete(metricCode);
-  selectedCodes.value = next;
+	const next = new Set(selectedCodes.value);
+	next.delete(metricCode);
+	selectedCodes.value = next;
 }
 
 function handleConfirm() {
-  emit('confirm', [...selectedCodes.value]);
+	if (loading.value || loadError.value) return;
+	// 第一个参数保持兼容，第二个参数让添加方直接获得所有已选页的元数据。
+	emit('confirm', [...selectedCodes.value], [...selectedCodes.value]
+		.map((code) => metricCache.value[code]).filter(Boolean));
 }
 
 function handleCancel() {
-  emit('cancel');
+	emit('cancel');
 }
 </script>
 
 <style scoped lang="scss">
-.metric-groups, .selected-tags, .metric-options { display: flex; flex-wrap: wrap; gap: 8px; }
-.metric-search { margin-top: 14px; }
-.selected-metrics { margin: 16px 0; }
-.selected-label { margin-bottom: 8px; color: var(--el-text-color-regular); }
-.empty-selected { color: var(--el-text-color-secondary); font-size: 13px; }
-.metric-list { min-height: 120px; max-height: 320px; overflow: auto; }
-.metric-options { flex-direction: column; align-items: flex-start; }
+.metric-groups,
+.selected-tags,
+.metric-options {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.metric-search {
+	margin-top: 14px;
+}
+
+.selected-metrics {
+	margin: 16px 0;
+}
+
+.selected-label {
+	margin-bottom: 8px;
+	color: var(--el-text-color-regular);
+}
+
+.empty-selected {
+	color: var(--el-text-color-secondary);
+	font-size: 13px;
+}
+
+.metric-list {
+	min-height: 120px;
+	max-height: 320px;
+	overflow: auto;
+}
+
+.metric-options {
+	flex-direction: column;
+	align-items: flex-start;
+}
+
+.metric-pagination {
+	margin-top: 16px;
+	justify-content: flex-end;
+}
 </style>

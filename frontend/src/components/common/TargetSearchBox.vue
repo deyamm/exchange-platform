@@ -44,15 +44,15 @@
             <template v-else>
                 <button
                     v-for="(target, index) in candidates"
-                    :key="`${target.assetType}-${target.assetCode}`"
+                    :key="`${target.targetType}-${target.targetCode}`"
                     type="button"
                     class="candidate-item"
                     :class="{ 'is-active': index === activeIndex }"
                     @mouseenter="activeIndex = index"
                     @click="selectTarget(target)"
                 >
-                    <span class="candidate-code">{{ target.assetCode }}</span>
-                    <span class="candidate-name">{{ target.assetName }}</span>
+                    <span class="candidate-code">{{ target.targetCode }}</span>
+                    <span class="candidate-name">{{ target.targetName }}</span>
                 </button>
 
                 <!-- 请求完成但没有匹配结果时显示空状态。 -->
@@ -68,14 +68,14 @@
 // ref：创建响应式状态；watch：监听父组件数据；computed：计算下拉框显示条件。
 import { computed, ref, watch } from 'vue'
 import { Search } from '@element-plus/icons-vue'
-import { searchMasterDataAssets } from '/@/api/masterdata/masterDataApi'
-import type { MasterDataAsset } from '/@/types/masterdata'
+import { searchMarketTargets } from '/@/api/commonSelectorApi'
+import type { TargetRef } from '/@/types/targetScope'
 import type { TargetType } from '/@/types/targetScope'
 
-// Props：父组件传入当前选中的主数据 Asset，以及可选的输入框提示文字。
+// Props：父组件传入当前选中的市场标的，以及可选的输入框提示文字。
 const props = withDefaults(
     defineProps<{
-        modelValue?: MasterDataAsset | null
+        modelValue?: TargetRef | null
         placeholder?: string
         targetType?: TargetType
     }>(),
@@ -88,8 +88,8 @@ const props = withDefaults(
 
 // Emits：update:modelValue 用于支持 v-model；select 用于通知用户主动选中股票。
 const emit = defineEmits<{
-    (event: 'update:modelValue', value: MasterDataAsset | null): void
-    (event: 'select', value: MasterDataAsset): void
+    (event: 'update:modelValue', value: TargetRef | null): void
+    (event: 'select', value: TargetRef): void
 }>()
 
 // keyword：输入框当前显示的文本。
@@ -98,8 +98,8 @@ const keyword = ref('')
 const loading = ref(false)
 // focused：输入框是否处于焦点状态，用来控制下拉面板显示。
 const focused = ref(false)
-// candidates：后端返回的候选项均为已发布主数据 Asset。
-const candidates = ref<MasterDataAsset[]>([])
+// candidates：后端返回的候选项均为已发布市场标的。
+const candidates = ref<TargetRef[]>([])
 // activeIndex：键盘当前高亮的候选项下标；-1 表示没有高亮项。
 const activeIndex = ref(-1)
 
@@ -124,9 +124,9 @@ watch(
     { immediate: true }
 )
 
-// 将 Asset 格式化为输入框展示文本，例如“000001 平安银行”。
-function formatSelectedText(target: MasterDataAsset) {
-    return `${target.assetCode} ${target.assetName}`.trim()
+// 将标的格式化为输入框展示文本，例如“000001 平安银行”。
+function formatSelectedText(target: TargetRef) {
+    return `${target.targetCode} ${target.targetName}`.trim()
 }
 
 // 输入事件处理：用户每次编辑都会清除旧选择，并立即发起一次检索。
@@ -174,7 +174,7 @@ async function search(rawKeyword: string) {
     loading.value = true
 
     try {
-        const result = await searchMasterDataAssets(normalizedKeyword, props.targetType, 10)
+        const result = await searchMarketTargets(normalizedKeyword, props.targetType, 10)
 
         // 丢弃过期请求结果，避免快速输入时列表被旧响应覆盖。
         if (currentSerial !== requestSerial) {
@@ -230,7 +230,7 @@ function handleEnter() {
 }
 
 // 选择股票：回填代码和简称、清空候选列表，并通过 v-model 与 select 事件返回对象。
-function selectTarget(target: MasterDataAsset) {
+function selectTarget(target: TargetRef) {
     keyword.value = formatSelectedText(target)
     candidates.value = []
     activeIndex.value = -1

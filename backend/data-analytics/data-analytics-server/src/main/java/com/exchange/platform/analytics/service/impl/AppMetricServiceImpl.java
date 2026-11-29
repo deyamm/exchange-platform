@@ -57,10 +57,10 @@ public class AppMetricServiceImpl extends ServiceImpl<MetricMapper, AppMetric> i
         Integer safePageSize = (pageSize == null || pageSize < 1) ? 20 : Math.min(200, pageSize);
 
         LambdaQueryWrapper<AppMetric> wrapper = new LambdaQueryWrapper<>();
-        wrapper.and(StringUtils.hasText(keyword), nested -> nested
-                .like(AppMetric::getMetricName, keyword).or().like(AppMetric::getMetricCode, keyword))
+        wrapper
+            .and(StringUtils.hasText(keyword), nested -> nested.like(AppMetric::getMetricName, keyword).or().like(AppMetric::getMetricCode, keyword))
             .eq(StringUtils.hasText(metricCategory), AppMetric::getMetricCategory, metricCategory)
-            .eq(targetType != null, AppMetric::getTargetType, targetType)
+            .eq(targetType != null, AppMetric::getTargetType, targetType.getValue())
             .eq(status != null, AppMetric::getStatus, status);
 
         Page<AppMetric> page = this.page(new Page<>(safePageNo, safePageSize), wrapper);

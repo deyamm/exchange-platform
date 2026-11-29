@@ -2,7 +2,7 @@ import type { TargetScope, TargetScopeOptions, TargetType } from '/@/types/targe
 
 /** 条件组内、组与组之间共用的有限逻辑连接符；本期不构建递归表达式树。 */
 export type LogicOperator = 'AND' | 'OR';
-export type MetricConditionOperator = 'EQ' | 'NE' | 'GT' | 'GTE' | 'LT' | 'LTE' | 'BETWEEN' | 'IN' | 'NOT_IN' | 'IS_NULL' | 'IS_NOT_NULL';
+export type MetricConditionOperator = 'EQ' | 'NE' | 'GT' | 'GTE' | 'LT' | 'LTE' | 'IN' | 'NOT_IN' | 'IS_NULL' | 'IS_NOT_NULL';
 export type SortDirection = 'ASC' | 'DESC';
 
 export interface MetricCondition {

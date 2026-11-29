@@ -6,6 +6,13 @@ import type { AssetType } from '/@/types/asset';
  */
 export type TargetType = AssetType;
 
+/** 市场业务统一标的模型，主数据逻辑字段在查询边界转换。 */
+export interface TargetRef {
+    targetType: TargetType;
+    targetCode: string;
+    targetName: string;
+}
+
 export type StockScopeType = 'ALL' | 'BOARD' | 'WATCH_GROUP';
 export type IndexScopeType = 'ALL' | 'INDEX_TYPE' | 'PUBLISHER' | 'MARKET' | 'WATCH_GROUP';
 export type TargetScopeType = StockScopeType | IndexScopeType;
@@ -15,8 +22,8 @@ export interface TargetScope {
     targetType: TargetType;
     scopeType: TargetScopeType;
     scopeValues: string[];
-    /** BOARD 以一套行业指数体系为边界，SW/EM/THS 只能选择其一。 */
-    industryPublisherCode?: 'SW' | 'EM' | 'THS';
+    /** 当前 BOARD 仅支持申万一级行业。 */
+    industryPublisherCode?: 'SW';
     industryLevel?: number;
 }
 
@@ -32,7 +39,7 @@ export interface TargetScopeOptions {
     board: TargetScopeOption[];
     watchGroup: TargetScopeOption[];
     indexType: TargetScopeOption[];
-    market: TargetScopeOption[];
+    publisher: TargetScopeOption[];
 }
 
 export const STOCK_SCOPE_TYPE_OPTIONS: Array<{ label: string; value: StockScopeType }> = [

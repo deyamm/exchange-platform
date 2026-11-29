@@ -3,7 +3,6 @@ package com.exchange.platform.analytics.service.impl;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -24,38 +23,30 @@ import org.springframework.util.StringUtils;
 
 import com.alibaba.fastjson.JSON;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.exchange.platform.analytics.api.enums.CommonStatus;
-import com.exchange.platform.analytics.api.enums.IndexCategory;
-import com.exchange.platform.analytics.api.enums.PublisherCode;
 import com.exchange.platform.analytics.api.request.MetricConditionGroupRequest;
 import com.exchange.platform.analytics.api.request.MetricConditionRequest;
 import com.exchange.platform.analytics.api.request.MetricQueryRequest;
 import com.exchange.platform.analytics.api.request.ScreeningQueryRequest;
 import com.exchange.platform.analytics.api.request.ScreeningResultSaveRequest;
-import com.exchange.platform.analytics.api.request.TargetScopeRequest;
 import com.exchange.platform.analytics.api.response.MetricValueView;
 import com.exchange.platform.analytics.api.response.ScreeningResultRowView;
 import com.exchange.platform.analytics.api.response.ScreeningResultView;
 import com.exchange.platform.analytics.api.response.ScreeningSnapshotView;
-import com.exchange.platform.analytics.api.response.TargetScopeOptionView;
 import com.exchange.platform.analytics.api.response.TargetScopeOptionsView;
-import com.exchange.platform.analytics.entity.TargetGroup;
-import com.exchange.platform.analytics.entity.WatchTarget;
 import com.exchange.platform.analytics.entity.AppResult;
 import com.exchange.platform.analytics.api.enums.ResultType;
 import com.exchange.platform.analytics.mapper.AppResultMapper;
-import com.exchange.platform.analytics.mapper.TargetGroupMapper;
-import com.exchange.platform.analytics.mapper.WatchTargetMapper;
 import com.exchange.platform.analytics.service.MetricValueQueryService;
 import com.exchange.platform.analytics.service.ScreeningService;
-import com.exchange.platform.analytics.service.MasterDataService;
+import com.exchange.platform.analytics.service.support.MarketTargetService;
+import com.exchange.platform.analytics.service.support.MarketTargetService.TargetRef;
 import com.exchange.platform.common.core.enums.MarketAssetType;
 import com.exchange.platform.common.core.exception.BusinessException;
 
 /**
  * 条件筛选计算层。
  *
- * <p>本类只负责范围解析、二维指标矩阵和条件表达式。指标实际读取必须经由
+ * <p>本类负责二维指标矩阵和条件表达式，范围解析由 MarketTargetService 统一处理。指标实际读取必须经由
  * {@link MetricValueQueryService}，因此不会让前端携带 Dataset/字段/SQL，也不会在这里
  * 直接访问物理指标表或执行跨 Dataset JOIN。</p>
  */
@@ -68,18 +59,13 @@ public class ScreeningServiceImpl implements ScreeningService {
     private static final Set<String> NULL_OPERATORS = Set.of("IS_NULL", "IS_NOT_NULL");
 
     private final MetricValueQueryService metricValueQueryService;
-    private final MasterDataService masterDataService;
-    private final TargetGroupMapper targetGroupMapper;
-    private final WatchTargetMapper watchTargetMapper;
+    private final MarketTargetService marketTargetService;
     private final AppResultMapper appResultMapper;
 
     public ScreeningServiceImpl(MetricValueQueryService metricValueQueryService,
-            MasterDataService masterDataService, TargetGroupMapper targetGroupMapper,
-            WatchTargetMapper watchTargetMapper, AppResultMapper appResultMapper) {
+            MarketTargetService marketTargetService, AppResultMapper appResultMapper) {
         this.metricValueQueryService = metricValueQueryService;
-        this.masterDataService = masterDataService;
-        this.targetGroupMapper = targetGroupMapper;
-        this.watchTargetMapper = watchTargetMapper;
+        this.marketTargetService = marketTargetService;
         this.appResultMapper = appResultMapper;
     }
 
@@ -88,7 +74,10 @@ public class ScreeningServiceImpl implements ScreeningService {
     public ScreeningResultView execute(ScreeningQueryRequest request) {
         log.info("[Service] execute request={}", request);
         validateRequest(request);
-        LinkedHashMap<String, Map<String, Object>> targets = resolveTargets(request.targetType(), request.targetScope());
+        
+        Map<String, TargetRef> targets = marketTargetService
+            .resolveScope(request.targetType(), request.targetScope()).stream()
+            .collect(Collectors.toMap(TargetRef::targetCode, target -> target, (first, ignored) -> first, LinkedHashMap::new));
         List<String> metricCodes = collectMetricCodes(request.conditionGroups());
 
         // 先为每个“标的 × 指标”补 null。统一取数接口没有返回记录也必须被解释为 missing，不能变成 0。
@@ -113,12 +102,12 @@ public class ScreeningServiceImpl implements ScreeningService {
         }
 
         List<ScreeningResultRowView> rows = new ArrayList<>();
-        for (Map.Entry<String, Map<String, Object>> entry : targets.entrySet()) {
+        for (Map.Entry<String, TargetRef> entry : targets.entrySet()) {
             Map<String, Object> values = matrix.get(entry.getKey());
             if (matchesAllGroups(values, request.conditionGroups(), request.groupOperator())) {
                 ScreeningResultRowView row = new ScreeningResultRowView();
                 row.setTargetCode(entry.getKey());
-                row.setTargetName((String) entry.getValue().get("targetName"));
+                row.setTargetName(entry.getValue().targetName());
                 row.setMetricValues(values);
                 rows.add(row);
             }
@@ -136,37 +125,7 @@ public class ScreeningServiceImpl implements ScreeningService {
     public TargetScopeOptionsView getScopeOptions(MarketAssetType targetType) {
         log.info("[Service] getScopeOptions targetType={}", targetType);
 
-        assertSupportedTargetType(targetType);
-        TargetScopeOptionsView view = new TargetScopeOptionsView();
-        // 关注分组，直接从数据库读取
-        view.setWatchGroup(
-            targetGroupMapper.selectList(
-                new LambdaQueryWrapper<TargetGroup>()
-                    .eq(TargetGroup::getStatus, CommonStatus.ENABLED)
-                    .orderByAsc(TargetGroup::getSortNo)
-            ).stream()
-                .map(group -> new TargetScopeOptionView(group.getGroupCode(), group.getGroupName()))
-                .collect(Collectors.toList()));
-        if (targetType == MarketAssetType.STOCK) {
-            // Board 现在只读取申万一级行业（存于指数主数据中，publisherCode = SW）
-            view.setBoard(
-                List.of()
-            );
-            // Stock 下不区分指数类型和发布方
-            view.setIndexType(List.of());
-            view.setMarket(List.of());
-        } else {
-            // Index 下不区分板块
-            view.setBoard(List.of());
-            // 指数类型和发布方直接从枚举读取，不依赖主数据表
-            view.setIndexType(
-                Arrays.stream(IndexCategory.values())
-                    .map(item -> new TargetScopeOptionView(item.getValue(), item.getName())).toList());
-            view.setMarket(
-                Arrays.stream(PublisherCode.values())
-                    .map(item -> new TargetScopeOptionView(item.getValue(), item.getName())).toList());
-        }
-        return view;
+        return marketTargetService.getScopeOptions(targetType);
     }
 
     @Override
@@ -210,34 +169,6 @@ public class ScreeningServiceImpl implements ScreeningService {
         return JSON.parseObject(entity.getResultSummaryJson(), ScreeningSnapshotView.class);
     }
 
-    private LinkedHashMap<String, Map<String, Object>> resolveTargets(MarketAssetType targetType, TargetScopeRequest scope) {
-        String scopeType = normalized(scope.scopeType());
-        List<String> values = normalizeCodes(scope.scopeValues(), "范围值");
-        List<Map<String, Object>> resolved;
-        if ("WATCH_GROUP".equals(scopeType)) {
-            resolved = resolveWatchGroupTargets(targetType, values);
-        } else {
-            resolved = masterDataService.resolveScope(targetType, scopeType, values);
-        }
-        return resolved.stream().filter(target -> StringUtils.hasText(target.get("targetCode").toString()))
-                .collect(Collectors.toMap(target -> target.get("targetCode").toString(), target -> target, (first, ignored) -> first,
-                        LinkedHashMap::new));
-    }
-
-    private List<Map<String, Object>> resolveWatchGroupTargets(MarketAssetType targetType, List<String> groupCodes) {
-        requireScopeValues(groupCodes, "WATCH_GROUP");
-        return watchTargetMapper.selectList(new LambdaQueryWrapper<WatchTarget>()
-                .eq(WatchTarget::getTargetType, targetType.getValue())
-                .in(WatchTarget::getGroupCode, groupCodes)
-                .orderByAsc(WatchTarget::getSortNo))
-                .stream().map(watch -> {
-                    Map<String, Object> target = new LinkedHashMap<>();
-                    target.put("targetCode", watch.getTargetCode());
-                    target.put("targetName", watch.getTargetName());
-                    return target;
-                }).collect(Collectors.toList());
-    }
-
     private void validateRequest(ScreeningQueryRequest request) {
         if (request == null || request.targetType() == null || request.targetScope() == null) {
             throw new BusinessException(40001, "筛选请求不完整");
@@ -246,7 +177,7 @@ public class ScreeningServiceImpl implements ScreeningService {
         if (request.targetScope().targetType() != request.targetType()) {
             throw new BusinessException(40001, "请求标的类型与范围标的类型不一致");
         }
-        validateScopeProtocol(request.targetType(), request.targetScope());
+        marketTargetService.validateScope(request.targetType(), request.targetScope());
         if (request.conditionGroups() == null || request.conditionGroups().isEmpty()) {
             throw new BusinessException(40001, "至少需要一个条件组");
         }
@@ -265,29 +196,6 @@ public class ScreeningServiceImpl implements ScreeningService {
         }
         if (StringUtils.hasText(request.sortDirection()) && !Set.of("ASC", "DESC").contains(normalized(request.sortDirection()))) {
             throw new BusinessException(40001, "排序方向只支持 ASC 或 DESC");
-        }
-    }
-
-    /** 在不读取基础资料的情况下校验范围协议，保存快照时也能拒绝非法 scopeType。 */
-    private void validateScopeProtocol(MarketAssetType targetType, TargetScopeRequest scope) {
-        String scopeType = normalized(scope.scopeType());
-        Set<String> supported = targetType == MarketAssetType.STOCK
-                ? Set.of("ALL", "BOARD", "WATCH_GROUP")
-                : Set.of("ALL", "INDEX_TYPE", "PUBLISHER", "MARKET", "WATCH_GROUP");
-        if (!supported.contains(scopeType)) {
-            throw new BusinessException(40001, "标的类型不支持该范围类型：" + scope.scopeType());
-        }
-        List<String> values = normalizeCodes(scope.scopeValues(), "范围值");
-        if ("ALL".equals(scopeType) && !values.isEmpty()) {
-            throw new BusinessException(40001, "ALL 范围不允许传范围值");
-        }
-        if (!"ALL".equals(scopeType) && values.isEmpty()) {
-            throw new BusinessException(40001, scopeType + " 至少需要一个范围值");
-        }
-        if (targetType == MarketAssetType.STOCK && "BOARD".equals(scopeType)
-                && (!StringUtils.hasText(scope.industryPublisherCode()) || scope.industryLevel() == null
-                        || scope.industryLevel() < 1)) {
-            throw new BusinessException(40001, "板块范围必须指定行业发布方和层级");
         }
     }
 
@@ -395,11 +303,6 @@ public class ScreeningServiceImpl implements ScreeningService {
         return new ArrayList<>(codes);
     }
 
-    private List<String> normalizeCodes(Collection<String> rawValues, String label) {
-        if (rawValues == null) return List.of();
-        return rawValues.stream().filter(StringUtils::hasText).map(String::trim).distinct().collect(Collectors.toList());
-    }
-
     private List<Object> valueList(Object rawValue) {
         if (rawValue instanceof Collection<?> collection) return new ArrayList<>(collection);
         return rawValue == null ? List.of() : List.of(rawValue);
@@ -434,12 +337,6 @@ public class ScreeningServiceImpl implements ScreeningService {
         return value == null ? "" : value.trim().toUpperCase(Locale.ROOT);
     }
 
-    private void requireScopeValues(List<String> values, String scopeType) {
-        if (values.isEmpty()) 
-            throw new BusinessException(40001, scopeType + " 至少需要一个范围值");
-    }
-
-    /** 判断是否是支持的标的类型 */
     private void assertSupportedTargetType(MarketAssetType targetType) {
         if (targetType != MarketAssetType.STOCK && targetType != MarketAssetType.INDEX) {
             throw new BusinessException(40001, "条件筛选当前仅支持股票和指数");

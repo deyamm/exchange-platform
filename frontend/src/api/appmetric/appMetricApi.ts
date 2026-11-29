@@ -2,7 +2,7 @@ import http from '/@/utils/http';
 import type { PageResult } from '/@/types/common';
 import type { AppMetricQueryParams, AppMetricSaveRequest } from '/@/types/appmetric/constants';
 import type { AppMetric } from '/@/types/appmetric/entity';
-import type { AssetType } from '/@/types/appmetric/constants';
+import type { AssetType } from '/@/types/asset';
 
 /** 选择数据集时需要的最小目录信息；状态数值沿用 DatasetStatus（1 为 ENABLED）。 */
 export interface DatasetOption { datasetCode: string; datasetName: string; datasetStatus: number | string; assetType?: AssetType; assetTypeName?: string; }

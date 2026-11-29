@@ -78,10 +78,9 @@ public class MasterDataController {
             @RequestParam(required = false) String readiness, @RequestParam(defaultValue = "1") int pageNo,
             @RequestParam(defaultValue = "20") int pageSize, HttpServletRequest request) {
         log.info(
-                "[Controller] Listing source bindings with filters - keyword: {}, datasetCode: {}, masterDataType: {}, triggerMode: {}, enabled: {}, readiness: {}, pageNo: {}, pageSize: {}",
-                keyword, datasetCode, masterDataType, triggerMode, enabled, readiness, pageNo, pageSize);
-        return ApiResponse.success(sourceBindingService.list(keyword, datasetCode, masterDataType, triggerMode, enabled,
-                readiness, pageNo, pageSize), requestId(request));
+            "[Controller] Listing source bindings with filters - keyword: {}, datasetCode: {}, masterDataType: {}, triggerMode: {}, enabled: {}, readiness: {}, pageNo: {}, pageSize: {}",
+            keyword, datasetCode, masterDataType, triggerMode, enabled, readiness, pageNo, pageSize);
+        return ApiResponse.success(sourceBindingService.list(keyword, datasetCode, masterDataType, triggerMode, enabled, readiness, pageNo, pageSize), requestId(request));
     }
 
     @GetMapping("/sources/{id}")

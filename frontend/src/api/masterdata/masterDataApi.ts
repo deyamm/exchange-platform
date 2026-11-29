@@ -1,8 +1,8 @@
 import http from '/@/utils/http'
 import type { PageResult } from '/@/types/common'
 import type {
-    MasterDataAsset, SyncBatch, SyncBatchQuery,
-    MasterDataTypeDefinition, SourceBinding, SourceFieldMapping, TriggerType, MarketAssetType,
+    SyncBatch, SyncBatchQuery,
+    MasterDataTypeDefinition, SourceBinding, SourceFieldMapping, TriggerType,
     SyncType, MasterDataTypeCode, PublishedMasterDataQuery,
     PublishedMasterDataType, PublishedMasterDataTypeDetail,
 } from '/@/types/masterdata'
@@ -13,23 +13,6 @@ const BASE_URL = '/api/v1/analytics/master-data'
 /** 仅查询服务端已发布的主数据；筛选字段使用对应 typeCode 的逻辑字段名。 */
 export function queryPublishedMasterData(params: PublishedMasterDataQuery): Promise<PageResult<Record<string, any>>> | any {
     return http.post<PageResult<Record<string, any>>>(`${BASE_URL}/search`, params)
-}
-
-/** 关注标的选择器的兼容包装；其他资产类型尚无已发布的主数据类型时返回空结果。 */
-export async function searchMasterDataAssets(keyword: string, marketAssetType?: MarketAssetType, limit = 10): Promise<MasterDataAsset[]> {
-    const typeCode = marketAssetType === 'INDEX' ? 'MARKET_ASSET_INDEX'
-        : marketAssetType === 'STOCK' ? 'MARKET_ASSET_STOCK' : undefined
-    if (!typeCode) return []
-    const result = await queryPublishedMasterData({
-        typeCode,
-        keywords: keyword,
-        keywordFields: ['assetCode', 'assetName'],
-        orderBy: 'assetCode',
-        ascending: true,
-        pageNo: 1,
-        pageSize: limit,
-    })
-    return result.records as MasterDataAsset[]
 }
 
 export function querySyncBatches(params: SyncBatchQuery): Promise<PageResult<SyncBatch>> | any {

@@ -30,15 +30,12 @@ import com.exchange.platform.analytics.service.masterdata.MasterDataTypeRegistry
 import com.exchange.platform.analytics.service.support.CollectionDatasetMetadataClient;
 import com.exchange.platform.analytics.utils.masterdata.MasterDataStore;
 import com.exchange.platform.collection.api.response.execution.MetricDatasetConfigView;
-import com.exchange.platform.common.core.enums.MarketAssetType;
 import com.exchange.platform.common.core.exception.BusinessException;
 import com.exchange.platform.common.core.page.PageResult;
 
 /** Published master-data query facade backed by MasterDataStore. */
 @Service
 public class MasterDataServiceImpl implements MasterDataService {
-
-    private static final int SCOPE_QUERY_LIMIT = 2000;
 
     private final MdSyncBatchMapper batchMapper;
     private final MasterDataPublishApplicationService publishApplicationService;
@@ -125,41 +122,6 @@ public class MasterDataServiceImpl implements MasterDataService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<Map<String, Object>> findByCodes(MarketAssetType type, Collection<String> assetCodes) {
-        if (type == null)
-            throw new BusinessException(40001, "标的类型不能为空");
-        if (assetCodes == null || assetCodes.isEmpty())
-            return List.of();
-
-        return queryByInFilters(type, Map.of("assetCode", assetCodes));
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public List<Map<String, Object>> resolveScope(MarketAssetType type, String scopeType, List<String> scopeValues) {
-        if (type == null)
-            throw new BusinessException(40001, "标的类型不能为空");
-
-        String scope = normalizeScope(scopeType);
-        Collection<String> values = scopeValues == null ? List.of() : scopeValues;
-
-        return switch (scope) {
-        case "ALL" -> queryByInFilters(type, Map.of());
-        case "ASSET_CODE" -> values.isEmpty() ? List.of() : queryByInFilters(type, Map.of("assetCode", values));
-        case "INDEX_TYPE" -> {
-            requireIndexType(type, scope);
-            yield values.isEmpty() ? List.of() : queryByInFilters(type, Map.of("indexCategory", values));
-        }
-        case "PUBLISHER", "MARKET" -> {
-            requireIndexType(type, scope);
-            yield values.isEmpty() ? List.of() : queryByInFilters(type, Map.of("publisherCode", values));
-        }
-        default -> throw new BusinessException(40001, "主数据不支持该范围类型：" + scopeType);
-        };
-    }
-
-    @Override
-    @Transactional(readOnly = true)
     public PageResult<SyncBatchView> batches(String masterDataType, String datasetCode, String status, Long bindingId, String triggerType, int pageNo, int pageSize) {
         Page<MdSyncBatch> page = batchMapper.selectPage(
             new Page<>(Math.max(pageNo, 1), Math.min(Math.max(pageSize, 1), 200)),
@@ -188,26 +150,6 @@ public class MasterDataServiceImpl implements MasterDataService {
     @Override
     public SyncBatchView publishBinding(Long bindingId, String taskRunId, String syncType, TriggerType triggerType) {
         return publishApplicationService.publishBinding(bindingId, taskRunId, syncType, triggerType);
-    }
-
-    private List<Map<String, Object>> queryByInFilters(MarketAssetType type, Map<String, ? extends Collection<?>> filters) {
-        MasterDataQuery query = new MasterDataQuery(Map.of(), filters, null, List.of(), "assetCode", true, 1,
-                SCOPE_QUERY_LIMIT);
-        return store.query(definition(type), query);
-    }
-
-    private void requireIndexType(MarketAssetType type, String scopeType) {
-        if (type != MarketAssetType.INDEX)
-            throw new BusinessException(40001, "范围类型 " + scopeType + " 仅支持指数");
-    }
-
-    private String normalizeScope(String value) {
-        return StringUtils.hasText(value) ? value.trim().toUpperCase() : "";
-    }
-
-    private MasterDataTypeDefinition definition(MarketAssetType type) {
-        return registry.require(
-            type == MarketAssetType.INDEX ? MasterDataType.MARKET_ASSET_INDEX : MasterDataType.MARKET_ASSET_STOCK);
     }
 
     private Map<String, Object> normalizeEqualsFilters(Map<String, Object> filters) {

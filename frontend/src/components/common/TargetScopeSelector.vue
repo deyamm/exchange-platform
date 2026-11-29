@@ -15,9 +15,6 @@
                         <el-select v-model="draft.industryPublisherCode" placeholder="请选择发布方"
                             @change="handleIndustryDimensionChange">
                             <el-option label="申万" value="SW" />
-                            <!-- 暂时不支持 -->
-                            <!--el-option label="东方财富" value="EM" /-->
-                            <!--el-option label="同花顺" value="THS" /-->
                         </el-select>
                     </el-form-item>
                     <el-form-item label="行业层级">
@@ -77,13 +74,13 @@ const props = withDefaults(defineProps<{
     boardOptions?: TargetScopeOption[];
     watchGroupOptions?: TargetScopeOption[];
     indexTypeOptions?: TargetScopeOption[];
-    indexMarketOptions?: TargetScopeOption[];
+    indexPublisherOptions?: TargetScopeOption[];
 }>(), {
     value: undefined,
     boardOptions: () => [],
     watchGroupOptions: () => [],
     indexTypeOptions: () => [],
-    indexMarketOptions: () => [],
+    indexPublisherOptions: () => [],
 });
 
 const emit = defineEmits<{
@@ -98,7 +95,7 @@ const loadedOptions = reactive<TargetScopeOptions>({
     board: [],
     watchGroup: [],
     indexType: [],
-    market: []
+    publisher: []
 });
 
 const dialogTitle = computed(() => props.targetType === 'STOCK' ? '选择股票范围' : '选择指数范围');
@@ -110,9 +107,8 @@ const optionKey = computed<keyof TargetScopeOptions | undefined>(() => {
         return 'watchGroup';
     if (draft.scopeType === 'INDEX_TYPE') 
         return 'indexType';
-    // 后端为兼容历史响应字段仍使用 market 承载指数发布方枚举。
     if (draft.scopeType === 'PUBLISHER' || draft.scopeType === 'MARKET') 
-        return 'market';
+        return 'publisher';
     return undefined;
 });
 const optionLabel = computed(() => ({
@@ -132,20 +128,14 @@ const activeOptions = computed<TargetScopeOption[]>(() => {
             return props.watchGroupOptions.length ? props.watchGroupOptions : loadedOptions.watchGroup;
         case 'indexType':
             return props.indexTypeOptions.length ? props.indexTypeOptions : loadedOptions.indexType;
-        case 'market':
-            return props.indexMarketOptions.length ? props.indexMarketOptions : loadedOptions.market;
+        case 'publisher':
+            return props.indexPublisherOptions.length ? props.indexPublisherOptions : loadedOptions.publisher;
         default:
             return [];
     }
 });
-const industryLevels = computed(
-    () => Array.from(
-        new Set((props.boardOptions.length ? props.boardOptions : loadedOptions.board)
-            .filter(item => item.publisherCode === draft.industryPublisherCode)
-            .map(item => item.level)
-            .filter((level): level is number => typeof level === 'number'),
-        )
-    ).sort((left, right) => left - right));
+// 当前发布的申万行业主数据均为一级行业。
+const industryLevels = [1];
 const filteredOptions = computed(() => {
     const normalizedKeyword = keyword.value.trim().toLowerCase();
     return activeOptions.value.filter((item) => {
@@ -169,8 +159,8 @@ function resetDraft() {
     draft.targetType = props.targetType;
     draft.scopeType = next.scopeType;
     draft.scopeValues = next.scopeType === 'ALL' ? [] : [...new Set(next.scopeValues || [])];
-    draft.industryPublisherCode = next.industryPublisherCode;
-    draft.industryLevel = next.industryLevel;
+    draft.industryPublisherCode = next.scopeType === 'BOARD' ? 'SW' : undefined;
+    draft.industryLevel = next.scopeType === 'BOARD' ? 1 : undefined;
     keyword.value = '';
 }
 
@@ -194,8 +184,8 @@ async function loadOptions() {
 function handleScopeTypeChange(scopeType: TargetScopeType) {
     draft.scopeType = scopeType;
     draft.scopeValues = [];
-    draft.industryPublisherCode = undefined;
-    draft.industryLevel = undefined;
+    draft.industryPublisherCode = scopeType === 'BOARD' ? 'SW' : undefined;
+    draft.industryLevel = scopeType === 'BOARD' ? 1 : undefined;
     keyword.value = '';
 }
 
@@ -219,9 +209,7 @@ function handleConfirm() {
 
 function handleIndustryDimensionChange() {
     draft.scopeValues = [];
-    if (!industryLevels.value.includes(draft.industryLevel || 0)) {
-        draft.industryLevel = undefined;
-    }
+    draft.industryLevel = 1;
 }
 
 function handleCancel() {

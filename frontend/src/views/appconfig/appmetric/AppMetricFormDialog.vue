@@ -152,7 +152,8 @@ import {
   type DatasetFieldOption,
   type DatasetOption,
 } from '/@/api/appmetric/appMetricApi';
-import { ASSET_TYPE_OPTIONS, METRIC_CATEGORY_OPTIONS, type AssetType } from '/@/types/appmetric/constants';
+import { METRIC_CATEGORY_OPTIONS } from '/@/types/appmetric/constants';
+import { ASSET_TYPE_OPTIONS, type AssetType } from '/@/types/asset';
 import {
   createDefaultAppMetric,
   type AppMetric,
