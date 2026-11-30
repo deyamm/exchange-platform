@@ -1,6 +1,11 @@
 package com.exchange.platform.analytics.service.impl;
 
 import java.math.BigDecimal;
+import com.exchange.platform.analytics.service.support.AnalysisExecutionStore;
+import com.exchange.platform.analytics.service.support.AnalysisSnapshotStore;
+import com.exchange.platform.analytics.service.support.AnalysisParameterCodec;
+import com.exchange.platform.analytics.entity.AnalysisExecution;
+import com.exchange.platform.analytics.entity.AnalysisSnapshot;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -48,21 +53,24 @@ public class RankingServiceImpl implements RankingService {
     private static final Logger log = LoggerFactory.getLogger(RankingServiceImpl.class);
     private final MetricValueQueryService metricValueQueryService;
     private final MarketTargetService marketTargetService;
+    private final AnalysisExecutionStore executions;
+    private final AnalysisSnapshotStore snapshots;
+    private final AnalysisParameterCodec codec;
     private final AppResultMapper appResultMapper;
     private final AnalysisResultCache resultCache;
     private final ObjectMapper objectMapper;
 
     public RankingServiceImpl(MetricValueQueryService metricValueQueryService, MarketTargetService marketTargetService,
-            AppResultMapper appResultMapper, AnalysisResultCache resultCache, ObjectMapper objectMapper) {
+            AppResultMapper appResultMapper, AnalysisResultCache resultCache, ObjectMapper objectMapper, AnalysisExecutionStore executions, AnalysisSnapshotStore snapshots, AnalysisParameterCodec codec) {
         this.metricValueQueryService = metricValueQueryService;
         this.marketTargetService = marketTargetService;
+        this.executions = executions; this.snapshots = snapshots; this.codec = codec;
         this.appResultMapper = appResultMapper;
         this.resultCache = resultCache;
         this.objectMapper = objectMapper.copy().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
     }
 
     @Override
-    @Transactional(readOnly = true)
     public RankingResultView execute(RankingQueryRequest request, int pageNo, int pageSize) {
         log.info("[Service] execute request={}", request);
         validate(request);
@@ -109,16 +117,26 @@ public class RankingServiceImpl implements RankingService {
             rows = new ArrayList<>(rows.subList(0, topN));
         for (int i = 0; i < rows.size(); i++)
             rows.get(i).setRank(i + 1L);
-        String queryId = resultCache.store(ResultType.RANKING, request, rows);
+        AnalysisExecution execution = executions.create(ResultType.RANKING, request, rows,
+                new ArrayList<>(targets.keySet()), metrics, rows.size());
+        String queryId = execution.getExecutionId();
+        try { resultCache.store(ResultType.RANKING, queryId, execution.getExecutedAt(), request, rows); }
+        catch (org.springframework.dao.DataAccessException cacheUnavailable) { log.warn("执行已持久化，缓存写入失败", cacheUnavailable); }
         return getResultPage(queryId, pageNo, pageSize);
     }
 
     @Override
     public RankingResultView getResultPage(String queryId, int pageNo, int pageSize) {
-        var cached = resultCache.page(ResultType.RANKING, queryId, pageNo, pageSize,
-                RankingQueryRequest.class, RankingResultRowView.class);
+        AnalysisResultCache.validatePage(pageNo, pageSize);
+        AnalysisResultCache.CachedResult<RankingQueryRequest, RankingResultRowView> cached;
+        try { cached = resultCache.page(ResultType.RANKING, queryId, pageNo, pageSize,
+                RankingQueryRequest.class, RankingResultRowView.class); }
+        catch (org.springframework.dao.DataAccessException unavailable) { cached = durablePage(queryId, pageNo, pageSize); }
+        catch (BusinessException expired) { if (expired.getCode() != 41001) throw expired; cached = durablePage(queryId, pageNo, pageSize); }
         RankingResultView result = new RankingResultView();
         result.setQueryId(queryId);
+        AnalysisExecution execution = executions.find(ResultType.RANKING, queryId);
+        if (execution != null) result.setExecution(executions.context(execution, RankingQueryRequest.class));
         result.setPageNo(pageNo);
         result.setPageSize(pageSize);
         result.setTotal(cached.total());
@@ -127,9 +145,14 @@ public class RankingServiceImpl implements RankingService {
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public RankingSnapshotView saveResult(RankingResultSaveRequest save) {
         log.info("[Service] saveResult request={}", save);
+        AnalysisExecution execution = executions.find(ResultType.RANKING, save.queryId());
+        if (execution != null) {
+            var view = new java.util.LinkedHashMap<>(snapshots.normalizeView(save.viewState()));
+            var reference = snapshots.save(ResultType.RANKING, execution, view, codec.request(execution, RankingQueryRequest.class).asOfTime());
+            return getSavedResult(reference.getResultId(), 1, (Integer) view.get("pageSize"));
+        }
         var cached = resultCache.all(ResultType.RANKING, save.queryId(),
                 RankingQueryRequest.class, RankingResultRowView.class);
         RankingSnapshotView snapshot = new RankingSnapshotView();
@@ -159,8 +182,11 @@ public class RankingServiceImpl implements RankingService {
                 .eq(AppResult::getResultId, resultId.trim()).eq(AppResult::getResultType, ResultType.RANKING));
         if (entity == null || !StringUtils.hasText(entity.getResultSummaryJson()))
             throw new BusinessException(40001, "排行结果不存在：" + resultId);
+        if ("ANALYSIS_SNAPSHOT_V2".equals(entity.getRelatedObjectType())) return readDurableSnapshot(entity);
         try {
-            return objectMapper.readValue(entity.getResultSummaryJson(), RankingSnapshotView.class);
+            var legacy = objectMapper.readValue(entity.getResultSummaryJson(), RankingSnapshotView.class);
+            legacy.setSchemaVersion(1); legacy.setSavedAt(entity.getCreatedAt()); legacy.setTrust("LEGACY_UNVERIFIED");
+            return legacy;
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("读取排行结果快照失败", e);
         }
@@ -177,6 +203,29 @@ public class RankingServiceImpl implements RankingService {
         snapshot.getResult().setPageNo(pageNo);
         snapshot.getResult().setPageSize(pageSize);
         return snapshot;
+    }
+
+    private RankingSnapshotView readDurableSnapshot(AppResult resultEntity) {
+        var reference = snapshots.get(resultEntity.getResultId());
+        if (reference == null) throw new BusinessException(40001, "快照引用不存在");
+        var execution = executions.require(ResultType.RANKING, reference.getExecutionId());
+        var request = codec.request(execution, RankingQueryRequest.class);
+        var view = codec.readMap(reference.getViewStateJson());
+        var rows = new ArrayList<>(codec.rows(execution, RankingResultRowView.class));
+
+        var result = new RankingResultView(); result.setRows(rows); result.setTotal(rows.size());
+        result.setQueryId(execution.getExecutionId()); result.setExecution(executions.context(execution, RankingQueryRequest.class));
+        var snapshot = new RankingSnapshotView(); snapshot.setResultId(reference.getResultId());
+        snapshot.setSchemaVersion(2); snapshot.setExecutedAt(execution.getExecutedAt()); snapshot.setSavedAt(resultEntity.getCreatedAt());
+        snapshot.setViewState(view); snapshot.setExecution(result.getExecution()); snapshot.setRequest(request); snapshot.setResult(result);
+        snapshot.setTrust("VERIFIED"); return snapshot;
+    }
+
+    private AnalysisResultCache.CachedResult<RankingQueryRequest, RankingResultRowView> durablePage(String id, int pageNo, int pageSize) {
+        var all = executions.all(ResultType.RANKING, id, RankingQueryRequest.class, RankingResultRowView.class);
+        var rows = new ArrayList<>(all.rows());
+
+        return new AnalysisResultCache.CachedResult<>(all.request(), all.executedAt(), all.total(), AnalysisResultCache.slice(rows, pageNo, pageSize));
     }
 
     private void validate(RankingQueryRequest request) {

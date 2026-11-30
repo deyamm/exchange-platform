@@ -1,3 +1,4 @@
+import type { AnalysisExecutionContext, AnalysisViewState } from './analysisExecution';
 import type { TargetScope, TargetScopeOptions, TargetType } from '/@/types/targetScope';
 
 /** 条件组内、组与组之间共用的有限逻辑连接符；本期不构建递归表达式树。 */
@@ -23,6 +24,8 @@ export interface EditableCondition {
     metricCode: string;
     operator: MetricConditionOperator;
     value: string;
+    /** Retain typed historical operands until the user changes their editor value. */
+    restoredOperand?: { text: string; operator: MetricConditionOperator; value: unknown };
     nextOperator: LogicOperator;
 }
 
@@ -48,7 +51,7 @@ export interface ScreeningResultRow {
     metricValues: Record<string, unknown | null>;
 }
 
-export interface ScreeningResult {
+export interface ScreeningResult { execution?: AnalysisExecutionContext<ScreeningQueryRequest>;
     queryId?: string;
     pageNo?: number;
     pageSize?: number;
@@ -61,7 +64,7 @@ export type ScreeningScopeOptions = TargetScopeOptions;
 
 /** 结果快照保留当时已执行的条件和指标值，回看时不会重新计算。 */
 export interface SavedScreeningSnapshot {
-    resultId: string;
+    resultId: string; schemaVersion?: number; savedAt?: string; trust?: string; viewState?: AnalysisViewState; execution?: AnalysisExecutionContext<ScreeningQueryRequest>;
     executedAt: string;
     request: ScreeningQueryRequest;
     result: ScreeningResult;

@@ -1,6 +1,11 @@
 package com.exchange.platform.analytics.service.impl;
 
 import java.math.BigDecimal;
+import com.exchange.platform.analytics.service.support.AnalysisExecutionStore;
+import com.exchange.platform.analytics.service.support.AnalysisSnapshotStore;
+import com.exchange.platform.analytics.service.support.AnalysisParameterCodec;
+import com.exchange.platform.analytics.entity.AnalysisExecution;
+import com.exchange.platform.analytics.entity.AnalysisSnapshot;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -63,22 +68,25 @@ public class ScreeningServiceImpl implements ScreeningService {
 
     private final MetricValueQueryService metricValueQueryService;
     private final MarketTargetService marketTargetService;
+    private final AnalysisExecutionStore executions;
+    private final AnalysisSnapshotStore snapshots;
+    private final AnalysisParameterCodec codec;
     private final AppResultMapper appResultMapper;
     private final AnalysisResultCache resultCache;
     private final ObjectMapper objectMapper;
 
     public ScreeningServiceImpl(MetricValueQueryService metricValueQueryService,
             MarketTargetService marketTargetService, AppResultMapper appResultMapper, AnalysisResultCache resultCache,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper, AnalysisExecutionStore executions, AnalysisSnapshotStore snapshots, AnalysisParameterCodec codec) {
         this.metricValueQueryService = metricValueQueryService;
         this.marketTargetService = marketTargetService;
+        this.executions = executions; this.snapshots = snapshots; this.codec = codec;
         this.appResultMapper = appResultMapper;
         this.resultCache = resultCache;
         this.objectMapper = objectMapper.copy().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
     }
 
     @Override
-    @Transactional(readOnly = true)
     public ScreeningResultView execute(ScreeningQueryRequest request, int pageNo, int pageSize) {
         log.info("[Service] execute request={}", request);
         validateRequest(request);
@@ -125,7 +133,11 @@ public class ScreeningServiceImpl implements ScreeningService {
             }
         }
         // 保留原始命中顺序，所有排序视图都引用同一份指标值，取消排序时可恢复。
-        String queryId = resultCache.store(ResultType.FILTERING, request, rows);
+        AnalysisExecution execution = executions.create(ResultType.FILTERING, request, rows,
+                new ArrayList<>(targets.keySet()), metricCodes, rows.size());
+        String queryId = execution.getExecutionId();
+        try { resultCache.store(ResultType.FILTERING, queryId, execution.getExecutedAt(), request, rows); }
+        catch (org.springframework.dao.DataAccessException cacheUnavailable) { log.warn("执行已持久化，缓存写入失败", cacheUnavailable); }
         return getResultPage(queryId, pageNo, pageSize);
     }
 
@@ -137,11 +149,17 @@ public class ScreeningServiceImpl implements ScreeningService {
     @Override
     public ScreeningResultView getResultPage(String queryId, int pageNo, int pageSize,
             String sortMetricCode, String sortDirection) {
-        var cached = resultCache.orderedPage(ResultType.FILTERING, queryId, pageNo, pageSize,
+        AnalysisResultCache.validatePage(pageNo, pageSize);
+        AnalysisResultCache.CachedResult<ScreeningQueryRequest, ScreeningResultRowView> cached;
+        try { cached = resultCache.orderedPage(ResultType.FILTERING, queryId, pageNo, pageSize,
                 ScreeningQueryRequest.class, ScreeningResultRowView.class,
-                request -> rowOrder(resolveSort(request, sortMetricCode, sortDirection)));
+                request -> rowOrder(resolveSort(request, sortMetricCode, sortDirection))); }
+        catch (org.springframework.dao.DataAccessException unavailable) { cached = durablePage(queryId, pageNo, pageSize, sortMetricCode, sortDirection); }
+        catch (BusinessException expired) { if (expired.getCode() != 41001) throw expired; cached = durablePage(queryId, pageNo, pageSize, sortMetricCode, sortDirection); }
         ScreeningResultView result = new ScreeningResultView();
         result.setQueryId(queryId);
+        AnalysisExecution execution = executions.find(ResultType.FILTERING, queryId);
+        if (execution != null) result.setExecution(executions.context(execution, ScreeningQueryRequest.class));
         result.setPageNo(pageNo);
         result.setPageSize(pageSize);
         result.setTotal(cached.total());
@@ -158,12 +176,30 @@ public class ScreeningServiceImpl implements ScreeningService {
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public ScreeningSnapshotView saveResult(ScreeningResultSaveRequest saveRequest) {
         log.info("[Service] saveResult request={}", saveRequest);
+        AnalysisExecution execution = executions.find(ResultType.FILTERING, saveRequest.queryId());
+        if (execution != null) {
+            var view = new java.util.LinkedHashMap<>(snapshots.normalizeView(saveRequest.viewState()));
+            String metric = saveRequest.sortMetricCode(); String direction = saveRequest.sortDirection();
+            if (metric == null && saveRequest.viewState() != null) metric = (String) saveRequest.viewState().get("sortMetricCode");
+            if (direction == null && saveRequest.viewState() != null) direction = (String) saveRequest.viewState().get("sortDirection");
+            var effective = resolveSort(codec.request(execution, ScreeningQueryRequest.class), metric, direction);
+            rowOrder(effective); // reject invalid or foreign columns before persistence
+            view.remove("sortMetricCode"); view.remove("sortDirection");
+            if (org.springframework.util.StringUtils.hasText(effective.sortMetricCode())) {
+                view.put("sortMetricCode", effective.sortMetricCode());
+                view.put("sortDirection", org.springframework.util.StringUtils.hasText(effective.sortDirection()) ? effective.sortDirection() : "ASC");
+            }
+
+            var reference = snapshots.save(ResultType.FILTERING, execution, view, codec.request(execution, ScreeningQueryRequest.class).asOfTime());
+            return getSavedResult(reference.getResultId(), 1, (Integer) view.get("pageSize"));
+        }
         var cached = resultCache.all(ResultType.FILTERING, saveRequest.queryId(),
                 ScreeningQueryRequest.class, ScreeningResultRowView.class);
-        var request = resolveSort(cached.request(), saveRequest.sortMetricCode(), saveRequest.sortDirection());
+        var legacyView = snapshots.normalizeView(saveRequest.viewState());
+        var request = resolveSort(cached.request(), saveRequest.sortMetricCode() != null ? saveRequest.sortMetricCode() : (String) legacyView.get("sortMetricCode"),
+                saveRequest.sortDirection() != null ? saveRequest.sortDirection() : (String) legacyView.get("sortDirection"));
         var order = rowOrder(request);
         List<ScreeningResultRowView> rows = new ArrayList<>(cached.rows());
         if (order != null) rows.sort(order.comparator());
@@ -172,6 +208,8 @@ public class ScreeningServiceImpl implements ScreeningService {
         snapshot.setResultId(java.util.UUID.randomUUID().toString().replace("-", ""));
         snapshot.setExecutedAt(cached.executedAt());
         snapshot.setRequest(request);
+        snapshot.setSchemaVersion(1); snapshot.setSavedAt(executedAt); snapshot.setTrust("LEGACY_UNVERIFIED");
+        snapshot.setViewState(legacyView);
         ScreeningResultView fullResult = new ScreeningResultView();
         fullResult.setTotal(cached.total());
         fullResult.setRows(rows);
@@ -206,8 +244,11 @@ public class ScreeningServiceImpl implements ScreeningService {
         if (entity == null || !StringUtils.hasText(entity.getResultSummaryJson())) {
             throw new BusinessException(40001, "筛选结果快照不存在：" + resultId);
         }
+        if ("ANALYSIS_SNAPSHOT_V2".equals(entity.getRelatedObjectType())) return readDurableSnapshot(entity);
         try {
-            return objectMapper.readValue(entity.getResultSummaryJson(), ScreeningSnapshotView.class);
+            var legacy = objectMapper.readValue(entity.getResultSummaryJson(), ScreeningSnapshotView.class);
+            legacy.setSchemaVersion(1); legacy.setSavedAt(entity.getCreatedAt()); legacy.setTrust("LEGACY_UNVERIFIED");
+            return legacy;
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("读取筛选结果快照失败", e);
         }
@@ -223,6 +264,31 @@ public class ScreeningServiceImpl implements ScreeningService {
         snapshot.getResult().setPageNo(pageNo);
         snapshot.getResult().setPageSize(pageSize);
         return snapshot;
+    }
+
+    private ScreeningSnapshotView readDurableSnapshot(AppResult resultEntity) {
+        var reference = snapshots.get(resultEntity.getResultId());
+        if (reference == null) throw new BusinessException(40001, "快照引用不存在");
+        var execution = executions.require(ResultType.FILTERING, reference.getExecutionId());
+        var request = codec.request(execution, ScreeningQueryRequest.class);
+        var view = codec.readMap(reference.getViewStateJson());
+        var rows = new ArrayList<>(codec.rows(execution, ScreeningResultRowView.class));
+        var effective = resolveSort(request, (String) view.getOrDefault("sortMetricCode", ""), (String) view.getOrDefault("sortDirection", ""));
+        var order = rowOrder(effective); if (order != null) rows.sort(order.comparator());
+        var result = new ScreeningResultView(); result.setRows(rows); result.setTotal(rows.size());
+        result.setQueryId(execution.getExecutionId()); result.setExecution(executions.context(execution, ScreeningQueryRequest.class));
+        var snapshot = new ScreeningSnapshotView(); snapshot.setResultId(reference.getResultId());
+        snapshot.setSchemaVersion(2); snapshot.setExecutedAt(execution.getExecutedAt()); snapshot.setSavedAt(resultEntity.getCreatedAt());
+        snapshot.setViewState(view); snapshot.setExecution(result.getExecution()); snapshot.setRequest(request); snapshot.setResult(result);
+        snapshot.setTrust("VERIFIED"); return snapshot;
+    }
+
+    private AnalysisResultCache.CachedResult<ScreeningQueryRequest, ScreeningResultRowView> durablePage(String id, int pageNo, int pageSize, String metric, String direction) {
+        var all = executions.all(ResultType.FILTERING, id, ScreeningQueryRequest.class, ScreeningResultRowView.class);
+        var rows = new ArrayList<>(all.rows());
+        var order = rowOrder(resolveSort(all.request(), metric, direction));
+        if (order != null) rows.sort(order.comparator());
+        return new AnalysisResultCache.CachedResult<>(all.request(), all.executedAt(), all.total(), AnalysisResultCache.slice(rows, pageNo, pageSize));
     }
 
     private void validateRequest(ScreeningQueryRequest request) {

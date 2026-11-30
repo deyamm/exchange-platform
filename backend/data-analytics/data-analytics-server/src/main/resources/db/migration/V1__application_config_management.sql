@@ -54,19 +54,24 @@ CREATE TABLE IF NOT EXISTS app_metric (
     metric_code VARCHAR(64) NOT NULL,
     metric_name VARCHAR(128) NOT NULL,
     metric_category VARCHAR(64) NULL,
+    target_type VARCHAR(16) NULL COMMENT '标的类型：STOCK/INDEX/FUTURE/FUND/BOND',
     unit VARCHAR(32) NULL,
+    dataset_code VARCHAR(64) NULL COMMENT '来源 Dataset 稳定编码',
+    field_code VARCHAR(64) NULL COMMENT '来源标准字段稳定编码',
     display_format VARCHAR(32) NULL,
     data_source_code VARCHAR(64) NULL,
     calc_period VARCHAR(32) NULL,
     scene_codes_json JSON NULL,
     status TINYINT NOT NULL DEFAULT 1,
     caliber_desc VARCHAR(1000) NULL,
+    description VARCHAR(500) NULL COMMENT '指标说明',
     created_at DATETIME DEFAULT NULL COMMENT '创建时间',
     updated_at DATETIME DEFAULT NULL COMMENT '更新时间',
     created_by VARCHAR(64) NULL,
     updated_by VARCHAR(64) NULL,
     PRIMARY KEY (id),
-    UNIQUE KEY uk_app_metric_code (metric_code)
+    UNIQUE KEY uk_app_metric_code (metric_code),
+    INDEX idx_app_metric_dataset_field (dataset_code, field_code)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='应用指标表';
 
 CREATE TABLE IF NOT EXISTS view_config (
@@ -94,6 +99,7 @@ CREATE TABLE IF NOT EXISTS alert_rule (
     rule_name VARCHAR(128) NOT NULL,
     rule_type TINYINT NOT NULL DEFAULT 0,
     target_code VARCHAR(64) NULL,
+    target_type VARCHAR(16) NULL COMMENT '标的类型：STOCK/INDEX/FUTURE/FUND/BOND',
     group_code VARCHAR(64) NULL,
     metric_code VARCHAR(64) NULL,
     condition_json JSON NULL,
@@ -108,7 +114,8 @@ CREATE TABLE IF NOT EXISTS alert_rule (
     updated_by VARCHAR(64) NULL,
     PRIMARY KEY (id),
     UNIQUE KEY uk_alert_rule_code (rule_code),
-    KEY idx_alert_rule_target (target_code)
+    KEY idx_alert_rule_target (target_code),
+    INDEX idx_alert_rule_target_type_code (target_type, target_code)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='提醒规则表';
 
 CREATE TABLE IF NOT EXISTS research_tag (

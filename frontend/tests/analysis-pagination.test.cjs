@@ -9,7 +9,7 @@ const { parse } = require('@vue/compiler-sfc');
 const vue = require('vue');
 
 const plain = value => JSON.parse(JSON.stringify(value));
-function load(file, dependencies = {}, exposed = '') {
+function load(file, dependencies = {}, exposed = '', globals = {}) {
     const source = readFileSync(path.join(__dirname, '..', file), 'utf8');
     const script = file.endsWith('.vue') ? parse(source).descriptor.scriptSetup.content : source;
     const output = ts.transpileModule(`${script}\n${exposed}`, {
@@ -17,10 +17,12 @@ function load(file, dependencies = {}, exposed = '') {
     }).outputText;
     const module = { exports: {} };
     vm.runInNewContext(output, {
+        ...globals,
         module, exports: module.exports, crypto: { randomUUID },
         require: name => {
             if (name in dependencies) return dependencies[name];
-            if (name === 'vue') return { ...vue, onMounted: () => {} };
+            if (name === 'vue') return { ...vue, onMounted: () => {}, onActivated: () => {}, onDeactivated: () => {}, onBeforeUnmount: () => {} };
+            if (name === '/@/composables/useAnalysisExecution') return load('src/composables/useAnalysisExecution.ts');
             if (name.endsWith('.vue')) return {};
             throw new Error(`Unexpected dependency: ${name}`);
         },
@@ -39,25 +41,27 @@ function harness(kind, overrides = {}) {
         rows: [{ targetCode: String(pageNo), targetName: `第${pageNo}页`, metricValues: { M: 10 } }] });
     const query = overrides.query || (async (...args) => { executions.push(plain(args)); return response(); });
     const page = overrides.page || (async (...args) => { pages.push(args); return response(args[1], args[2]); });
-    const save = async data => { saves.push(plain(data)); return { resultId: 'saved-result' }; };
-    const router = { push: value => navigation.push(plain(value)) };
+    const save = overrides.save || (async data => { saves.push(plain(data)); return { resultId: 'saved-result' }; });
     const isFiltering = kind === 'filtering';
+    const route = vue.reactive({ name: isFiltering ? 'pagesFiltering' : 'appRanking', query: {} });
+    const router = { currentRoute: { value: route }, push: value => navigation.push(plain(value)), replace: async value => { route.query = value.query; } };
     const scope = vue.effectScope();
     const s = scope.run(() => load(`src/views/appconfig/${isFiltering ? 'filtering' : 'ranking'}/index.vue`, {
         '/@/router': { router }, '/@/router/index': { router },
+        'vue-router': { useRoute: () => route },
         'element-plus': { ElMessage: { warning: () => {}, success: () => {} } },
         '/@/types/targetScope': targetScope,
-        '/@/api/screeningApi': { queryScreeningResult: query, queryScreeningResultPage: page, saveScreeningResult: save },
-        '/@/api/rankingApi': { queryRanking: query, queryRankingPage: page, saveRankingResult: save },
-    }, `module.exports = { result, pageSize, loading, loadResultPage, goCompare, asOfTime,
+        '/@/api/screeningApi': { queryScreeningResult: query, queryScreeningResultPage: page, saveScreeningResult: save, queryScreeningScopeOptions: overrides.options || (async () => ({})), getScreeningResultSnapshot: overrides.snapshot },
+        '/@/api/rankingApi': { queryRanking: query, queryRankingPage: page, saveRankingResult: save, getRankingResult: overrides.snapshot },
+    }, `module.exports = { result, pageSize, loading, loadResultPage, goCompare, asOfTime, targetType, committed, isDraftModified, restoreExecutionParameters, metricCatalog, loadSnapshot, lifecycle, timePicker, failure, restoreRouteSnapshot, scopeOptions,
         run: ${isFiltering ? 'executeScreening' : 'execute'},
         save: ${isFiltering ? 'saveResultSnapshot' : 'save'},
         executed: ${isFiltering ? 'hasExecuted' : 'executed'},
         selected: ${isFiltering ? 'selectedTargetCodes' : 'selectedCodes'},
-        ${isFiltering ? 'conditionGroups, handleSortChange, defaultSort, resultTable' : 'rules, topN'} };`));
+        ${isFiltering ? 'conditionGroups, handleSortChange, defaultSort, resultTable, changeTargetType, resultMetricCodes, sortMetricCode, sortDirection, toRequest' : 'rules, topN, resetPage, resultRules'} };`));
     if (isFiltering) s.conditionGroups.value[0].conditions.push({ id: 'M', metricCode: 'M', operator: 'IS_NOT_NULL', nextOperator: 'AND' });
     else s.rules.value = [{ metricCode: 'M', sortDirection: 'DESC', priority: 0 }];
-    return { s, executions, pages, saves, navigation, response, stop: () => scope.stop() };
+    return { s, route, executions, pages, saves, navigation, response, stop: () => scope.stop() };
 }
 
 for (const kind of ['filtering', 'ranking']) {
@@ -78,22 +82,20 @@ for (const kind of ['filtering', 'ranking']) {
             assert.equal(h.executions.length, 1);
             await h.s.save();
             await h.s.goCompare();
-            const savedRequest = kind === 'filtering'
-                ? { queryId: 'cached-query', sortMetricCode: '', sortDirection: '' }
-                : { queryId: 'cached-query' };
+            const savedRequest = { queryId: 'cached-query', viewState: { pageSize: 50, ...(kind === 'filtering' ? { sortMetricCode: '', sortDirection: '' } : {}) } };
             assert.deepEqual(h.saves, [savedRequest, savedRequest]);
             assert.equal(h.navigation[0].query.selectedTargetCodes, 'first-page-code');
             assert.equal(h.navigation[0].query.sourceId, 'saved-result');
             h.s.asOfTime.value = '2026-11-28T15:00:00';
-            assert.equal(h.s.executed.value, false);
-            assert.equal(h.s.result.value.queryId, undefined);
-            assert.deepEqual(plain(h.s.selected.value), []);
+            assert.equal(h.s.executed.value, true);
+            assert.equal(h.s.result.value.queryId, 'cached-query');
+            assert.deepEqual(plain(h.s.selected.value), ['first-page-code']);
             await h.s.save();
-            assert.equal(h.saves.length, 2);
+            assert.equal(h.saves.length, 3);
         } finally { h.stop(); }
     });
 
-    test(`${kind}: expired cache clears results, other errors preserve the displayed page and size`, async () => {
+    test(`${kind}: missing durable execution preserves loaded results; other errors preserve the displayed page and size`, async () => {
         let error = new Error('network');
         const h = harness(kind, { page: async () => { throw error; } });
         try {
@@ -104,13 +106,13 @@ for (const kind of ['filtering', 'ranking']) {
             assert.equal(h.s.executed.value, true);
             error = { code: 41001, message: '查询结果已过期或不存在，请重新执行' };
             await h.s.loadResultPage(2);
-            assert.equal(h.s.executed.value, false);
+            assert.equal(h.s.executed.value, true);
             assert.equal(h.s.loading.value, false);
-            assert.deepEqual(plain(h.s.result.value.rows), []);
+            assert.equal(h.s.result.value.rows.length, 1);
         } finally { h.stop(); }
     });
 
-    test(`${kind}: stale page responses cannot overwrite newer pages or a changed configuration`, async () => {
+    test(`${kind}: stale page responses cannot overwrite newer pages; draft edits preserve paging`, async () => {
         const pending = [];
         const h = harness(kind, { page: () => { const item = deferred(); pending.push(item); return item.promise; } });
         try {
@@ -125,8 +127,9 @@ for (const kind of ['filtering', 'ranking']) {
             const stale = h.s.loadResultPage(2);
             h.s.asOfTime.value = '2026-11-28T15:00:00';
             pending[2].resolve(h.response(2)); await stale;
-            assert.equal(h.s.executed.value, false);
-            assert.equal(h.s.result.value.queryId, undefined);
+            assert.equal(h.s.executed.value, true);
+            assert.equal(h.s.result.value.queryId, 'cached-query');
+            assert.equal(h.s.result.value.pageNo, 2);
         } finally { h.stop(); }
     });
 
@@ -159,7 +162,7 @@ test('filtering: sorting, paging and clearing sort reuse the same cached query w
         await h.s.loadResultPage(2, 50);
         assert.deepEqual(h.pages.at(-1), ['cached-query', 2, 50, 'M', 'ASC']);
         await h.s.save();
-        assert.deepEqual(h.saves.at(-1), { queryId: 'cached-query', sortMetricCode: 'M', sortDirection: 'ASC' });
+        assert.deepEqual(h.saves.at(-1), { queryId: 'cached-query', viewState: { pageSize: 50, sortMetricCode: 'M', sortDirection: 'ASC' } });
         await h.s.handleSortChange({ prop: 'metricValues.M', order: 'descending' });
         assert.deepEqual(h.pages.at(-1), ['cached-query', 1, 50, 'M', 'DESC']);
         assert.equal(h.s.defaultSort.value.order, 'descending');
@@ -190,10 +193,10 @@ test('filtering: failed sorting restores the displayed sort and expired sorting 
         assert.equal(h.s.defaultSort.value.order, 'ascending');
         assert.deepEqual(tableSorts, [{ prop: 'metricValues.M', order: 'ascending' }]);
         await h.s.save();
-        assert.equal(h.saves.at(-1).sortDirection, 'ASC');
+        assert.equal(h.saves.at(-1).viewState.sortDirection, 'ASC');
         error = { code: 41001 };
         await h.s.handleSortChange({ prop: 'metricValues.M', order: 'descending' });
-        assert.equal(h.s.executed.value, false);
+        assert.equal(h.s.executed.value, true);
         assert.equal(h.executions.length, 1);
     } finally { h.stop(); }
 });
@@ -210,7 +213,7 @@ test('filtering: rapid sort changes ignore stale responses while retaining the s
         assert.equal(h.s.result.value.rows[0].targetCode, 'descending');
         assert.equal(h.s.defaultSort.value.order, 'descending');
         await h.s.save();
-        assert.equal(h.saves.at(-1).sortDirection, 'DESC');
+        assert.equal(h.saves.at(-1).viewState.sortDirection, 'DESC');
         assert.equal(h.executions.length, 1);
     } finally { h.stop(); }
 });
@@ -235,3 +238,5 @@ test('API adapters keep paging parameters outside the execution body and expose 
         ['GET', '/api/v1/analytics/ranking/queries/query/rows', { params: { pageNo: 3, pageSize: 20 } }],
     ]);
 });
+
+module.exports = { load, harness, deferred, plain };

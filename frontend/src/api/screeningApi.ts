@@ -1,3 +1,4 @@
+import type { AnalysisViewState } from '/@/types/analysisExecution';
 import http from '/@/utils/http';
 import type { TargetType } from '/@/types/targetScope';
 import type { ScreeningQueryRequest, ScreeningResult, ScreeningScopeOptions, ScreeningSnapshot, SortDirection } from '/@/types/screening';
@@ -20,7 +21,7 @@ export function queryScreeningScopeOptions(targetType: TargetType): Promise<Scre
 }
 
 /** 保存的是当前已执行的结果快照，服务端回看接口不会把它替换为今天的最新指标。 */
-export function saveScreeningResult(data: { queryId: string; sortMetricCode?: string; sortDirection?: SortDirection | '' }): Promise<ScreeningSnapshot> | any {
+export function saveScreeningResult(data: { queryId: string; viewState?: AnalysisViewState; sortMetricCode?: string; sortDirection?: SortDirection | '' }): Promise<ScreeningSnapshot> | any {
     return http.post<ScreeningSnapshot>('/api/v1/analytics/screening/results', data);
 }
 

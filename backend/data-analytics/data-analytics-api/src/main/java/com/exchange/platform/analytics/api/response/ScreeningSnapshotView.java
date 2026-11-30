@@ -10,6 +10,11 @@ import lombok.Data;
 @Data
 public class ScreeningSnapshotView {
     private String resultId;
+    private Integer schemaVersion;
+    private LocalDateTime savedAt;
+    private java.util.Map<String, Object> viewState;
+    private AnalysisExecutionContextView execution;
+    private String trust;
     private LocalDateTime executedAt;
     private ScreeningQueryRequest request;
     private ScreeningResultView result;

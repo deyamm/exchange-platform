@@ -391,6 +391,21 @@ export const dynamicRoutes: Array<RouteRecordRaw> = [
 						},
 					},
 					{
+						path: '/appConfig/comparing',
+						name: 'appComparing',
+						component: () => import('../views/appconfig/ranking/compare.vue'),
+						meta: {
+							title: 'message.router.appRankingCompare',
+							isLink: '',
+							isHide: false,
+							isKeepAlive: false,
+							isAffix: false,
+							isIframe: false,
+							roles: ['admin', 'common'],
+							icon: 'ele-Sell',
+						},
+					},
+					{
 						path: '/appConfig/watchTarget',
 						name: 'watchTarget',
 						component: () => import('/@/views/appconfig/watchtarget/WatchTargetPage.vue'),

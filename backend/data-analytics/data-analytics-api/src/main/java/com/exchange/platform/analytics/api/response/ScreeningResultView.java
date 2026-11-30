@@ -7,6 +7,7 @@ import lombok.Data;
 /** 一次筛选结果的一页；total 是完整命中数，queryId 用于继续读取本次执行的缓存。 */
 @Data
 public class ScreeningResultView {
+    private AnalysisExecutionContextView execution;
     private String queryId;
     private Integer pageNo;
     private Integer pageSize;

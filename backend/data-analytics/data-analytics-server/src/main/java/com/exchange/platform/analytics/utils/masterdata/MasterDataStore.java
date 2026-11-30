@@ -69,11 +69,11 @@ public class MasterDataStore {
         MasterDataTypeDefinition d = require(definition);
         List<Object> args = new ArrayList<>();
         StringBuilder sql = new StringBuilder("SELECT ").append(selectColumns(d)).append(" FROM ")
-                .append(d.storage().tableName()).append(" WHERE 1=1");
+            .append(d.storage().tableName()).append(" WHERE 1=1");
+        // 筛选条件
         appendFilters(d, query, sql, args);
-        if (query.orderBy() != null) {
-            sql.append(" ORDER BY ").append(column(d, query.orderBy())).append(query.ascending() ? " ASC" : " DESC");
-        }
+        // 排序条件
+        appendOrderBy(d, query, sql, args);
         sql.append(" LIMIT ? OFFSET ?");
         args.add(query.pageSize());
         args.add((long) (query.pageNo() - 1) * query.pageSize());
@@ -177,6 +177,46 @@ public class MasterDataStore {
                 args.add("%" + query.keyword().trim() + "%");
             }
             sql.append(join).append(")");
+        }
+    }
+
+    /**
+     * 三级排序规则：
+     * 1. 精确匹配关键字的记录排在前面
+     * 2. 前缀匹配关键字的记录排在中间
+     * 3. 其他记录排在最后
+     */
+    private void appendOrderBy(MasterDataTypeDefinition d, MasterDataQuery query, StringBuilder sql, List<Object> args) {
+
+        StringJoiner orders = new StringJoiner(", ");
+
+        if (query.keyword() != null && !query.keyword().isBlank() && !query.keywordFields().isEmpty()) {
+
+            String keyword = query.keyword().trim();
+
+            StringJoiner exact = new StringJoiner(" OR ");
+            StringJoiner prefix = new StringJoiner(" OR ");
+
+            for (String field : query.keywordFields()) {
+                String col = column(d, field);
+                exact.add(col + " = ?");
+                prefix.add(col + " LIKE ?");
+            }
+
+            orders.add("CASE WHEN " + exact
+                    + " THEN 0 WHEN " + prefix
+                    + " THEN 1 ELSE 2 END ASC");
+
+            // 注意参数顺序必须与 SQL 占位符顺序一致
+            query.keywordFields().forEach(field -> args.add(keyword));
+            query.keywordFields().forEach(field -> args.add(keyword + "%"));
+        }
+
+        if (query.orderBy() != null) {
+            orders.add(column(d, query.orderBy()) + (query.ascending() ? " ASC" : " DESC"));
+        }
+        if (orders.length() > 0) {
+            sql.append(" ORDER BY ").append(orders);
         }
     }
 

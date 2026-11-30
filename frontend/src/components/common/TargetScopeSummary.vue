@@ -1,6 +1,6 @@
 <template>
     <section class="target-scope-summary" aria-label="标的范围">
-        <div class="summary-target-type">{{ targetTypeName }}</div>
+        <!--div class="summary-target-type">{{ targetTypeName }}</div-->
         <div class="summary-detail">{{ detailText }}</div>
     </section>
 </template>

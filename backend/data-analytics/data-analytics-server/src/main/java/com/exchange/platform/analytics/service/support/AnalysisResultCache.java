@@ -51,9 +51,15 @@ public class AnalysisResultCache {
 
     public String store(ResultType type, Object request, List<?> rows) {
         String queryId = UUID.randomUUID().toString().replace("-", "");
+        store(type, queryId, LocalDateTime.now(), request, rows);
+        return queryId;
+    }
+
+    /** Writes a cache projection for a durable execution using its canonical ID and execution time. */
+    public void store(ResultType type, String queryId, LocalDateTime executedAt, Object request, List<?> rows) {
         String key = key(type, queryId);
         Map<String, String> fields = new LinkedHashMap<>();
-        fields.put(META, encode(new Metadata(encode(request), LocalDateTime.now(), rows.size())));
+        fields.put(META, encode(new Metadata(encode(request), executedAt, rows.size())));
         for (int i = 0; i < rows.size(); i++) fields.put("row:" + i, encode(rows.get(i)));
         // 同一事务写入数据和 TTL；空结果也有元信息，不会被当成缓存失效。
         redis.execute(new SessionCallback<List<Object>>() {
@@ -67,7 +73,6 @@ public class AnalysisResultCache {
                 return strings.exec();
             }
         });
-        return queryId;
     }
 
     public <Q, R> CachedResult<Q, R> page(ResultType type, String queryId, int pageNo, int pageSize,

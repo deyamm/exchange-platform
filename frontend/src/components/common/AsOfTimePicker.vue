@@ -20,7 +20,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { ref, watch } from 'vue';
+import { ElMessage } from 'element-plus';
 
 const props = withDefaults(defineProps<{
   /** null 表示最新；有值时必须是 ISO 8601 local datetime。 */
@@ -39,22 +40,38 @@ const emit = defineEmits<{
 
 const mode = ref<'LATEST' | 'SPECIFIED'>(props.modelValue ? 'SPECIFIED' : 'LATEST');
 const specifiedTime = ref<string>(props.modelValue || '');
+let emittedValue: string | null | undefined;
 
 watch(() => props.modelValue, (value) => {
+  // Parent echoes of an editor change must preserve the selected mode, including an empty specified time.
+  if (value === emittedValue) { emittedValue = undefined; return; }
   mode.value = value ? 'SPECIFIED' : 'LATEST';
   specifiedTime.value = value || '';
 });
 
 watch(mode, (value) => {
   if (value === 'LATEST') {
-    emit('update:modelValue', null);
+    emitValue(null);
   } else if (specifiedTime.value) {
-    emit('update:modelValue', specifiedTime.value);
+    emitValue(specifiedTime.value);
   }
 });
 
+function restore(value: string | null) {
+  mode.value = value ? 'SPECIFIED' : 'LATEST';
+  specifiedTime.value = value || '';
+}
+function validate() {
+  if (mode.value === 'SPECIFIED' && !specifiedTime.value) {
+    ElMessage.warning('请选择指定时间'); return false;
+  }
+  return true;
+}
+defineExpose({ validate, restore, mode });
+
 function emitValue(value: string | null) {
-  emit('update:modelValue', value || null);
+  emittedValue = value || null;
+  emit('update:modelValue', emittedValue);
 }
 </script>
 

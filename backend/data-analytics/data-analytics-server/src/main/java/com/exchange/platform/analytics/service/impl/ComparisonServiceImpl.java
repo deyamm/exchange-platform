@@ -1,5 +1,10 @@
 package com.exchange.platform.analytics.service.impl;
 
+import com.exchange.platform.analytics.service.support.AnalysisExecutionStore;
+import com.exchange.platform.analytics.service.support.AnalysisSnapshotStore;
+import com.exchange.platform.analytics.service.support.AnalysisParameterCodec;
+import com.exchange.platform.analytics.entity.AnalysisExecution;
+import com.exchange.platform.analytics.entity.AnalysisSnapshot;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -47,17 +52,20 @@ public class ComparisonServiceImpl implements ComparisonService {
     private final MetricMapper metricMapper;
     private final AppResultMapper appResultMapper;
     private final MarketTargetService marketTargetService;
+    private final AnalysisExecutionStore executions;
+    private final AnalysisSnapshotStore snapshots;
+    private final AnalysisParameterCodec codec;
 
     public ComparisonServiceImpl(MetricValueQueryService metricValueQueryService, MetricMapper metricMapper,
-            AppResultMapper appResultMapper, MarketTargetService marketTargetService) {
+            AppResultMapper appResultMapper, MarketTargetService marketTargetService, AnalysisExecutionStore executions, AnalysisSnapshotStore snapshots, AnalysisParameterCodec codec) {
         this.metricValueQueryService = metricValueQueryService;
         this.metricMapper = metricMapper;
         this.appResultMapper = appResultMapper;
         this.marketTargetService = marketTargetService;
+        this.executions = executions; this.snapshots = snapshots; this.codec = codec;
     }
 
     @Override
-    @Transactional(readOnly = true)
     public ComparisonResultView execute(ComparisonQueryRequest request) {
         log.info("[Service] execute request={}", request);
         validate(request);
@@ -98,23 +106,16 @@ public class ComparisonServiceImpl implements ComparisonService {
             row.setDataTimes(times.get(metric));
             return row;
         }).toList());
+        var execution = executions.create(ResultType.COMPARISON, request, result, targets, metrics, targets.size());
+        result.setQueryId(execution.getExecutionId()); result.setExecution(executions.context(execution, ComparisonQueryRequest.class));
         return result;
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public ComparisonSnapshotView saveResult(ComparisonResultSaveRequest save) {
-        log.info("[Service] saveResult request={}", save);
-        validate(save.request());
-        ComparisonSnapshotView snapshot = new ComparisonSnapshotView();
-        snapshot.setResultId(java.util.UUID.randomUUID().toString().replace("-", ""));
-        snapshot.setExecutedAt(LocalDateTime.now());
-        snapshot.setRequest(save.request());
-        snapshot.setResult(save.result());
-        appResultMapper.insert(new AppResult().setResultId(snapshot.getResultId()).setResultType(ResultType.COMPARISON)
-                .setRelatedObjectType("COMPARISON_SNAPSHOT").setResultSummaryJson(JSON.toJSONString(snapshot))
-                .setSourceDataTime(save.request().asOfTime()).setCreatedAt(snapshot.getExecutedAt()));
-        return snapshot;
+        var execution = executions.require(ResultType.COMPARISON, save.queryId());
+        var reference = snapshots.save(ResultType.COMPARISON, execution, save.viewState(), codec.request(execution, ComparisonQueryRequest.class).asOfTime());
+        return getSavedResult(reference.getResultId());
     }
 
     @Override
@@ -127,7 +128,19 @@ public class ComparisonServiceImpl implements ComparisonService {
                 .eq(AppResult::getResultId, resultId.trim()).eq(AppResult::getResultType, ResultType.COMPARISON));
         if (entity == null || !StringUtils.hasText(entity.getResultSummaryJson()))
             throw new BusinessException(40001, "对比结果不存在：" + resultId);
-        return JSON.parseObject(entity.getResultSummaryJson(), ComparisonSnapshotView.class);
+        if ("ANALYSIS_SNAPSHOT_V2".equals(entity.getRelatedObjectType())) {
+            var reference = snapshots.get(entity.getResultId());
+            if (reference == null) throw new BusinessException(40001, "快照引用不存在");
+            var execution = executions.require(ResultType.COMPARISON, reference.getExecutionId());
+            var result = codec.read(execution.getResultPayloadJson(), ComparisonResultView.class);
+            result.setQueryId(execution.getExecutionId()); result.setExecution(executions.context(execution, ComparisonQueryRequest.class));
+            var snapshot = new ComparisonSnapshotView(); snapshot.setResultId(entity.getResultId()); snapshot.setSchemaVersion(2);
+            snapshot.setExecutedAt(execution.getExecutedAt()); snapshot.setSavedAt(entity.getCreatedAt()); snapshot.setViewState(codec.readMap(reference.getViewStateJson()));
+            snapshot.setRequest(codec.request(execution, ComparisonQueryRequest.class)); snapshot.setExecution(result.getExecution()); snapshot.setResult(result);
+            snapshot.setTrust("VERIFIED"); return snapshot;
+        }
+        var legacy = codec.read(entity.getResultSummaryJson(), ComparisonSnapshotView.class);
+        legacy.setSchemaVersion(1); legacy.setSavedAt(entity.getCreatedAt()); legacy.setTrust("LEGACY_UNVERIFIED"); return legacy;
     }
 
     private void validate(ComparisonQueryRequest request) {

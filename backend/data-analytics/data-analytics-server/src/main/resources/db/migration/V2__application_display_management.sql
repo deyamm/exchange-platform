@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS app_result (
     metric_code VARCHAR(64) NULL COMMENT '指标代码，可能为空表示整体市场概览',
     related_object_type VARCHAR(64) NULL COMMENT '相关对象类型，如行业、概念等',
     related_object_id VARCHAR(64) NULL COMMENT '相关对象id',
-    result_summary_json TEXT NULL COMMENT '结果摘要的JSON字符串，包含一些关键数值和结论，供列表展示使用',
+    result_summary_json JSON NULL COMMENT '结果摘要的JSON字符串，包含一些关键数值和结论，供列表展示使用',
     source_data_time DATETIME NULL COMMENT '结果对应的数据时间',
     created_at DATETIME DEFAULT NULL COMMENT '创建时间',
     updated_at DATETIME DEFAULT NULL COMMENT '更新时间',

@@ -92,6 +92,17 @@ class AnalysisResultCacheIntegrationTest {
     }
 
     @Test
+    void cacheProjectionPreservesDurableExecutionIdAndTimestamp() {
+        String id = "0123456789abcdef0123456789abcdef";
+        var time = java.time.LocalDateTime.of(2026, 11, 30, 10, 11, 12, 123000000);
+        cache.store(ResultType.RANKING, id, time, Map.of("topN", 0), List.of());
+        var page = cache.page(ResultType.RANKING, id, 1, 20, Map.class, RankingResultRowView.class);
+        assertEquals(time, page.executedAt());
+        assertEquals(0, page.request().get("topN"));
+        assertTrue(page.rows().isEmpty());
+    }
+
+    @Test
     void emptyResultsAreCachedAndSeparatedByBusinessType() {
         String id = cache.store(ResultType.RANKING, Map.of(), List.of());
         assertTrue(cache.page(ResultType.RANKING, id, 1, 20, Map.class, RankingResultRowView.class).rows().isEmpty());

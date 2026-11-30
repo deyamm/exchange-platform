@@ -6,6 +6,7 @@ import lombok.Data;
 
 @Data
 public class RankingResultView {
+    private AnalysisExecutionContextView execution;
     private String queryId;
     private Integer pageNo;
     private Integer pageSize;

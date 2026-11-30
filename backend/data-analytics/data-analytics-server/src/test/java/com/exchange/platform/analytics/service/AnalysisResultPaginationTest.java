@@ -32,8 +32,9 @@ class AnalysisResultPaginationTest {
     private final MetricValueQueryService metrics = mock(MetricValueQueryService.class);
     private final MarketTargetService targets = mock(MarketTargetService.class);
     private final AppResultMapper results = mock(AppResultMapper.class);
-    private final RankingServiceImpl ranking = new RankingServiceImpl(metrics, targets, results, fixture.cache, fixture.objectMapper);
-    private final ScreeningServiceImpl screening = new ScreeningServiceImpl(metrics, targets, results, fixture.cache, fixture.objectMapper);
+    private final AnalysisStoreFixture stores = new AnalysisStoreFixture(fixture.objectMapper, results);
+    private final RankingServiceImpl ranking = new RankingServiceImpl(metrics, targets, results, fixture.cache, fixture.objectMapper, stores.executions, stores.snapshots, stores.codec);
+    private final ScreeningServiceImpl screening = new ScreeningServiceImpl(metrics, targets, results, fixture.cache, fixture.objectMapper, stores.executions, stores.snapshots, stores.codec);
     private final TargetScopeRequest scope = new TargetScopeRequest(MarketAssetType.STOCK, "ALL", List.of(), null, null);
     private final LocalDateTime asOf = LocalDateTime.of(2026, 11, 27, 15, 0);
 
@@ -109,8 +110,7 @@ class AnalysisResultPaginationTest {
         assertThrows(BusinessException.class, () -> screening.getResultPage(first.getQueryId(), 0, 20, "M", "ASC"));
         assertThrows(BusinessException.class, () -> screening.getResultPage(first.getQueryId(), 1, 201, "M", "ASC"));
         fixture.data.clear();
-        assertEquals(41001, assertThrows(BusinessException.class,
-                () -> screening.getResultPage(first.getQueryId(), 1, 20, "M", "ASC")).getCode());
+        assertEquals(code(5), screening.getResultPage(first.getQueryId(), 1, 20, "M", "ASC").getRows().get(0).getTargetCode());
         verifyNoInteractions(metrics, targets);
     }
 
@@ -151,10 +151,10 @@ class AnalysisResultPaginationTest {
         var saved = screening.saveResult(new ScreeningResultSaveRequest(first.getQueryId(), "M", "ASC"));
         var entity = ArgumentCaptor.forClass(AppResult.class);
         verify(results).insert(entity.capture());
-        when(results.selectOne(any())).thenReturn(entity.getValue());
         var full = screening.getSavedResult(saved.getResultId());
         assertEquals(original.executedAt(), full.getExecutedAt());
-        assertEquals("ASC", full.getRequest().sortDirection());
+        assertEquals("DESC", full.getRequest().sortDirection());
+        assertEquals("ASC", full.getViewState().get("sortDirection"));
         assertEquals(filter(5).conditionGroups(), full.getRequest().conditionGroups());
         assertEquals(60, full.getResult().getRows().size());
         assertEquals(code(5), full.getResult().getRows().get(0).getTargetCode());
@@ -187,13 +187,12 @@ class AnalysisResultPaginationTest {
         assertEquals(20, saved.getResult().getRows().size());
         var entity = ArgumentCaptor.forClass(AppResult.class);
         verify(results).insert(entity.capture());
-        when(results.selectOne(any())).thenReturn(entity.getValue());
         var full = screening.getSavedResult(saved.getResultId());
         assertEquals(request, full.getRequest());
         assertEquals(asOf, entity.getValue().getSourceDataTime());
         assertEquals(60, full.getResult().getRows().size());
         assertEquals(60, full.getResult().getTotal());
-        assertNull(full.getResult().getQueryId());
+        assertEquals(first.getQueryId(), full.getResult().getQueryId());
         fixture.data.clear();
         var historicalPage = screening.getSavedResult(saved.getResultId(), 3, 20);
         assertEquals(code(24), historicalPage.getResult().getRows().get(0).getTargetCode());
@@ -208,7 +207,6 @@ class AnalysisResultPaginationTest {
         var saved = ranking.saveResult(new RankingResultSaveRequest(first.getQueryId()));
         var entity = ArgumentCaptor.forClass(AppResult.class);
         verify(results).insert(entity.capture());
-        when(results.selectOne(any())).thenReturn(entity.getValue());
         var full = ranking.getSavedResult(saved.getResultId());
         assertEquals(request, full.getRequest());
         assertEquals(25, full.getResult().getRows().size());
@@ -238,18 +236,15 @@ class AnalysisResultPaginationTest {
         assertThrows(BusinessException.class, () -> screening.getResultPage(first.getQueryId(), 1, 20));
         assertThrows(BusinessException.class, () -> ranking.getResultPage("invalid", 1, 20));
         fixture.data.clear();
-        assertEquals(41001, assertThrows(BusinessException.class,
-                () -> ranking.getResultPage(first.getQueryId(), 1, 20)).getCode());
-        assertThrows(BusinessException.class, () -> ranking.saveResult(new RankingResultSaveRequest(first.getQueryId())));
-        verifyNoInteractions(results);
+        assertEquals(25, ranking.getResultPage(first.getQueryId(), 1, 20).getTotal());
+        assertNotNull(ranking.saveResult(new RankingResultSaveRequest(first.getQueryId())).getResultId());
     }
 
     @Test
     void expiryBetweenMetadataAndRowsCannotReturnAnIncompletePage() {
         var first = ranking.execute(rank(25), 1, 20);
         fixture.data.values().forEach(fields -> fields.remove("row:20"));
-        assertEquals(41001, assertThrows(BusinessException.class,
-                () -> ranking.getResultPage(first.getQueryId(), 2, 20)).getCode());
+        assertEquals(5, ranking.getResultPage(first.getQueryId(), 2, 20).getRows().size());
     }
 
     private ScreeningQueryRequest filter(int minimum) {
