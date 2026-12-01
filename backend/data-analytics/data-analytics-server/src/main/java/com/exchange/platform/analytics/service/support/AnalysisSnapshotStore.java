@@ -6,73 +6,84 @@ import java.time.LocalDateTime;
 import java.util.*;
 import org.springframework.stereotype.Component;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.TransactionDefinition;
-import org.springframework.transaction.support.TransactionTemplate;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.exchange.platform.analytics.api.enums.ResultType;
-import com.exchange.platform.analytics.entity.*;
-import com.exchange.platform.analytics.mapper.*;
+import com.exchange.platform.analytics.api.response.AnalysisExecutionContextView;
+import com.exchange.platform.analytics.entity.AppResult;
+import com.exchange.platform.analytics.mapper.AppResultMapper;
 import com.exchange.platform.common.core.exception.BusinessException;
 
-/** Snapshot and app_result are committed together; duplicate recovery runs after rollback. */
+/** One app_result row atomically stores parameters, frozen result and view state. */
 @Component
 public class AnalysisSnapshotStore {
-    private final AnalysisSnapshotMapper snapshots;
     private final AppResultMapper results;
     private final AnalysisParameterCodec codec;
-    private final TransactionTemplate transaction;
-    public AnalysisSnapshotStore(AnalysisSnapshotMapper snapshots, AppResultMapper results, AnalysisParameterCodec codec,
-            PlatformTransactionManager manager) {
-        this.snapshots = snapshots; this.results = results; this.codec = codec;
-        transaction = new TransactionTemplate(manager); transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    public AnalysisSnapshotStore(AppResultMapper results, AnalysisParameterCodec codec) {
+        this.results = results; this.codec = codec;
     }
     public Map<String, Object> normalizeView(Map<String, Object> raw) {
         Map<String, Object> view = new TreeMap<>();
         Object size = raw == null ? null : raw.get("pageSize");
-        int pageSize = size == null ? 20 : parseSize(size);
+        int pageSize;
+        try { pageSize = size == null ? 20 : Integer.parseInt(size.toString()); }
+        catch (NumberFormatException e) { throw new BusinessException(40001, "每页条数无效"); }
         AnalysisResultCache.validatePage(1, pageSize); view.put("pageSize", pageSize);
         if (raw != null) for (String key : List.of("sortMetricCode", "sortDirection")) {
             Object value = raw.get(key); if (value != null && !value.toString().isBlank()) view.put(key, value.toString().trim());
         }
         return view;
     }
-    private int parseSize(Object size) {
-        try { int value = Integer.parseInt(size.toString()); return value; }
-        catch (NumberFormatException e) { throw new BusinessException(40001, "每页条数无效"); }
-    }
-    public AnalysisSnapshot save(ResultType type, AnalysisExecution execution, Map<String, Object> rawView, LocalDateTime asOf) {
+    public String save(ResultType type, String queryId, Object request, Object result,
+            AnalysisExecutionContextView execution, Map<String, Object> rawView, LocalDateTime asOf) {
         Map<String, Object> view = normalizeView(rawView);
         if (type != ResultType.FILTERING) { view.remove("sortMetricCode"); view.remove("sortDirection"); }
         if (type == ResultType.COMPARISON) view.clear();
-        String json = codec.write(view);
-        String hash;
-        try { hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(json.getBytes(StandardCharsets.UTF_8))); }
+        String id;
+        try { id = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(
+                (type.name() + ":" + queryId + ":" + codec.write(view)).getBytes(StandardCharsets.UTF_8))).substring(0, 32); }
         catch (java.security.NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
-        AnalysisSnapshot existing = find(execution.getExecutionId(), hash);
-        if (existing != null) return existing;
+        if (find(type, id) != null) return id;
+        var now = LocalDateTime.now();
+        Map<String, Object> snapshot = new LinkedHashMap<>();
+        snapshot.put("schemaVersion", 3); snapshot.put("resultId", id); snapshot.put("request", request);
+        snapshot.put("result", result); snapshot.put("execution", execution); snapshot.put("viewState", view);
+        snapshot.put("executedAt", execution == null ? null : execution.getExecutedAt());
+        snapshot.put("savedAt", now);
+        snapshot.put("trust", execution == null ? "LEGACY_UNVERIFIED" : "VERIFIED");
         try {
-            return transaction.execute(status -> {
-                var snapshot = new AnalysisSnapshot().setResultId(UUID.randomUUID().toString().replace("-", ""))
-                        .setExecutionId(execution.getExecutionId()).setSchemaVersion(2).setViewStateJson(json)
-                        .setViewStateHash(hash).setCreatedAt(LocalDateTime.now());
-                snapshots.insert(snapshot);
-                results.insert(new AppResult().setResultId(snapshot.getResultId()).setResultType(type)
-                        .setRelatedObjectType("ANALYSIS_SNAPSHOT_V2").setRelatedObjectId(execution.getExecutionId())
-                        .setSourceDataTime(asOf).setCreatedAt(snapshot.getCreatedAt())
-                        .setResultSummaryJson(codec.write(Map.of("schemaVersion", 2, "executionId", execution.getExecutionId(),
-                                "resultId", snapshot.getResultId(), "resultType", type.name(), "count", execution.getResultCount()))));
-                return snapshot;
-            });
+            results.insert(new AppResult().setResultId(id).setResultType(type).setRelatedObjectType("ANALYSIS_SNAPSHOT_V3")
+                    .setRelatedObjectId(queryId).setSourceDataTime(asOf)
+                    .setExecutedAt(execution == null ? now : execution.getExecutedAt()).setCreatedAt(now).setResultSummaryJson(codec.write(snapshot)));
         } catch (DuplicateKeyException conflict) {
-            var committed = find(execution.getExecutionId(), hash);
-            if (committed == null) throw conflict;
-            return committed;
+            if (find(type, id) == null) throw conflict;
         }
+        return id;
     }
-    public AnalysisSnapshot get(String id) { return snapshots.selectById(id); }
-    private AnalysisSnapshot find(String execution, String hash) {
-        return snapshots.selectOne(new LambdaQueryWrapper<AnalysisSnapshot>().eq(AnalysisSnapshot::getExecutionId, execution)
-                .eq(AnalysisSnapshot::getViewStateHash, hash));
+    private AppResult find(ResultType type, String id) {
+        return results.selectOne(new LambdaQueryWrapper<AppResult>().eq(AppResult::getResultId, id).eq(AppResult::getResultType, type));
+    }
+    public <T> T read(ResultType type, String id, Class<T> snapshotType) {
+        if (id == null || id.isBlank()) throw new BusinessException(40001, "结果标识不能为空");
+        var row = find(type, id.trim());
+        if (row == null) throw new BusinessException(40001, "结果快照不存在：" + id);
+        var data = codec.readMap(row.getResultSummaryJson());
+        data.put("resultId", row.getResultId()); data.put("savedAt", row.getCreatedAt());
+        if (data.get("schemaVersion") == null) { data.put("schemaVersion", 1); data.put("trust", "LEGACY_UNVERIFIED"); }
+        // Restored snapshots use their persistent result ID for paging; they never depend on an expired query cache.
+        if (data.get("result") instanceof Map<?, ?> result) result.remove("queryId");
+        return codec.read(codec.write(data), snapshotType);
+    }
+    public List<Map<String, Object>> recent(ResultType type) {
+        if (!Set.of(ResultType.FILTERING, ResultType.RANKING, ResultType.COMPARISON).contains(type))
+            throw new BusinessException(40001, "不支持的分析结果类型");
+        // MySQL selects the newest ten IDs before projecting JSON; sort the tiny summaries here
+        // so its filesort never retains the full result payload.
+        return results.selectRecentAnalysis(type).stream().sorted(Comparator
+                .comparing(AppResult::getExecutedAt, Comparator.nullsLast(Comparator.reverseOrder()))
+                .thenComparing(AppResult::getId, Comparator.nullsLast(Comparator.reverseOrder()))).map(row -> {
+            var summary = codec.readMap(row.getResultSummaryJson());
+            summary.put("resultId", row.getResultId()); summary.put("savedAt", row.getCreatedAt());
+            return summary;
+        }).toList();
     }
 }

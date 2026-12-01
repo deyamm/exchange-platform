@@ -13,16 +13,15 @@ export function analysisKey(value: any): string {
 }
 export function useAnalysisExecution<Q>(draft: () => Q | undefined) {
     const committed = shallowRef<AnalysisExecutionContext<Q>>();
-    const pendingExecution = shallowRef<{ sequence: number; request?: Q }>();
+    const busy = ref(false);
     const saving = ref(false);
     const failure = ref('');
     let sequence = 0;
-    const busy = computed(() => !!pendingExecution.value);
     const isDraftModified = computed(() => !!committed.value && analysisKey(draft()) !== analysisKey(committed.value.request));
     const identity = () => sequence;
-    function begin(request?: Q) {
+    function begin() {
         const token = ++sequence;
-        pendingExecution.value = { sequence: token, request: request === undefined ? undefined : copyAnalysis(request) };
+        busy.value = true;
         failure.value = '';
         return token;
     }
@@ -34,10 +33,10 @@ export function useAnalysisExecution<Q>(draft: () => Q | undefined) {
     }
     function finish(token: number, error?: unknown) {
         if (!current(token)) return;
-        pendingExecution.value = undefined;
+        busy.value = false;
         if (error) failure.value = committed.value ? '本次操作失败，当前显示上次成功结果' : '本次操作失败，请重试';
     }
-    function cancel() { ++sequence; pendingExecution.value = undefined; }
+    function cancel() { ++sequence; busy.value = false; }
     onScopeDispose(cancel);
-    return { committed, pendingExecution, saving, failure, busy, isDraftModified, begin, current, commit, finish, cancel, identity };
+    return { committed, saving, failure, busy, isDraftModified, begin, current, commit, finish, cancel, identity };
 }

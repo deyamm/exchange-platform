@@ -1,21 +1,19 @@
 package com.exchange.platform.analytics.service.support;
 
-import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Set;
 import org.springframework.stereotype.Component;
-import com.exchange.platform.analytics.entity.AnalysisExecution;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.core.JsonProcessingException;
 
-/** Semantic parameter partitions. Array order, nulls and condition operators survive the round trip. */
+/** Snapshot JSON codec, including exact decimal values stored in MySQL JSON. */
 @Component
 public class AnalysisParameterCodec {
     private final ObjectMapper json;
     private final ObjectMapper storage;
     public AnalysisParameterCodec(ObjectMapper json) {
-        this.json = json.copy().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
+        this.json = json.copy().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+                .disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
         // MySQL binary JSON stores fractional numbers as doubles. Tagged decimal strings preserve exact source values.
         var decimals = new com.fasterxml.jackson.databind.module.SimpleModule();
         decimals.addSerializer(java.math.BigDecimal.class, new com.fasterxml.jackson.databind.JsonSerializer<java.math.BigDecimal>() {
@@ -26,18 +24,6 @@ public class AnalysisParameterCodec {
         });
         this.storage = this.json.copy().registerModule(decimals);
     }
-    public void encodeRequest(AnalysisExecution execution, Object request) {
-        Map<String, Object> source = map(request);
-        execution.setScopeParamsJson(write(select(source, Set.of("targetType", "targetScope", "targetCodes"))));
-        execution.setMetricParamsJson(write(select(source, Set.of("metricCodes", "rankingRules", "conditionGroups", "groupOperator"))));
-        execution.setExecutionParamsJson(write(select(source, Set.of("asOfTime", "topN", "sortMetricCode", "sortDirection"))));
-    }
-    public <T> T request(AnalysisExecution execution, Class<T> type) {
-        Map<String, Object> params = readMap(execution.getScopeParamsJson());
-        params.putAll(readMap(execution.getMetricParamsJson()));
-        params.putAll(readMap(execution.getExecutionParamsJson()));
-        return json.convertValue(params, type);
-    }
     public Map<String, Object> map(Object value) { return json.convertValue(value, new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {}); }
     public Map<String, Object> readMap(String value) { return read(value, Map.class); }
     public String write(Object value) {
@@ -47,10 +33,6 @@ public class AnalysisParameterCodec {
     public <T> T read(String value, Class<T> type) {
         try { return json.readValue(restoreDecimals(value), type); }
         catch (JsonProcessingException e) { throw new IllegalStateException("分析执行读取失败", e); }
-    }
-    public <T> java.util.List<T> rows(AnalysisExecution execution, Class<T> type) {
-        try { return json.readValue(restoreDecimals(execution.getResultPayloadJson()), json.getTypeFactory().constructCollectionType(java.util.List.class, type)); }
-        catch (JsonProcessingException e) { throw new IllegalStateException("分析执行行读取失败", e); }
     }
     private String restoreDecimals(String value) throws JsonProcessingException {
         return restoreNode(json.readTree(value)).toString();
@@ -68,10 +50,5 @@ public class AnalysisParameterCodec {
             for (int i = 0; i < array.size(); i++) array.set(i, restoreNode(array.get(i)));
         }
         return node;
-    }
-    private Map<String, Object> select(Map<String, Object> source, Set<String> keys) {
-        Map<String, Object> result = new LinkedHashMap<>();
-        source.forEach((key, value) -> { if (keys.contains(key)) result.put(key, value); });
-        return result;
     }
 }

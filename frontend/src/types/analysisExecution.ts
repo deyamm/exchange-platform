@@ -9,3 +9,14 @@ export interface AnalysisExecutionContext<Q = any> {
     trust?: 'VERIFIED' | 'LEGACY_UNVERIFIED';
     sourceResultId?: string;
 }
+
+export type AnalysisResultType = 'FILTERING' | 'RANKING' | 'COMPARISON';
+export interface AnalysisHistoryRecord {
+    resultId: string;
+    executedAt?: string;
+    savedAt?: string;
+    request: any;
+    displayMetadata?: AnalysisExecutionContext['displayMetadata'];
+    scopeCount?: number;
+    resultCount: number;
+}

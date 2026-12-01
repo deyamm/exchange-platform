@@ -148,12 +148,12 @@ class MarketTargetServiceTest {
         var results = mock(AppResultMapper.class);
         var fixture = new ResultCacheFixture();
         var stores = new AnalysisStoreFixture(fixture.objectMapper, results);
-        var ranking = new RankingServiceImpl(metrics, market, results, fixture.cache, fixture.objectMapper, stores.executions, stores.snapshots, stores.codec).execute(new RankingQueryRequest(
+        var ranking = new RankingServiceImpl(metrics, market, fixture.cache, stores.executions, stores.snapshots).execute(new RankingQueryRequest(
             MarketAssetType.STOCK, all(MarketAssetType.STOCK), null, List.of(new RankingRuleRequest("M", "DESC", 1)), 1));
         assertEquals(1, ranking.getTotal());
         assertEquals("2104", ranking.getRows().get(0).getTargetCode());
         assertEquals("名称2104", ranking.getRows().get(0).getTargetName());
-        var screening = new ScreeningServiceImpl(metrics, market, results, fixture.cache, fixture.objectMapper, stores.executions, stores.snapshots, stores.codec).execute(new ScreeningQueryRequest(
+        var screening = new ScreeningServiceImpl(metrics, market, fixture.cache, stores.executions, stores.snapshots).execute(new ScreeningQueryRequest(
             MarketAssetType.STOCK, all(MarketAssetType.STOCK), null,
             List.of(new MetricConditionGroupRequest(List.of(new MetricConditionRequest("M", "GTE", 2104, null)))),
             "AND", null, null));
@@ -163,7 +163,7 @@ class MarketTargetServiceTest {
         AppMetric metric = new AppMetric();
         metric.setMetricCode("M");
         when(catalog.selectList(any())).thenReturn(List.of(metric));
-        var comparison = new ComparisonServiceImpl(metrics, catalog, results, market, stores.executions, stores.snapshots, stores.codec).execute(new ComparisonQueryRequest(
+        var comparison = new ComparisonServiceImpl(metrics, catalog, market, stores.executions, stores.snapshots, fixture.cache).execute(new ComparisonQueryRequest(
             MarketAssetType.STOCK, List.of("2104", "0000"), List.of("M"), null));
         assertEquals("名称2104", comparison.getTargets().get(0).getTargetName());
         assertEquals("名称0000", comparison.getTargets().get(1).getTargetName());

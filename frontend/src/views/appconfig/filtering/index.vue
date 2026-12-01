@@ -6,8 +6,8 @@
                 <p>按截至时间取得每个指标的最新有效值，再由服务端统一执行条件表达式。</p>
             </div>
         </div>
-        <AnalysisExecutionControls :can-restore="!!committed && isDraftModified" :busy="busy" :modified="isDraftModified"
-            :failure="failure" :context="committed" :saved-at="savedAt" @restore="restoreExecutionParameters" @load="loadSnapshot" />
+        <AnalysisExecutionControls result-type="FILTERING" :busy="busy" :saving="saving" :modified="isDraftModified"
+            :failure="failure" :context="committed" :saved-at="savedAt" :result-count="result.total" @load="loadSnapshot" />
         <div class="screening-layout">
             <el-card class="configuration-card" shadow="never" :inert="snapshotLoading || undefined">
                 <template #header>
@@ -159,9 +159,8 @@
 <script setup lang="ts" name="pagesFiltering">
 import AnalysisExecutionControls from '/@/components/common/AnalysisExecutionControls.vue';
 import { analysisKey, copyAnalysis, useAnalysisExecution } from '/@/composables/useAnalysisExecution';
-import { computed, onMounted, onActivated, onDeactivated, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onMounted, onDeactivated, onBeforeUnmount, ref } from 'vue';
 import { router } from '/@/router';
-import { useRoute } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import type { TableInstance } from 'element-plus';
 import AsOfTimePicker from '/@/components/common/AsOfTimePicker.vue';
@@ -193,7 +192,6 @@ import type {
 } from '/@/types/screening';
 
 const targetType = ref<TargetType>('STOCK');
-const route = useRoute();
 let scopeOptionsRequest = 0;
 const scope = ref<TargetScope>(emptyTargetScope(targetType.value));
 const scopeOptions = ref<TargetScopeOptions>({
@@ -229,7 +227,6 @@ const isDraftModified = computed(() => parametersModified.value || !!committed.v
 const savedAt = ref<string>();
 const snapshotLoading = ref(false);
 const snapshotResultId = ref<string>();
-let handledRouteSnapshotId: string | undefined;
 const resultCatalog = computed(() => committed.value?.displayMetadata?.metrics || {});
 
 let resultRequestVersion = 0;
@@ -440,7 +437,7 @@ async function executeScreening() {
     if (!candidate) return;
     const fixed = copyAnalysis(candidate);
     const frozenCatalog = copyAnalysis(metricCatalog.value);
-    const token = lifecycle.begin(fixed);
+    const token = lifecycle.begin();
     resultRequestVersion++;
     loading.value = true;
     try {
@@ -574,10 +571,6 @@ function hydrate(params: ScreeningQueryRequest) {
     metricDialogVisible.value = false; metricDialogGroupId.value = undefined; scopeDialogVisible.value = false;
     void loadScopeOptions().catch(() => {});
 }
-function restoreExecutionParameters() {
-    if (!committed.value || busy.value || !isDraftModified.value) return;
-    hydrate(copyAnalysis(committed.value.request));
-}
 async function loadSnapshot(id: string) {
     if (!id || saving.value) return;
     const token = lifecycle.begin();
@@ -592,11 +585,11 @@ async function loadSnapshot(id: string) {
             || !Array.isArray(snapshot.request.conditionGroups) || !Array.isArray(snapshot.result.rows)) throw new Error('快照内容不完整');
         if (snapshot.execution && analysisKey(snapshot.execution.request) !== analysisKey(snapshot.request)) throw new Error('快照参数不一致');
         const context = snapshot.execution || { schemaVersion: 1, request: snapshot.request,
-            displayMetadata: { metrics: {} }, trust: 'LEGACY_UNVERIFIED' };
+            executedAt: snapshot.executedAt, displayMetadata: { metrics: {} }, trust: 'LEGACY_UNVERIFIED' };
         lifecycle.commit(token, { ...context, sourceResultId: id });
         result.value = copyAnalysis(snapshot.result);
-        if (snapshot.schemaVersion !== 2) result.value.queryId = undefined;
-        snapshotResultId.value = id; handledRouteSnapshotId = id; savedAt.value = snapshot.savedAt;
+        result.value.queryId = undefined;
+        snapshotResultId.value = id; savedAt.value = snapshot.savedAt;
         hasExecuted.value = true;
         pageSize.value = snapshot.viewState?.pageSize || snapshot.result.pageSize || 20;
         sortMetricCode.value = snapshot.viewState ? snapshot.viewState.sortMetricCode || undefined : snapshot.request.sortMetricCode || undefined;
@@ -604,22 +597,10 @@ async function loadSnapshot(id: string) {
         appliedSortMetricCode = sortMetricCode.value; appliedSortDirection = sortDirection.value;
         selectedTargetCodes.value = [];
         hydrate(copyAnalysis(snapshot.request));
-        if (router.currentRoute && router.currentRoute.value.query.snapshotResultId !== id) {
-            await router.replace({ query: { ...router.currentRoute.value.query, snapshotResultId: id } });
-        }
     } catch (error) { lifecycle.finish(token, error); }
     finally { if (lifecycle.current(token)) { snapshotLoading.value = false; loading.value = false; lifecycle.finish(token); } }
 }
-function restoreRouteSnapshot() {
-    if (route.name !== 'pagesFiltering') return;
-    const id = router.currentRoute?.value?.query?.snapshotResultId;
-    if (typeof id !== 'string' || !id) { handledRouteSnapshotId = undefined; return; }
-    if (id !== handledRouteSnapshotId) { handledRouteSnapshotId = id; loadSnapshot(id); }
-}
-watch(() => [route.name, router.currentRoute?.value?.query?.snapshotResultId], restoreRouteSnapshot);
-onMounted(restoreRouteSnapshot);
-onActivated(restoreRouteSnapshot);
-onDeactivated(() => { if (snapshotLoading.value) handledRouteSnapshotId = undefined; lifecycle.cancel(); resultRequestVersion++; snapshotLoading.value = false; loading.value = false; });
+onDeactivated(() => { lifecycle.cancel(); resultRequestVersion++; snapshotLoading.value = false; loading.value = false; });
 onBeforeUnmount(() => { lifecycle.cancel(); resultRequestVersion++; });
 </script>
 

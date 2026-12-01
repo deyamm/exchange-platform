@@ -4,38 +4,25 @@ import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.TransactionDefinition;
-import org.springframework.transaction.support.TransactionTemplate;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.exchange.platform.analytics.api.enums.ResultType;
 import com.exchange.platform.analytics.api.response.AnalysisExecutionContextView;
-import com.exchange.platform.analytics.entity.AnalysisExecution;
-import com.exchange.platform.analytics.entity.AppMetric;
-import com.exchange.platform.analytics.mapper.AnalysisExecutionMapper;
-import com.exchange.platform.analytics.mapper.MetricMapper;
 import com.exchange.platform.analytics.api.request.TargetScopeRequest;
+import com.exchange.platform.analytics.entity.AppMetric;
+import com.exchange.platform.analytics.mapper.MetricMapper;
 import com.exchange.platform.common.core.enums.MarketAssetType;
-import com.exchange.platform.common.core.exception.BusinessException;
 
-/** The only producer of persistent execution IDs and timestamps. No remote computation runs in its write transaction. */
+/** Builds immutable metadata for the temporary result cache; execution never writes to the database. */
 @Component
-public class AnalysisExecutionStore {
-    private final AnalysisExecutionMapper mapper;
+public class AnalysisExecutionContextFactory {
     private final MetricMapper metrics;
     private final AnalysisParameterCodec codec;
     private final CollectionDatasetMetadataClient datasets;
     private final MarketTargetService targets;
-    private final TransactionTemplate transaction;
-    public AnalysisExecutionStore(AnalysisExecutionMapper mapper, MetricMapper metrics, AnalysisParameterCodec codec,
-            CollectionDatasetMetadataClient datasets, MarketTargetService targets, PlatformTransactionManager manager) {
-        this.mapper = mapper; this.metrics = metrics; this.codec = codec;
-        this.datasets = datasets; this.targets = targets;
-        transaction = new TransactionTemplate(manager);
-        transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    public AnalysisExecutionContextFactory(MetricMapper metrics, AnalysisParameterCodec codec,
+            CollectionDatasetMetadataClient datasets, MarketTargetService targets) {
+        this.metrics = metrics; this.codec = codec; this.datasets = datasets; this.targets = targets;
     }
-    public AnalysisExecution create(ResultType type, Object request, Object payload, List<String> resolvedCodes,
-            List<String> metricCodes, long count) {
+    public AnalysisExecutionContextView create(Object request, List<String> resolvedCodes, List<String> metricCodes) {
         var params = codec.map(request);
         Map<String, Object> metadata = new LinkedHashMap<>();
         Map<String, Object> definitions = new LinkedHashMap<>();
@@ -80,36 +67,12 @@ public class AnalysisExecutionStore {
                 default -> "发布方";
             });
         }
-        var now = LocalDateTime.now().truncatedTo(ChronoUnit.MILLIS);
-        AnalysisExecution execution = new AnalysisExecution().setExecutionId(UUID.randomUUID().toString().replace("-", ""))
-                .setResultType(type.getValue()).setTargetType(String.valueOf(params.get("targetType"))).setSchemaVersion(2)
-                .setResolvedScopeJson(codec.write(Map.of("targetCodes", resolvedCodes, "count", resolvedCodes.size())))
-                .setDisplayMetadataJson(codec.write(metadata)).setResultPayloadJson(codec.write(payload))
-                .setResultCount(count).setExecutedAt(now).setCreatedAt(now);
-        codec.encodeRequest(execution, request);
-        // Metadata HTTP reads and JSON encoding complete before the short write transaction.
-        return transaction.execute(status -> { mapper.insert(execution); return execution; });
-    }
-    public AnalysisExecution find(ResultType type, String id) {
-        if (id == null || !id.matches("[a-f0-9]{32}")) throw new BusinessException(40001, "查询结果标识无效");
-        return mapper.selectOne(new LambdaQueryWrapper<AnalysisExecution>().eq(AnalysisExecution::getExecutionId, id)
-                .eq(AnalysisExecution::getResultType, type.getValue()));
-    }
-    public AnalysisExecution require(ResultType type, String id) {
-        AnalysisExecution execution = find(type, id);
-        if (execution == null) throw new BusinessException(41001, "执行记录不存在，无法恢复本次结果");
-        return execution;
-    }
-    public AnalysisExecutionContextView context(AnalysisExecution execution, Class<?> requestType) {
-        AnalysisExecutionContextView view = new AnalysisExecutionContextView();
-        view.setSchemaVersion(2); view.setExecutionId(execution.getExecutionId()); view.setExecutedAt(execution.getExecutedAt());
-        view.setRequest(codec.request(execution, requestType)); view.setDisplayMetadata(codec.readMap(execution.getDisplayMetadataJson()));
-        view.setResolvedScope(codec.readMap(execution.getResolvedScopeJson()));
-        return view;
-    }
-    public <Q, R> AnalysisResultCache.CachedResult<Q, R> all(ResultType type, String id, Class<Q> requestType, Class<R> rowType) {
-        var execution = require(type, id);
-        return new AnalysisResultCache.CachedResult<>(codec.request(execution, requestType), execution.getExecutedAt(),
-                execution.getResultCount(), codec.rows(execution, rowType));
+        var context = new AnalysisExecutionContextView();
+        context.setSchemaVersion(3);
+        context.setExecutionId(UUID.randomUUID().toString().replace("-", ""));
+        context.setExecutedAt(LocalDateTime.now().truncatedTo(ChronoUnit.MILLIS));
+        context.setRequest(request); context.setDisplayMetadata(codec.readMap(codec.write(metadata)));
+        context.setResolvedScope(Map.of("targetCodes", resolvedCodes, "count", resolvedCodes.size()));
+        return context;
     }
 }

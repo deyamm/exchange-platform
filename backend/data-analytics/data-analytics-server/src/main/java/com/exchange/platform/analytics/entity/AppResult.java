@@ -54,6 +54,10 @@ public class AppResult {
     @TableField("source_data_time")
     private LocalDateTime sourceDataTime;
 
+    /** 分析执行时间；仅在保存结果时随参数和结果一起写入。 */
+    @TableField("executed_at")
+    private LocalDateTime executedAt;
+
     @TableField(fill = FieldFill.INSERT)
     private LocalDateTime createdAt;
 }

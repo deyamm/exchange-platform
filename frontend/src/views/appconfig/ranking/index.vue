@@ -6,8 +6,8 @@
                 <p>按多个指标依次排序，缺失值统一排在有值之后。</p>
             </div>
         </div>
-        <AnalysisExecutionControls :can-restore="!!committed && isDraftModified" :busy="busy" :modified="isDraftModified"
-            :failure="failure" :context="committed" :saved-at="savedAt" @restore="restoreExecutionParameters" @load="loadSnapshot" />
+        <AnalysisExecutionControls result-type="RANKING" :busy="busy" :saving="saving" :modified="isDraftModified"
+            :failure="failure" :context="committed" :saved-at="savedAt" :result-count="result.total" @load="loadSnapshot" />
         <div class="ranking-layout">
             <el-card shadow="never" class="config-card" :inert="snapshotLoading || undefined">
                 <template #header>
@@ -119,8 +119,7 @@
 <script setup lang="ts">
 import AnalysisExecutionControls from '/@/components/common/AnalysisExecutionControls.vue';
 import { analysisKey, copyAnalysis, useAnalysisExecution } from '/@/composables/useAnalysisExecution';
-import { computed, onMounted, onActivated, onDeactivated, onBeforeUnmount, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { computed, onMounted, onDeactivated, onBeforeUnmount, ref } from 'vue';
 
 import { ElMessage } from 'element-plus';
 
@@ -145,7 +144,6 @@ import type { RankingQueryRequest, RankingResult, RankingRule } from '/@/types/r
 import { router } from '/@/router/index';
 
 const targetType = ref<TargetType>('STOCK');
-const route = useRoute();
 let optionsRequest = 0;
 const scope = ref<TargetScope>(emptyTargetScope('STOCK'));
 const scopeOptions = ref<TargetScopeOptions>({
@@ -177,7 +175,6 @@ const isDraftModified = computed(() => parametersModified.value || !!committed.v
 const savedAt = ref<string>();
 const snapshotLoading = ref(false);
 const snapshotResultId = ref<string>();
-let handledRouteSnapshotId: string | undefined;
 const resultRules = computed(() => committed.value?.request.rankingRules || []);
 const resultCatalog = computed(() => committed.value?.displayMetadata?.metrics || {});
 
@@ -261,7 +258,7 @@ async function execute() {
     if (!candidate) return;
     const fixed = copyAnalysis(candidate);
     const frozenCatalog = copyAnalysis(metricCatalog.value);
-    const token = lifecycle.begin(fixed);
+    const token = lifecycle.begin();
     resultRequestVersion++;
     loading.value = true;
     try {
@@ -346,10 +343,6 @@ function hydrate(params: RankingQueryRequest) {
     metricDialogVisible.value = false; scopeDialogVisible.value = false;
     void loadOptions().catch(() => {});
 }
-function restoreExecutionParameters() {
-    if (!committed.value || busy.value || !isDraftModified.value) return;
-    hydrate(copyAnalysis(committed.value.request));
-}
 async function loadSnapshot(id: string) {
     if (!id || saving.value) return;
     const token = lifecycle.begin();
@@ -364,30 +357,18 @@ async function loadSnapshot(id: string) {
             || !Array.isArray(snapshot.request.rankingRules) || !Array.isArray(snapshot.result.rows)) throw new Error('快照内容不完整');
         if (snapshot.execution && analysisKey(snapshot.execution.request) !== analysisKey(snapshot.request)) throw new Error('快照参数不一致');
         const context = snapshot.execution || { schemaVersion: 1, request: snapshot.request,
-            displayMetadata: { metrics: {} }, trust: 'LEGACY_UNVERIFIED' };
+            executedAt: snapshot.executedAt, displayMetadata: { metrics: {} }, trust: 'LEGACY_UNVERIFIED' };
         lifecycle.commit(token, { ...context, sourceResultId: id });
         result.value = copyAnalysis(snapshot.result);
-        if (snapshot.schemaVersion !== 2) result.value.queryId = undefined;
-        snapshotResultId.value = id; handledRouteSnapshotId = id; savedAt.value = snapshot.savedAt;
+        result.value.queryId = undefined;
+        snapshotResultId.value = id; savedAt.value = snapshot.savedAt;
         executed.value = true;
         pageSize.value = snapshot.viewState?.pageSize || snapshot.result.pageSize || 20; selectedCodes.value = [];
         hydrate(copyAnalysis(snapshot.request));
-        if (router.currentRoute && router.currentRoute.value.query.snapshotResultId !== id) {
-            await router.replace({ query: { ...router.currentRoute.value.query, snapshotResultId: id } });
-        }
     } catch (error) { lifecycle.finish(token, error); }
     finally { if (lifecycle.current(token)) { snapshotLoading.value = false; loading.value = false; lifecycle.finish(token); } }
 }
-function restoreRouteSnapshot() {
-    if (route.name !== 'appRanking') return;
-    const id = router.currentRoute?.value?.query?.snapshotResultId;
-    if (typeof id !== 'string' || !id) { handledRouteSnapshotId = undefined; return; }
-    if (id !== handledRouteSnapshotId) { handledRouteSnapshotId = id; loadSnapshot(id); }
-}
-watch(() => [route.name, router.currentRoute?.value?.query?.snapshotResultId], restoreRouteSnapshot);
-onMounted(restoreRouteSnapshot);
-onActivated(restoreRouteSnapshot);
-onDeactivated(() => { if (snapshotLoading.value) handledRouteSnapshotId = undefined; lifecycle.cancel(); resultRequestVersion++; snapshotLoading.value = false; loading.value = false; });
+onDeactivated(() => { lifecycle.cancel(); resultRequestVersion++; snapshotLoading.value = false; loading.value = false; });
 onBeforeUnmount(() => { lifecycle.cancel(); resultRequestVersion++; });
 </script>
 

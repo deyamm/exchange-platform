@@ -10,8 +10,8 @@
                 <el-radio-button label="INDEX">指数</el-radio-button>
             </el-radio-group>
         </div>
-        <AnalysisExecutionControls :can-restore="!!committed && isDraftModified" :busy="busy" :modified="isDraftModified"
-            :failure="failure" :context="committed" :saved-at="savedAt" @restore="restoreExecutionParameters" @load="loadSnapshot" />
+        <AnalysisExecutionControls result-type="COMPARISON" :busy="busy" :saving="saving" :modified="isDraftModified"
+            :failure="failure" :context="committed" :saved-at="savedAt" :result-count="result.targets.length" @load="loadSnapshot" />
         <el-card shadow="never" class="config-card" :inert="snapshotLoading || undefined">
             <section>
                 <div class="section-title">对比标的</div>
@@ -180,7 +180,7 @@ async function execute() {
     if (!candidate) return;
     const fixed = copyAnalysis(candidate);
     const frozenCatalog = copyAnalysis(metricCatalog.value);
-    const token = lifecycle.begin(fixed);
+    const token = lifecycle.begin();
 
     loading.value = true;
     try {
@@ -229,10 +229,6 @@ function hydrate(params: ComparisonQueryRequest) {
     selectedMetrics.value = params.metricCodes.map(code => metricCatalog.value[code] || ({ metricCode: code, metricName: code + '（未记录/不可用）', metricCategory: '' }));
     searchTarget.value = null; metricDialogVisible.value = false;
 }
-function restoreExecutionParameters() {
-    if (!committed.value || busy.value || !isDraftModified.value) return;
-    hydrate(copyAnalysis(committed.value.request));
-}
 async function loadSnapshot(id: string) {
     if (!id || saving.value) return;
     const token = lifecycle.begin();
@@ -247,10 +243,10 @@ async function loadSnapshot(id: string) {
             || !Array.isArray(snapshot.request.metricCodes) || !Array.isArray(snapshot.result.rows)) throw new Error('快照内容不完整');
         if (snapshot.execution && analysisKey(snapshot.execution.request) !== analysisKey(snapshot.request)) throw new Error('快照参数不一致');
         const context = snapshot.execution || { schemaVersion: 1, request: snapshot.request,
-            displayMetadata: { metrics: {} }, trust: 'LEGACY_UNVERIFIED' };
+            executedAt: snapshot.executedAt, displayMetadata: { metrics: {} }, trust: 'LEGACY_UNVERIFIED' };
         lifecycle.commit(token, { ...context, sourceResultId: id });
         result.value = copyAnalysis(snapshot.result);
-        if (snapshot.schemaVersion !== 2) result.value.queryId = undefined;
+        result.value.queryId = undefined;
         snapshotResultId.value = id; handledRouteSnapshotId = id; savedAt.value = snapshot.savedAt;
         executed.value = true;
 

@@ -19,6 +19,7 @@ import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
 
 import com.exchange.platform.analytics.api.enums.ResultType;
+import com.exchange.platform.analytics.api.response.AnalysisExecutionContextView;
 import com.exchange.platform.common.core.exception.BusinessException;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -45,7 +46,8 @@ public class AnalysisResultCache {
         if (ttlSeconds <= 0) 
             throw new IllegalArgumentException("结果缓存过期时间必须为正数");
         this.redis = redis;
-        this.objectMapper = objectMapper.copy().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
+        this.objectMapper = objectMapper.copy().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+                .disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
         this.ttl = Duration.ofSeconds(ttlSeconds);
     }
 
@@ -55,11 +57,16 @@ public class AnalysisResultCache {
         return queryId;
     }
 
-    /** Writes a cache projection for a durable execution using its canonical ID and execution time. */
+    /** Store the executed request and its frozen metadata with the temporary result. */
     public void store(ResultType type, String queryId, LocalDateTime executedAt, Object request, List<?> rows) {
+        store(type, queryId, executedAt, request, rows, null);
+    }
+
+    public void store(ResultType type, String queryId, LocalDateTime executedAt, Object request, List<?> rows,
+            AnalysisExecutionContextView execution) {
         String key = key(type, queryId);
         Map<String, String> fields = new LinkedHashMap<>();
-        fields.put(META, encode(new Metadata(encode(request), executedAt, rows.size())));
+        fields.put(META, encode(new Metadata(encode(request), executedAt, rows.size(), execution)));
         for (int i = 0; i < rows.size(); i++) fields.put("row:" + i, encode(rows.get(i)));
         // 同一事务写入数据和 TTL；空结果也有元信息，不会被当成缓存失效。
         redis.execute(new SessionCallback<List<Object>>() {
@@ -114,7 +121,7 @@ public class AnalysisResultCache {
         int[] indices = decode(json, int[].class);
         List<String> fields = IntStream.range(Math.toIntExact(start), Math.toIntExact(end))
                 .mapToObj(i -> "row:" + indices[i]).toList();
-        return new CachedResult<>(request, meta.executedAt(), meta.total(), readRows(key, fields, rowType));
+        return new CachedResult<>(request, meta.executedAt(), meta.total(), readRows(key, fields, rowType), meta.execution());
     }
 
     private Metadata metadata(ResultType type, String queryId) {
@@ -131,7 +138,7 @@ public class AnalysisResultCache {
                     .mapToObj(i -> "row:" + i).toList();
             rows = readRows(key(type, queryId), fields, rowType);
         }
-        return new CachedResult<>(decode(meta.requestJson(), requestType), meta.executedAt(), meta.total(), rows);
+        return new CachedResult<>(decode(meta.requestJson(), requestType), meta.executedAt(), meta.total(), rows, meta.execution());
     }
 
     private <R> List<R> readRows(String key, List<String> fields, Class<R> rowType) {
@@ -177,7 +184,7 @@ public class AnalysisResultCache {
         }
     }
 
-    public record Metadata(String requestJson, LocalDateTime executedAt, long total) {}
-    public record CachedResult<Q, R>(Q request, LocalDateTime executedAt, long total, List<R> rows) {}
+    public record Metadata(String requestJson, LocalDateTime executedAt, long total, AnalysisExecutionContextView execution) {}
+    public record CachedResult<Q, R>(Q request, LocalDateTime executedAt, long total, List<R> rows, AnalysisExecutionContextView execution) {}
     public record RowOrder<R>(String key, Comparator<R> comparator) {}
 }

@@ -53,7 +53,7 @@ function harness(kind, overrides = {}) {
         '/@/types/targetScope': targetScope,
         '/@/api/screeningApi': { queryScreeningResult: query, queryScreeningResultPage: page, saveScreeningResult: save, queryScreeningScopeOptions: overrides.options || (async () => ({})), getScreeningResultSnapshot: overrides.snapshot },
         '/@/api/rankingApi': { queryRanking: query, queryRankingPage: page, saveRankingResult: save, getRankingResult: overrides.snapshot },
-    }, `module.exports = { result, pageSize, loading, loadResultPage, goCompare, asOfTime, targetType, committed, isDraftModified, restoreExecutionParameters, metricCatalog, loadSnapshot, lifecycle, timePicker, failure, restoreRouteSnapshot, scopeOptions,
+    }, `module.exports = { result, pageSize, loading, loadResultPage, goCompare, asOfTime, targetType, committed, isDraftModified, metricCatalog, loadSnapshot, lifecycle, timePicker, failure, scopeOptions,
         run: ${isFiltering ? 'executeScreening' : 'execute'},
         save: ${isFiltering ? 'saveResultSnapshot' : 'save'},
         executed: ${isFiltering ? 'hasExecuted' : 'executed'},
@@ -95,7 +95,7 @@ for (const kind of ['filtering', 'ranking']) {
         } finally { h.stop(); }
     });
 
-    test(`${kind}: missing durable execution preserves loaded results; other errors preserve the displayed page and size`, async () => {
+    test(`${kind}: expired temporary execution preserves loaded results; other errors preserve the displayed page and size`, async () => {
         let error = new Error('network');
         const h = harness(kind, { page: async () => { throw error; } });
         try {

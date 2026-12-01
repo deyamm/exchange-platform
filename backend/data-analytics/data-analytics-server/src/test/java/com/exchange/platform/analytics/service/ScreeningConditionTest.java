@@ -36,7 +36,7 @@ class ScreeningConditionTest {
     private final AppResultMapper results = mock(AppResultMapper.class);
     private final AnalysisStoreFixture stores = new AnalysisStoreFixture(fixture.objectMapper, results);
     private final ScreeningServiceImpl screening = new ScreeningServiceImpl(
-            metrics, targets, results, fixture.cache, fixture.objectMapper, stores.executions, stores.snapshots, stores.codec);
+            metrics, targets, fixture.cache, stores.executions, stores.snapshots);
     private final TargetScopeRequest scope = new TargetScopeRequest(
             MarketAssetType.STOCK, "ALL", List.of(), null, null);
 
