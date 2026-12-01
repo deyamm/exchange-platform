@@ -1,4 +1,9 @@
-export interface AnalysisViewState { pageSize?: number; sortMetricCode?: string; sortDirection?: 'ASC' | 'DESC' | ''; }
+export interface AnalysisViewState { 
+    pageSize?: number; 
+    sortMetricCode?: string; 
+    sortDirection?: 'ASC' | 'DESC' | ''; 
+}
+
 export interface AnalysisExecutionContext<Q = any> {
     schemaVersion: number;
     executionId?: string;

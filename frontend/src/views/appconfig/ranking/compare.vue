@@ -5,67 +5,106 @@
                 <h2>标的对比</h2>
                 <p>多个同类型标的的多指标客观横向比较。</p>
             </div>
-            <el-radio-group :disabled="snapshotLoading" v-model="targetType" @change="resetTargets">
-                <el-radio-button label="STOCK">股票</el-radio-button>
-                <el-radio-button label="INDEX">指数</el-radio-button>
-            </el-radio-group>
+            <AnalysisExecutionControls
+                result-type="COMPARISON"
+                :busy="busy"
+                :saving="saving"
+                :modified="isDraftModified"
+                :failure="failure"
+                :context="committed"
+                :saved-at="savedAt"
+                :result-count="result.targets.length"
+                @load="loadSnapshot"
+            />
         </div>
-        <AnalysisExecutionControls result-type="COMPARISON" :busy="busy" :saving="saving" :modified="isDraftModified"
-            :failure="failure" :context="committed" :saved-at="savedAt" :result-count="result.targets.length" @load="loadSnapshot" />
-        <el-card shadow="never" class="config-card" :inert="snapshotLoading || undefined">
-            <section>
-                <div class="section-title">对比标的</div>
-                <div class="search-row">
-                    <TargetSearchBox :key="targetType" :target-type="targetType" v-model="searchTarget" @select="addTarget" />
-                    <el-tag v-for="target in targets" :key="target.targetCode" closable
-                        @close="removeTarget(target.targetCode)">{{ target.targetCode }} {{ target.targetName
-                        }}</el-tag>
+        <div class="comparison-layout">
+            <el-card shadow="never" class="config-card" :inert="snapshotLoading || undefined">
+                <template #header>
+                    <span>对比配置</span>
+                </template>
+                <section class="config-section type-section">
+                    <div class="section-title">标的类型</div>
+                    <el-radio-group :disabled="snapshotLoading" v-model="targetType" @change="resetTargets">
+                        <el-radio-button label="STOCK">股票</el-radio-button>
+                        <el-radio-button label="INDEX">指数</el-radio-button>
+                    </el-radio-group>
+                </section>
+                <section class="config-section">
+                    <div class="section-title">对比标的</div>
+                    <div class="search-row">
+                        <TargetSearchBox
+                            :key="targetType"
+                            :target-type="targetType"
+                            v-model="searchTarget"
+                            @select="addTarget"
+                        />
+                        <el-tag
+                            v-for="target in targets"
+                            :key="target.targetCode"
+                            closable
+                            @close="removeTarget(target.targetCode)"
+                        >{{ target.targetCode }} {{ target.targetName }}</el-tag>
+                    </div>
+                </section>
+                <section class="config-section as-of-time-section">
+                    <div class="section-title">截至时间</div>
+                    <AsOfTimePicker ref="timePicker" :disabled="snapshotLoading" v-model="asOfTime" label="" />
+                </section>
+                <section class="config-section">
+                    <div class="section-title">对比指标</div>
+                    <div class="metric-tags">
+                        <el-tag
+                            v-for="metric in selectedMetrics"
+                            :key="metric.metricCode"
+                            closable
+                            @close="removeMetric(metric.metricCode)"
+                        >{{ metric.metricName }}</el-tag>
+                        <el-button link type="primary" @click="metricDialogVisible = true">修改指标</el-button>
+                    </div>
+                </section>
+                <div class="actions">
+                    <el-button type="primary" :loading="loading" @click="execute">生成对比</el-button>
                 </div>
-            </section>
-            <section class="config-section">
-                <div class="section-title">截至时间</div>
-                <AsOfTimePicker ref="timePicker" :disabled="snapshotLoading" v-model="asOfTime" label="" />
-            </section>
-            <section class="config-section">
-                <div class="section-title">对比指标</div>
-                <div class="metric-tags">
-                    <el-tag v-for="metric in selectedMetrics" :key="metric.metricCode" closable
-                        @close="removeMetric(metric.metricCode)">{{ metric.metricName }}</el-tag>
-                    <el-button link type="primary" @click="metricDialogVisible = true">修改指标</el-button>
-                </div>
-            </section>
-            <div class="actions">
-                <el-button type="primary" :loading="loading" @click="execute">生成对比</el-button>
-            </div>
-        </el-card>
-        <el-card shadow="never" class="result-card">
-            <template #header>
-                <div class="result-header">
-                    <span>对比矩阵</span>
-                    <el-button :disabled="!executed || busy || saving" :loading="saving" @click="save">保存结果</el-button>
-                </div>
-            </template>
-            <el-alert v-if="!executed" title="选择至少两个同类型标的和一个指标" type="info" :closable="false" show-icon />
-            <el-table v-else :data="result.rows" border stripe>
-                <el-table-column prop="metricName" label="指标" min-width="160">
-                    <template #default="{ row }">{{ row.metricName }} <small>{{ row.metricCode }}</small>
-                    </template>
-                </el-table-column>
-                <el-table-column v-for="target in result.targets" :key="target.targetCode"
-                    :label="target.targetName || target.targetCode" min-width="140">
-                    <template #default="{ row }">{{ display(row.values[target.targetCode], row.unit) }}</template>
-                </el-table-column>
-            </el-table>
-        </el-card>
-        <MetricSelector :key="targetType" :open="metricDialogVisible && !snapshotLoading" :target-type="targetType" selection-mode="MULTIPLE"
-            :selected-metric-codes="selectedMetrics.map(metric => metric.metricCode)" @confirm="selectMetrics"
-            @cancel="metricDialogVisible = false" />
+            </el-card>
+            <el-card shadow="never" class="result-card">
+                <template #header>
+                    <div class="result-header">
+                        <span>对比矩阵</span>
+                        <el-button :disabled="!executed || busy || saving" :loading="saving" @click="save">保存结果</el-button>
+                    </div>
+                </template>
+                <el-alert v-if="!executed" title="选择至少两个同类型标的和一个指标" type="info" :closable="false" show-icon />
+                <el-table v-else :data="result.rows" class="result-table" border stripe>
+                    <el-table-column prop="metricName" label="指标" min-width="160">
+                        <template #default="{ row }">{{ row.metricName }} <small>{{ row.metricCode }}</small>
+                        </template>
+                    </el-table-column>
+                    <el-table-column
+                        v-for="target in result.targets"
+                        :key="target.targetCode"
+                        :label="target.targetName || target.targetCode"
+                        min-width="140"
+                    >
+                        <template #default="{ row }">{{ display(row.values[target.targetCode], row.unit) }}</template>
+                    </el-table-column>
+                </el-table>
+            </el-card>
+        </div>
+        <MetricSelector
+            :key="targetType"
+            :open="metricDialogVisible && !snapshotLoading"
+            :target-type="targetType"
+            selection-mode="MULTIPLE"
+            :selected-metric-codes="selectedMetrics.map(metric => metric.metricCode)"
+            @confirm="selectMetrics"
+            @cancel="metricDialogVisible = false"
+        />
     </div>
 </template>
 
 <script setup lang="ts" name="appComparing">
 import AnalysisExecutionControls from '/@/components/common/AnalysisExecutionControls.vue';
-import { analysisKey, copyAnalysis, useAnalysisExecution } from '/@/composables/useAnalysisExecution';
+import { analysisKey, copyAnalysis, useAnalysisExecution } from '../../../utils/useAnalysisExecution';
 import { computed, onMounted, onActivated, onDeactivated, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
@@ -106,20 +145,20 @@ const snapshotResultId = ref<string>();
 let handledRouteSnapshotId: string | undefined;
 const resultCatalog = computed(() => committed.value?.displayMetadata?.metrics || {});
 
-
 onMounted(() => {
+
     const codes = String(route.query.selectedTargetCodes || '').split(',').filter(Boolean);
     codes.forEach(code => targets.value.push({
         targetCode: code,
         targetName: code
     }));
-    void loadMetrics().catch(() => {});
+    void loadMetrics().catch(() => { });
 });
 
 const metricCodes = computed(() => selectedMetrics.value.map(metric => metric.metricCode));
 
-
 async function loadMetrics() {
+
     const type = targetType.value;
     const request = ++metricOptionsRequest;
     const page = await querySelectableMetrics({
@@ -131,15 +170,17 @@ async function loadMetrics() {
 }
 
 function resetTargets() {
+
     targets.value = [];
     selectedMetrics.value = [];
     metricDialogVisible.value = false;
     metricCatalog.value = {};
     searchTarget.value = null;
-    void loadMetrics().catch(() => {});
+    void loadMetrics().catch(() => { });
 }
 
 function addTarget(target: TargetRef) {
+
     if (target.targetType !== targetType.value) return ElMessage.warning('只能添加同一标的类型');
     if (!targets.value.some(item => item.targetCode === target.targetCode)) targets.value.push({
         targetCode: target.targetCode,
@@ -149,20 +190,27 @@ function addTarget(target: TargetRef) {
 }
 
 function removeTarget(code: string) {
+
     targets.value = targets.value.filter(target => target.targetCode !== code);
 }
 
 function selectMetrics(codes: string[], metrics: SelectableMetric[]) {
+
     metricDialogVisible.value = false;
-    metrics.forEach((metric) => { metricCatalog.value[metric.metricCode] = metric; });
+    metrics.forEach((metric) => {
+
+        metricCatalog.value[metric.metricCode] = metric;
+    });
     selectedMetrics.value = codes.map(code => metricCatalog.value[code] || ({ metricCode: code, metricName: code + '（不可用）', metricCategory: '' }));
 }
 
 function removeMetric(code: string) {
+
     selectedMetrics.value = selectedMetrics.value.filter(metric => metric.metricCode !== code);
 }
 
 function request(): ComparisonQueryRequest {
+
     return {
         targetType: targetType.value,
         targetCodes: targets.value.map(target => target.targetCode),
@@ -172,6 +220,7 @@ function request(): ComparisonQueryRequest {
 }
 
 async function execute() {
+
     if (snapshotLoading.value) return;
     if (targets.value.length < 2) return ElMessage.warning('请至少选择两个标的');
     if (!metricCodes.value.length) return ElMessage.warning('请至少选择一个指标');
@@ -184,25 +233,37 @@ async function execute() {
 
     loading.value = true;
     try {
+
         const response = await queryComparison(fixed);
         if (!lifecycle.current(token)) return;
-        lifecycle.commit(token, response.execution || { schemaVersion: 1, executionId: response.queryId, request: fixed,
-            displayMetadata: { metrics: frozenCatalog }, trust: 'LEGACY_UNVERIFIED' });
+        lifecycle.commit(token, response.execution || {
+            schemaVersion: 1, executionId: response.queryId, request: fixed,
+            displayMetadata: { metrics: frozenCatalog }, trust: 'LEGACY_UNVERIFIED'
+        });
         result.value = copyAnalysis(response);
         executed.value = true;
-        snapshotResultId.value = undefined; savedAt.value = undefined;
+        snapshotResultId.value = undefined;
+        savedAt.value = undefined;
 
     } catch (error) {
+
         lifecycle.finish(token, error);
     } finally {
-        if (lifecycle.current(token)) { loading.value = false; lifecycle.finish(token); }
+
+        if (lifecycle.current(token)) {
+
+            loading.value = false;
+            lifecycle.finish(token);
+        }
     }
 }
 
 async function save() {
+
     if (!executed.value || busy.value || loading.value || saving.value) return;
     const queryId = result.value.queryId;
     if (!queryId) {
+
         if (snapshotResultId.value) ElMessage.success(`已保存快照 ${snapshotResultId.value}`);
         return;
     }
@@ -210,119 +271,277 @@ async function save() {
     const view = {};
     saving.value = true;
     try {
+
         const snapshot = await saveComparisonResult({ queryId, viewState: view });
-        if (lifecycle.current(token)) { savedAt.value = snapshot.savedAt; ElMessage.success(`已保存结果 ${snapshot.resultId}`); }
-    } finally { saving.value = false; }
+        if (lifecycle.current(token)) {
+
+            savedAt.value = snapshot.savedAt;
+            ElMessage.success(`已保存结果 ${snapshot.resultId}`);
+        }
+    } finally {
+
+        saving.value = false;
+    }
 }
 
 function display(value: unknown, unit?: string) {
+
     if (value === null || value === undefined || value === '') return '--';
     return `${value}${unit || ''}`;
 }
 
 function hydrate(params: ComparisonQueryRequest) {
-    targetType.value = params.targetType; asOfTime.value = params.asOfTime;
+
+    targetType.value = params.targetType;
+    asOfTime.value = params.asOfTime;
     timePicker.value?.restore(params.asOfTime);
     const names = new Map(result.value.targets.map(item => [item.targetCode, item.targetName]));
     targets.value = params.targetCodes.map(code => ({ targetCode: code, targetName: names.get(code) || code }));
     metricCatalog.value = copyAnalysis(committed.value?.displayMetadata.metrics || {});
     selectedMetrics.value = params.metricCodes.map(code => metricCatalog.value[code] || ({ metricCode: code, metricName: code + '（未记录/不可用）', metricCategory: '' }));
-    searchTarget.value = null; metricDialogVisible.value = false;
+    searchTarget.value = null;
+    metricDialogVisible.value = false;
 }
 async function loadSnapshot(id: string) {
+
     if (!id || saving.value) return;
     const token = lifecycle.begin();
 
     metricDialogVisible.value = false;
-    snapshotLoading.value = true; loading.value = true;
+    snapshotLoading.value = true;
+    loading.value = true;
     try {
+
         let snapshot = await getComparisonResult(id);
 
         if (!lifecycle.current(token)) return;
         if (!snapshot.request || !snapshot.result || !['STOCK', 'INDEX'].includes(snapshot.request.targetType)
             || !Array.isArray(snapshot.request.metricCodes) || !Array.isArray(snapshot.result.rows)) throw new Error('快照内容不完整');
         if (snapshot.execution && analysisKey(snapshot.execution.request) !== analysisKey(snapshot.request)) throw new Error('快照参数不一致');
-        const context = snapshot.execution || { schemaVersion: 1, request: snapshot.request,
-            executedAt: snapshot.executedAt, displayMetadata: { metrics: {} }, trust: 'LEGACY_UNVERIFIED' };
+        const context = snapshot.execution || {
+            schemaVersion: 1, request: snapshot.request,
+            executedAt: snapshot.executedAt, displayMetadata: { metrics: {} }, trust: 'LEGACY_UNVERIFIED'
+        };
         lifecycle.commit(token, { ...context, sourceResultId: id });
         result.value = copyAnalysis(snapshot.result);
         result.value.queryId = undefined;
-        snapshotResultId.value = id; handledRouteSnapshotId = id; savedAt.value = snapshot.savedAt;
+        snapshotResultId.value = id;
+        handledRouteSnapshotId = id;
+        savedAt.value = snapshot.savedAt;
         executed.value = true;
 
         hydrate(copyAnalysis(snapshot.request));
         if (router.currentRoute && router.currentRoute.value.query.snapshotResultId !== id) {
+
             await router.replace({ query: { ...router.currentRoute.value.query, snapshotResultId: id } });
         }
-    } catch (error) { lifecycle.finish(token, error); }
-    finally { if (lifecycle.current(token)) { snapshotLoading.value = false; loading.value = false; lifecycle.finish(token); } }
+    } catch (error) {
+
+        lifecycle.finish(token, error);
+    }
+    finally {
+
+        if (lifecycle.current(token)) {
+
+            snapshotLoading.value = false;
+            loading.value = false;
+            lifecycle.finish(token);
+        }
+    }
 }
 function restoreRouteSnapshot() {
+
     if (route.name !== 'appComparing') return;
     const id = router.currentRoute?.value?.query?.snapshotResultId;
-    if (typeof id !== 'string' || !id) { handledRouteSnapshotId = undefined; return; }
-    if (id !== handledRouteSnapshotId) { handledRouteSnapshotId = id; loadSnapshot(id); }
+    if (typeof id !== 'string' || !id) {
+
+        handledRouteSnapshotId = undefined;
+        return;
+    }
+    if (id !== handledRouteSnapshotId) {
+
+        handledRouteSnapshotId = id;
+        loadSnapshot(id);
+    }
 }
 watch(() => [route.name, router.currentRoute?.value?.query?.snapshotResultId], restoreRouteSnapshot);
 onMounted(restoreRouteSnapshot);
 onActivated(restoreRouteSnapshot);
-onDeactivated(() => { if (snapshotLoading.value) handledRouteSnapshotId = undefined; lifecycle.cancel();  snapshotLoading.value = false; loading.value = false; });
-onBeforeUnmount(() => { lifecycle.cancel();  });
+onDeactivated(() => {
+
+    if (snapshotLoading.value) handledRouteSnapshotId = undefined;
+    lifecycle.cancel();
+    snapshotLoading.value = false;
+    loading.value = false;
+});
+onBeforeUnmount(() => {
+
+    lifecycle.cancel();
+});
 </script>
 
 <style scoped lang="scss">
 .analysis-page {
-    display: grid;
-    gap: 16px
+    min-width: 0;
 }
 
 .page-heading,
 .result-header,
-.actions {
+.type-section {
     display: flex;
     align-items: center;
-    justify-content: space-between
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.page-heading {
+    margin-bottom: 18px;
+    gap: 16px;
+}
+
+.page-heading > div:first-child {
+    min-width: 0;
+}
+
+.page-heading h2 {
+    margin: 0 0 6px;
+    font-size: 20px;
+}
+
+.page-heading p {
+    margin: 0;
+    color: var(--el-text-color-secondary);
+    font-size: 13px;
+}
+
+.comparison-layout {
+    display: grid;
+    grid-template-columns: minmax(320px, 360px) minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
 }
 
 .config-card,
 .result-card {
-    max-width: 1400px
+    min-width: 0;
+    border: 1px solid var(--el-border-color);
+    border-radius: 8px;
+    overflow: hidden;
 }
 
-.section-title {
-    font-weight: 600;
-    margin-bottom: 10px
+.config-card :deep(.el-card__header),
+.result-card :deep(.el-card__header) {
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--el-border-color-lighter);
+    background: var(--el-fill-color-lighter);
+}
+
+.config-card :deep(.el-card__body),
+.result-card :deep(.el-card__body) {
+    padding: 16px;
 }
 
 .config-section {
-    padding: 16px 0;
-    border-top: 1px solid var(--el-border-color-lighter)
+    min-width: 0;
+    margin-bottom: 12px;
+    padding: 14px;
+    border: 1px solid var(--el-border-color-lighter);
+    border-radius: 6px;
+    background: var(--el-bg-color);
 }
 
-.search-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap
+.config-section:last-of-type {
+    margin-bottom: 0;
 }
 
-.search-row .stock-search-box {
-    width: 360px
+.section-title {
+    margin-bottom: 10px;
+    font-weight: 600;
 }
 
+.type-section {
+    flex-wrap: wrap;
+}
+
+.type-section .section-title {
+    margin: 0;
+    flex-shrink: 0;
+}
+
+.search-row,
 .metric-tags {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 8px;
-    flex-wrap: wrap
+    min-width: 0;
+}
+
+.search-row > :first-child {
+    flex: 0 0 100%;
+    width: 100%;
+    min-width: 0;
+}
+
+.search-row :deep(.stock-search-box),
+.as-of-time-section :deep(.el-date-editor),
+.as-of-time-section :deep(.el-input) {
+    width: 100%;
+    min-width: 0;
+}
+
+.search-row :deep(.el-tag),
+.metric-tags :deep(.el-tag) {
+    max-width: 100%;
+    height: auto;
+    min-height: 24px;
+    white-space: normal;
+}
+
+.search-row :deep(.el-tag__content),
+.metric-tags :deep(.el-tag__content) {
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 .actions {
+    margin-top: 16px;
     padding-top: 16px;
-    justify-content: flex-end
+    border-top: 1px solid var(--el-border-color-lighter);
+    text-align: right;
+}
+
+.actions :deep(.el-button) {
+    width: 100%;
+}
+
+.result-header {
+    flex-wrap: wrap;
+}
+
+.result-table {
+    width: 100%;
 }
 
 small {
-    color: var(--el-text-color-secondary)
+    color: var(--el-text-color-secondary);
+}
+
+@media (max-width: 1024px) {
+    .comparison-layout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 640px) {
+    .comparison-layout {
+        gap: 14px;
+    }
+
+    .config-card :deep(.el-card__body),
+    .result-card :deep(.el-card__body),
+    .config-section {
+        padding: 12px;
+    }
 }
 </style>

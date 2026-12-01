@@ -5,9 +5,18 @@
                 <h2>指标排行</h2>
                 <p>按多个指标依次排序，缺失值统一排在有值之后。</p>
             </div>
+            <AnalysisExecutionControls
+                result-type="RANKING"
+                :busy="busy"
+                :saving="saving"
+                :modified="isDraftModified"
+                :failure="failure"
+                :context="committed"
+                :saved-at="savedAt"
+                :result-count="result.total"
+                @load="loadSnapshot"
+            />
         </div>
-        <AnalysisExecutionControls result-type="RANKING" :busy="busy" :saving="saving" :modified="isDraftModified"
-            :failure="failure" :context="committed" :saved-at="savedAt" :result-count="result.total" @load="loadSnapshot" />
         <div class="ranking-layout">
             <el-card shadow="never" class="config-card" :inert="snapshotLoading || undefined">
                 <template #header>
@@ -43,25 +52,43 @@
                     <section class="config-section rules-section">
                         <div class="section-title">排行规则</div>
                         <div class="rules-list">
-                        <div v-if="!rules.length" class="empty-hint">请添加至少一个数值指标</div>
-                        <div v-for="(rule, index) in rules" :key="rule.metricCode" class="rule-row" draggable="true"
-                            @dragstart="dragIndex = index" @dragover.prevent @drop="dropRule(index)">
-                            <span class="priority">{{ index + 1 }}</span>
-                            <span class="drag">⠿</span>
-                            <span class="metric-name">
-                                <span>{{ metricCatalog[rule.metricCode]?.metricName || rule.metricCode }}</span>
-                                <small>{{ rule.metricCode }}</small>
-                            </span>
-                            <el-select v-model="rule.sortDirection" size="small" class="direction">
-                                <el-option label="从高到低" value="DESC" />
-                                <el-option label="从低到高" value="ASC" />
-                            </el-select>
-                            <el-button link type="danger" aria-label="删除" title="删除" @click="removeRule(rule.metricCode)">
-                                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                                    <path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-                                </svg>
-                            </el-button>
-                        </div>
+                            <div v-if="!rules.length" class="empty-hint">请添加至少一个数值指标</div>
+                            <div
+                                v-for="(rule, index) in rules"
+                                :key="rule.metricCode"
+                                class="rule-row"
+                                draggable="true"
+                                @dragstart="dragIndex = index"
+                                @dragover.prevent
+                                @drop="dropRule(index)"
+                            >
+                                <span class="priority">{{ index + 1 }}</span>
+                                <span class="drag">⠿</span>
+                                <span class="metric-name">
+                                    <span>{{ metricCatalog[rule.metricCode]?.metricName || rule.metricCode }}</span>
+                                    <small>{{ rule.metricCode }}</small>
+                                </span>
+                                <el-select v-model="rule.sortDirection" size="small" class="direction">
+                                    <el-option label="从高到低" value="DESC" />
+                                    <el-option label="从低到高" value="ASC" />
+                                </el-select>
+                                <el-button
+                                    link
+                                    type="danger"
+                                    aria-label="删除"
+                                    title="删除"
+                                    @click="removeRule(rule.metricCode)"
+                                >
+                                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                                        <path
+                                            d="M4 4L12 12M12 4L4 12"
+                                            stroke="currentColor"
+                                            stroke-width="1.5"
+                                            stroke-linecap="round"
+                                        />
+                                    </svg>
+                                </el-button>
+                            </div>
                         </div>
                         <el-button class="add-rule" @click="metricDialogVisible = true">+ 添加排行指标</el-button>
                     </section>
@@ -76,71 +103,100 @@
                         <span>排行结果 <em v-if="executed">共 {{ result.total }} 个标的</em>
                         </span>
                         <span>
-                            <el-button :disabled="!executed || loading || busy || saving" :loading="saving" @click="save">保存结果</el-button>
-                            <el-button type="primary" :disabled="!executed || loading || busy || saving || !selectedCodes.length" @click="goCompare">进入对比</el-button>
+                            <el-button
+                                :disabled="!executed || loading || busy || saving"
+                                :loading="saving"
+                                @click="save"
+                            >保存结果</el-button>
+                            <el-button
+                                type="primary"
+                                :disabled="!executed || loading || busy || saving || !selectedCodes.length"
+                                @click="goCompare"
+                            >进入对比</el-button>
                         </span>
                     </div>
                 </template>
                 <div class="result-content">
                     <el-alert v-if="!executed" title="设置范围和排行指标后生成结果" type="info" :closable="false" show-icon />
-                    <el-table v-else :key="committed?.executionId || snapshotResultId" v-loading="loading" :data="result.rows" row-key="targetCode" border stripe height="100%"
-                        @selection-change="selectedCodes = $event.map((row: any) => row.targetCode)">
+                    <el-table
+                        v-else
+                        :key="committed?.executionId || snapshotResultId"
+                        v-loading="loading"
+                        :data="result.rows"
+                        row-key="targetCode"
+                        border
+                        stripe
+                        height="100%"
+                        @selection-change="selectedCodes = $event.map((row: any) => row.targetCode)"
+                    >
                         <el-table-column type="selection" :reserve-selection="true" width="48" />
                         <el-table-column prop="rank" label="排名" width="72" />
                         <el-table-column prop="targetCode" label="代码" min-width="120" />
                         <el-table-column prop="targetName" label="名称" min-width="120" />
-                        <el-table-column v-for="rule in resultRules" :key="rule.metricCode"
+                        <el-table-column
+                            v-for="rule in resultRules"
+                            :key="rule.metricCode"
                             :label="`${resultCatalog[rule.metricCode]?.metricName || `${rule.metricCode}（未记录）`} ${rule.sortDirection === 'DESC' ? '↓' : '↑'}`"
-                            min-width="130">
+                            min-width="130"
+                        >
                             <template #default="{ row }">{{ display(row.metricValues[rule.metricCode],
                                 resultCatalog[rule.metricCode]?.unit) }}</template>
                         </el-table-column>
                     </el-table>
                 </div>
-                <el-pagination v-if="executed" :current-page="result.pageNo || 1" :page-size="pageSize"
-                    :total="result.total" :page-sizes="[20, 50, 100, 200]" :disabled="loading" background
-                    layout="total, sizes, prev, pager, next, jumper" class="result-pagination"
-                    @current-change="loadResultPage($event)" @size-change="loadResultPage(1, $event)" />
+                <el-pagination
+                    v-if="executed"
+                    :current-page="result.pageNo || 1"
+                    :page-size="pageSize"
+                    :total="result.total"
+                    :page-sizes="[20, 50, 100, 200]"
+                    :disabled="loading"
+                    background
+                    layout="total, sizes, prev, pager, next, jumper"
+                    class="result-pagination"
+                    @current-change="loadResultPage($event)"
+                    @size-change="loadResultPage(1, $event)"
+                />
             </el-card>
         </div>
-        <TargetScopeSelector :open="scopeDialogVisible && !snapshotLoading" :target-type="targetType" :value="scope"
-            :board-options="scopeOptions.board" :watch-group-options="scopeOptions.watchGroup"
-            :index-type-options="scopeOptions.indexType" :index-publisher-options="scopeOptions.publisher"
-            @confirm="confirmScope" @cancel="scopeDialogVisible = false" />
-        <MetricSelector :key="targetType" :open="metricDialogVisible && !snapshotLoading" :target-type="targetType" selection-mode="MULTIPLE"
+        <TargetScopeSelector
+            :open="scopeDialogVisible && !snapshotLoading"
+            :target-type="targetType"
+            :value="scope"
+            :board-options="scopeOptions.board"
+            :watch-group-options="scopeOptions.watchGroup"
+            :index-type-options="scopeOptions.indexType"
+            :index-publisher-options="scopeOptions.publisher"
+            @confirm="confirmScope"
+            @cancel="scopeDialogVisible = false"
+        />
+        <MetricSelector
+            :key="targetType"
+            :open="metricDialogVisible && !snapshotLoading"
+            :target-type="targetType"
+            selection-mode="MULTIPLE"
             :allowed-value-types="['INTEGER', 'DECIMAL', 'NUMBER', 'NUMERIC', 'FLOAT', 'DOUBLE']"
-            :selected-metric-codes="rules.map(r => r.metricCode)" @confirm="selectMetrics"
-            @cancel="metricDialogVisible = false" />
+            :selected-metric-codes="rules.map(r => r.metricCode)"
+            @confirm="selectMetrics"
+            @cancel="metricDialogVisible = false"
+        />
     </div>
 </template>
 
-
-
 <script setup lang="ts">
 import AnalysisExecutionControls from '/@/components/common/AnalysisExecutionControls.vue';
-import { analysisKey, copyAnalysis, useAnalysisExecution } from '/@/composables/useAnalysisExecution';
+import { analysisKey, copyAnalysis, useAnalysisExecution } from '../../../utils/useAnalysisExecution';
 import { computed, onMounted, onDeactivated, onBeforeUnmount, ref } from 'vue';
-
 import { ElMessage } from 'element-plus';
-
 import AsOfTimePicker from '/@/components/common/AsOfTimePicker.vue';
-
 import MetricSelector from '/@/components/common/MetricSelector.vue';
-
 import TargetScopeSelector from '/@/components/common/TargetScopeSelector.vue';
-
 import TargetScopeSummary from '/@/components/common/TargetScopeSummary.vue';
-
 import type { SelectableMetric } from '/@/api/commonSelectorApi';
-
 import { queryScreeningScopeOptions } from '/@/api/screeningApi';
-
 import { queryRanking, queryRankingPage, saveRankingResult, getRankingResult } from '/@/api/rankingApi';
-
 import { emptyTargetScope, type TargetScope, type TargetScopeOptions, type TargetType } from '/@/types/targetScope';
-
 import type { RankingQueryRequest, RankingResult, RankingRule } from '/@/types/ranking';
-
 import { router } from '/@/router/index';
 
 const targetType = ref<TargetType>('STOCK');
@@ -180,37 +236,34 @@ const resultCatalog = computed(() => committed.value?.displayMetadata?.metrics |
 
 let resultRequestVersion = 0;
 
-
-
-
 onMounted(loadOptions);
 
-
 async function loadOptions() {
+
     const type = targetType.value;
     const request = ++optionsRequest;
     const options = await queryScreeningScopeOptions(type);
     if (request === optionsRequest && type === targetType.value) scopeOptions.value = options;
 }
 
-
 async function resetPage() {
+
     scope.value = emptyTargetScope(targetType.value);
     rules.value = [];
     metricCatalog.value = {};
     metricDialogVisible.value = false;
     scopeDialogVisible.value = false;
-    await loadOptions().catch(() => {});
+    await loadOptions().catch(() => { });
 }
 
-
 function confirmScope(value: TargetScope) {
+
     scope.value = value;
     scopeDialogVisible.value = false;
 }
 
-
 function selectMetrics(codes: string[], metrics: SelectableMetric[]) {
+
     metricDialogVisible.value = false;
     const old = new Map(rules.value.map(rule => [rule.metricCode, rule]));
     rules.value = codes.map((code, index) => old.get(code) || ({
@@ -218,16 +271,19 @@ function selectMetrics(codes: string[], metrics: SelectableMetric[]) {
         sortDirection: 'DESC',
         priority: index
     } as RankingRule));
-    metrics.forEach((metric) => { metricCatalog.value[metric.metricCode] = metric; });
+    metrics.forEach((metric) => {
+
+        metricCatalog.value[metric.metricCode] = metric;
+    });
 }
 
-
 function removeRule(code: string) {
+
     rules.value = rules.value.filter(rule => rule.metricCode !== code);
 }
 
-
 function dropRule(index: number) {
+
     if (dragIndex.value < 0 || dragIndex.value === index) return;
     const [rule] = rules.value.splice(dragIndex.value, 1);
     rules.value.splice(index, 0, rule);
@@ -235,8 +291,8 @@ function dropRule(index: number) {
     dragIndex.value = -1;
 }
 
-
 function request(): RankingQueryRequest {
+
     return {
         targetType: targetType.value,
         targetScope: scope.value,
@@ -249,8 +305,8 @@ function request(): RankingQueryRequest {
     };
 }
 
-
 async function execute() {
+
     if (snapshotLoading.value) return;
     if (!rules.value.length) return ElMessage.warning('请至少添加一个排行指标');
     if (timePicker.value && !timePicker.value.validate()) return;
@@ -262,43 +318,58 @@ async function execute() {
     resultRequestVersion++;
     loading.value = true;
     try {
+
         const response = await queryRanking(fixed, 1, pageSize.value);
         if (!lifecycle.current(token)) return;
-        lifecycle.commit(token, response.execution || { schemaVersion: 1, executionId: response.queryId, request: fixed,
-            displayMetadata: { metrics: frozenCatalog }, trust: 'LEGACY_UNVERIFIED' });
+        lifecycle.commit(token, response.execution || {
+            schemaVersion: 1, executionId: response.queryId, request: fixed,
+            displayMetadata: { metrics: frozenCatalog }, trust: 'LEGACY_UNVERIFIED'
+        });
         result.value = copyAnalysis(response);
         executed.value = true;
-        snapshotResultId.value = undefined; savedAt.value = undefined;
+        snapshotResultId.value = undefined;
+        savedAt.value = undefined;
         selectedCodes.value = [];
     } catch (error) {
+
         lifecycle.finish(token, error);
     } finally {
-        if (lifecycle.current(token)) { loading.value = false; lifecycle.finish(token); }
+
+        if (lifecycle.current(token)) {
+
+            loading.value = false;
+            lifecycle.finish(token);
+        }
     }
 }
 
 async function loadResultPage(pageNo: number, nextPageSize = pageSize.value) {
+
     const queryId = result.value.queryId;
     if ((!queryId && !snapshotResultId.value) || !executed.value || busy.value || saving.value) return;
     const version = ++resultRequestVersion;
     loading.value = true;
     try {
+
         const response = queryId ? await queryRankingPage(queryId, pageNo, nextPageSize) : (await getRankingResult(snapshotResultId.value!, pageNo, nextPageSize)).result;
         if (version !== resultRequestVersion || busy.value) return;
         result.value = { ...response, execution: result.value.execution };
         pageSize.value = nextPageSize;
     } catch (error: any) {
+
         if (version === resultRequestVersion && error?.code === 41001) failure.value = '执行记录不存在，当前保留已加载结果，请重新执行';
     } finally {
+
         if (version === resultRequestVersion) loading.value = false;
     }
 }
 
-
 async function save() {
+
     if (!executed.value || busy.value || loading.value || saving.value) return;
     const queryId = result.value.queryId;
     if (!queryId) {
+
         if (snapshotResultId.value) ElMessage.success(`已保存快照 ${snapshotResultId.value}`);
         return;
     }
@@ -306,13 +377,21 @@ async function save() {
     const view = { pageSize: pageSize.value };
     saving.value = true;
     try {
+
         const snapshot = await saveRankingResult({ queryId, viewState: view });
-        if (lifecycle.current(token)) { savedAt.value = snapshot.savedAt; ElMessage.success(`已保存结果 ${snapshot.resultId}`); }
-    } finally { saving.value = false; }
+        if (lifecycle.current(token)) {
+
+            savedAt.value = snapshot.savedAt;
+            ElMessage.success(`已保存结果 ${snapshot.resultId}`);
+        }
+    } finally {
+
+        saving.value = false;
+    }
 }
 
-
 async function goCompare() {
+
     if (!executed.value || !committed.value || busy.value || loading.value || saving.value || !selectedCodes.value.length) return;
     const id = result.value.queryId;
     const token = lifecycle.identity();
@@ -321,55 +400,96 @@ async function goCompare() {
     const view = { pageSize: pageSize.value };
     saving.value = true;
     try {
+
         const snapshot = id ? await saveRankingResult({ queryId: id, viewState: view }) : { resultId: snapshotResultId.value };
         if (!lifecycle.current(token) || !snapshot.resultId) return;
-        router.push({ path: '/appConfig/comparing', query: { sourceType: 'RANKING_RESULT', sourceId: snapshot.resultId,
-            selectedTargetCodes: codes.join(','), targetType: type } });
-    } finally { saving.value = false; }
+        router.push({
+            path: '/appConfig/comparing', query: {
+                sourceType: 'RANKING_RESULT', sourceId: snapshot.resultId,
+                selectedTargetCodes: codes.join(','), targetType: type
+            }
+        });
+    } finally {
+
+        saving.value = false;
+    }
 }
 
-
 function display(value: unknown, unit?: string) {
+
     if (value === null || value === undefined || value === '') return '--';
     return `${value}${unit || ''}`;
 }
 
 function hydrate(params: RankingQueryRequest) {
-    targetType.value = params.targetType; asOfTime.value = params.asOfTime;
+
+    targetType.value = params.targetType;
+    asOfTime.value = params.asOfTime;
     timePicker.value?.restore(params.asOfTime);
-    scope.value = copyAnalysis(params.targetScope); rules.value = copyAnalysis(params.rankingRules); topN.value = params.topN;
+    scope.value = copyAnalysis(params.targetScope);
+    rules.value = copyAnalysis(params.rankingRules);
+    topN.value = params.topN;
     metricCatalog.value = copyAnalysis(committed.value?.displayMetadata.metrics || {});
     if (committed.value?.displayMetadata.scopeOptions) scopeOptions.value = copyAnalysis(committed.value.displayMetadata.scopeOptions);
-    metricDialogVisible.value = false; scopeDialogVisible.value = false;
-    void loadOptions().catch(() => {});
+    metricDialogVisible.value = false;
+    scopeDialogVisible.value = false;
+    void loadOptions().catch(() => { });
 }
 async function loadSnapshot(id: string) {
+
     if (!id || saving.value) return;
     const token = lifecycle.begin();
     resultRequestVersion++;
     metricDialogVisible.value = false;
-    snapshotLoading.value = true; loading.value = true;
+    snapshotLoading.value = true;
+    loading.value = true;
     try {
+
         let snapshot = await getRankingResult(id);
         if (snapshot.viewState?.pageSize && snapshot.viewState.pageSize !== snapshot.result.pageSize) snapshot = await getRankingResult(id, 1, snapshot.viewState.pageSize);
         if (!lifecycle.current(token)) return;
         if (!snapshot.request || !snapshot.result || !['STOCK', 'INDEX'].includes(snapshot.request.targetType)
             || !Array.isArray(snapshot.request.rankingRules) || !Array.isArray(snapshot.result.rows)) throw new Error('快照内容不完整');
         if (snapshot.execution && analysisKey(snapshot.execution.request) !== analysisKey(snapshot.request)) throw new Error('快照参数不一致');
-        const context = snapshot.execution || { schemaVersion: 1, request: snapshot.request,
-            executedAt: snapshot.executedAt, displayMetadata: { metrics: {} }, trust: 'LEGACY_UNVERIFIED' };
+        const context = snapshot.execution || {
+            schemaVersion: 1, request: snapshot.request,
+            executedAt: snapshot.executedAt, displayMetadata: { metrics: {} }, trust: 'LEGACY_UNVERIFIED'
+        };
         lifecycle.commit(token, { ...context, sourceResultId: id });
         result.value = copyAnalysis(snapshot.result);
         result.value.queryId = undefined;
-        snapshotResultId.value = id; savedAt.value = snapshot.savedAt;
+        snapshotResultId.value = id;
+        savedAt.value = snapshot.savedAt;
         executed.value = true;
-        pageSize.value = snapshot.viewState?.pageSize || snapshot.result.pageSize || 20; selectedCodes.value = [];
+        pageSize.value = snapshot.viewState?.pageSize || snapshot.result.pageSize || 20;
+        selectedCodes.value = [];
         hydrate(copyAnalysis(snapshot.request));
-    } catch (error) { lifecycle.finish(token, error); }
-    finally { if (lifecycle.current(token)) { snapshotLoading.value = false; loading.value = false; lifecycle.finish(token); } }
+    } catch (error) {
+
+        lifecycle.finish(token, error);
+    }
+    finally {
+
+        if (lifecycle.current(token)) {
+
+            snapshotLoading.value = false;
+            loading.value = false;
+            lifecycle.finish(token);
+        }
+    }
 }
-onDeactivated(() => { lifecycle.cancel(); resultRequestVersion++; snapshotLoading.value = false; loading.value = false; });
-onBeforeUnmount(() => { lifecycle.cancel(); resultRequestVersion++; });
+onDeactivated(() => {
+
+    lifecycle.cancel();
+    resultRequestVersion++;
+    snapshotLoading.value = false;
+    loading.value = false;
+});
+onBeforeUnmount(() => {
+
+    lifecycle.cancel();
+    resultRequestVersion++;
+});
 </script>
 
 <style scoped lang="scss">
@@ -383,8 +503,16 @@ onBeforeUnmount(() => { lifecycle.cancel(); resultRequestVersion++; });
 }
 
 .page-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
     flex-shrink: 0;
     margin-bottom: 18px;
+}
+
+.page-heading > div:first-child {
+    min-width: 0;
 }
 
 .page-heading h2 {
@@ -403,7 +531,6 @@ onBeforeUnmount(() => { lifecycle.cancel(); resultRequestVersion++; });
     grid-template-columns: minmax(320px, 360px) minmax(0, 1fr);
     gap: 20px;
     flex: 1;
-    min-height: 0;
     align-items: stretch;
     min-height: 420px;
 }
