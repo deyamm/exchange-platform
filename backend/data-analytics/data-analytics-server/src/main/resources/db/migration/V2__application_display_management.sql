@@ -13,6 +13,8 @@ CREATE TABLE IF NOT EXISTS app_result (
     updated_at DATETIME DEFAULT NULL COMMENT '更新时间',
     created_by VARCHAR(64) NULL,
     updated_by VARCHAR(64) NULL,
+    executed_at DATETIME(3) NULL COMMENT '分析执行时间，保存结果时一并写入',
     PRIMARY KEY (id),
-    UNIQUE KEY uk_app_result_id (result_id)
+    UNIQUE KEY uk_app_result_id (result_id),
+    INDEX idx_app_result_type_execution (result_type, executed_at, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='应用结果表';

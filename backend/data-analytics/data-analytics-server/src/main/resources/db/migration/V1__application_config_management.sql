@@ -118,31 +118,3 @@ CREATE TABLE IF NOT EXISTS alert_rule (
     INDEX idx_alert_rule_target_type_code (target_type, target_code)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='提醒规则表';
 
-CREATE TABLE IF NOT EXISTS research_tag (
-    id BIGINT NOT NULL AUTO_INCREMENT,
-    tag_code VARCHAR(64) NOT NULL,
-    tag_name VARCHAR(128) NOT NULL,
-    tag_category VARCHAR(64) NULL,
-    status TINYINT NOT NULL DEFAULT 1,
-    description VARCHAR(500) NULL,
-    created_at DATETIME DEFAULT NULL COMMENT '创建时间',
-    updated_at DATETIME DEFAULT NULL COMMENT '更新时间',
-    created_by VARCHAR(64) NULL,
-    updated_by VARCHAR(64) NULL,
-    PRIMARY KEY (id),
-    UNIQUE KEY uk_research_tag_code (tag_code),
-    KEY idx_research_tag_category_status (tag_category, status)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='研究标签表';
-
-CREATE TABLE IF NOT EXISTS object_tag_relation (
-    id BIGINT NOT NULL AUTO_INCREMENT,
-    tag_code VARCHAR(64) NOT NULL,
-    object_type VARCHAR(64) NOT NULL,
-    object_id VARCHAR(64) NOT NULL,
-    created_at DATETIME DEFAULT NULL COMMENT '创建时间',
-    updated_at DATETIME DEFAULT NULL COMMENT '更新时间',
-    created_by VARCHAR(64) NULL,
-    updated_by VARCHAR(64) NULL,
-    PRIMARY KEY (id),
-    UNIQUE KEY uk_object_tag_relation (tag_code, object_type, object_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='对象标签关系表';
