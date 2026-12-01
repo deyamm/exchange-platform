@@ -435,21 +435,6 @@ export const dynamicRoutes: Array<RouteRecordRaw> = [
 							icon: 'iconfont icon-yingyongpeizhi',
 						},
 					},
-					{
-						path: '/appConfig/researchTag',
-						name: 'researchTag',
-						component: () => import('/@/views/appconfig/researchtag/ResearchTagPage.vue'),
-						meta: {
-							title: 'message.router.researchTag',
-							isLink: '',
-							isHide: false,
-							isKeepAlive: true,
-							isAffix: false,
-							isIframe: false,
-							roles: ['admin', 'common'],
-							icon: 'iconfont icon-yingyongpeizhi',
-						},
-					}
 				]
 			},
 			{

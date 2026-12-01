@@ -20,7 +20,6 @@ export default {
 		appMetric: '应用指标配置',
 		viewConfig: '视图配置',
 		alertRule: '提醒规则配置',
-		researchTag: '研究标签配置',
 		appDisplay: '应用分析与展示',
 		appAlertRule: '提醒规则',
 		appRanking: '指标排行',
