@@ -14,6 +14,8 @@ import lombok.experimental.Accessors;
 public class AlertRuleRuntime {
     @TableId(type = IdType.AUTO) private Long id;
     @TableField("rule_id") private Long ruleId;
+    @TableField("binding_id") private Long bindingId;
+    @TableField("config_version") private Long configVersion;
     @TableField("last_evaluated_data_time") private LocalDateTime lastEvaluatedDataTime;
     @TableField("condition_true") private Boolean conditionTrue;
     @TableField("updated_at") private LocalDateTime updatedAt;

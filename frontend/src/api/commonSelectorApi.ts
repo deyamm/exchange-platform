@@ -12,13 +12,14 @@ export interface SelectableMetric {
     metricCode: string;
     metricName: string;
     metricCategory: string;
+    targetType?: TargetType;
     valueType?: string;
     /** 单位来自 AppMetric，只作只读展示，筛选页面绝不允许用户改写或换算。 */
     unit?: string;
 }
 
 export interface SelectableMetricQuery {
-    targetType: TargetType;
+    targetType?: TargetType;
     metricCategory?: MetricCategoryFilter;
     keyword?: string;
     allowedValueTypes?: string[];
@@ -48,6 +49,7 @@ export async function querySelectableMetrics(query: SelectableMetricQuery): Prom
             metricCode: metric.metricCode,
             metricName: metric.metricName,
             metricCategory: metric.metricCategory,
+            targetType: metric.targetType,
             valueType: metric.fieldType,
             unit: metric.unit,
         }));

@@ -21,10 +21,15 @@ public class AlertRuleConverter {
         view.setRuleCode(entity.getRuleCode());
         view.setRuleName(entity.getRuleName());
         view.setRuleType(entity.getRuleType());
-        view.setTargetCode(entity.getTargetCode());
-        view.setTargetType(MarketAssetType.fromCode(entity.getTargetType()));
+        view.setTargetType(MarketAssetType.fromCode(entity.getInheritedTargetType()));
         view.setGroupCode(entity.getGroupCode());
         view.setMetricCode(entity.getMetricCode());
+        view.setMetricName(entity.getMetricName());
+        view.setMetricCategory(entity.getMetricCategory());
+        view.setUnit(entity.getUnit());
+        view.setTargetCount(entity.getTargetCount());
+        view.setBoundToTarget(entity.isBoundToTarget());
+        view.setMetricAvailable(entity.isMetricAvailable());
         Object condition = JSON.parse(entity.getConditionJson());
         view.setCondition(condition);
         if (condition instanceof Map) {
@@ -37,8 +42,6 @@ public class AlertRuleConverter {
             if (threshold != null) try { view.setThreshold(new BigDecimal(String.valueOf(threshold))); } catch (NumberFormatException ignored) { }
         }
         view.setNoticeChannels(JSON.parse(entity.getNoticeChannelsJson()));
-        view.setEffectiveStartTime(entity.getEffectiveStartTime());
-        view.setEffectiveEndTime(entity.getEffectiveEndTime());
         view.setStatus(entity.getStatus());
         view.setDescription(entity.getDescription());
         view.setCreatedAt(entity.getCreatedAt());

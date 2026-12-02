@@ -54,20 +54,20 @@
             target-type="INDEX"
             @confirm="handleAddWatchConfirm"
         />
-        <AlertRuleEditorDialog v-model:open="alertDialogVisible" target-type="INDEX"
-            :target-code="detail?.profile.fullSymbol" :target-name="detail?.profile.name" @success="handleSearch" />
+        <AlertRuleBindingDialog v-model:open="alertDialogVisible" target-type="INDEX"
+            :target-code="detail?.profile.fullSymbol" :target-name="detail?.profile.name" />
     </div>
 </template>
 
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { useRoute } from 'vue-router'
+import { useRoute, onBeforeRouteLeave } from 'vue-router'
 import { queryIndexDetail } from '/@/api/indexdetail/indexDetailApi'
 import type { IndexDetail } from '/@/types/indexdetail/indexDetailCenter'
 import type { IndexProfile } from '/@/types/marketoverview/view'
 import AddTargetFormDialog from '/@/components/common/AddTargetFormDialog.vue'
-import AlertRuleEditorDialog from '/@/components/common/AlertRuleEditorDialog.vue'
+import AlertRuleBindingDialog from '/@/components/common/AlertRuleBindingDialog.vue'
 import RecentAlertMessages from '/@/components/common/RecentAlertMessages.vue'
 import { saveOrUpdateWatchTarget } from '/@/api/watchtarget/watchTargetApi'
 import type { WatchTargetSaveRequest } from '/@/types/watchtarget/constants'
@@ -90,6 +90,7 @@ const detail = ref<IndexDetail | null>(null)
 const detailLoading = ref(false)
 const watchDialogVisible = ref(false)
 const alertDialogVisible = ref(false)
+onBeforeRouteLeave(() => { alertDialogVisible.value = false })
 const activeWatchIndex = ref<IndexProfile | null>(null)
 
 /** 首屏返回的行情日期即后端解析后的实际交易日，供各 Tab 复用。 */
@@ -113,6 +114,7 @@ watch(
 )
 
 async function handleSearch(): Promise<void> {
+    alertDialogVisible.value = false
     if (!queryForm.fullSymbol.trim()) {
         ElMessage.warning('请输入指数代码')
         return
@@ -170,6 +172,7 @@ async function handleAddWatchConfirm(payload: {
 }
 
 function handleCreateAlert(): void {
+    if (detailLoading.value) return
     alertDialogVisible.value = true
 }
 </script>

@@ -19,12 +19,12 @@
 		<div v-loading="loading" class="metric-list">
 			<el-radio-group v-if="selectionMode === 'SINGLE'" v-model="singleSelectedCode" class="metric-options">
 				<el-radio v-for="metric in metrics" :key="metric.metricCode" :label="metric.metricCode">
-					{{ metric.metricName }}
+					{{ metric.metricName }} <small v-if="!targetType">{{ metric.targetType === 'INDEX' ? '指数' : metric.targetType === 'STOCK' ? '股票' : metric.targetType }}</small>
 				</el-radio>
 			</el-radio-group>
 			<el-checkbox-group v-else v-model="multipleSelectedCodes" class="metric-options">
 				<el-checkbox v-for="metric in metrics" :key="metric.metricCode" :label="metric.metricCode">
-					{{ metric.metricName }}
+					{{ metric.metricName }} <small v-if="!targetType">{{ metric.targetType === 'INDEX' ? '指数' : metric.targetType === 'STOCK' ? '股票' : metric.targetType }}</small>
 				</el-checkbox>
 			</el-checkbox-group>
 			<el-alert v-if="loadError" title="指标加载失败，请重试" type="error" :closable="false">
@@ -49,7 +49,7 @@ import type { TargetType } from '/@/types/targetScope';
 
 const props = withDefaults(defineProps<{
 	open: boolean;
-	targetType: TargetType;
+	targetType?: TargetType;
 	selectionMode: 'SINGLE' | 'MULTIPLE';
 	selectedMetricCodes?: string[];
 	allowedValueTypes?: string[];
@@ -123,6 +123,7 @@ async function loadMetrics() {
 	metrics.value = [];
 	try {
 		const page = await querySelectableMetrics({
+			// 未指定类型时查询全部指标，筛选/排行/对比页仍使用各自传入的类型。
 			targetType: props.targetType,
 			allowedValueTypes: props.allowedValueTypes,
 			metricCategory: currentMetricGroup.value,

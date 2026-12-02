@@ -6,16 +6,19 @@ export interface AlertRule {
     ruleCode: string;
     ruleName: string;
     ruleType: RuleType;
-    targetCode?: string;
     targetType?: AssetType | '';
     groupCode?: string;
     metricCode?: string;
+    metricName?: string;
+    metricCategory?: string;
+    unit?: string;
+    targetCount?: number;
+    boundToTarget?: boolean;
+    metricAvailable?: boolean;
     operator?: 'GT' | 'GTE' | 'LT' | 'LTE' | 'EQ' | 'NE';
     threshold?: number;
     condition?: unknown;
     noticeChannels?: string[];
-    effectiveStartTime?: string;
-    effectiveEndTime?: string;
     status: CommonStatus;
     description?: string;
     createdAt?: string;
@@ -27,7 +30,6 @@ export function createDefaultAlertRule(): AlertRule {
         ruleCode: '', 
         ruleName: '', 
         ruleType: 'METRIC',
-        targetCode: '', 
         targetType: '',
         groupCode: '', 
         metricCode: '', 
@@ -38,4 +40,13 @@ export function createDefaultAlertRule(): AlertRule {
         status: 'ENABLED', 
         description: '' 
     };
+}
+
+export interface AlertRuleTarget {
+    id: number;
+    targetType: AssetType;
+    targetCode: string;
+    targetName: string;
+    createdAt?: string;
+    targetCount: number;
 }

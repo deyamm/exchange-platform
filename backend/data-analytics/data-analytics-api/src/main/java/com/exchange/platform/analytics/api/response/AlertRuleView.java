@@ -17,17 +17,20 @@ public class AlertRuleView {
     private String ruleCode;
     private String ruleName;
     private RuleType ruleType;
-    private String targetCode;
-    /** 具体标的提醒的标准标的类型。 */
+    /** 从当前指标继承。 */
     private MarketAssetType targetType;
     private String groupCode;
     private String metricCode;
+    private String metricName;
+    private String metricCategory;
+    private String unit;
+    private long targetCount;
+    private boolean boundToTarget;
+    private boolean metricAvailable;
     private String operator;
     private BigDecimal threshold;
     private Object condition;
     private Object noticeChannels;
-    private LocalDateTime effectiveStartTime;
-    private LocalDateTime effectiveEndTime;
     private CommonStatus status;
     private String description;
     private LocalDateTime createdAt;

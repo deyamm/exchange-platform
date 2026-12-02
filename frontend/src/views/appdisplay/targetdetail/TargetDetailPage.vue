@@ -57,20 +57,20 @@
             :target-type="activeWatchTarget?.targetType || 'STOCK'"
             @confirm="handleAddWatchConfirm"
         />
-        <AlertRuleEditorDialog v-model:open="alertDialogVisible" target-type="STOCK"
-            :target-code="shell?.targetProfile.fullSymbol" :target-name="shell?.targetProfile.name" @success="handleSearch" />
+        <AlertRuleBindingDialog v-model:open="alertDialogVisible" target-type="STOCK"
+            :target-code="shell?.targetProfile.fullSymbol" :target-name="shell?.targetProfile.name" />
     </div>
 </template>
 
 <script setup lang="ts">
 import { reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { useRoute } from 'vue-router'
+import { useRoute, onBeforeRouteLeave } from 'vue-router'
 import { queryTargetDetailShell, queryTargetOverviewDetail } from '/@/api/targetdetail/targetDetailApi'
 import type { TargetDetailShell, TargetOverviewDetail, TargetProfile } from '/@/types/targetdetail/targetDetailCenter'
 import type { TargetDetailQuery } from '/@/types/targetdetail/constants'
 import AddTargetFormDialog from '/@/components/common/AddTargetFormDialog.vue'
-import AlertRuleEditorDialog from '/@/components/common/AlertRuleEditorDialog.vue'
+import AlertRuleBindingDialog from '/@/components/common/AlertRuleBindingDialog.vue'
 import RecentAlertMessages from '/@/components/common/RecentAlertMessages.vue'
 import { saveOrUpdateWatchTarget } from '/@/api/watchtarget/watchTargetApi'
 import type { WatchTargetSaveRequest } from '/@/types/watchtarget/constants'
@@ -100,6 +100,7 @@ const overview = ref<TargetOverviewDetail | null>(null)
 const detailLoading = ref(false)
 const watchDialogVisible = ref(false)
 const alertDialogVisible = ref(false)
+onBeforeRouteLeave(() => { alertDialogVisible.value = false })
 const activeWatchTarget = ref<TargetProfile | null>(null)
 function routeTargetCode(): string {
     const routeValue = route.params.targetCode ?? route.query.targetCode ?? route.query.fullSymbol
@@ -117,6 +118,7 @@ watch(
 )
 
 async function handleSearch(): Promise<void> {
+    alertDialogVisible.value = false
     if (!queryForm.targetCode.trim()) {
         ElMessage.warning('请输入标的编码')
         return
@@ -195,6 +197,7 @@ async function handleAddWatchConfirm(payload: {
 }
 
 function handleCreateAlert(): void {
+    if (detailLoading.value) return
     alertDialogVisible.value = true
 }
 </script>

@@ -33,30 +33,28 @@ public class AlertRule {
     @TableField("rule_type")
     private RuleType ruleType;
 
-    @TableField("target_code")
-    private String targetCode;
-
-    /** 标的身份的一部分；与 targetCode 联合消除跨类型编码歧义。 */
-    @TableField("target_type")
-    private String targetType;
-
     @TableField("group_code")
     private String groupCode;
 
     @TableField("metric_code")
     private String metricCode;
 
+    @TableField("config_version")
+    private Long configVersion;
+
+    @TableField(exist = false) private String inheritedTargetType;
+    @TableField(exist = false) private String metricName;
+    @TableField(exist = false) private String metricCategory;
+    @TableField(exist = false) private String unit;
+    @TableField(exist = false) private long targetCount;
+    @TableField(exist = false) private boolean boundToTarget;
+    @TableField(exist = false) private boolean metricAvailable;
+
     @TableField("condition_json")
     private String conditionJson;
 
     @TableField("notice_channels_json")
     private String noticeChannelsJson;
-
-    @TableField("effective_start_time")
-    private LocalDateTime effectiveStartTime;
-
-    @TableField("effective_end_time")
-    private LocalDateTime effectiveEndTime;
 
     @TableField("status")
     private CommonStatus status;
