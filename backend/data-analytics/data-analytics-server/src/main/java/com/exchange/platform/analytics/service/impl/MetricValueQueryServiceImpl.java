@@ -44,11 +44,35 @@ public class MetricValueQueryServiceImpl implements MetricValueQueryService {
     private final MetricMapper metricMapper;
     private final CollectionDatasetMetadataClient datasetMetadataClient;
     private final DataServiceClient dataServiceClient;
+    private final com.exchange.platform.analytics.service.support.MetricAnalysisService analysis;
 
     public MetricValueQueryServiceImpl(MetricMapper metricMapper, CollectionDatasetMetadataClient datasetMetadataClient, DataServiceClient dataServiceClient) {
         this.metricMapper = metricMapper;
         this.datasetMetadataClient = datasetMetadataClient;
         this.dataServiceClient = dataServiceClient;
+        this.analysis = new com.exchange.platform.analytics.service.support.MetricAnalysisService(metricMapper, datasetMetadataClient, dataServiceClient);
+    }
+
+    @Override
+    public Map<String,Object> temporalCapabilities(String metricCode) {
+        AppMetric metric = metricMapper.selectOne(new LambdaQueryWrapper<AppMetric>().eq(AppMetric::getMetricCode,metricCode));
+        if(metric==null || metric.getStatus()!=CommonStatus.ENABLED) throw new BusinessException(40001,"指标不可用");
+        var binding=datasetMetadataClient.getDatasetsForMetricExecution(List.of(metric.getDatasetCode())).get(metric.getDatasetCode());
+        if(binding==null) throw new BusinessException(40001,"指标来源不可用");
+        var caps=com.exchange.platform.analytics.service.support.MetricAnalysisService.map(binding.getTemporalCapabilities());
+        var fields=com.exchange.platform.analytics.service.support.MetricAnalysisService.map(caps.get("fields"));
+        caps=com.exchange.platform.analytics.service.support.MetricAnalysisService.effectiveCapabilities(caps,com.exchange.platform.analytics.service.support.MetricAnalysisService.map(fields.get(metric.getFieldCode())));
+        var visible=new LinkedHashMap<String,Object>();
+        for(String key:List.of("units","bases","methods","valueBasis","valueKind","outputUnit","growthChain","valueScale","defaultUnit","defaultBasis")) if(caps.containsKey(key)) visible.put(key,caps.get(key));
+        visible.putIfAbsent("methods",List.of("NONE")); return visible;
+    }
+
+    @Override
+    public Map<String,Map<String,Object>> evaluate(com.exchange.platform.common.core.enums.MarketAssetType type,
+            List<String> targets, List<com.exchange.platform.analytics.api.request.MetricExpressionRequest> expressions,
+            List<com.exchange.platform.analytics.api.request.MetricConditionGroupRequest> groups, String groupOperator,
+            java.time.LocalDateTime asOf, Integer schemaVersion, String detailLevel, String endPeriod) {
+        return analysis.evaluate(type, targets, expressions, groups, groupOperator, asOf, schemaVersion, detailLevel, endPeriod);
     }
 
     /**
@@ -57,104 +81,21 @@ public class MetricValueQueryServiceImpl implements MetricValueQueryService {
     @Override
     @Transactional(readOnly = true)
     public List<MetricValueView> queryMetricValues(MetricQueryRequest request) {
-        log.info("[Service] queryMetricValues request={}", request);
-
-        List<String> targetCodes = normalizeCodes(request.targetCodes(), "标的编码");
-        List<String> metricCodes = normalizeCodes(request.metricCodes(), "指标编码");
-        // 指标代码->指标配置
-        Map<String, AppMetric> metrics = loadAndValidateMetrics(metricCodes, request);
-        // 按数据集聚合指标，数据集代码->指标列表
-        Map<String, List<AppMetric>> metricsByDataset = metrics.values()
-            .stream()
-            .collect(
-                Collectors.groupingBy(AppMetric::getDatasetCode, LinkedHashMap::new, Collectors.toList())
-            );
-        
-        // 数据集物理表配置
-        Map<String, MetricDatasetExecutionView> bindings = datasetMetadataClient.getDatasetsForMetricExecution(metricsByDataset.keySet());
-
-        List<MetricValueView> result = new ArrayList<>();
-        for (Map.Entry<String, List<AppMetric>> entry : metricsByDataset.entrySet()) {
-            // 对每个数据集
-            String datasetCode = entry.getKey();
-            MetricDatasetExecutionView binding = bindings.get(datasetCode);
-            validateBinding(datasetCode, binding, request.targetType().getValue(), entry.getValue());
-            // 为该数据集的每个指标构建字段查询
-            List<MetricFieldQuery> fieldQueries = entry.getValue().stream().map(
-                metric -> new MetricFieldQuery(metric.getMetricCode(), metric.getFieldCode(),
-                            binding.getFields().get(metric.getFieldCode())))
-                    .collect(Collectors.toList());
-            // 一次性从 python 端查询该数据集的所有指标值，每个MetricValue对应一个标的的一个指标值，所以多个指标值会出现重复的标的
-            List<MetricValue> values = dataServiceClient.queryDatasetMetricValues(
-                new DatasetMetricValueQuery(
-                    request.targetType().getValue(), datasetCode, binding.getStorageType(), binding.getDataSourceCode(), binding.getSchemaName(), binding.getTableName(), binding.getTargetCodeColumn(), binding.getDataTimeColumn(), targetCodes, fieldQueries, request.asOfTime()
-                )
-            );
-            if (values != null) {
-                values.forEach(value -> result.add(toView(value)));
-            }
-        }
-        return result;
+        var expressions = normalizeCodes(request.metricCodes(), "指标编码").stream()
+            .map(code -> com.exchange.platform.analytics.service.support.MetricAnalysisService.raw(code, code)).toList();
+        var results = evaluate(request.targetType(), normalizeCodes(request.targetCodes(), "标的编码"), expressions,
+                List.of(), "AND", request.asOfTime(), 2, "SUMMARY", null);
+        var values = new ArrayList<MetricValueView>();
+        results.forEach((target, result) -> expressions.forEach(exp -> {
+            var value = com.exchange.platform.analytics.service.support.MetricAnalysisService.map(
+                com.exchange.platform.analytics.service.support.MetricAnalysisService.map(result.get("expressionValues")).get(exp.id()));
+            var view = new MetricValueView(); view.setTargetType(request.targetType().getValue());
+            view.setTargetCode(target); view.setMetricCode(exp.metricCode()); view.setValue(value.get("value"));
+            view.setDataTime((String) value.get("periodKey")); values.add(view);
+        }));
+        return values;
     }
     
-    /**
-     * 加载并验证指标配置；返回指标代码->指标配置的映射。
-     * @param metricCodes
-     * @param request
-     * @return
-     */
-    private Map<String, AppMetric> loadAndValidateMetrics(List<String> metricCodes, MetricQueryRequest request) {
-        // 各指标配置
-        List<AppMetric> entities = metricMapper.selectList(
-            new LambdaQueryWrapper<AppMetric>()
-                .in(AppMetric::getMetricCode, metricCodes)
-        );
-        // 指标代码->指标配置
-        Map<String, AppMetric> result = entities.stream().collect(
-            Collectors.toMap(AppMetric::getMetricCode,
-                metric -> metric, (left, right) -> left, LinkedHashMap::new));
-        for (String metricCode : metricCodes) {
-            AppMetric metric = result.get(metricCode);
-            if (metric == null) {
-                throw new BusinessException(40001, "应用指标不存在：" + metricCode);
-            }
-            if (metric.getStatus() != CommonStatus.ENABLED) {
-                throw new BusinessException(40001, "应用指标未启用：" + metricCode);
-            }
-            if (!request.targetType().getValue().equals(metric.getTargetType())) {
-                throw new BusinessException(40001, "应用指标标的类型不匹配：" + metricCode);
-            }
-            if (!StringUtils.hasText(metric.getDatasetCode()) || !StringUtils.hasText(metric.getFieldCode())) {
-                throw new BusinessException(40001, "应用指标来源配置不完整：" + metricCode);
-            }
-        }
-        return result;
-    }
-
-    private void validateBinding(String datasetCode, MetricDatasetExecutionView binding, String targetType,
-            Collection<AppMetric> metrics) {
-        log.info(binding == null ? "[Service] validateBinding datasetCode={} binding=null" : "[Service] validateBinding datasetCode={} binding={}", datasetCode, binding);
-        if (binding == null) {
-            throw new BusinessException(40001, "指标来源数据集不存在：" + datasetCode);
-        }
-        if (binding.getDatasetStatus() != DatasetStatus.ENABLED) {
-            throw new BusinessException(40001, "指标来源数据集未启用：" + datasetCode);
-        }
-        if (!targetType.equals(binding.getAssetType().name())) {
-            throw new BusinessException(40001, "指标来源数据集标的类型不匹配：" + datasetCode);
-        }
-        if (!StringUtils.hasText(binding.getStorageType()) || !StringUtils.hasText(binding.getDataSourceCode())
-                || !StringUtils.hasText(binding.getSchemaName()) || !StringUtils.hasText(binding.getTableName())
-                || !StringUtils.hasText(binding.getTargetCodeColumn()) || !StringUtils.hasText(binding.getDataTimeColumn())) {
-            throw new BusinessException(40001, "指标来源数据集读取配置不完整：" + datasetCode);
-        }
-        for (AppMetric metric : metrics) {
-        if (!StringUtils.hasText(binding.getFields().get(metric.getFieldCode()))) {
-                throw new BusinessException(40001, "指标字段不在当前数据集结构中：" + metric.getMetricCode());
-            }
-        }
-    }
-
     private List<String> normalizeCodes(List<String> codes, String label) {
         if (codes == null) {
             throw new BusinessException(40001, label + "不能为空");
@@ -172,13 +113,4 @@ public class MetricValueQueryServiceImpl implements MetricValueQueryService {
         return new ArrayList<>(unique);
     }
 
-    private MetricValueView toView(MetricValue value) {
-        MetricValueView view = new MetricValueView();
-        view.setTargetType(value.targetType());
-        view.setTargetCode(value.targetCode());
-        view.setMetricCode(value.metricCode());
-        view.setValue(value.value());
-        view.setDataTime(value.dataTime());
-        return view;
-    }
 }

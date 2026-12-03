@@ -70,7 +70,7 @@ import { queryTargetDetailShell, queryTargetOverviewDetail } from '/@/api/target
 import type { TargetDetailShell, TargetOverviewDetail, TargetProfile } from '/@/types/targetdetail/targetDetailCenter'
 import type { TargetDetailQuery } from '/@/types/targetdetail/constants'
 import AddTargetFormDialog from '/@/components/common/AddTargetFormDialog.vue'
-import AlertRuleBindingDialog from '/@/components/common/AlertRuleBindingDialog.vue'
+import AlertRuleBindingDialog from '/@/views/appconfig/alertrule/AlertRuleBindingDialog.vue'
 import RecentAlertMessages from '/@/components/common/RecentAlertMessages.vue'
 import { saveOrUpdateWatchTarget } from '/@/api/watchtarget/watchTargetApi'
 import type { WatchTargetSaveRequest } from '/@/types/watchtarget/constants'

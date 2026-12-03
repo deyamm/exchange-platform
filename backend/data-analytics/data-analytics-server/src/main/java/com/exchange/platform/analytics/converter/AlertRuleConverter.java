@@ -32,15 +32,6 @@ public class AlertRuleConverter {
         view.setMetricAvailable(entity.isMetricAvailable());
         Object condition = JSON.parse(entity.getConditionJson());
         view.setCondition(condition);
-        if (condition instanceof Map) {
-            Map<?, ?> map = (Map<?, ?>) condition;
-            Object operator = map.get("operator");
-            if (operator == null) operator = map.get("compareOperator");
-            view.setOperator(operator == null ? null : String.valueOf(operator));
-            Object threshold = map.get("threshold");
-            if (threshold == null) threshold = map.get("thresholdValue");
-            if (threshold != null) try { view.setThreshold(new BigDecimal(String.valueOf(threshold))); } catch (NumberFormatException ignored) { }
-        }
         view.setNoticeChannels(JSON.parse(entity.getNoticeChannelsJson()));
         view.setStatus(entity.getStatus());
         view.setDescription(entity.getDescription());

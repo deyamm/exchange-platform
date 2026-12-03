@@ -24,6 +24,7 @@ function load(file, dependencies = {}, exposed = '', props = {}, events = []) {
             if (name in dependencies) return dependencies[name];
             if (name === 'vue') return { ...vue, onMounted: () => {}, onBeforeUnmount: () => {} };
             if (name === 'element-plus') return { ElMessage: { success() {}, warning() {}, error() {} }, ElMessageBox: { confirm: async () => {} } };
+            if (name === '/@/types/metricAnalysis') return load('src/types/metricAnalysis.ts');
             if (name === '/@/types/alertrule/entity') return load('src/types/alertrule/entity.ts');
             if (name === '/@/types/appmetric/constants') return load('src/types/appmetric/constants.ts');
             if (name.endsWith('.vue')) return {};
@@ -35,10 +36,10 @@ function load(file, dependencies = {}, exposed = '', props = {}, events = []) {
 function harness(component, api, props, exposed) {
     const scope = vue.effectScope(), events = [];
     const reactiveProps = vue.reactive(props);
-    const s = scope.run(() => load(`src/components/common/${component}.vue`, { '/@/api/alertrule/alertRuleApi': api }, `module.exports = { ${exposed} };`, reactiveProps, events));
+    const s = scope.run(() => load(`src/views/appconfig/alertrule/${component}.vue`, { '/@/api/alertrule/alertRuleApi': api }, `module.exports = { ${exposed} };`, reactiveProps, events));
     return { s, props: reactiveProps, events, stop: () => scope.stop() };
 }
-const definition = { ruleCode: 'R', ruleName: '规则', ruleType: 'METRIC', metricCode: 'M301', metricName: '第301个指标', targetType: 'INDEX', metricCategory: 'FINANCE', unit: '%', operator: 'GT', threshold: 10, status: 'ENABLED', metricAvailable: true, targetCount: 2 };
+const definition = { ruleCode: 'R', ruleName: '规则', ruleType: 'METRIC', metricCode: 'M301', metricName: '第301个指标', targetType: 'INDEX', metricCategory: 'FINANCE', unit: '%', condition: { id: 'c', left: { id: 'e', metricCode: 'M301', aggregation: {method:'NONE'} }, operator: 'GT', right: {kind:'CONSTANT',value:'10'} }, status: 'ENABLED', metricAvailable: true, targetCount: 2 };
 const page = (records, total = records.length) => ({ records, total, pageNo: 1, pageSize: 20 });
 
 test('editor: existing metrics beyond the catalog page display immediately and save only the definition', async () => {
@@ -47,7 +48,7 @@ test('editor: existing metrics beyond the catalog page display immediately and s
     try {
         assert.equal(h.s.selectedMetric.value.metricName, '第301个指标'); assert.equal(h.s.categoryText.value, '财务'); assert.equal(h.s.typeText.value, '指数');
         await h.s.submit();
-        assert.deepEqual(saves[0], { ruleCode: 'R', ruleName: '规则', ruleType: 'METRIC', metricCode: 'M301', operator: 'GT', threshold: 10, status: 'ENABLED', description: '' });
+        assert.deepEqual(saves[0], { ruleCode: 'R', ruleName: '规则', ruleType: 'METRIC', metricCode: 'M301', condition: definition.condition, status: 'ENABLED', description: '' });
         for (const field of ['targetCode', 'targetType', 'effectiveStartTime', 'effectiveEndTime', 'metricCategory']) assert.equal(field in saves[0], false);
     } finally { h.stop(); }
 });
@@ -164,10 +165,10 @@ test('shared MetricSelector: fixed-type callers retain type constraint; optional
     const scope = vue.effectScope();
     try {
         const s = scope.run(() => load('src/components/common/MetricSelector.vue', { '/@/api/commonSelectorApi': { querySelectableMetrics: async q => { calls.push(plain(q)); return page([]); } } },
-            'module.exports = { loadMetrics, typeFilter, selectedCodes };', props));
+            'module.exports = { loadMetrics, selectedCodes };', props));
         await s.loadMetrics(); assert.equal(calls.at(-1).targetType, 'INDEX'); assert.deepEqual([...s.selectedCodes.value], ['M']);
-        props.targetType = undefined; await settle(); s.typeFilter.value = 'INDEX'; await s.loadMetrics(); assert.equal(calls.at(-1).targetType, 'INDEX');
-        s.typeFilter.value = 'STOCK'; await s.loadMetrics(); assert.equal(calls.at(-1).targetType, 'STOCK');
+        props.targetType = undefined; await settle(); await s.loadMetrics(); assert.equal(calls.at(-1).targetType, undefined);
+        props.targetType = 'STOCK'; await settle(); await s.loadMetrics(); assert.equal(calls.at(-1).targetType, 'STOCK');
     } finally { scope.stop(); }
 });
 

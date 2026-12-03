@@ -14,5 +14,10 @@ public record RankingQueryRequest(
         @NotNull @Valid TargetScopeRequest targetScope,
         LocalDateTime asOfTime,
         @NotEmpty @Valid List<RankingRuleRequest> rankingRules,
-        Integer topN) {
+        Integer topN,
+        List<MetricConditionGroupRequest> conditionGroups,
+        String groupOperator,
+        Integer schemaVersion,
+        String detailLevel,
+        String endPeriod) {
 }

@@ -1,4 +1,6 @@
 package com.exchange.platform.analytics.service.impl;
+import com.exchange.platform.analytics.api.request.MetricConditionRequest;
+import com.exchange.platform.analytics.api.request.MetricConditionGroupRequest;
 
 import java.util.*;
 import java.util.stream.Collectors;
@@ -68,7 +70,7 @@ public class AlertMessageServiceImpl implements AlertMessageService {
                     afterId = target.getId();
                     if (!metric.getTargetType().equals(target.getTargetType())) continue;
                     batch.add(new WorkItem(rule.getId(), rule.getConfigVersion(), target.getId(),
-                            target.getTargetType(), target.getTargetCode(), rule.getMetricCode()));
+                            target.getTargetType(), target.getTargetCode(), rule.getMetricCode(), rule.getConditionJson()));
                     if (batch.size() == BATCH_SIZE) { generated += evaluateBatch(batch); batch.clear(); }
                 }
                 if (bindings.size() < BATCH_SIZE) break;
@@ -78,26 +80,22 @@ public class AlertMessageServiceImpl implements AlertMessageService {
     }
 
     private int evaluateBatch(List<WorkItem> batch) {
-        Map<String, List<WorkItem>> groups = batch.stream().collect(Collectors.groupingBy(
-                item -> item.targetType() + "\u0000" + item.metricCode(), LinkedHashMap::new, Collectors.toList()));
-        int generated = 0;
-        for (List<WorkItem> items : groups.values()) {
-            WorkItem first = items.get(0);
-            Map<String, MetricValueView> values = new HashMap<>();
+        Map<String,List<WorkItem>> groups = batch.stream().collect(Collectors.groupingBy(
+                item -> item.ruleId()+":"+item.configVersion(), LinkedHashMap::new, Collectors.toList()));
+        int generated=0;
+        for (var items : groups.values()) {
+            var first=items.get(0);
             try {
-                var rows = metricValueQueryService.queryMetricValues(new MetricQueryRequest(MarketAssetType.fromCode(first.targetType()),
-                        items.stream().map(WorkItem::targetCode).distinct().toList(), List.of(first.metricCode()), null));
-                for (MetricValueView row : rows) values.put(key(row.getTargetType(), row.getTargetCode(), row.getMetricCode()), row);
-            } catch (RuntimeException ex) {
-                log.warn("提醒取数失败 targetType={} metricCode={}", first.targetType(), first.metricCode(), ex);
-                continue;
-            }
-            for (WorkItem item : items) {
-                MetricValueView value = values.get(key(item.targetType(), item.targetCode(), item.metricCode()));
-                if (value == null) continue;
-                try { generated += writer.commit(item, value); }
-                catch (RuntimeException ex) { log.warn("提醒提交失败 ruleId={} bindingId={}", item.ruleId(), item.bindingId(), ex); }
-            }
+                var condition=new com.fasterxml.jackson.databind.ObjectMapper().readValue(first.conditionJson(),MetricConditionRequest.class);
+                var values=metricValueQueryService.evaluate(MarketAssetType.fromCode(first.targetType()),
+                    items.stream().map(WorkItem::targetCode).distinct().toList(),List.of(),
+                    List.of(new MetricConditionGroupRequest(List.of(condition))),"AND",null,2,"SUMMARY",null);
+                for(var item:items) {
+                    var value=values.get(item.targetCode()); if(value==null || !item.targetType().equals(value.get("targetType")) || !item.targetCode().equals(value.get("targetCode"))) continue;
+                    try {generated+=writer.commit(item,value);}
+                    catch(RuntimeException ex) {log.warn("提醒提交失败 ruleId={} bindingId={}",item.ruleId(),item.bindingId(),ex);}
+                }
+            } catch(Exception ex) {log.warn("提醒计算失败 ruleId={}",first.ruleId(),ex);}
         }
         return generated;
     }
@@ -121,6 +119,7 @@ public class AlertMessageServiceImpl implements AlertMessageService {
         v.setId(m.getId()); v.setRuleId(m.getRuleId()); v.setTargetType(m.getTargetType()); v.setTargetCode(m.getTargetCode());
         v.setTargetNameSnapshot(m.getTargetNameSnapshot()); v.setMetricCode(m.getMetricCode()); v.setMetricNameSnapshot(m.getMetricNameSnapshot());
         v.setUnitSnapshot(m.getUnitSnapshot()); v.setOperator(m.getOperator()); v.setThreshold(m.getThreshold()); v.setTriggerValue(m.getTriggerValue());
+        v.setEvidenceJson(m.getEvidenceJson()); v.setEvaluationKey(m.getEvaluationKey());
         v.setMessageTitle(m.getMessageTitle()); v.setMessageContent(m.getMessageContent()); v.setDataTime(m.getDataTime()); v.setTriggeredAt(m.getTriggeredAt());
         v.setReadStatus(m.getReadStatus()); v.setProcessStatus(m.getProcessStatus()); return v;
     }

@@ -1,4 +1,6 @@
 package com.exchange.platform.analytics.service.impl;
+import com.exchange.platform.analytics.service.support.MetricAnalysisService;
+import com.exchange.platform.analytics.api.request.*;
 
 import com.exchange.platform.analytics.service.support.AnalysisExecutionContextFactory;
 import com.exchange.platform.analytics.service.support.AnalysisSnapshotStore;
@@ -61,43 +63,41 @@ public class ComparisonServiceImpl implements ComparisonService {
         log.info("[Service] execute request={}", request);
         validate(request);
         List<String> targets = normalize(request.targetCodes());
-        List<String> metrics = normalize(request.metricCodes());
-        Map<String, AppMetric> metricCatalog = metricMapper
-                .selectList(new LambdaQueryWrapper<AppMetric>().in(AppMetric::getMetricCode, metrics)).stream()
-                .collect(Collectors.toMap(AppMetric::getMetricCode, metric -> metric, (a, b) -> a, LinkedHashMap::new));
-        Map<String, Map<String, Object>> values = new LinkedHashMap<>();
-        Map<String, Map<String, String>> times = new LinkedHashMap<>();
-        metrics.forEach(metric -> {
-            values.put(metric, new LinkedHashMap<>());
-            times.put(metric, new LinkedHashMap<>());
-            targets.forEach(target -> values.get(metric).put(target, null));
-        });
-        List<MetricValueView> queried = metricValueQueryService
-                .queryMetricValues(new MetricQueryRequest(request.targetType(), targets, metrics, request.asOfTime()));
-        queried.forEach(value -> {
-            if (values.containsKey(value.getMetricCode())
-                    && values.get(value.getMetricCode()).containsKey(value.getTargetCode())) {
-                values.get(value.getMetricCode()).put(value.getTargetCode(), value.getValue());
-                times.get(value.getMetricCode()).put(value.getTargetCode(), value.getDataTime());
-            }
-        });
-        ComparisonResultView result = new ComparisonResultView();
-        result.setTargetType(request.targetType());
+        var expressions = new ArrayList<MetricExpressionRequest>();
+        var groups = new ArrayList<MetricConditionGroupRequest>();
+        var rowIds = new java.util.HashSet<String>();
+        for (var row : request.rows()) {
+            if (row.rowId()==null || !rowIds.add(row.rowId())) throw new BusinessException(40001,"对比行ID必须唯一");
+            if ("VALUE".equals(row.rowType()) && row.expression()!=null && row.condition()==null) expressions.add(row.expression());
+            else if ("CONDITION".equals(row.rowType()) && row.condition()!=null && row.expression()==null) groups.add(new MetricConditionGroupRequest(List.of(row.condition())));
+            else throw new BusinessException(40001,"对比行类型无效");
+        }
+        var metrics = MetricAnalysisService.dependencies(expressions, groups);
+        var evaluated = metricValueQueryService.evaluate(request.targetType(), targets, expressions, groups, "AND",
+                request.asOfTime(), request.schemaVersion(), request.detailLevel(), request.endPeriod());
+        ComparisonResultView result = new ComparisonResultView(); result.setTargetType(request.targetType());
         Map<String, String> targetNames = marketTargetService.findByCodes(request.targetType(), targets)
                 .stream().collect(Collectors.toMap(TargetRef::targetCode, TargetRef::targetName, (left, right) -> left));
-        result.setTargets(targets.stream()
-                .map(code -> new ComparisonTargetView(code, targetNames.getOrDefault(code, code))).toList());
-        result.setRows(metrics.stream().map(metric -> {
-            ComparisonMetricRowView row = new ComparisonMetricRowView();
-            AppMetric definition = metricCatalog.get(metric);
-            row.setMetricCode(metric);
-            row.setMetricName(definition == null ? metric : definition.getMetricName());
-            row.setUnit(definition == null ? null : definition.getUnit());
-            row.setValues(values.get(metric));
-            row.setDataTimes(times.get(metric));
-            return row;
+        result.setTargets(targets.stream().map(code -> new ComparisonTargetView(code, targetNames.getOrDefault(code, code))).toList());
+        result.setRows(request.rows().stream().map(definition -> {
+            var row = new ComparisonMetricRowView(); row.setRowId(definition.rowId()); row.setRowType(definition.rowType());
+            var expression = definition.expression()!=null ? definition.expression() : definition.condition().left();
+            row.setMetricCode(expression.metricCode()); row.setMetricName(expression.metricCode());
+            var values = new LinkedHashMap<String,Object>(); var evidence = new LinkedHashMap<String,Object>();
+            for (String target : targets) {
+                var analysis = evaluated.get(target); evidence.put(target,analysis);
+                if ("VALUE".equals(definition.rowType())) {
+                    var value=MetricAnalysisService.map(MetricAnalysisService.map(analysis.get("expressionValues")).get(expression.id()));
+                    values.put(target,value.get("value")); row.setUnit((String)value.get("outputUnit"));
+                } else {
+                    var condition=MetricAnalysisService.map(MetricAnalysisService.map(analysis.get("conditionResults")).get(definition.condition().id()));
+                    values.put(target,condition.get("truth"));
+                }
+            }
+            row.setValues(values); row.setAnalysis(evidence); return row;
         }).toList());
         var execution = executions.create(request, targets, metrics);
+        AnalysisExecutionContextFactory.attachEvaluation(execution, evaluated);
         result.setQueryId(execution.getExecutionId()); result.setExecution(execution);
         resultCache.store(ResultType.COMPARISON, execution.getExecutionId(), execution.getExecutedAt(), request, List.of(result), execution);
         return result;
@@ -119,11 +119,11 @@ public class ComparisonServiceImpl implements ComparisonService {
 
     private void validate(ComparisonQueryRequest request) {
         if (request == null || request.targetType() == null || request.targetCodes() == null
-                || request.metricCodes() == null)
+                || request.rows() == null)
             throw new BusinessException(40001, "对比请求不完整");
         if (request.targetType() != MarketAssetType.STOCK && request.targetType() != MarketAssetType.INDEX)
             throw new BusinessException(40001, "当前仅支持股票和指数对比");
-        if (normalize(request.targetCodes()).isEmpty() || normalize(request.metricCodes()).isEmpty())
+        if (normalize(request.targetCodes()).isEmpty() || request.rows().isEmpty())
             throw new BusinessException(40001, "对比标的和指标不能为空");
     }
 

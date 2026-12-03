@@ -40,7 +40,8 @@
                         </div>
                         <div class="as-of-time-section">
                             <div class="section-title">截至时间</div>
-                            <AsOfTimePicker ref="timePicker" :disabled="snapshotLoading" v-model="asOfTime" label="" />
+                            <el-date-picker v-model="endPeriod" type="date" value-format="YYYY-MM-DD" placeholder="可选：固定结束周期" clearable />
+                    <AsOfTimePicker ref="timePicker" :disabled="snapshotLoading" v-model="asOfTime" label="" />
                         </div>
                     </section>
                     <section class="config-section topn">
@@ -55,7 +56,7 @@
                             <div v-if="!rules.length" class="empty-hint">请添加至少一个数值指标</div>
                             <div
                                 v-for="(rule, index) in rules"
-                                :key="rule.metricCode"
+                                :key="rule.expression.id"
                                 class="rule-row"
                                 draggable="true"
                                 @dragstart="dragIndex = index"
@@ -65,8 +66,10 @@
                                 <span class="priority">{{ index + 1 }}</span>
                                 <span class="drag">⠿</span>
                                 <span class="metric-name">
-                                    <span>{{ metricCatalog[rule.metricCode]?.metricName || rule.metricCode }}</span>
-                                    <small>{{ rule.metricCode }}</small>
+                                    <span>{{ metricCatalog[rule.expression.metricCode]?.metricName || rule.expression.metricCode }}</span>
+                                    <small>{{ rule.expression.metricCode }}</small>
+                                    <MetricExpressionEditor v-model="rule.expression" :target-type="targetType" />
+                                    <el-button link @click="rules.push({ ...copyAnalysis(rule), expression: { ...copyAnalysis(rule.expression), id: crypto.randomUUID() } })">复制排序键</el-button>
                                 </span>
                                 <el-select v-model="rule.sortDirection" size="small" class="direction">
                                     <el-option label="从高到低" value="DESC" />
@@ -77,7 +80,7 @@
                                     type="danger"
                                     aria-label="删除"
                                     title="删除"
-                                    @click="removeRule(rule.metricCode)"
+                                    @click="removeRule(rule.expression.id)"
                                 >
                                     <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                                         <path
@@ -92,6 +95,19 @@
                         </div>
                         <el-button class="add-rule" @click="metricDialogVisible = true">+ 添加排行指标</el-button>
                     </section>
+        <div class="ranking-filters">
+            <el-select v-model="groupOperator" style="width:150px"><el-option value="AND" label="条件组全部满足" /><el-option value="OR" label="条件组任一满足" /></el-select>
+            <el-button v-if="rules.length" @click="filterGroups.push({ conditions: [newTemporalCondition(rules[0].expression.metricCode)] })">增加排行前置条件组</el-button>
+            <el-select v-model="detailLevel" style="width:180px"><el-option value="SUMMARY" label="结果与摘要证据" /><el-option value="FULL" label="保存完整窗口序列" /></el-select>
+            <section v-for="(group, groupIndex) in filterGroups" :key="groupIndex" class="config-section">
+                <div v-for="(condition,index) in group.conditions" :key="condition.id">
+                    <MetricConditionEditor v-model="group.conditions[index]" :target-type="targetType" />
+                    <el-select v-if="index < group.conditions.length - 1" v-model="condition.nextOperator" style="width:120px"><el-option value="AND" label="并且" /><el-option value="OR" label="或者" /></el-select>
+                    <el-button link type="danger" @click="removeFilter(groupIndex,index)">删除条件</el-button>
+                </div>
+                <el-button v-if="rules.length" link @click="appendFilter(groupIndex)">增加条件</el-button>
+            </section>
+        </div>
                 </div>
                 <div class="actions">
                     <el-button type="primary" :loading="loading" @click="execute">生成排行</el-button>
@@ -135,14 +151,15 @@
                         <el-table-column prop="targetName" label="名称" min-width="120" />
                         <el-table-column
                             v-for="rule in resultRules"
-                            :key="rule.metricCode"
-                            :label="`${resultCatalog[rule.metricCode]?.metricName || `${rule.metricCode}（未记录）`} ${rule.sortDirection === 'DESC' ? '↓' : '↑'}`"
+                            :key="rule.expression.id"
+                            :label="`${expressionText(rule.expression)} ${rule.sortDirection === 'DESC' ? '↓' : '↑'}`"
                             min-width="130"
                         >
-                            <template #default="{ row }">{{ display(row.metricValues[rule.metricCode],
-                                resultCatalog[rule.metricCode]?.unit) }}</template>
+                            <template #default="{ row }">{{ display(row.expressionValues[rule.expression.id],
+                                row.analysis?.expressionValues?.[rule.expression.id]?.outputUnit || resultCatalog[rule.expression.metricCode]?.unit) }}</template>
                         </el-table-column>
-                    </el-table>
+                        <el-table-column label="证据" width="90"><template #default="{ row }"><AnalysisEvidence :analysis="row.analysis" /></template></el-table-column>
+                </el-table>
                 </div>
                 <el-pagination
                     v-if="executed"
@@ -176,7 +193,7 @@
             :target-type="targetType"
             selection-mode="MULTIPLE"
             :allowed-value-types="['INTEGER', 'DECIMAL', 'NUMBER', 'NUMERIC', 'FLOAT', 'DOUBLE']"
-            :selected-metric-codes="rules.map(r => r.metricCode)"
+            :selected-metric-codes="rules.map(r => r.expression.metricCode)"
             @confirm="selectMetrics"
             @cancel="metricDialogVisible = false"
         />
@@ -184,6 +201,10 @@
 </template>
 
 <script setup lang="ts">
+import MetricExpressionEditor from '/@/components/common/MetricExpressionEditor.vue';
+import MetricConditionEditor from '/@/components/common/MetricConditionEditor.vue';
+import { rawExpression, newTemporalCondition, expressionText, type TemporalCondition } from '/@/types/metricAnalysis';
+import AnalysisEvidence from '/@/components/common/AnalysisEvidence.vue';
 import AnalysisExecutionControls from '/@/components/common/AnalysisExecutionControls.vue';
 import { analysisKey, copyAnalysis, useAnalysisExecution } from '../../../utils/useAnalysisExecution';
 import { computed, onMounted, onDeactivated, onBeforeUnmount, ref } from 'vue';
@@ -209,6 +230,7 @@ const scopeOptions = ref<TargetScopeOptions>({
     publisher: []
 });
 const asOfTime = ref<string | null>(null);
+const endPeriod = ref<string | null>(null);
 const rules = ref<RankingRule[]>([]);
 const metricCatalog = ref<Record<string, SelectableMetric>>({});
 const topN = ref(50);
@@ -231,6 +253,9 @@ const isDraftModified = computed(() => parametersModified.value || !!committed.v
 const savedAt = ref<string>();
 const snapshotLoading = ref(false);
 const snapshotResultId = ref<string>();
+const filterGroups = ref<{ conditions: TemporalCondition[] }[]>([]);
+const groupOperator = ref<'AND' | 'OR'>('AND');
+const detailLevel = ref<'SUMMARY' | 'FULL'>('SUMMARY');
 const resultRules = computed(() => committed.value?.request.rankingRules || []);
 const resultCatalog = computed(() => committed.value?.displayMetadata?.metrics || {});
 
@@ -250,6 +275,7 @@ async function resetPage() {
 
     scope.value = emptyTargetScope(targetType.value);
     rules.value = [];
+    filterGroups.value = [];
     metricCatalog.value = {};
     metricDialogVisible.value = false;
     scopeDialogVisible.value = false;
@@ -265,12 +291,11 @@ function confirmScope(value: TargetScope) {
 function selectMetrics(codes: string[], metrics: SelectableMetric[]) {
 
     metricDialogVisible.value = false;
-    const old = new Map(rules.value.map(rule => [rule.metricCode, rule]));
-    rules.value = codes.map((code, index) => old.get(code) || ({
-        metricCode: code,
-        sortDirection: 'DESC',
-        priority: index
-    } as RankingRule));
+    const kept = rules.value.filter(rule => codes.includes(rule.expression.metricCode));
+    const existing = new Set(kept.map(rule => rule.expression.metricCode));
+    rules.value = [...kept, ...codes.filter(code => !existing.has(code)).map(code => ({
+        expression: rawExpression(code), sortDirection: 'DESC' as const, priority: kept.length
+    }))];
     metrics.forEach((metric) => {
 
         metricCatalog.value[metric.metricCode] = metric;
@@ -279,7 +304,7 @@ function selectMetrics(codes: string[], metrics: SelectableMetric[]) {
 
 function removeRule(code: string) {
 
-    rules.value = rules.value.filter(rule => rule.metricCode !== code);
+    rules.value = rules.value.filter(rule => rule.expression.id !== code);
 }
 
 function dropRule(index: number) {
@@ -291,9 +316,22 @@ function dropRule(index: number) {
     dragIndex.value = -1;
 }
 
+function appendFilter(groupIndex: number) {
+    const conditions = filterGroups.value[groupIndex].conditions;
+    if (conditions.length) conditions[conditions.length - 1].nextOperator = 'AND';
+    conditions.push(newTemporalCondition(rules.value[0].expression.metricCode));
+}
+function removeFilter(groupIndex: number, index: number) {
+    const conditions = filterGroups.value[groupIndex].conditions;
+    conditions.splice(index,1);
+    if (!conditions.length) filterGroups.value.splice(groupIndex,1);
+    else conditions[conditions.length - 1].nextOperator = undefined;
+}
 function request(): RankingQueryRequest {
 
     return {
+        schemaVersion: 2, detailLevel: detailLevel.value, endPeriod: endPeriod.value,
+        conditionGroups: filterGroups.value.map(group => ({ conditions: group.conditions.map((c,i) => ({ ...c, nextOperator: i < group.conditions.length - 1 ? c.nextOperator || 'AND' : undefined })) })), groupOperator: groupOperator.value,
         targetType: targetType.value,
         targetScope: scope.value,
         asOfTime: asOfTime.value,
@@ -321,10 +359,7 @@ async function execute() {
 
         const response = await queryRanking(fixed, 1, pageSize.value);
         if (!lifecycle.current(token)) return;
-        lifecycle.commit(token, response.execution || {
-            schemaVersion: 1, executionId: response.queryId, request: fixed,
-            displayMetadata: { metrics: frozenCatalog }, trust: 'LEGACY_UNVERIFIED'
-        });
+        lifecycle.commit(token, response.execution);
         result.value = copyAnalysis(response);
         executed.value = true;
         snapshotResultId.value = undefined;
@@ -425,9 +460,12 @@ function hydrate(params: RankingQueryRequest) {
 
     targetType.value = params.targetType;
     asOfTime.value = params.asOfTime;
+    endPeriod.value = params.endPeriod || null;
+    detailLevel.value = params.detailLevel || 'SUMMARY';
     timePicker.value?.restore(params.asOfTime);
     scope.value = copyAnalysis(params.targetScope);
     rules.value = copyAnalysis(params.rankingRules);
+    filterGroups.value = copyAnalysis(params.conditionGroups || []); groupOperator.value = params.groupOperator;
     topN.value = params.topN;
     metricCatalog.value = copyAnalysis(committed.value?.displayMetadata.metrics || {});
     if (committed.value?.displayMetadata.scopeOptions) scopeOptions.value = copyAnalysis(committed.value.displayMetadata.scopeOptions);
@@ -451,10 +489,8 @@ async function loadSnapshot(id: string) {
         if (!snapshot.request || !snapshot.result || !['STOCK', 'INDEX'].includes(snapshot.request.targetType)
             || !Array.isArray(snapshot.request.rankingRules) || !Array.isArray(snapshot.result.rows)) throw new Error('快照内容不完整');
         if (snapshot.execution && analysisKey(snapshot.execution.request) !== analysisKey(snapshot.request)) throw new Error('快照参数不一致');
-        const context = snapshot.execution || {
-            schemaVersion: 1, request: snapshot.request,
-            executedAt: snapshot.executedAt, displayMetadata: { metrics: {} }, trust: 'LEGACY_UNVERIFIED'
-        };
+        const context = snapshot.execution;
+        if (!context || context.schemaVersion !== 2) throw new Error('仅支持 V2 执行快照');
         lifecycle.commit(token, { ...context, sourceResultId: id });
         result.value = copyAnalysis(snapshot.result);
         result.value.queryId = undefined;

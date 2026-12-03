@@ -28,6 +28,8 @@ import com.exchange.platform.data.client.dto.MetricValue;
     path = "/api/v1"
 )
 public interface DataServiceClient {
+    @org.springframework.web.bind.annotation.PostMapping("/data-analytics/metric-analysis/evaluate")
+    java.util.Map<String, Object> evaluateMetricAnalysis(@RequestBody java.util.Map<String, Object> plan);
 
     /**
      * POST /api/v1/data-analytics/metric-values/query

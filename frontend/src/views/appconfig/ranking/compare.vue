@@ -48,6 +48,7 @@
                 </section>
                 <section class="config-section as-of-time-section">
                     <div class="section-title">截至时间</div>
+                    <el-date-picker v-model="endPeriod" type="date" value-format="YYYY-MM-DD" placeholder="可选：固定结束周期" clearable />
                     <AsOfTimePicker ref="timePicker" :disabled="snapshotLoading" v-model="asOfTime" label="" />
                 </section>
                 <section class="config-section">
@@ -62,6 +63,14 @@
                         <el-button link type="primary" @click="metricDialogVisible = true">修改指标</el-button>
                     </div>
                 </section>
+        <div v-for="(row,index) in comparisonRows" :key="row.rowId" style="margin:12px 0">
+            <MetricExpressionEditor v-if="row.rowType === 'VALUE' && row.expression" v-model="row.expression" :target-type="targetType" />
+            <MetricConditionEditor v-else-if="row.condition" v-model="row.condition" :target-type="targetType" />
+            <el-button link @click="comparisonRows.push({ rowId: crypto.randomUUID(), rowType: 'VALUE', expression: rawExpression(row.expression?.metricCode || row.condition!.left.metricCode) })">增加数值行</el-button>
+            <el-button link @click="comparisonRows.push({ rowId: crypto.randomUUID(), rowType: 'CONDITION', condition: newTemporalCondition(row.expression?.metricCode || row.condition!.left.metricCode) })">增加判断行</el-button>
+            <el-button link type="danger" @click="comparisonRows.splice(index,1)">删除行</el-button>
+        </div>
+        <el-select v-model="detailLevel" style="width:180px"><el-option value="SUMMARY" label="结果与摘要证据" /><el-option value="FULL" label="保存完整窗口序列" /></el-select>
                 <div class="actions">
                     <el-button type="primary" :loading="loading" @click="execute">生成对比</el-button>
                 </div>
@@ -85,7 +94,7 @@
                         :label="target.targetName || target.targetCode"
                         min-width="140"
                     >
-                        <template #default="{ row }">{{ display(row.values[target.targetCode], row.unit) }}</template>
+                        <template #default="{ row }">{{ row.rowType === 'CONDITION' ? ({ TRUE: '满足', FALSE: '不满足', UNKNOWN: '数据不足或不可计算' }[row.values[target.targetCode]]) : display(row.values[target.targetCode], row.unit) }} <AnalysisEvidence :analysis="row.analysis?.[target.targetCode]" /></template>
                     </el-table-column>
                 </el-table>
             </el-card>
@@ -103,12 +112,17 @@
 </template>
 
 <script setup lang="ts" name="appComparing">
+import AnalysisEvidence from '/@/components/common/AnalysisEvidence.vue';
 import AnalysisExecutionControls from '/@/components/common/AnalysisExecutionControls.vue';
 import { analysisKey, copyAnalysis, useAnalysisExecution } from '../../../utils/useAnalysisExecution';
 import { computed, onMounted, onActivated, onDeactivated, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import AsOfTimePicker from '/@/components/common/AsOfTimePicker.vue';
+import MetricExpressionEditor from '/@/components/common/MetricExpressionEditor.vue';
+import MetricConditionEditor from '/@/components/common/MetricConditionEditor.vue';
+import { rawExpression, newTemporalCondition } from '/@/types/metricAnalysis';
+import type { ComparisonRow } from '/@/types/comparison';
 import MetricSelector from '/@/components/common/MetricSelector.vue';
 import TargetSearchBox from '/@/components/common/TargetSearchBox.vue';
 import { querySelectableMetrics, type SelectableMetric } from '/@/api/commonSelectorApi';
@@ -123,6 +137,7 @@ const targetType = ref<TargetType>((route.query.targetType as TargetType) || 'ST
 const targets = ref<ComparisonTarget[]>([]);
 const searchTarget = ref<TargetRef | null>(null);
 const asOfTime = ref<string | null>(null);
+const endPeriod = ref<string | null>(null);
 const selectedMetrics = ref<SelectableMetric[]>([]);
 const metricCatalog = ref<Record<string, SelectableMetric>>({});
 let metricOptionsRequest = 0;
@@ -155,6 +170,8 @@ onMounted(() => {
     void loadMetrics().catch(() => { });
 });
 
+const comparisonRows = ref<ComparisonRow[]>([]);
+const detailLevel = ref<'SUMMARY' | 'FULL'>('SUMMARY');
 const metricCodes = computed(() => selectedMetrics.value.map(metric => metric.metricCode));
 
 async function loadMetrics() {
@@ -173,6 +190,7 @@ function resetTargets() {
 
     targets.value = [];
     selectedMetrics.value = [];
+    comparisonRows.value = [];
     metricDialogVisible.value = false;
     metricCatalog.value = {};
     searchTarget.value = null;
@@ -201,12 +219,16 @@ function selectMetrics(codes: string[], metrics: SelectableMetric[]) {
 
         metricCatalog.value[metric.metricCode] = metric;
     });
+    const kept = comparisonRows.value.filter(row => codes.includes(row.expression?.metricCode || row.condition?.left.metricCode || ''));
+    const existing = new Set(kept.map(row => row.expression?.metricCode || row.condition?.left.metricCode));
+    comparisonRows.value = [...kept, ...codes.filter(code => !existing.has(code)).map(code => ({ rowId: crypto.randomUUID(), rowType: 'VALUE' as const, expression: rawExpression(code) }))];
     selectedMetrics.value = codes.map(code => metricCatalog.value[code] || ({ metricCode: code, metricName: code + '（不可用）', metricCategory: '' }));
 }
 
 function removeMetric(code: string) {
 
     selectedMetrics.value = selectedMetrics.value.filter(metric => metric.metricCode !== code);
+    comparisonRows.value = comparisonRows.value.filter(row => (row.expression?.metricCode || row.condition?.left.metricCode) !== code);
 }
 
 function request(): ComparisonQueryRequest {
@@ -214,7 +236,7 @@ function request(): ComparisonQueryRequest {
     return {
         targetType: targetType.value,
         targetCodes: targets.value.map(target => target.targetCode),
-        metricCodes: metricCodes.value,
+        rows: copyAnalysis(comparisonRows.value), schemaVersion: 2, detailLevel: detailLevel.value, endPeriod: endPeriod.value,
         asOfTime: asOfTime.value
     };
 }
@@ -223,7 +245,7 @@ async function execute() {
 
     if (snapshotLoading.value) return;
     if (targets.value.length < 2) return ElMessage.warning('请至少选择两个标的');
-    if (!metricCodes.value.length) return ElMessage.warning('请至少选择一个指标');
+    if (!comparisonRows.value.length) return ElMessage.warning('请至少选择一个指标');
     if (timePicker.value && !timePicker.value.validate()) return;
     const candidate = request();
     if (!candidate) return;
@@ -236,10 +258,7 @@ async function execute() {
 
         const response = await queryComparison(fixed);
         if (!lifecycle.current(token)) return;
-        lifecycle.commit(token, response.execution || {
-            schemaVersion: 1, executionId: response.queryId, request: fixed,
-            displayMetadata: { metrics: frozenCatalog }, trust: 'LEGACY_UNVERIFIED'
-        });
+        lifecycle.commit(token, response.execution);
         result.value = copyAnalysis(response);
         executed.value = true;
         snapshotResultId.value = undefined;
@@ -294,11 +313,14 @@ function hydrate(params: ComparisonQueryRequest) {
 
     targetType.value = params.targetType;
     asOfTime.value = params.asOfTime;
+    endPeriod.value = params.endPeriod || null;
+    detailLevel.value = params.detailLevel || 'SUMMARY';
     timePicker.value?.restore(params.asOfTime);
     const names = new Map(result.value.targets.map(item => [item.targetCode, item.targetName]));
     targets.value = params.targetCodes.map(code => ({ targetCode: code, targetName: names.get(code) || code }));
     metricCatalog.value = copyAnalysis(committed.value?.displayMetadata.metrics || {});
-    selectedMetrics.value = params.metricCodes.map(code => metricCatalog.value[code] || ({ metricCode: code, metricName: code + '（未记录/不可用）', metricCategory: '' }));
+    comparisonRows.value = copyAnalysis(params.rows); detailLevel.value = params.detailLevel;
+    selectedMetrics.value = [...new Set(params.rows.map(row => row.expression?.metricCode || row.condition!.left.metricCode))].map(code => metricCatalog.value[code] || ({ metricCode: code, metricName: code + '（未记录/不可用）', metricCategory: '' }));
     searchTarget.value = null;
     metricDialogVisible.value = false;
 }
@@ -316,12 +338,10 @@ async function loadSnapshot(id: string) {
 
         if (!lifecycle.current(token)) return;
         if (!snapshot.request || !snapshot.result || !['STOCK', 'INDEX'].includes(snapshot.request.targetType)
-            || !Array.isArray(snapshot.request.metricCodes) || !Array.isArray(snapshot.result.rows)) throw new Error('快照内容不完整');
+            || !Array.isArray(snapshot.request.rows) || !Array.isArray(snapshot.result.rows)) throw new Error('快照内容不完整');
         if (snapshot.execution && analysisKey(snapshot.execution.request) !== analysisKey(snapshot.request)) throw new Error('快照参数不一致');
-        const context = snapshot.execution || {
-            schemaVersion: 1, request: snapshot.request,
-            executedAt: snapshot.executedAt, displayMetadata: { metrics: {} }, trust: 'LEGACY_UNVERIFIED'
-        };
+        const context = snapshot.execution;
+        if (!context || context.schemaVersion !== 2) throw new Error('仅支持 V2 执行快照');
         lifecycle.commit(token, { ...context, sourceResultId: id });
         result.value = copyAnalysis(snapshot.result);
         result.value.queryId = undefined;

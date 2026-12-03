@@ -22,6 +22,3 @@ ALTER TABLE alert_rule_runtime
     DROP INDEX uk_alert_rule_runtime_rule,
     ADD UNIQUE KEY uk_alert_rule_runtime_binding (binding_id),
     ADD KEY idx_alert_rule_runtime_rule (rule_id);
-ALTER TABLE alert_message
-    DROP INDEX uk_alert_message_idempotent,
-    ADD UNIQUE KEY uk_alert_message_idempotent (rule_id, target_type, target_code, metric_code, data_time);

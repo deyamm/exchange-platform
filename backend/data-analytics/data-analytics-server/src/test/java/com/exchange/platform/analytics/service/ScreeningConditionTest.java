@@ -63,12 +63,11 @@ class ScreeningConditionTest {
         for (int scenario = 0; scenario < connectors.size(); scenario++) {
             List<MetricConditionRequest> conditions = new ArrayList<>();
             for (int index = 0; index < 5; index++) {
-                conditions.add(new MetricConditionRequest("M" + index, "IS_NOT_NULL", null,
-                        index < 4 ? connectors.get(scenario).get(index) : null));
+                conditions.add(TemporalTestSupport.condition("M" + index, "IS_NOT_NULL", null, index < 4 ? connectors.get(scenario).get(index) : null));
             }
             var groups = List.of(new MetricConditionGroupRequest(conditions),
-                    group(new MetricConditionRequest("M5", "IS_NOT_NULL", null, "OR"),
-                            new MetricConditionRequest("M6", "IS_NOT_NULL", null, null)));
+                    group(TemporalTestSupport.condition("M5", "IS_NOT_NULL", null, "OR"),
+                            TemporalTestSupport.condition("M6", "IS_NOT_NULL", null, null)));
             IntPredicate first = expectedExpressions.get(scenario);
             for (String outer : List.of("AND", "OR")) {
                 List<String> expected = IntStream.range(0, 128).filter(bits -> {
@@ -88,8 +87,8 @@ class ScreeningConditionTest {
         universe(List.of(Map.of("PE", 9), Map.of("PE", 10), Map.of("PE", 15),
                 Map.of("PE", 20), Map.of("PE", 21), Map.of()));
         var request = request(List.of(group(
-                new MetricConditionRequest("PE", "GTE", 10, "AND"),
-                new MetricConditionRequest("PE", "LTE", 20, null))), "AND");
+                TemporalTestSupport.condition("PE", "GTE", 10, "AND"),
+                TemporalTestSupport.condition("PE", "LTE", 20, null))), "AND");
         var actual = screening.execute(request);
         assertEquals(List.of("1", "2", "3"), actual.getRows().stream().map(row -> row.getTargetCode()).toList());
         var query = ArgumentCaptor.forClass(MetricQueryRequest.class);
@@ -111,8 +110,7 @@ class ScreeningConditionTest {
     void mixedExpressionsAreEvaluatedWithoutConvertingToHundredsOfGroups() {
         universe(List.of(Map.of("M", 1)));
         List<MetricConditionRequest> conditions = IntStream.range(0, 18).mapToObj(index ->
-                new MetricConditionRequest("M", "IS_NOT_NULL", null,
-                        index == 17 ? null : index % 2 == 0 ? "AND" : "OR")).toList();
+                new MetricConditionRequest("c"+index,TemporalTestSupport.raw("M"),"IS_NOT_NULL",null,null,index == 17 ? null : index % 2 == 0 ? "AND" : "OR")).toList();
         assertEquals(1, screening.execute(request(List.of(new MetricConditionGroupRequest(conditions)), "AND")).getTotal());
         var query = ArgumentCaptor.forClass(MetricQueryRequest.class);
         verify(metrics).queryMetricValues(query.capture());
@@ -122,23 +120,23 @@ class ScreeningConditionTest {
     @Test
     void missingValuesOnlyMatchNullChecksAndNeverBecomeZero() {
         universe(List.of(Map.of(), Map.of("M", 0), Map.of("M", 2)));
-        assertEquals(List.of("0"), matching(new MetricConditionRequest("M", "IS_NULL", null, null)));
-        assertEquals(List.of("1", "2"), matching(new MetricConditionRequest("M", "IS_NOT_NULL", null, null)));
-        assertEquals(List.of("1", "2"), matching(new MetricConditionRequest("M", "NE", 1, null)));
-        assertEquals(List.of("1", "2"), matching(new MetricConditionRequest("M", "NOT_IN", List.of(1), null)));
-        assertEquals(List.of("1"), matching(new MetricConditionRequest("M", "EQ", 0, null)));
+        assertEquals(List.of("0"), matching(TemporalTestSupport.condition("M", "IS_NULL", null, null)));
+        assertEquals(List.of("1", "2"), matching(TemporalTestSupport.condition("M", "IS_NOT_NULL", null, null)));
+        assertEquals(List.of("1", "2"), matching(TemporalTestSupport.condition("M", "NE", 1, null)));
+        assertEquals(List.of("1", "2"), matching(TemporalTestSupport.condition("M", "NOT_IN", List.of(1), null)));
+        assertEquals(List.of("1"), matching(TemporalTestSupport.condition("M", "EQ", 0, null)));
     }
 
     @Test
     void invalidConnectorsAreRejectedBeforeResolvingTargetsOrReadingMetrics() {
         for (String connector : Arrays.asList(null, "", "XOR")) {
-            assertInvalid(List.of(group(new MetricConditionRequest("A", "IS_NULL", null, connector),
-                    new MetricConditionRequest("B", "IS_NULL", null, null))), "AND");
+            assertInvalid(List.of(group(TemporalTestSupport.condition("A", "IS_NULL", null, connector),
+                    TemporalTestSupport.condition("B", "IS_NULL", null, null))), "AND");
         }
         for (String connector : List.of("AND", "OR", "XOR", "")) {
-            assertInvalid(List.of(group(new MetricConditionRequest("A", "IS_NULL", null, connector))), "AND");
+            assertInvalid(List.of(group(TemporalTestSupport.condition("A", "IS_NULL", null, connector))), "AND");
         }
-        assertInvalid(List.of(group(new MetricConditionRequest("A", "IS_NULL", null, null))), "XOR");
+        assertInvalid(List.of(group(TemporalTestSupport.condition("A", "IS_NULL", null, null))), "XOR");
         verify(targets, never()).resolveScope(any(), any());
         verifyNoInteractions(metrics);
     }
@@ -152,12 +150,12 @@ class ScreeningConditionTest {
         assertInvalid(List.of(new MetricConditionGroupRequest(List.of())), "AND");
         assertInvalid(List.of(new MetricConditionGroupRequest(Arrays.asList((MetricConditionRequest) null))), "AND");
         for (MetricConditionRequest condition : List.of(
-                new MetricConditionRequest(" ", "IS_NULL", null, null),
-                new MetricConditionRequest("A", "BETWEEN", List.of(1, 2), null),
-                new MetricConditionRequest("A", "GT", "text", null),
-                new MetricConditionRequest("A", "EQ", null, null),
-                new MetricConditionRequest("A", "IN", List.of(), null),
-                new MetricConditionRequest("A", null, 1, null))) {
+                TemporalTestSupport.condition(" ", "IS_NULL", null, null),
+                TemporalTestSupport.condition("A", "BETWEEN", List.of(1, 2), null),
+                TemporalTestSupport.condition("A", "GT", "text", null),
+                TemporalTestSupport.condition("A", "EQ", null, null),
+                TemporalTestSupport.condition("A", "IN", List.of(), null),
+                TemporalTestSupport.condition("A", null, 1, null))) {
             assertInvalid(List.of(group(condition)), "AND");
         }
         verify(targets, never()).resolveScope(any(), any());
@@ -168,6 +166,7 @@ class ScreeningConditionTest {
         when(targets.resolveScope(any(), any())).thenReturn(IntStream.range(0, values.size())
                 .mapToObj(index -> new MarketTargetService.TargetRef(MarketAssetType.STOCK,
                         String.valueOf(index), "标的" + index)).toList());
+        TemporalTestSupport.bridge(metrics);
         when(metrics.queryMetricValues(any())).thenAnswer(call -> {
             MetricQueryRequest query = call.getArgument(0);
             List<MetricValueView> response = new ArrayList<>();
@@ -196,7 +195,7 @@ class ScreeningConditionTest {
     }
 
     private ScreeningQueryRequest request(List<MetricConditionGroupRequest> groups, String outer) {
-        return new ScreeningQueryRequest(MarketAssetType.STOCK, scope, null, groups, outer, null, null);
+        return new ScreeningQueryRequest(MarketAssetType.STOCK, scope, null, groups, outer, null, null, 2, "SUMMARY", null);
     }
 
     private static MetricConditionGroupRequest group(MetricConditionRequest... conditions) {

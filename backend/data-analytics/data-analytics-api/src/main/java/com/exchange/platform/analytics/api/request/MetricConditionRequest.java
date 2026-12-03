@@ -7,8 +7,10 @@ import javax.validation.constraints.NotBlank;
  * nextOperator 连接下一条件，组内 AND 优先于 OR；最后一项必须为空。
  */
 public record MetricConditionRequest(
-    @NotBlank(message = "指标编码不能为空") String metricCode,
+    @NotBlank String id,
+    @javax.validation.Valid MetricExpressionRequest left,
     @NotBlank(message = "比较操作符不能为空") String operator,
-    Object value,
+    java.util.Map<String, Object> right,
+    java.util.Map<String, Object> observation,
     String nextOperator
 ) {}

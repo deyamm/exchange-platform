@@ -1,0 +1,58 @@
+package com.exchange.platform.analytics.service;
+
+import java.nio.file.*;
+import java.util.*;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.exchange.platform.analytics.api.request.*;
+import com.exchange.platform.analytics.service.support.MetricAnalysisService;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+/** Test-only fixtures. Business tests use the real Python evaluator, never a Java formula copy. */
+final class TemporalTestSupport {
+    private static final ObjectMapper JSON=new ObjectMapper().findAndRegisterModules();
+    static MetricExpressionRequest raw(String code) { return MetricAnalysisService.raw(code,code); }
+    static MetricConditionRequest condition(String code,String op,Object value,String next) {
+        return new MetricConditionRequest("c"+MetricAnalysisService.hash(Arrays.asList(code,op,value,next)).substring(0,12),
+            raw(code),op,Set.of("IS_NULL","IS_NOT_NULL").contains(Objects.toString(op,""))?null:
+            value==null?null:Map.of("kind","CONSTANT","value",value),null,next);
+    }
+    static List<ComparisonRowRequest> rows(List<String> codes) {
+        return codes.stream().map(c->new ComparisonRowRequest(c,"VALUE",raw(c),null)).toList();
+    }
+    static void bridge(MetricValueQueryService service) {
+        when(service.evaluate(any(),anyList(),anyList(),anyList(),anyString(),any(),any(),any(),any())).thenAnswer(call->{
+            var type=(com.exchange.platform.common.core.enums.MarketAssetType)call.getArgument(0);
+            List<String> targets=call.getArgument(1);
+            List<MetricExpressionRequest> expressions=call.getArgument(2);
+            List<MetricConditionGroupRequest> groups=call.getArgument(3);
+            var codes=MetricAnalysisService.dependencies(expressions,groups);
+            var raw=service.queryMetricValues(new MetricQueryRequest(type,targets,codes,call.getArgument(5)));
+            var sources=new LinkedHashMap<String,Object>();
+            for(String target:targets) {
+                var data=new LinkedHashMap<String,Object>();
+                for(String code:codes) {
+                    var points=new ArrayList<Map<String,Object>>();
+                    for(var row:raw) if(target.equals(row.getTargetCode()) && code.equals(row.getMetricCode())) {
+                        points.add(Map.of("periodKey",row.getDataTime()==null?"2026-01-01":row.getDataTime().substring(0,10),"value",row.getValue().toString()));
+                    }
+                    data.put(code,Map.of("rows",points,"outputUnit","NUMBER","capabilities",Map.of()));
+                }
+                sources.put(target,data);
+            }
+            return evaluate(Map.of("sources",sources,"expressions",expressions.stream().map(MetricAnalysisService::map).toList(),
+                "groups",groups.stream().map(MetricAnalysisService::map).toList(),"groupOperator",call.getArgument(4),"targetType",type.getValue()));
+        });
+    }
+    static Map<String,Map<String,Object>> evaluate(Map<String,Object> input) throws Exception {
+        Path root=Path.of("").toAbsolutePath();
+        while(!Files.isDirectory(root.resolve("data-server"))) root=root.getParent();
+        String script="import json,sys\nfrom app.service.analytics.expression_evaluator import Evaluator,VERSION,digest\nq=json.load(sys.stdin)\nif 'plan' in q:\n p=q['plan']; assert p['planHash']==digest({k:v for k,v in p.items() if k not in {'planHash','targetCodes'}})\nr={}\nfor code,sources in q['sources'].items():\n x=Evaluator(sources,'2030-01-01').evaluate(q['expressions'],q['groups'],q['groupOperator'])\n x.update(targetCode=code,targetType=q['targetType'],calculationVersion=VERSION)\n r[code]=x\njson.dump(r,sys.stdout)\n";
+        Process process=new ProcessBuilder("python3","-c",script).directory(root.resolve("data-server").toFile()).redirectError(ProcessBuilder.Redirect.INHERIT).start();
+        try(var out=process.getOutputStream()) {JSON.writeValue(out,input);}
+        var result=JSON.readValue(process.getInputStream(),new TypeReference<Map<String,Map<String,Object>>>(){});
+        if(process.waitFor()!=0) throw new AssertionError("Python fixture evaluation failed");
+        return result;
+    }
+}

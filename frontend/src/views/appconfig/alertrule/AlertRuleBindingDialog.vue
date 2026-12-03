@@ -62,6 +62,7 @@
 </template>
 
 <script setup lang="ts">
+import { conditionText as temporalConditionText } from '/@/types/metricAnalysis';
 import { onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { ElMessage } from 'element-plus';
 import { queryAlertRulePage, addAlertRuleTarget } from '/@/api/alertrule/alertRuleApi';
@@ -158,8 +159,7 @@ async function bind(rule: AlertRule) {
 }
 
 function conditionText(rule: AlertRule) {
-    const labels: Record<string, string> = { GT: '>', GTE: '≥', LT: '<', LTE: '≤', EQ: '=', NE: '≠' };
-    return `${labels[rule.operator || ''] || rule.operator || '-'} ${rule.threshold ?? ''}${rule.unit || ''}`;
+    return temporalConditionText(rule.condition);
 }
 </script>
 

@@ -6,14 +6,7 @@ export type LogicOperator = 'AND' | 'OR';
 export type MetricConditionOperator = 'EQ' | 'NE' | 'GT' | 'GTE' | 'LT' | 'LTE' | 'IN' | 'NOT_IN' | 'IS_NULL' | 'IS_NOT_NULL';
 export type SortDirection = 'ASC' | 'DESC';
 
-export interface MetricCondition {
-    metricCode: string;
-    operator: MetricConditionOperator;
-    /** IN/NOT_IN 为数组；其余比较操作符是单个值，空值操作符不传 value。 */
-    value?: unknown;
-    /** 与下一项的关系；组内 AND 优先于 OR，最后一项不传。 */
-    nextOperator?: LogicOperator;
-}
+export type MetricCondition = import('./metricAnalysis').TemporalCondition;
 
 export interface MetricConditionGroup {
     conditions: MetricCondition[];
@@ -22,6 +15,7 @@ export interface MetricConditionGroup {
 export interface EditableCondition {
     id: string;
     metricCode: string;
+    definition: import('./metricAnalysis').TemporalCondition;
     operator: MetricConditionOperator;
     value: string;
     /** Retain typed historical operands until the user changes their editor value. */
@@ -36,6 +30,9 @@ export interface EditableGroup {
 
 /** 提交给服务端的筛选协议；不包含 datasetCode、fieldCode 和物理字段。 */
 export interface ScreeningQueryRequest {
+    schemaVersion: 2;
+    detailLevel: 'SUMMARY' | 'FULL';
+    endPeriod?: string | null;
     targetType: TargetType;
     targetScope: TargetScope;
     asOfTime: string | null;
@@ -48,7 +45,8 @@ export interface ScreeningQueryRequest {
 export interface ScreeningResultRow {
     targetCode: string;
     targetName: string;
-    metricValues: Record<string, unknown | null>;
+    expressionValues: Record<string, unknown | null>;
+    analysis?: Record<string, any>;
 }
 
 export interface ScreeningResult { execution?: AnalysisExecutionContext<ScreeningQueryRequest>;

@@ -19,7 +19,7 @@ test('alert rules: create, manage/remove targets, and bind existing stock/index 
     await fs.writeFile(empty, '<template><span /></template>');
     await fs.writeFile(header, `<template><button class="detail-alert-entry" @click="$emit('create-alert')">详情添加提醒</button></template>`);
     await fs.writeFile(mock, `
-        const rules = Array.from({length: 42}, (_, i) => ({ruleCode: 'R'+i, ruleName: '规则'+i, ruleType:'METRIC', metricCode:'M', metricName:'数值指标', metricCategory:'MARKET', targetType:i%2?'INDEX':'STOCK', operator:'GT', threshold:10, unit:'%', status:'ENABLED', metricAvailable:true}));
+        const rules = Array.from({length: 42}, (_, i) => ({ruleCode: 'R'+i, ruleName: '规则'+i, ruleType:'METRIC', metricCode:'M', metricName:'数值指标', metricCategory:'MARKET', targetType:i%2?'INDEX':'STOCK', condition:{id:'condition',left:{id:'value',metricCode:'M',aggregation:{method:'NONE'}},operator:'GT',right:{kind:'CONSTANT',value:'10'}}, unit:'%', status:'ENABLED', metricAvailable:true}));
         const targets = new Map(); let id=0;
         window.fixture={rules, targets, saves:[], queries:[], detailCalls:0, failRemove:false};
         const enriched = r => ({...r,targetCount:(targets.get(r.ruleCode)||[]).length});
@@ -36,7 +36,8 @@ test('alert rules: create, manage/remove targets, and bind existing stock/index 
         export async function addAlertRuleTarget(code,target){const list=targets.get(code)||[]; const existing=list.find(t=>t.targetCode===target.targetCode&&t.targetType===target.targetType);if(existing)return existing;const item={...target,id:++id,targetName:'已发布标的',targetCount:list.length+1};list.push(item);targets.set(code,list);return item;}
         export async function removeAlertRuleTarget(code,type,targetCode){if(window.fixture.failRemove)throw Error('expected failure');const list=(targets.get(code)||[]).filter(t=>t.targetType!==type||t.targetCode!==targetCode);targets.set(code,list);return list.length;}
         export async function searchMarketTargets(keyword,type){window.fixture.search={keyword,type};return [{targetType:type,targetCode:keyword,targetName:'已发布标的'}];}
-        export async function querySelectableMetrics(q){return {total:1,records:[{metricCode:'M',metricName:'数值指标',metricCategory:'MARKET',targetType:q.targetType,valueType:'DECIMAL',unit:'%'}]};}
+        export async function getMetricTemporalCapabilities(){return {units:['TRADE_DAY'],bases:['CALENDAR','TRADE_BAR'],methods:['NONE','AVG','CGR'],defaultUnit:'TRADE_DAY',defaultBasis:'CALENDAR'};}
+        export async function querySelectableMetrics(q){return {total:1,records:[{metricCode:'M',metricName:'数值指标',metricCategory:'MARKET',targetType:q.targetType || 'STOCK',valueType:'DECIMAL',unit:'%'}]};}
         export async function queryTargetDetailShell(q){window.fixture.detailCalls++;return {targetProfile:{fullSymbol:q.fullSymbol,name:'测试股票',targetType:'STOCK'},meta:{}};}
         export async function queryTargetOverviewDetail(){return {overview:{}};}
         export async function queryIndexDetail(code){window.fixture.detailCalls++;return {profile:{fullSymbol:code,name:'测试指数'},meta:{}};}
@@ -67,6 +68,7 @@ test('alert rules: create, manage/remove targets, and bind existing stock/index 
             resolve: { alias: [
                 { find: '/@/api/alertrule/alertRuleApi', replacement: mock },
                 { find: '/@/api/commonSelectorApi', replacement: mock },
+                { find: '/@/api/metricValueApi', replacement: mock },
                 { find: /^\/@\/api\/(targetdetail\/targetDetailApi|indexdetail\/indexDetailApi|watchtarget\/watchTargetApi)$/, replacement: mock },
                 { find: /^\/@\/components\/common\/(RecentAlertMessages|AddTargetFormDialog)\.vue$/, replacement: empty },
                 { find: '/@', replacement: path.join(frontend, 'src') },
@@ -107,9 +109,9 @@ test('alert rules: create, manage/remove targets, and bind existing stock/index 
         await click('选择指标', visibleDialog); await waitFor(`document.body.innerText.includes('选择指标') && ${visibleDialog}.querySelector('.metric-options')`);
         await evaluate(`${visibleDialog}.querySelector('.el-radio').click()`); await click('确定', visibleDialog);
         await waitFor(`${visibleDialog}.textContent.includes('继承指标')`);
-        await evaluate(`(()=>{const i=${visibleDialog}.querySelector('.el-input-number input');i.value='15';i.dispatchEvent(new Event('input',{bubbles:true}));i.dispatchEvent(new Event('change',{bubbles:true}));i.blur()})()`);
+        await evaluate(`(()=>{const i=${visibleDialog}.querySelector('.comparison > .el-input input');i.value='15';i.dispatchEvent(new Event('input',{bubbles:true}));i.dispatchEvent(new Event('change',{bubbles:true}));i.blur()})()`);
         await click('保存', visibleDialog); await waitFor(`window.fixture.saves.length===1 && document.body.innerText.includes('浏览器新规则')`);
-        const saved = await evaluate('window.fixture.saves[0]'); assert.equal(saved.threshold, 15); assert.equal('targetCode' in saved, false);
+        const saved = await evaluate('JSON.parse(JSON.stringify(window.fixture.saves[0]))'); assert.equal(saved.condition.right.value, '15'); assert.equal(saved.condition.left.aggregation.method, 'NONE'); assert.equal('targetCode' in saved, false);
         await click('管理标的'); await waitFor(`${visibleDialog}.querySelector('.stock-search-box input')`);
         await pause(350);
         await evaluate(`${visibleDialog}.querySelector('.stock-search-box input').focus()`);

@@ -24,4 +24,5 @@ public class MetricDatasetExecutionView {
     private String dataTimeColumn;
     // 逻辑字段 → 物理列映射
     private Map<String, String> fields;
+    private Map<String, Object> temporalCapabilities;
 }

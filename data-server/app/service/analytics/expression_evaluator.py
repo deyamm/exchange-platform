@@ -1,0 +1,569 @@
+"""Finite temporal metric evaluator. No database or application bootstrap imports.
+
+All numeric operands and returned numeric values use Decimal, precision 34 and
+18 fractional digits. A missing input is distinct from an invalid computation.
+"""
+from calendar import monthrange
+from datetime import date, datetime, time, timedelta
+from decimal import Decimal, DecimalException, InvalidOperation, localcontext, ROUND_HALF_EVEN
+from hashlib import sha256
+import json
+
+VERSION = "temporal-v2-endpoint-log"
+UNITS = {"TRADE_DAY", "WEEK", "MONTH", "QUARTER", "HALF_YEAR", "YEAR"}
+METHODS = {"NONE", "AVG", "SUM", "MIN", "MAX", "GEO_AVG", "CGR"}
+OPERATORS = {"GT", "GTE", "LT", "LTE", "EQ", "NE", "IN", "NOT_IN", "IS_NULL", "IS_NOT_NULL"}
+QUANTUM = Decimal("1e-18")
+
+
+def digest(value):
+    def safe(v):
+        if isinstance(v, dict):
+            return {str(k): safe(x) for k, x in v.items()}
+        if isinstance(v, (list, tuple)):
+            return [safe(x) for x in v]
+        return v
+    return sha256(json.dumps(safe(value), sort_keys=True, separators=(",", ":"), default=str,
+                             ensure_ascii=False).encode()).hexdigest()
+
+
+def number(value):
+    if isinstance(value, bool):
+        raise ValueError("boolean is not a number")
+    result = Decimal(str(value))
+    if not result.is_finite():
+        raise ValueError("non-finite value")
+    return result
+
+
+def normalized(value):
+    with localcontext() as ctx:
+        ctx.prec = 34
+        ctx.rounding = ROUND_HALF_EVEN
+        return format(number(value).quantize(QUANTUM), "f")
+
+
+def day(value):
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    value = str(value)
+    if len(value) == 8 and value.isdigit():
+        return datetime.strptime(value, "%Y%m%d").date()
+    return date.fromisoformat(value[:10])
+
+
+def visible_time(value, date_only=False):
+    if date_only:
+        return datetime.combine(day(value) + timedelta(days=1), time.min)
+    if isinstance(value, datetime):
+        return value
+    if isinstance(value, date) or len(str(value)) in (8, 10):
+        return datetime.combine(day(value), time.min)
+    result = datetime.fromisoformat(str(value))
+    if result.tzinfo is not None:
+        raise ValueError("use local Asia/Shanghai time consistently")
+    return result
+
+
+def validate_window(window, observation=False):
+    if not isinstance(window, dict) or set(window) != {"length", "unit", "basis"}:
+        raise ValueError("window requires length, unit and basis")
+    n, unit, basis = window["length"], window["unit"], window["basis"]
+    if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= 10000:
+        raise ValueError("window.length must be between 1 and 10000")
+    if unit not in UNITS or basis not in {"CALENDAR", "REPORT_PERIOD", "TRADE_BAR"}:
+        raise ValueError("unsupported window")
+    if basis == "REPORT_PERIOD" and unit not in {"QUARTER", "HALF_YEAR", "YEAR"}:
+        raise ValueError("unsupported report period")
+    if basis == "TRADE_BAR" and (unit != "TRADE_DAY" or observation):
+        raise ValueError("TRADE_BAR is only for daily aggregation")
+
+
+def expression_key(expression):
+    return digest({k: v for k, v in expression.items() if k not in {"id", "expressionKey"}})
+
+
+def validate_expression(expression):
+    if not isinstance(expression, dict) or set(expression) - {"id", "metricCode", "aggregation", "samplePeriod", "expressionKey"}:
+        raise ValueError("invalid expression fields")
+    if not expression.get("metricCode") or not expression.get("id"):
+        raise ValueError("expression id and metricCode required")
+    agg = expression.get("aggregation", {})
+    method = agg.get("method")
+    if method not in METHODS:
+        raise ValueError("unsupported aggregation")
+    fields = {"method"} if method == "NONE" else {"method", "window"}
+    if method == "GEO_AVG":
+        fields.add("geometricMode")
+        if agg.get("geometricMode") not in {"VALUE", "GROWTH_FACTOR"}:
+            raise ValueError("geometricMode required")
+    if method == "CGR":
+        fields.add("rateBasis")
+        if agg.get("rateBasis") not in {"PER_PERIOD", "ANNUALIZED"}:
+            raise ValueError("rateBasis required")
+    if set(agg) != fields:
+        raise ValueError("aggregation has missing or inapplicable fields")
+    if method != "NONE":
+        validate_window(agg["window"])
+    sample = expression.get("samplePeriod")
+    if sample:
+        if set(sample) != {"unit", "basis"} or sample["basis"] == "TRADE_BAR":
+            raise ValueError("invalid samplePeriod")
+        validate_window(dict(sample, length=1))
+        if method != "NONE" and sample != {k: agg["window"][k] for k in ("unit", "basis")}:
+            raise ValueError("samplePeriod must agree with aggregation window")
+    if expression.get("expressionKey") and expression["expressionKey"] != expression_key(expression):
+        raise ValueError("expressionKey mismatch")
+
+
+def validate_definition(expressions, groups, group_operator):
+    if group_operator not in {"AND", "OR"}:
+        raise ValueError("invalid groupOperator")
+    registry = {}
+    conditions = set()
+    all_expressions = list(expressions)
+    for group in groups:
+        if set(group) != {"conditions"} or not group["conditions"]:
+            raise ValueError("empty or invalid condition group")
+        for index, condition in enumerate(group["conditions"]):
+            if set(condition) - {"id", "left", "right", "operator", "observation", "nextOperator"}:
+                raise ValueError("invalid condition fields")
+            if not condition.get("id") or condition["id"] in conditions:
+                raise ValueError("condition IDs must be unique")
+            conditions.add(condition["id"])
+            op = condition.get("operator")
+            if op not in OPERATORS:
+                raise ValueError("unsupported operator")
+            link = condition.get("nextOperator")
+            if index == len(group["conditions"]) - 1:
+                if link is not None:
+                    raise ValueError("last condition must not have nextOperator")
+            elif link not in {"AND", "OR"}:
+                raise ValueError("nextOperator required")
+            all_expressions.append(condition["left"])
+            right = condition.get("right")
+            if op in {"IS_NULL", "IS_NOT_NULL"}:
+                if right is not None:
+                    raise ValueError("null operator has no right operand")
+            else:
+                if not isinstance(right, dict) or right.get("kind") not in {"METRIC", "CONSTANT"}:
+                    raise ValueError("right operand required")
+                if right["kind"] == "METRIC":
+                    if set(right) != {"kind", "expression"} or op in {"IN", "NOT_IN"}:
+                        raise ValueError("invalid metric operand")
+                    all_expressions.append(right["expression"])
+                elif set(right) != {"kind", "value"} or right["value"] is None:
+                    raise ValueError("constant value required")
+                elif op in {"IN", "NOT_IN"} and (not isinstance(right["value"], list) or not right["value"]):
+                    raise ValueError("IN requires a nonempty constant array")
+                elif op in {"GT", "GTE", "LT", "LTE"}:
+                    try:
+                        number(right["value"])
+                    except (ValueError, InvalidOperation):
+                        raise ValueError("ordered comparisons require a finite numeric constant")
+            observation = condition.get("observation")
+            if observation:
+                if set(observation) != {"mode", "window"} or observation["mode"] != "ALL":
+                    raise ValueError("only ALL observation supported")
+                validate_window(observation["window"], observation=True)
+    if len(all_expressions) > 200 or len(conditions) > 100:
+        raise ValueError("too many expressions or conditions")
+    for expression in all_expressions:
+        validate_expression(expression)
+        key = expression_key(expression)
+        previous = registry.get(expression["id"])
+        if previous and previous != key:
+            raise ValueError("conflicting expression ID")
+        registry[expression["id"]] = key
+    if not registry:
+        raise ValueError("at least one expression required")
+    return all_expressions
+
+
+def aggregate(values, aggregation, periods_per_year=None):
+    """Returns (decimal string, status). N CGR intervals require N+1 points."""
+    method = aggregation["method"]
+    expected = 1 if method == "NONE" else aggregation["window"]["length"] + (method == "CGR")
+    if len(values) != expected or any(value is None for value in values):
+        return None, "MISSING"
+    with localcontext() as ctx:
+        ctx.prec = 34
+        ctx.rounding = ROUND_HALF_EVEN
+        try:
+            numbers = [number(value) for value in values]
+            if method == "NONE":
+                result = numbers[0]
+            elif method == "AVG":
+                result = sum(numbers) / len(numbers)
+            elif method == "SUM":
+                result = sum(numbers)
+            elif method == "MIN":
+                result = min(numbers)
+            elif method == "MAX":
+                result = max(numbers)
+            elif method == "GEO_AVG":
+                growth = aggregation["geometricMode"] == "GROWTH_FACTOR"
+                factors = [n + 1 if growth else n for n in numbers]
+                if any(n <= 0 for n in factors):
+                    return None, "INVALID_GEOMETRIC_DOMAIN"
+                result = (sum(n.ln() for n in factors) / len(factors)).exp() - (1 if growth else 0)
+            elif method == "CGR":
+                if numbers[0] <= 0 or numbers[-1] <= 0:
+                    return None, "INVALID_GROWTH_DOMAIN"
+                factor = 1
+                if aggregation["rateBasis"] == "ANNUALIZED":
+                    factor = periods_per_year
+                    if factor is None or number(factor) <= 0:
+                        raise ValueError("periodsPerYear required for annualization")
+                result = ((numbers[-1].ln() - numbers[0].ln()) * number(factor) / (len(numbers) - 1)).exp() - 1
+            else:
+                raise ValueError("unsupported aggregation")
+            return normalized(result), "VALID"
+        except (DecimalException, ValueError, OverflowError):
+            return None, "INVALID_NUMERIC_VALUE"
+
+
+def logic(left, right, operator):
+    if operator == "AND":
+        return "FALSE" if "FALSE" in (left, right) else "UNKNOWN" if "UNKNOWN" in (left, right) else "TRUE"
+    return "TRUE" if "TRUE" in (left, right) else "UNKNOWN" if "UNKNOWN" in (left, right) else "FALSE"
+
+
+def compare(left, right, operator):
+    if operator in {"IS_NULL", "IS_NOT_NULL"}:
+        if left["status"] not in {"VALID", "MISSING"}:
+            return "UNKNOWN"
+        matched = left["status"] == "MISSING"
+        return "TRUE" if matched == (operator == "IS_NULL") else "FALSE"
+    if left["status"] != "VALID" or right["status"] != "VALID":
+        return "UNKNOWN"
+    a, b = left["value"], right["value"]
+    def equal(x, y):
+        try:
+            return number(x) == number(y)
+        except (InvalidOperation, ValueError):
+            return type(x) is type(y) and x == y
+    try:
+        if operator in {"IN", "NOT_IN"}:
+            found = any(equal(a, value) for value in b)
+            matched = found == (operator == "IN")
+        elif operator in {"EQ", "NE"}:
+            matched = equal(a, b) == (operator == "EQ")
+        else:
+            a, b = number(a), number(b)
+            matched = {"GT": a > b, "GTE": a >= b, "LT": a < b, "LTE": a <= b}[operator]
+        return "TRUE" if matched else "FALSE"
+    except (InvalidOperation, ValueError, TypeError):
+        return "UNKNOWN"
+
+
+def previous_period(value, unit):
+    if unit == "WEEK":
+        return value - timedelta(days=7)
+    months = {"MONTH": 1, "QUARTER": 3, "HALF_YEAR": 6, "YEAR": 12}[unit]
+    index = value.year * 12 + value.month - 1 - months
+    year, month = divmod(index, 12)
+    return date(year, month + 1, monthrange(year, month + 1)[1])
+
+
+def bucket_end(value, unit):
+    if unit == "TRADE_DAY":
+        return value
+    if unit == "WEEK":
+        return value + timedelta(days=6 - value.weekday())
+    size = {"MONTH": 1, "QUARTER": 3, "HALF_YEAR": 6, "YEAR": 12}[unit]
+    month = ((value.month - 1) // size + 1) * size
+    return date(value.year, month, monthrange(value.year, month)[1])
+
+
+class Evaluator:
+    """Evaluate one target using already bounded, trusted source rows.
+
+    sources[metricCode] = {rows:[{periodKey,value,sourceTime,sourceVersion}],
+                          capabilities:{...}, outputUnit:...}
+    calendar is an explicit sequence of actual open dates, never weekdays.
+    """
+    def __init__(self, sources, as_of, calendar=None, end_period=None):
+        self.as_of = visible_time(as_of)
+        self.end_period = day(end_period) if end_period else None
+        self.calendar = sorted(set(day(d) for d in calendar or []))
+        self.sources = sources
+        self.canonical = {}
+        self.used = {}
+        self.series_metadata = {}
+        self.expression_cache = {}
+        self.work_points = 0
+        self.cache = {}
+        for code, source in sources.items():
+            caps = source.get("capabilities", {})
+            rows = {}
+            for raw in source["rows"]:
+                period = day(raw["periodKey"])
+                available = visible_time(raw.get("sourceTime", raw["periodKey"]), caps.get("availableDateOnly", False))
+                if available > self.as_of or period > self.as_of.date() or self.end_period and period > self.end_period:
+                    continue
+                row = dict(raw, periodKey=period.isoformat())
+                version = str(raw.get('sourceVersion', ''))
+                try:
+                    version_key = (0, number(version))
+                except (ValueError, InvalidOperation):
+                    version_key = (1, version)
+                order = (available, version_key)
+                if period in rows and order == rows[period][0] and raw.get("value") != rows[period][1].get("value"):
+                    raise ValueError("ambiguous duplicate period version")
+                if period not in rows or order > rows[period][0]:
+                    rows[period] = (order, row)
+            self.canonical[code] = {p: r for p, (_, r) in rows.items()}
+
+    def period_spec(self, expression, observation=None):
+        agg = expression["aggregation"]
+        spec = expression.get("samplePeriod") or agg.get("window")
+        caps = self.sources[expression["metricCode"]].get("capabilities", {})
+        if observation:
+            axis = observation["window"]
+            if axis["unit"] not in caps.get("units", []) or axis["basis"] not in caps.get("bases", []):
+                raise ValueError("metric does not declare requested observation capability")
+            if spec and not (spec["unit"] == axis["unit"] and
+                             (spec["basis"] == axis["basis"] or spec["basis"] == "TRADE_BAR" and axis["basis"] == "CALENDAR")):
+                raise ValueError("incompatible observation frequency")
+            return {k: (spec or axis)[k] for k in ("unit", "basis")}
+        return {k: spec[k] for k in ("unit", "basis")} if spec else {
+            "unit": caps.get("defaultUnit", "TRADE_DAY"), "basis": caps.get("defaultBasis", "CALENDAR"), "raw": True}
+
+    def check_capability(self, expression, spec):
+        caps = self.sources[expression["metricCode"]].get("capabilities", {})
+        method = expression["aggregation"]["method"]
+        temporal = method != "NONE" or expression.get("samplePeriod")
+        if temporal and (spec["unit"] not in caps.get("units", []) or
+                         spec["basis"] not in caps.get("bases", []) or method not in caps.get("methods", [])):
+            raise ValueError("metric does not declare requested temporal capability")
+        if spec["basis"] == "REPORT_PERIOD" and not caps.get("availableTimeColumn"):
+            raise ValueError("report availability metadata required")
+        if caps.get("valueBasis") == "CUMULATIVE_FLOW" and spec["basis"] == "REPORT_PERIOD":
+            if method == "SUM" or method == "CGR" and spec["unit"] in {"QUARTER", "HALF_YEAR"}:
+                raise ValueError("cumulative flow cannot use this aggregation")
+        if method == "CGR" and caps.get("valueKind") in {"RATIO", "GROWTH_RATE"}:
+            raise ValueError("CGR requires comparable level values")
+        if method == "GEO_AVG" and expression["aggregation"]["geometricMode"] == "GROWTH_FACTOR":
+            chain = caps.get('growthChain')
+            if not isinstance(chain, dict) or not chain.get('nonOverlapping') or spec['unit'] not in chain.get('units', []) or spec['basis'] != chain.get('basis'):
+                raise ValueError("growth-factor average requires a declared non-overlapping growth chain")
+
+    def series(self, code, spec):
+        key = (code, spec["unit"], spec["basis"], spec.get("raw", False))
+        if key in self.cache:
+            return self.cache[key]
+        rows = self.canonical[code]
+        unit, basis = spec["unit"], spec["basis"]
+        if spec.get("raw"):
+            result = rows
+        elif basis == "REPORT_PERIOD":
+            result = {p: r for p, r in rows.items() if p == bucket_end(p, unit)}
+        elif unit == "TRADE_DAY":
+            result = rows
+        else:
+            if not self.calendar:
+                raise ValueError("real exchange calendar required")
+            representatives = {}
+            for trading_day in self.calendar:
+                end = bucket_end(trading_day, unit)
+                if end < self.as_of.date():
+                    representatives[end] = trading_day
+            result = {end: rows[p] for end, p in representatives.items() if p in rows}
+        self.cache[key] = result
+        return result
+
+    def anchors(self, expressions, spec, count):
+        if spec["basis"] == "REPORT_PERIOD":
+            available = [p for exp in expressions for p in self.series(exp["metricCode"], spec)]
+            if not available and not self.end_period:
+                return []
+            end = self.end_period or max(available)
+            if end != bucket_end(end, spec["unit"]):
+                raise ValueError("endPeriod must be a period end")
+        elif spec["unit"] == "TRADE_DAY":
+            if not self.calendar:
+                raise ValueError("real exchange calendar required")
+            ready = [p for p in self.calendar if (not self.end_period or p <= self.end_period) and
+                     (p < self.as_of.date() or p == self.as_of.date() and self.as_of.time() >= time(17, 30))]
+            return ready[-count:]
+        else:
+            end = self.end_period or bucket_end(self.as_of.date(), spec["unit"])
+            if end != bucket_end(end, spec["unit"]):
+                raise ValueError("endPeriod must be a period end")
+            if self.end_period and end >= self.as_of.date():
+                raise ValueError("endPeriod must be a completed period")
+            if end >= self.as_of.date():
+                end = previous_period(end, spec["unit"])
+        result = [end]
+        for _ in range(count - 1):
+            result.append(previous_period(result[-1], spec["unit"]))
+        return sorted(result)
+
+    def evaluate_expression(self, expression, anchor, spec):
+        cache_key = (expression_key(expression), anchor, digest(spec))
+        if cache_key in self.expression_cache:
+            return self.expression_cache[cache_key]
+        code = expression["metricCode"]
+        self.check_capability(expression, spec)
+        source = self.sources[code]
+        caps = source.get("capabilities", {})
+        rows = self.series(code, spec)
+        agg = expression["aggregation"]
+        count = 1 if agg["method"] == "NONE" else agg["window"]["length"] + (agg["method"] == "CGR")
+        keys = []
+        if anchor is not None:
+            if agg["method"] == "NONE":
+                keys = [anchor]
+            elif spec["basis"] == "TRADE_BAR":
+                keys = sorted(p for p, row in rows.items() if p <= anchor and row.get("value") is not None)[-count:]
+                if anchor not in rows:  # a suspended observation cannot borrow an earlier bar
+                    keys = []
+            elif spec["unit"] == "TRADE_DAY":
+                keys = [p for p in self.calendar if p <= anchor][-count:]
+            else:
+                keys = [anchor]
+                for _ in range(count - 1):
+                    keys.append(previous_period(keys[-1], spec["unit"]))
+                keys.sort()
+        series_id = code + ':' + digest(spec)[:16]
+        self.series_metadata[series_id] = {"metricCode": code, "samplePeriod": dict(spec)}
+        self.work_points += len(keys)
+        if self.work_points > 1000000:
+            raise ValueError("evaluation work point limit exceeded; reduce windows or observation length")
+        inputs = []
+        for key in keys:
+            row = rows.get(key)
+            value = None if row is None else row.get("value")
+            point = dict(row or {}, sourcePeriodKey=(row or {}).get('periodKey'), periodKey=key.isoformat(), value=None if value is None else str(value),
+                         status="MISSING" if value is None else "VALID")
+            self.used.setdefault(series_id, {})[key] = point
+            if value is not None:
+                try:
+                    with localcontext() as ctx:
+                        ctx.prec = 34
+                        value = number(value) * number(caps.get("valueScale", "1"))
+                except (ValueError, InvalidOperation):
+                    value = "NaN"
+            inputs.append(value)
+        periods = {"WEEK": 52, "MONTH": 12, "QUARTER": 4, "HALF_YEAR": 2, "YEAR": 1}.get(spec["unit"], caps.get("tradingDaysPerYear"))
+        value, status = aggregate(inputs, agg, periods)
+        if agg["method"] == "NONE" and status == "INVALID_NUMERIC_VALUE" and inputs:
+            # Non-numeric raw fields remain usable with EQ/IN/null operators.
+            raw = rows.get(anchor, {}).get("value")
+            if isinstance(raw, str) and raw not in {"NaN", "Infinity", "-Infinity"} and caps.get("valueKind") == "TEXT":
+                value, status = raw, "VALID"
+        output_unit = "RATIO" if agg["method"] == "CGR" or agg.get("geometricMode") == "GROWTH_FACTOR" else source.get("outputUnit", "NUMBER")
+        result = {"value": value, "status": status, "outputUnit": output_unit, "valueKind": caps.get("valueKind", "NUMBER"),
+                "periodKey": None if anchor is None else anchor.isoformat(), "seriesId": series_id,
+                "windowStart": keys[0].isoformat() if keys else None,
+                "windowEnd": keys[-1].isoformat() if keys else None,
+                "expectedCount": count, "validCount": sum(v is not None for v in inputs),
+                "rateBasis": agg.get("rateBasis"), "dayCountConvention": "PERIODS_PER_YEAR_" + str(periods)}
+        self.expression_cache[cache_key] = result
+        return result
+
+    def constant(self, expression, value):
+        agg = expression["aggregation"]
+        caps = self.sources[expression["metricCode"]].get("capabilities", {})
+        factor = "1" if agg["method"] == "CGR" or agg.get("geometricMode") == "GROWTH_FACTOR" else caps.get("valueScale", "1")
+        def convert(v):
+            try:
+                with localcontext() as ctx:
+                    ctx.prec = 34
+                    return normalized(number(v) * number(factor))
+            except (ValueError, InvalidOperation):
+                return v
+        return {"value": [convert(v) for v in value] if isinstance(value, list) else convert(value), "status": "VALID"}
+
+    def evaluate(self, expressions, groups, group_operator="AND", detail_level="SUMMARY"):
+        all_expressions = validate_definition(expressions, groups, group_operator)
+        if any(exp["metricCode"] not in self.sources for exp in all_expressions):
+            raise ValueError("missing metric binding")
+        if detail_level not in {"SUMMARY", "FULL"}:
+            raise ValueError("unsupported detailLevel")
+        values, results, observation_points = {}, {}, {}
+        for expression in all_expressions:
+            spec = self.period_spec(expression)
+            # Plain NONE is the latest visible raw value; temporal requests use expected anchors.
+            if expression["aggregation"]["method"] == "NONE" and not expression.get("samplePeriod"):
+                anchors = sorted(self.canonical[expression["metricCode"]])[-1:]
+            else:
+                anchors = self.anchors([expression], spec, 1)
+            values[expression["id"]] = self.evaluate_expression(expression, anchors[-1] if anchors else None, spec)
+        group_truths = []
+        for group in groups:
+            runs, run = [], "TRUE"
+            for condition in group["conditions"]:
+                left = condition["left"]
+                right_exp = (condition.get("right") or {}).get("expression")
+                observation = condition.get("observation")
+                spec = self.period_spec(left, observation)
+                if right_exp:
+                    right_spec = self.period_spec(right_exp, observation)
+                    if spec["unit"] != right_spec["unit"] or (spec["basis"] == "REPORT_PERIOD") != (right_spec["basis"] == "REPORT_PERIOD"):
+                        raise ValueError("incompatible operand frequency")
+                    lu = values[left["id"]]["outputUnit"]
+                    ru = values[right_exp["id"]]["outputUnit"]
+                    if lu != ru:
+                        raise ValueError("incompatible operand units")
+                    lc = self.sources[left["metricCode"]].get("capabilities", {})
+                    rc = self.sources[right_exp["metricCode"]].get("capabilities", {})
+                    if any(lc.get(k) != rc.get(k) for k in ("currency", "adjustment", "calendarCode")):
+                        raise ValueError("incompatible currency, adjustment or market calendar")
+                count = observation["window"]["length"] if observation else 1
+                axis = observation["window"] if observation else spec
+                if not observation and left["aggregation"]["method"] == "NONE" and not left.get("samplePeriod"):
+                    if right_exp and not right_spec.get("raw"):
+                        anchors = self.anchors([right_exp], right_spec, count)
+                    else:
+                        raw_keys = [p for exp in [left] + ([right_exp] if right_exp else []) for p in self.canonical[exp["metricCode"]]]
+                        anchors = [max(raw_keys)] if raw_keys else [None]
+                else:
+                    anchors = self.anchors([left] + ([right_exp] if right_exp else []), axis, count)
+                points = []
+                for anchor in anchors:
+                    lv = self.evaluate_expression(left, anchor, spec)
+                    rv = self.evaluate_expression(right_exp, anchor, right_spec) if right_exp else self.constant(left, (condition.get("right") or {}).get("value"))
+                    truth = compare(lv, rv, condition["operator"])
+                    points.append({"periodKey": anchor.isoformat() if anchor else None, "leftValue": lv, "rightValue": rv,
+                                   "truth": truth, "reason": None if truth != "UNKNOWN" else "INCOMPLETE_OR_INVALID_INPUT"})
+                # ALL completeness dominates FALSE; a missing point is not a proved continuous window.
+                valid = sum(p["truth"] != "UNKNOWN" for p in points)
+                truth = "UNKNOWN" if valid != count else "TRUE" if all(p["truth"] == "TRUE" for p in points) else "FALSE"
+                fingerprint = digest({"condition": condition, "points": points, "inputs": self.used})
+                result = {"truth": truth, "expectedCount": count, "validCount": valid,
+                          "matchedCount": sum(p["truth"] == "TRUE" for p in points),
+                          "windowStart": anchors[0].isoformat() if anchors and anchors[0] else None,
+                          "windowEnd": anchors[-1].isoformat() if anchors and anchors[-1] else None,
+                          "inputFingerprint": fingerprint,
+                          "lastPoint": points[-1] if points else None,
+                          "failurePoint": next((p for p in points if p["truth"] != "TRUE"), None)}
+                results[condition["id"]] = result
+                observation_points[condition["id"]] = points
+                run = logic(run, truth, "AND")
+                if condition.get("nextOperator") != "AND":
+                    runs.append(run)
+                    run = "TRUE"
+            truth = "FALSE"
+            for run in runs:
+                truth = logic(truth, run, "OR")
+            group_truths.append(truth)
+        truth = "TRUE" if group_operator == "AND" else "FALSE"
+        for group in group_truths:
+            truth = logic(truth, group, group_operator)
+        result = {"expressionValues": values, "conditionResults": results, "groupTruth": truth,
+                  "effectiveAsOfTime": self.as_of.isoformat(),
+                  "inputFingerprint": digest(self.used),
+                  "evidence": {"dependencies": [{"metricCode": code, "capabilities": {
+                      k: v for k, v in source.get("capabilities", {}).items()
+                      if k in {"units", "bases", "methods", "valueBasis", "valueKind", "outputUnit", "valueScale", "growthChain", "currency", "adjustment", "calendarCode", "revisionPolicy"}}}
+                                                 for code, source in self.sources.items()],
+                               "calculationVersion": VERSION}}
+        if detail_level == "FULL":
+            result["inputSeries"] = {sid: dict(self.series_metadata[sid], points=[rows[p] for p in sorted(rows)])
+                                     for sid, rows in self.used.items()}
+            result["observationPoints"] = observation_points
+        return result

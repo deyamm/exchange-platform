@@ -145,8 +145,14 @@ public class AppMetricServiceImpl extends ServiceImpl<MetricMapper, AppMetric> i
     /** 统一检查当前已落库的四类下游业务引用；目前仅提醒规则具有真实持久化配置。 */
     private void assertMetricNotReferenced(String metricCode, String operation) {
         // 条件筛选、排行、对比在当前工程中尚无持久化配置对象，不能虚构表或关联查询。
-        long alertReferenceCount = alertRuleMapper.selectCount(
-                new LambdaQueryWrapper<AlertRule>().eq(AlertRule::getMetricCode, metricCode));
+        long alertReferenceCount = alertRuleMapper.selectList(new LambdaQueryWrapper<AlertRule>()).stream().filter(rule -> {
+            if (metricCode.equals(rule.getMetricCode())) return true;
+            try {
+                var condition = new com.fasterxml.jackson.databind.ObjectMapper().readValue(rule.getConditionJson(), com.exchange.platform.analytics.api.request.MetricConditionRequest.class);
+                return com.exchange.platform.analytics.service.support.MetricAnalysisService.dependencies(java.util.List.of(),
+                    java.util.List.of(new com.exchange.platform.analytics.api.request.MetricConditionGroupRequest(java.util.List.of(condition)))).contains(metricCode);
+            } catch (Exception invalid) { throw new BusinessException(40001,"存在无效提醒条件，请修复后再"+operation); }
+        }).count();
         if (alertReferenceCount > 0) {
             throw new BusinessException(40001, "当前指标已被业务配置引用，不能" + operation + "，请先处理相关业务配置。");
         }

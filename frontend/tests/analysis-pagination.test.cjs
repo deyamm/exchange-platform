@@ -22,7 +22,8 @@ function load(file, dependencies = {}, exposed = '', globals = {}) {
         require: name => {
             if (name in dependencies) return dependencies[name];
             if (name === 'vue') return { ...vue, onMounted: () => {}, onActivated: () => {}, onDeactivated: () => {}, onBeforeUnmount: () => {} };
-            if (name === '/@/composables/useAnalysisExecution') return load('src/composables/useAnalysisExecution.ts');
+            if (name.endsWith('/useAnalysisExecution')) return load('src/utils/useAnalysisExecution.ts');
+            if (name === '/@/types/metricAnalysis') return load('src/types/metricAnalysis.ts');
             if (name.endsWith('.vue')) return {};
             throw new Error(`Unexpected dependency: ${name}`);
         },
@@ -37,8 +38,10 @@ const deferred = () => {
 };
 function harness(kind, overrides = {}) {
     const executions = [], pages = [], saves = [], navigation = [];
+    let state;
     const response = (pageNo = 1, pageSize = 20) => ({ queryId: 'cached-query', total: 65, pageNo, pageSize,
-        rows: [{ targetCode: String(pageNo), targetName: `第${pageNo}页`, metricValues: { M: 10 } }] });
+        execution: {schemaVersion:2, executionId:'cached-query',request:plain(state.draft()), displayMetadata:{metrics:plain(state.metricCatalog.value)},trust:'VERIFIED'},
+        rows: [{ targetCode: String(pageNo), targetName: `第${pageNo}页`, expressionValues: { M: '10' } }] });
     const query = overrides.query || (async (...args) => { executions.push(plain(args)); return response(); });
     const page = overrides.page || (async (...args) => { pages.push(args); return response(args[1], args[2]); });
     const save = overrides.save || (async data => { saves.push(plain(data)); return { resultId: 'saved-result' }; });
@@ -54,13 +57,15 @@ function harness(kind, overrides = {}) {
         '/@/api/screeningApi': { queryScreeningResult: query, queryScreeningResultPage: page, saveScreeningResult: save, queryScreeningScopeOptions: overrides.options || (async () => ({})), getScreeningResultSnapshot: overrides.snapshot },
         '/@/api/rankingApi': { queryRanking: query, queryRankingPage: page, saveRankingResult: save, getRankingResult: overrides.snapshot },
     }, `module.exports = { result, pageSize, loading, loadResultPage, goCompare, asOfTime, targetType, committed, isDraftModified, metricCatalog, loadSnapshot, lifecycle, timePicker, failure, scopeOptions,
+        draft: ${isFiltering ? 'toRequest' : 'request'},
         run: ${isFiltering ? 'executeScreening' : 'execute'},
         save: ${isFiltering ? 'saveResultSnapshot' : 'save'},
         executed: ${isFiltering ? 'hasExecuted' : 'executed'},
         selected: ${isFiltering ? 'selectedTargetCodes' : 'selectedCodes'},
         ${isFiltering ? 'conditionGroups, handleSortChange, defaultSort, resultTable, changeTargetType, resultMetricCodes, sortMetricCode, sortDirection, toRequest' : 'rules, topN, resetPage, resultRules'} };`));
-    if (isFiltering) s.conditionGroups.value[0].conditions.push({ id: 'M', metricCode: 'M', operator: 'IS_NOT_NULL', nextOperator: 'AND' });
-    else s.rules.value = [{ metricCode: 'M', sortDirection: 'DESC', priority: 0 }];
+    state = s;
+    if (isFiltering) s.conditionGroups.value[0].conditions.push({ id: 'c', definition:{id:'c',left:{id:'M',metricCode:'M',aggregation:{method:'NONE'}},operator:'IS_NOT_NULL'}, nextOperator: 'AND' });
+    else s.rules.value = [{ expression:{id:'M',metricCode:'M',aggregation:{method:'NONE'}}, sortDirection: 'DESC', priority: 0 }];
     return { s, route, executions, pages, saves, navigation, response, stop: () => scope.stop() };
 }
 
@@ -154,19 +159,19 @@ test('filtering: sorting, paging and clearing sort reuse the same cached query w
     try {
         await h.s.run();
         await h.s.loadResultPage(3);
-        await h.s.handleSortChange({ prop: 'metricValues.M', order: 'ascending' });
+        await h.s.handleSortChange({ prop: 'expressionValues.M', order: 'ascending' });
         assert.equal(h.executions.length, 1);
         assert.deepEqual(h.pages.at(-1), ['cached-query', 1, 20, 'M', 'ASC']);
         assert.equal(h.s.result.value.queryId, 'cached-query');
-        assert.deepEqual(plain(h.s.defaultSort.value), { prop: 'metricValues.M', order: 'ascending' });
+        assert.deepEqual(plain(h.s.defaultSort.value), { prop: 'expressionValues.M', order: 'ascending' });
         await h.s.loadResultPage(2, 50);
         assert.deepEqual(h.pages.at(-1), ['cached-query', 2, 50, 'M', 'ASC']);
         await h.s.save();
         assert.deepEqual(h.saves.at(-1), { queryId: 'cached-query', viewState: { pageSize: 50, sortMetricCode: 'M', sortDirection: 'ASC' } });
-        await h.s.handleSortChange({ prop: 'metricValues.M', order: 'descending' });
+        await h.s.handleSortChange({ prop: 'expressionValues.M', order: 'descending' });
         assert.deepEqual(h.pages.at(-1), ['cached-query', 1, 50, 'M', 'DESC']);
         assert.equal(h.s.defaultSort.value.order, 'descending');
-        await h.s.handleSortChange({ prop: 'metricValues.M', order: null });
+        await h.s.handleSortChange({ prop: 'expressionValues.M', order: null });
         assert.deepEqual(h.pages.at(-1), ['cached-query', 1, 50, '', '']);
         assert.equal(h.s.defaultSort.value.order, null);
         assert.equal(h.executions.length, 1);
@@ -182,20 +187,20 @@ test('filtering: failed sorting restores the displayed sort and expired sorting 
     } });
     try {
         await h.s.run();
-        await h.s.handleSortChange({ prop: 'metricValues.M', order: 'ascending' });
+        await h.s.handleSortChange({ prop: 'expressionValues.M', order: 'ascending' });
         h.s.resultTable.value = { sort: (prop, order) => {
             tableSorts.push({ prop, order });
             // Element Plus emits this event when sort() restores the header arrow.
             assert.equal(h.s.handleSortChange({ prop, order }), undefined);
         } };
         error = new Error('network');
-        await h.s.handleSortChange({ prop: 'metricValues.M', order: 'descending' });
+        await h.s.handleSortChange({ prop: 'expressionValues.M', order: 'descending' });
         assert.equal(h.s.defaultSort.value.order, 'ascending');
-        assert.deepEqual(tableSorts, [{ prop: 'metricValues.M', order: 'ascending' }]);
+        assert.deepEqual(tableSorts, [{ prop: 'expressionValues.M', order: 'ascending' }]);
         await h.s.save();
         assert.equal(h.saves.at(-1).viewState.sortDirection, 'ASC');
         error = { code: 41001 };
-        await h.s.handleSortChange({ prop: 'metricValues.M', order: 'descending' });
+        await h.s.handleSortChange({ prop: 'expressionValues.M', order: 'descending' });
         assert.equal(h.s.executed.value, true);
         assert.equal(h.executions.length, 1);
     } finally { h.stop(); }
@@ -206,8 +211,8 @@ test('filtering: rapid sort changes ignore stale responses while retaining the s
     const h = harness('filtering', { page: () => { const item = deferred(); pending.push(item); return item.promise; } });
     try {
         await h.s.run();
-        const ascending = h.s.handleSortChange({ prop: 'metricValues.M', order: 'ascending' });
-        const descending = h.s.handleSortChange({ prop: 'metricValues.M', order: 'descending' });
+        const ascending = h.s.handleSortChange({ prop: 'expressionValues.M', order: 'ascending' });
+        const descending = h.s.handleSortChange({ prop: 'expressionValues.M', order: 'descending' });
         pending[1].resolve({ ...h.response(), rows: [{ targetCode: 'descending' }] }); await descending;
         pending[0].resolve({ ...h.response(), rows: [{ targetCode: 'ascending' }] }); await ascending;
         assert.equal(h.s.result.value.rows[0].targetCode, 'descending');

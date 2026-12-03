@@ -15,9 +15,7 @@ export interface AlertRule {
     targetCount?: number;
     boundToTarget?: boolean;
     metricAvailable?: boolean;
-    operator?: 'GT' | 'GTE' | 'LT' | 'LTE' | 'EQ' | 'NE';
-    threshold?: number;
-    condition?: unknown;
+    condition?: import('/@/types/metricAnalysis').TemporalCondition;
     noticeChannels?: string[];
     status: CommonStatus;
     description?: string;
@@ -33,9 +31,6 @@ export function createDefaultAlertRule(): AlertRule {
         targetType: '',
         groupCode: '', 
         metricCode: '', 
-        condition: {},
-        operator: 'GTE',
-        threshold: undefined,
         noticeChannels: ['IN_APP'], 
         status: 'ENABLED', 
         description: '' 

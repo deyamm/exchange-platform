@@ -151,6 +151,7 @@
 </template>
 
 <script setup lang="ts">
+import { conditionText as temporalConditionText, type TemporalCondition } from '/@/types/metricAnalysis';
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { queryAlertRulePage, getAlertRule, deleteAlertRule, updateAlertRuleStatus } from '/@/api/alertrule/alertRuleApi';
@@ -225,9 +226,7 @@ function onExpand(_row: AlertRule, rows: AlertRule[]) { expandedCodes.value = ro
 
 function bindingsChanged(code: string) { revisions[code] = (revisions[code] || 0) + 1; void fetchData(); }
 
-function conditionText(row: AlertRule) {
-    const labels: Record<string, string> = { GT: '>', GTE: '≥', LT: '<', LTE: '≤', EQ: '=', NE: '≠' };
-    return `${labels[row.operator || ''] || row.operator || '-'} ${row.threshold ?? ''}${row.unit || ''}`;
+function conditionText(row: AlertRule) { return temporalConditionText(row.condition as TemporalCondition);
 }
 
 async function remove(row: AlertRule) {

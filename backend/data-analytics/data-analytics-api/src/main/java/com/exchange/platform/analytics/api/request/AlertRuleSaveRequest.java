@@ -1,6 +1,5 @@
 package com.exchange.platform.analytics.api.request;
 
-import java.math.BigDecimal;
 import javax.validation.constraints.NotBlank;
 import javax.validation.constraints.Size;
 import com.exchange.platform.analytics.api.enums.CommonStatus;
@@ -13,8 +12,6 @@ public record AlertRuleSaveRequest(
     RuleType ruleType,
     String metricCode,
     Object condition,
-    String operator,
-    BigDecimal threshold,
     CommonStatus status,
     @Size(max = 500) String description
 ) {}

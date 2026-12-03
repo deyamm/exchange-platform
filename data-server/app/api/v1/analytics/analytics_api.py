@@ -11,10 +11,12 @@ from app.schemas.analytics.metric_value import DatasetMetricValueQuery, MetricVa
 from app.service.analytics.metric_value_service import MetricValueService
 from app.schemas.analytics.dataset_rows import DatasetRow, DatasetRowsQuery
 from app.service.analytics.dataset_row_service import DatasetRowService
+from app.api.v1.metric_analysis_api import router as metric_analysis_router
 
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+router.include_router(metric_analysis_router)
 
 
 @router.post(

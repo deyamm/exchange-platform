@@ -30,12 +30,6 @@
                         <el-descriptions-item label="结果概述">{{ resultText(resultCount, context.resolvedScope?.count) }}</el-descriptions-item>
                         <el-descriptions-item label="保存时间">{{ savedAt || '尚未保存' }}</el-descriptions-item>
                     </el-descriptions>
-                    <el-alert
-                        v-if="context.trust === 'LEGACY_UNVERIFIED'"
-                        title="历史记录：执行时间、完整范围和指标元数据可能未记录"
-                        type="info"
-                        :closable="false"
-                    />
                 </template>
                 <el-empty v-else description="尚未执行" :image-size="60" />
             </section>
@@ -84,6 +78,7 @@
 
 <script setup lang="ts">
 import { ref, watch } from 'vue';
+import { conditionText as temporalConditionText, expressionText } from '/@/types/metricAnalysis';
 import { getRecentAnalysisResults } from '/@/api/analysisHistoryApi';
 import type { AnalysisExecutionContext, AnalysisHistoryRecord, AnalysisResultType } from '/@/types/analysisExecution';
 const props = defineProps<{
@@ -142,15 +137,10 @@ function scopeText(request: any, metadata?: AnalysisExecutionContext['displayMet
 function conditionText(request: any, metadata?: AnalysisExecutionContext['displayMetadata']) {
 
     if (!request) return '未记录';
-    const name = (code: string) => metadata?.metrics?.[code]?.metricName || code;
-    const operators: Record<string, string> = { EQ: '=', NE: '≠', GT: '>', GE: '≥', GTE: '≥', LT: '<', LE: '≤', LTE: '≤', IN: '属于', NOT_IN: '不属于', IS_NULL: '为空', IS_NOT_NULL: '不为空' };
-    if (request.conditionGroups) return request.conditionGroups.map((group: any) => '(' + group.conditions.map((item: any, index: number) => {
-
-        const value = item.value === undefined || item.value === null ? '' : Array.isArray(item.value) ? JSON.stringify(item.value) : String(item.value);
-        return `${name(item.metricCode)} ${operators[item.operator] || item.operator} ${value}${index < group.conditions.length - 1 ? ` ${item.nextOperator || 'AND'} ` : ''}`;
-    }).join('') + ')').join(` ${request.groupOperator || 'AND'} `);
-    if (request.rankingRules) return request.rankingRules.map((item: any, index: number) => `${index + 1}. ${name(item.metricCode)} ${item.sortDirection === 'ASC' ? '从低到高' : '从高到低'}`).join('\n') + `\nTop ${request.topN || 50}`;
-    return (request.metricCodes || []).map(name).join('、');
+    const filters = request.conditionGroups?.map((group: any) => '(' + group.conditions.map((c: any, index: number) => temporalConditionText(c) + (index < group.conditions.length - 1 ? ` ${c.nextOperator} ` : '')).join('') + ')').join(` ${request.groupOperator} `) || '';
+    if (request.rankingRules) return request.rankingRules.map((r: any, i: number) => `${i+1}. ${expressionText(r.expression)} ${r.sortDirection === 'ASC' ? '从低到高' : '从高到低'}`).join('\n') + `\nTop ${request.topN || 50}` + (filters ? `\n过滤：${filters}` : '');
+    if (request.rows) return request.rows.map((row: any) => row.rowType === 'VALUE' ? expressionText(row.expression) : temporalConditionText(row.condition)).join('\n');
+    return filters;
 }
 function resultText(count?: number, scopeCount?: number) {
 

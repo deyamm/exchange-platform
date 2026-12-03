@@ -12,7 +12,7 @@ import com.exchange.platform.common.core.exception.BusinessException;
 
 class AlertRuleServiceTest {
     private AlertRuleSaveRequest request(String metric, String name, int threshold) {
-        return new AlertRuleSaveRequest("R", name, RuleType.METRIC, metric, null, "GT", BigDecimal.valueOf(threshold), CommonStatus.ENABLED, "说明");
+        return new AlertRuleSaveRequest("R", name, RuleType.METRIC, metric, TemporalTestSupport.condition(metric,"GT",BigDecimal.valueOf(threshold),null), CommonStatus.ENABLED, "说明");
     }
     @Test void createsDefinitionWithoutTargetAndInheritsMetricMetadata() {
         var f = new AlertRuleTestFixture();
@@ -51,8 +51,7 @@ class AlertRuleServiceTest {
         var field = f.metadata.getDatasetsForMetricConfiguration(java.util.List.of("D")).get("D").getFields().get(0);
         field.setFieldType("STRING");
         assertThrows(BusinessException.class, () -> f.service.saveOrUpdateAlertRule(request("M", "规则", 10)));
-        assertThrows(BusinessException.class, () -> f.service.saveOrUpdateAlertRule(new AlertRuleSaveRequest("R", "规则", RuleType.METRIC,
-            "M", null, "INVALID", BigDecimal.ONE, CommonStatus.ENABLED, null)));
+        assertThrows(BusinessException.class, () -> f.service.saveOrUpdateAlertRule(new AlertRuleSaveRequest("R", "规则", RuleType.METRIC, "M", TemporalTestSupport.condition("M","INVALID",BigDecimal.ONE,null), CommonStatus.ENABLED, null)));
         verify(f.rules, never()).insert(any());
     }
     @Test void statusTransitionsInvalidateInFlightWorkWithoutDeletingWatermarks() {

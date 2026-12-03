@@ -135,6 +135,7 @@ class MarketTargetServiceTest {
     @Test
     void allThreeBusinessServicesUseCompleteTargetsAndConsistentNames() {
         MetricValueQueryService metrics = mock(MetricValueQueryService.class);
+        TemporalTestSupport.bridge(metrics);
         when(metrics.queryMetricValues(any())).thenAnswer(call -> {
             MetricQueryRequest request = call.getArgument(0);
             return request.targetCodes().stream().map(code -> {
@@ -148,23 +149,18 @@ class MarketTargetServiceTest {
         var results = mock(AppResultMapper.class);
         var fixture = new ResultCacheFixture();
         var stores = new AnalysisStoreFixture(fixture.objectMapper, results);
-        var ranking = new RankingServiceImpl(metrics, market, fixture.cache, stores.executions, stores.snapshots).execute(new RankingQueryRequest(
-            MarketAssetType.STOCK, all(MarketAssetType.STOCK), null, List.of(new RankingRuleRequest("M", "DESC", 1)), 1));
+        var ranking = new RankingServiceImpl(metrics, market, fixture.cache, stores.executions, stores.snapshots).execute(new RankingQueryRequest(MarketAssetType.STOCK, all(MarketAssetType.STOCK), null, List.of(new RankingRuleRequest(TemporalTestSupport.raw("M"), "DESC", 1)), 1, List.of(), "AND", 2, "SUMMARY", null));
         assertEquals(1, ranking.getTotal());
         assertEquals("2104", ranking.getRows().get(0).getTargetCode());
         assertEquals("名称2104", ranking.getRows().get(0).getTargetName());
-        var screening = new ScreeningServiceImpl(metrics, market, fixture.cache, stores.executions, stores.snapshots).execute(new ScreeningQueryRequest(
-            MarketAssetType.STOCK, all(MarketAssetType.STOCK), null,
-            List.of(new MetricConditionGroupRequest(List.of(new MetricConditionRequest("M", "GTE", 2104, null)))),
-            "AND", null, null));
+        var screening = new ScreeningServiceImpl(metrics, market, fixture.cache, stores.executions, stores.snapshots).execute(new ScreeningQueryRequest(MarketAssetType.STOCK, all(MarketAssetType.STOCK), null, List.of(new MetricConditionGroupRequest(List.of(TemporalTestSupport.condition("M", "GTE", 2104, null)))), "AND", null, null, 2, "SUMMARY", null));
         assertEquals(1, screening.getTotal());
         assertEquals("名称2104", screening.getRows().get(0).getTargetName());
         MetricMapper catalog = mock(MetricMapper.class);
         AppMetric metric = new AppMetric();
         metric.setMetricCode("M");
         when(catalog.selectList(any())).thenReturn(List.of(metric));
-        var comparison = new ComparisonServiceImpl(metrics, catalog, market, stores.executions, stores.snapshots, fixture.cache).execute(new ComparisonQueryRequest(
-            MarketAssetType.STOCK, List.of("2104", "0000"), List.of("M"), null));
+        var comparison = new ComparisonServiceImpl(metrics, catalog, market, stores.executions, stores.snapshots, fixture.cache).execute(new ComparisonQueryRequest(MarketAssetType.STOCK, List.of("2104", "0000"), TemporalTestSupport.rows(List.of("M")), null, 2, "SUMMARY", null));
         assertEquals("名称2104", comparison.getTargets().get(0).getTargetName());
         assertEquals("名称0000", comparison.getTargets().get(1).getTargetName());
     }

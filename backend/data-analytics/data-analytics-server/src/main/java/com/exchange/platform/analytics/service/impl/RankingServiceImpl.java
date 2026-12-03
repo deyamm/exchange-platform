@@ -1,6 +1,7 @@
 package com.exchange.platform.analytics.service.impl;
 
 import java.math.BigDecimal;
+import com.exchange.platform.analytics.service.support.MetricAnalysisService;
 import com.exchange.platform.analytics.service.support.AnalysisExecutionContextFactory;
 import com.exchange.platform.analytics.service.support.AnalysisSnapshotStore;
 import java.util.ArrayList;
@@ -63,35 +64,26 @@ public class RankingServiceImpl implements RankingService {
             .resolveScope(request.targetType(), request.targetScope()).stream()
             .collect(Collectors.toMap(TargetRef::targetCode, target -> target, (first, ignored) -> first, LinkedHashMap::new));
         List<RankingRuleRequest> rules = orderedRules(request.rankingRules());
-        List<String> metrics = rules.stream().map(r -> r.metricCode().trim()).toList();
-        Map<String, Map<String, Object>> matrix = new LinkedHashMap<>();
-        targets.keySet().forEach(code -> {
-            Map<String, Object> values = new LinkedHashMap<>();
-            metrics.forEach(metric -> values.put(metric, null));
-            matrix.put(code, values);
-        });
-        if (!targets.isEmpty()) {
-            List<MetricValueView> values = metricValueQueryService.queryMetricValues(new MetricQueryRequest(
-                    request.targetType(), new ArrayList<>(targets.keySet()), metrics, request.asOfTime()));
-            values.forEach(value -> {
-                Map<String, Object> row = matrix.get(value.getTargetCode());
-                if (row != null && row.containsKey(value.getMetricCode()))
-                    row.put(value.getMetricCode(), value.getValue());
-            });
+        var expressions = rules.stream().map(r -> r.expression()).toList();
+        var groups = request.conditionGroups() == null ? List.<com.exchange.platform.analytics.api.request.MetricConditionGroupRequest>of() : request.conditionGroups();
+        List<String> metrics = MetricAnalysisService.dependencies(expressions, groups);
+        var analysis = targets.isEmpty() ? Map.<String,Map<String,Object>>of() : metricValueQueryService.evaluate(request.targetType(), new ArrayList<>(targets.keySet()), expressions,
+                groups, request.groupOperator(), request.asOfTime(), request.schemaVersion(), request.detailLevel(), request.endPeriod());
+        List<RankingResultRowView> rows = new ArrayList<>();
+        for (var entry : targets.entrySet()) {
+            var code = entry.getKey(); var target = entry.getValue();
+            var result = analysis.get(code);
+            if (result != null && "TRUE".equals(result.get("groupTruth"))) {
+                var row = new RankingResultRowView(); row.setTargetCode(code); row.setTargetName(target.targetName());
+                row.setExpressionValues(MetricAnalysisService.values(result)); row.setAnalysis(result); rows.add(row);
+            }
         }
-        List<RankingResultRowView> rows = targets.entrySet().stream().map(entry -> {
-            RankingResultRowView row = new RankingResultRowView();
-            row.setTargetCode(entry.getKey());
-            row.setTargetName(entry.getValue().targetName());
-            row.setMetricValues(matrix.get(entry.getKey()));
-            return row;
-        }).collect(Collectors.toCollection(ArrayList::new));
         Comparator<RankingResultRowView> comparator = Comparator.comparing(RankingResultRowView::getTargetCode);
         for (int i = rules.size() - 1; i >= 0; i--) {
             RankingRuleRequest rule = rules.get(i);
             Comparator<RankingResultRowView> key = (left, right) -> compareNullable(
-                    left.getMetricValues().get(rule.metricCode().trim()),
-                    right.getMetricValues().get(rule.metricCode().trim()),
+                    left.getExpressionValues().get(rule.expression().id().trim()),
+                    right.getExpressionValues().get(rule.expression().id().trim()),
                     "DESC".equals(normalizeDirection(rule.sortDirection())));
             comparator = key.thenComparing(comparator);
         }
@@ -102,6 +94,7 @@ public class RankingServiceImpl implements RankingService {
         for (int i = 0; i < rows.size(); i++)
             rows.get(i).setRank(i + 1L);
         var execution = executions.create(request, new ArrayList<>(targets.keySet()), metrics);
+        AnalysisExecutionContextFactory.attachEvaluation(execution, analysis);
         String queryId = execution.getExecutionId();
         resultCache.store(ResultType.RANKING, queryId, execution.getExecutedAt(), request, rows, execution);
         return getResultPage(queryId, pageNo, pageSize);
@@ -159,10 +152,11 @@ public class RankingServiceImpl implements RankingService {
         marketTargetService.validateScope(request.targetType(), request.targetScope());
         Set<String> codes = new LinkedHashSet<>();
         for (RankingRuleRequest rule : request.rankingRules()) {
-            if (rule == null || !StringUtils.hasText(rule.metricCode()))
+            if (rule == null || rule.expression() == null || !StringUtils.hasText(rule.expression().id()))
                 throw new BusinessException(40001, "排行指标不能为空");
-            if (!codes.add(rule.metricCode().trim()))
-                throw new BusinessException(40001, "排行指标不能重复：" + rule.metricCode());
+            MetricAnalysisService.validateExpression(rule.expression());
+            if (!codes.add(rule.expression().id().trim()))
+                throw new BusinessException(40001, "排行指标不能重复：" + rule.expression().id());
             if (!Set.of("ASC", "DESC").contains(normalizeDirection(rule.sortDirection())))
                 throw new BusinessException(40001, "排行方向只支持 ASC 或 DESC");
         }

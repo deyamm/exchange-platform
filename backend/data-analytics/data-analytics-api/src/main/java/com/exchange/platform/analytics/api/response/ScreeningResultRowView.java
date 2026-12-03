@@ -10,5 +10,6 @@ public class ScreeningResultRowView {
     private String targetCode;
     private String targetName;
     /** key 为 metricCode；value 为 null 时表示该标的该指标缺失。 */
-    private Map<String, Object> metricValues;
+    private Map<String, Object> expressionValues;
+    private Map<String, Object> analysis;
 }

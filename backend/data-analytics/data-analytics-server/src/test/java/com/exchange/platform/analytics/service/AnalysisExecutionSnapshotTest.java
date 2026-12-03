@@ -25,15 +25,13 @@ class AnalysisExecutionSnapshotTest {
     @Test
     void snapshotCodecRoundTripsNestedLogicNullsArraysOrderedRulesAndExactDecimals() {
         var request = new ScreeningQueryRequest(MarketAssetType.STOCK, scope, null, List.of(
-                new MetricConditionGroupRequest(List.of(new MetricConditionRequest("M", "IN", List.of("001", "a,b"), "OR"),
-                        new MetricConditionRequest("N", "IS_NULL", null, null))),
-                new MetricConditionGroupRequest(List.of(new MetricConditionRequest("M", "NOT_IN", List.of(1, 2), null)))),
-                "AND", "M", "DESC");
+                new MetricConditionGroupRequest(List.of(TemporalTestSupport.condition("M", "IN", List.of("001", "a,b"), "OR"),
+                        TemporalTestSupport.condition("N", "IS_NULL", null, null))),
+                new MetricConditionGroupRequest(List.of(TemporalTestSupport.condition("M", "NOT_IN", List.of(1, 2), null)))), "AND", "M", "DESC", 2, "SUMMARY", null);
         assertEquals(request, stores.codec.read(stores.codec.write(request), ScreeningQueryRequest.class));
-        var ranking = new RankingQueryRequest(MarketAssetType.STOCK, scope, java.time.LocalDateTime.of(2026, 11, 30, 10, 0),
-                List.of(new RankingRuleRequest("N", "ASC", 1), new RankingRuleRequest("M", "DESC", 0)), 3);
+        var ranking = new RankingQueryRequest(MarketAssetType.STOCK, scope, java.time.LocalDateTime.of(2026, 11, 30, 10, 0), List.of(new RankingRuleRequest(TemporalTestSupport.raw("N"), "ASC", 1), new RankingRuleRequest(TemporalTestSupport.raw("M"), "DESC", 0)), 3, List.of(), "AND", 2, "SUMMARY", null);
         assertEquals(ranking, stores.codec.read(stores.codec.write(ranking), RankingQueryRequest.class));
-        var comparison = new ComparisonQueryRequest(MarketAssetType.INDEX, List.of("Z", "A"), List.of("N", "M"), null);
+        var comparison = new ComparisonQueryRequest(MarketAssetType.INDEX, List.of("Z", "A"), TemporalTestSupport.rows(List.of("N", "M")), null, 2, "SUMMARY", null);
         assertEquals(comparison, stores.codec.read(stores.codec.write(comparison), ComparisonQueryRequest.class));
         var exact = new BigDecimal("123456789.123456789123456789");
         assertEquals(exact, stores.codec.readMap(stores.codec.write(Map.of("value", exact))).get("value"));
@@ -45,6 +43,7 @@ class AnalysisExecutionSnapshotTest {
         when(market.resolveScope(any(), any())).thenReturn(java.util.stream.IntStream.range(0, 100).mapToObj(i ->
                 new MarketTargetService.TargetRef(MarketAssetType.STOCK, "A" + i, "Name" + i)).toList());
         BigDecimal exact = new BigDecimal("123456789.123456789123456789");
+        TemporalTestSupport.bridge(metrics);
         when(metrics.queryMetricValues(any())).thenAnswer(call -> {
             MetricQueryRequest query = call.getArgument(0);
             return query.targetCodes().stream().map(code -> {
@@ -52,14 +51,14 @@ class AnalysisExecutionSnapshotTest {
             }).toList();
         });
         var service = new RankingServiceImpl(metrics, market, cache.cache, stores.executions, stores.snapshots);
-        var request = new RankingQueryRequest(MarketAssetType.STOCK, scope, null, List.of(new RankingRuleRequest("M", "DESC", 0)), 3);
+        var request = new RankingQueryRequest(MarketAssetType.STOCK, scope, null, List.of(new RankingRuleRequest(TemporalTestSupport.raw("M"), "DESC", 0)), 3, List.of(), "AND", 2, "SUMMARY", null);
         var first = service.execute(request, 1, 1);
         verify(results, never()).insert(any(AppResult.class)); assertTrue(stores.resultRows.isEmpty());
         var page = service.getResultPage(first.getQueryId(), 2, 1);
-        assertEquals(exact, page.getRows().get(0).getMetricValues().get("M"));
+        assertEquals(exact.toPlainString(), page.getRows().get(0).getExpressionValues().get("M"));
         assertEquals(3, page.getTotal()); assertEquals(100, page.getExecution().getResolvedScope().get("count"));
         var saved = service.saveResult(new RankingResultSaveRequest(first.getQueryId(), Map.of("pageSize", 1)));
-        assertEquals(3, saved.getSchemaVersion()); assertEquals("VERIFIED", saved.getTrust());
+        assertEquals(2, saved.getSchemaVersion()); assertEquals("VERIFIED", saved.getTrust());
         assertEquals(request, saved.getRequest());
         assertEquals(first.getExecution().getExecutedAt(), saved.getExecutedAt()); assertNotNull(saved.getSavedAt());
         assertEquals(saved.getResultId(), service.saveResult(new RankingResultSaveRequest(first.getQueryId(), Map.of("pageSize", 1))).getResultId());
@@ -67,7 +66,7 @@ class AnalysisExecutionSnapshotTest {
         clearInvocations(metrics, market); cache.data.clear();
         var restored = service.getSavedResult(saved.getResultId(), 2, 1);
         assertNull(restored.getResult().getQueryId());
-        assertEquals(exact, restored.getResult().getRows().get(0).getMetricValues().get("M"));
+        assertEquals(exact.toPlainString(), restored.getResult().getRows().get(0).getExpressionValues().get("M"));
         assertEquals(request, restored.getRequest()); assertEquals(3, restored.getResult().getTotal());
         assertEquals(100, restored.getExecution().getResolvedScope().get("count"));
         verifyNoInteractions(metrics, market);
@@ -80,7 +79,7 @@ class AnalysisExecutionSnapshotTest {
         var metrics = mock(MetricValueQueryService.class); var market = mock(MarketTargetService.class);
         when(market.resolveScope(any(), any())).thenReturn(List.of());
         var service = new RankingServiceImpl(metrics, market, cache.cache, stores.executions, stores.snapshots);
-        var request = new RankingQueryRequest(MarketAssetType.STOCK, scope, null, List.of(new RankingRuleRequest("M", "DESC", 0)), 50);
+        var request = new RankingQueryRequest(MarketAssetType.STOCK, scope, null, List.of(new RankingRuleRequest(TemporalTestSupport.raw("M"), "DESC", 0)), 50, List.of(), "AND", 2, "SUMMARY", null);
         doThrow(new org.springframework.dao.DataAccessResourceFailureException("write failed")).when(results).insert(any(AppResult.class));
         var first = service.execute(request, 1, 20); assertEquals(0, first.getTotal());
         assertThrows(org.springframework.dao.DataAccessException.class, () -> service.saveResult(new RankingResultSaveRequest(first.getQueryId())));
@@ -93,9 +92,10 @@ class AnalysisExecutionSnapshotTest {
     @Test
     void comparisonOnlySavesServerCachedRequestAndMatrixAndRestoresWithoutCache() {
         var metrics = mock(MetricValueQueryService.class); var market = mock(MarketTargetService.class);
+        TemporalTestSupport.bridge(metrics);
         when(metrics.queryMetricValues(any())).thenReturn(List.of()); when(market.findByCodes(any(), anyList())).thenReturn(List.of());
         var service = new ComparisonServiceImpl(metrics, stores.metricMapper, market, stores.executions, stores.snapshots, cache.cache);
-        var first = service.execute(new ComparisonQueryRequest(MarketAssetType.STOCK, List.of("B", "A"), List.of("M"), null));
+        var first = service.execute(new ComparisonQueryRequest(MarketAssetType.STOCK, List.of("B", "A"), TemporalTestSupport.rows(List.of("M")), null, 2, "SUMMARY", null));
         assertTrue(stores.resultRows.isEmpty());
         var saved = service.saveResult(new ComparisonResultSaveRequest(first.getQueryId()));
         cache.data.clear();
@@ -107,7 +107,7 @@ class AnalysisExecutionSnapshotTest {
         assertThrows(BusinessException.class, () -> service.saveResult(new ComparisonResultSaveRequest(null)));
         var legacy = new ComparisonSnapshotView(); legacy.setResultId("old"); legacy.setRequest(saved.getRequest()); legacy.setResult(first);
         stores.resultRows.put("old", new AppResult().setResultId("old").setResultType(ResultType.COMPARISON).setRelatedObjectType("COMPARISON_SNAPSHOT").setResultSummaryJson(stores.codec.write(legacy)));
-        var old = service.getSavedResult("old"); assertEquals("LEGACY_UNVERIFIED", old.getTrust()); assertEquals(1, old.getSchemaVersion());
+        assertThrows(BusinessException.class, () -> service.getSavedResult("old"));
     }
 
     @Test
@@ -119,7 +119,7 @@ class AnalysisExecutionSnapshotTest {
         when(stores.datasets.getDatasetsForMetricConfiguration(any())).thenReturn(Map.of("D", dataset));
         var options = new TargetScopeOptionsView(); options.setBoard(List.of(new TargetScopeOptionView("B", "历史板块"), new TargetScopeOptionView("OTHER", "其他板块")));
         when(stores.targets.getScopeOptions(any())).thenReturn(options);
-        var request = new RankingQueryRequest(MarketAssetType.STOCK, scope, null, List.of(new RankingRuleRequest("M", "DESC", 0)), 3);
+        var request = new RankingQueryRequest(MarketAssetType.STOCK, scope, null, List.of(new RankingRuleRequest(TemporalTestSupport.raw("M"), "DESC", 0)), 3, List.of(), "AND", 2, "SUMMARY", null);
         var execution = stores.executions.create(request, List.of(), List.of("M"));
         metric.setMetricName("新名称"); options.getBoard().get(0).setName("新板块"); field.setFieldType("STRING");
         var metadata = execution.getDisplayMetadata();

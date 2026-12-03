@@ -16,6 +16,8 @@ public class AlertMessageView {
     private String metricNameSnapshot;
     private String unitSnapshot;
     private String operator;
+    private String evidenceJson;
+    private String evaluationKey;
     private BigDecimal threshold;
     private BigDecimal triggerValue;
     private String messageTitle;

@@ -23,5 +23,8 @@ public record ScreeningQueryRequest(
     @NotEmpty(message = "至少需要一个条件组") List<@NotNull @Valid MetricConditionGroupRequest> conditionGroups,
     @NotBlank(message = "条件组连接符不能为空") String groupOperator,
     String sortMetricCode,
-    String sortDirection
+    String sortDirection,
+    Integer schemaVersion,
+    String detailLevel,
+    String endPeriod
 ) {}

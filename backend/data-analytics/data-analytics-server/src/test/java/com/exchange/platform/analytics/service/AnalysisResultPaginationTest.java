@@ -42,6 +42,7 @@ class AnalysisResultPaginationTest {
     void universe() {
         when(targets.resolveScope(any(), any())).thenReturn(IntStream.range(0, 65)
                 .mapToObj(i -> new MarketTargetService.TargetRef(MarketAssetType.STOCK, code(i), "名称" + i)).toList());
+        TemporalTestSupport.bridge(metrics);
         when(metrics.queryMetricValues(any())).thenAnswer(call -> {
             MetricQueryRequest request = call.getArgument(0);
             return request.targetCodes().stream().map(code -> {
@@ -116,10 +117,9 @@ class AnalysisResultPaginationTest {
 
     @Test
     void filteringSortSwitchesMetricsAndKeepsMissingValuesLastAndTiesStable() {
-        var request = new ScreeningQueryRequest(MarketAssetType.STOCK, scope, asOf,
-                List.of(new MetricConditionGroupRequest(List.of(
-                        new MetricConditionRequest("M", "IS_NOT_NULL", null, "AND"),
-                        new MetricConditionRequest("N", "IS_NOT_NULL", null, null)))), "AND", null, null);
+        var request = new ScreeningQueryRequest(MarketAssetType.STOCK, scope, asOf, List.of(new MetricConditionGroupRequest(List.of(
+                        TemporalTestSupport.condition("M", "IS_NOT_NULL", null, "AND"),
+                        TemporalTestSupport.condition("N", "IS_NOT_NULL", null, null)))), "AND", null, null, 2, "SUMMARY", null);
         var rows = new java.util.ArrayList<ScreeningResultRowView>();
         for (int i : new int[] { 3, 2, 0, 1 }) {
             var row = new ScreeningResultRowView();
@@ -127,7 +127,7 @@ class AnalysisResultPaginationTest {
             Map<String, Object> values = new java.util.HashMap<>();
             values.put("M", i == 0 ? null : new BigDecimal(i < 3 ? "10.000000000000000001" : "2"));
             values.put("N", i == 0 ? null : new BigDecimal(i));
-            row.setMetricValues(values);
+            row.setExpressionValues(values);
             rows.add(row);
         }
         String id = fixture.cache.store(ResultType.FILTERING, request, rows);
@@ -249,14 +249,11 @@ class AnalysisResultPaginationTest {
     }
 
     private ScreeningQueryRequest filter(int minimum) {
-        return new ScreeningQueryRequest(MarketAssetType.STOCK, scope, asOf,
-                List.of(new MetricConditionGroupRequest(List.of(new MetricConditionRequest("M", "GTE", minimum, null)))),
-                "AND", "M", "DESC");
+        return new ScreeningQueryRequest(MarketAssetType.STOCK, scope, asOf, List.of(new MetricConditionGroupRequest(List.of(TemporalTestSupport.condition("M", "GTE", minimum, null)))), "AND", "M", "DESC", 2, "SUMMARY", null);
     }
 
     private RankingQueryRequest rank(Integer topN) {
-        return new RankingQueryRequest(MarketAssetType.STOCK, scope, asOf,
-                List.of(new RankingRuleRequest("M", "DESC", 0)), topN);
+        return new RankingQueryRequest(MarketAssetType.STOCK, scope, asOf, List.of(new RankingRuleRequest(TemporalTestSupport.raw("M"), "DESC", 0)), topN, List.of(), "AND", 2, "SUMMARY", null);
     }
 
     private static String code(int i) { return String.format("%03d", i); }

@@ -14,20 +14,24 @@ import com.exchange.platform.analytics.service.support.AlertEvaluationWriter;
 import com.exchange.platform.analytics.service.support.AlertEvaluationWriter.WorkItem;
 
 class AlertMessageServiceTest {
-    static MetricValueView value(String type, String code, int value, int day) {
-        var row = new MetricValueView(); row.setTargetType(type); row.setTargetCode(code); row.setMetricCode("M");
-        row.setValue(value); row.setDataTime("2026-12-" + String.format("%02d", day) + "T15:00:00"); return row;
+    static Map<String,Object> value(String type, String code, int value, int day) {
+        try {
+            var condition=com.exchange.platform.analytics.service.support.MetricAnalysisService.readCondition(AlertRuleTestFixture.rule().getConditionJson());
+            var result=TemporalTestSupport.evaluate(Map.of("sources",Map.of(code,Map.of("M",Map.of("rows",List.of(Map.of("periodKey","2026-12-"+String.format("%02d",day),"value",value)),"outputUnit","%","capabilities",Map.of()))),
+                "expressions",List.of(),"groups",List.of(Map.of("conditions",List.of(com.exchange.platform.analytics.service.support.MetricAnalysisService.map(condition)))),"groupOperator","AND","targetType",type)).get(code);
+            return result;
+        } catch(Exception e) {throw new AssertionError(e);}
     }
     @Test void bindingsHaveIndependentWatermarksAndFalseToTrueTransitions() {
         var f = new AlertRuleTestFixture(); var messages = mock(AlertMessageMapper.class);
-        when(f.rules.selectForUpdate(1L)).thenReturn(f.rule()); when(f.metrics.selectOne(any())).thenReturn(f.metric());
+        when(f.rules.selectForUpdate(1L)).thenReturn(f.rule()); when(f.metrics.selectByMetricCodeForUpdate("M")).thenReturn(f.metric());
         when(f.targets.selectForUpdate(11L)).thenReturn(f.target(11, "STOCK", "A"));
         when(f.targets.selectForUpdate(12L)).thenReturn(f.target(12, "STOCK", "B"));
         var state = new HashMap<Long, AlertRuleRuntime>();
         when(f.runtimes.selectForUpdate(anyLong())).thenAnswer(call -> state.get(call.getArgument(0)));
         doAnswer(call -> { AlertRuleRuntime rt = call.getArgument(0); rt.setId(rt.getBindingId()); state.put(rt.getBindingId(), rt); return 1; }).when(f.runtimes).insert(any());
         var writer = new AlertEvaluationWriter(f.rules, f.targets, f.runtimes, messages, f.metrics);
-        var a = new WorkItem(1L, 1L, 11L, "STOCK", "A", "M"); var b = new WorkItem(1L, 1L, 12L, "STOCK", "B", "M");
+        var a = new WorkItem(1L, 1L, 11L, "STOCK", "A", "M", AlertRuleTestFixture.rule().getConditionJson()); var b = new WorkItem(1L, 1L, 12L, "STOCK", "B", "M", AlertRuleTestFixture.rule().getConditionJson());
         assertEquals(1, writer.commit(a, value("STOCK", "A", 20, 2)));
         assertEquals(0, writer.commit(a, value("STOCK", "A", 20, 2))); // 同时间不重复。
         assertEquals(0, writer.commit(b, value("STOCK", "B", 5, 1)));
@@ -39,7 +43,8 @@ class AlertMessageServiceTest {
     @Test void removedDisabledOrEditedWorkCannotCreateRuntimeOrMessages() {
         var f = new AlertRuleTestFixture(); var messages = mock(AlertMessageMapper.class);
         var writer = new AlertEvaluationWriter(f.rules, f.targets, f.runtimes, messages, f.metrics);
-        var item = new WorkItem(1L, 1L, 11L, "STOCK", "A", "M");
+        var item = new WorkItem(1L, 1L, 11L, "STOCK", "A", "M", AlertRuleTestFixture.rule().getConditionJson());
+        when(f.metrics.selectByMetricCodeForUpdate("M")).thenReturn(f.metric());
         when(f.rules.selectForUpdate(1L)).thenReturn(null); assertEquals(0, writer.commit(item, value("STOCK", "A", 20, 1)));
         when(f.rules.selectForUpdate(1L)).thenReturn(f.rule().setConfigVersion(2L)); assertEquals(0, writer.commit(item, value("STOCK", "A", 20, 1)));
         when(f.rules.selectForUpdate(1L)).thenReturn(f.rule().setStatus(com.exchange.platform.analytics.api.enums.CommonStatus.DISABLED));
@@ -57,9 +62,9 @@ class AlertMessageServiceTest {
         var service = new AlertMessageServiceImpl(rules, mock(AlertMessageMapper.class), targets, metrics, values, writer);
         assertEquals(0, service.evaluateEnabledRules()); verifyNoInteractions(values);
         when(targets.selectBatch(anyLong(), anyLong(), anyInt())).thenReturn(List.of(AlertRuleTestFixture.target(11, "STOCK", "A")));
-        when(values.queryMetricValues(any())).thenReturn(List.of(value("INDEX", "A", 20, 1)));
+        when(values.evaluate(any(),anyList(),anyList(),anyList(),anyString(),any(),any(),any(),any())).thenReturn(Map.of("A",value("INDEX", "A", 20, 1)));
         service.evaluateEnabledRules(); verifyNoInteractions(writer);
-        when(values.queryMetricValues(any())).thenReturn(List.of(value("STOCK", "A", 20, 1)));
+        when(values.evaluate(any(),anyList(),anyList(),anyList(),anyString(),any(),any(),any(),any())).thenReturn(Map.of("A",value("STOCK", "A", 20, 1)));
         service.evaluateEnabledRules(); verify(writer).commit(any(), any());
     }
     @Test void batchingIsBoundedAndWriterFailureDoesNotPreventOtherBindings() {
@@ -68,13 +73,16 @@ class AlertMessageServiceTest {
         var bindings = java.util.stream.LongStream.rangeClosed(1, 205).mapToObj(id -> f.target(id, "STOCK", "T" + id)).toList();
         when(f.targets.selectBatch(1L, 0L, 200)).thenReturn(bindings.subList(0, 200));
         when(f.targets.selectBatch(1L, 200L, 200)).thenReturn(bindings.subList(200, 205));
-        when(values.queryMetricValues(any())).thenAnswer(call -> {
-            var request = (com.exchange.platform.analytics.api.request.MetricQueryRequest)call.getArgument(0);
-            assertTrue(request.targetCodes().size() <= 200); assertEquals(1, request.metricCodes().size());
-            return request.targetCodes().stream().map(code -> value("STOCK", code, 20, 1)).toList();
+        when(values.evaluate(any(),anyList(),anyList(),anyList(),anyString(),any(),any(),any(),any())).thenAnswer(call -> {
+            List<String> codes=call.getArgument(1);
+            assertTrue(codes.size() <= 200);
+            var result=new LinkedHashMap<String,Map<String,Object>>();
+            // This test isolates batching/transaction failure; truth evaluation has separate real-engine tests.
+            codes.forEach(code->result.put(code,Map.of("targetType","STOCK","targetCode",code)));
+            return result;
         });
         when(writer.commit(any(), any())).thenAnswer(call -> { if (((WorkItem)call.getArgument(0)).bindingId() == 1) throw new IllegalStateException("expected isolated failure"); return 1; });
         var service = new AlertMessageServiceImpl(f.rules, mock(AlertMessageMapper.class), f.targets, f.metrics, values, writer);
-        assertEquals(204, service.evaluateEnabledRules()); verify(values, times(2)).queryMetricValues(any()); verify(writer, times(205)).commit(any(), any());
+        assertEquals(204, service.evaluateEnabledRules()); verify(values, times(2)).evaluate(any(),anyList(),anyList(),anyList(),anyString(),any(),any(),any(),any()); verify(writer, times(205)).commit(any(), any());
     }
 }

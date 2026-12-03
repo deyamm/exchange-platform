@@ -63,15 +63,13 @@ class AnalysisResultCacheIntegrationTest {
 
     @Test
     void realRedisSupportsSharedPagingTtlExactDecimalValuesAndFullReplay() {
-        var request = new RankingQueryRequest(MarketAssetType.STOCK,
-                new TargetScopeRequest(MarketAssetType.STOCK, "ALL", List.of(), null, null), null,
-                List.of(new RankingRuleRequest("M", "DESC", 0)), 45);
+        var request = new RankingQueryRequest(MarketAssetType.STOCK, new TargetScopeRequest(MarketAssetType.STOCK, "ALL", List.of(), null, null), null, List.of(new RankingRuleRequest(TemporalTestSupport.raw("M"), "DESC", 0)), 45, List.of(), "AND", 2, "SUMMARY", null);
         BigDecimal precise = new BigDecimal("123456789.123456789123456789");
         var rows = IntStream.range(0, 45).mapToObj(i -> {
             var row = new RankingResultRowView();
             row.setRank(i + 1L);
             row.setTargetCode("code-" + i);
-            row.setMetricValues(Map.of("M", precise));
+            row.setExpressionValues(Map.of("M", precise));
             return row;
         }).toList();
         String id = cache.store(ResultType.RANKING, request, rows);
@@ -82,7 +80,7 @@ class AnalysisResultCacheIntegrationTest {
         assertEquals(45, second.total());
         assertEquals(20, second.rows().size());
         assertEquals(21, second.rows().get(0).getRank());
-        assertEquals(precise, second.rows().get(0).getMetricValues().get("M"));
+        assertEquals(precise, second.rows().get(0).getExpressionValues().get("M"));
         assertEquals(request, second.request());
         assertEquals(5, cache.page(ResultType.RANKING, id, 3, 20, RankingQueryRequest.class, RankingResultRowView.class).rows().size());
         assertEquals(45, cache.all(ResultType.RANKING, id, RankingQueryRequest.class, RankingResultRowView.class).rows().size());

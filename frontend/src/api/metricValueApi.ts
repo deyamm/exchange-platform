@@ -5,3 +5,7 @@ import type { MetricQueryRequest, MetricValue } from '/@/types/metricValue';
 export function queryMetricValues(data: MetricQueryRequest): Promise<MetricValue[]> | any {
     return http.post<MetricValue[]>('/api/v1/analytics/metric-values/query', data);
 }
+
+export function getMetricTemporalCapabilities(metricCode: string): Promise<import('/@/types/metricAnalysis').TemporalCapabilities> | any {
+    return http.get(`/api/v1/analytics/metric-values/${encodeURIComponent(metricCode)}/capabilities`);
+}

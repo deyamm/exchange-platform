@@ -24,7 +24,7 @@ public interface AppResultMapper extends BaseMapper<AppResult> {
           SELECT id, executed_at
           FROM app_result
           WHERE result_type = #{type}
-            AND related_object_type IN ('ANALYSIS_SNAPSHOT_V3', 'SCREENING_SNAPSHOT', 'RANKING_SNAPSHOT', 'COMPARISON_SNAPSHOT')
+            AND related_object_type = 'ANALYSIS_SNAPSHOT_V2'
           ORDER BY executed_at DESC, id DESC
           LIMIT 10
         ) recent

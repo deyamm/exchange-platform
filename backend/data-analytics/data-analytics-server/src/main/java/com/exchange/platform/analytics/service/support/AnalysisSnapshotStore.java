@@ -45,13 +45,14 @@ public class AnalysisSnapshotStore {
         if (find(type, id) != null) return id;
         var now = LocalDateTime.now();
         Map<String, Object> snapshot = new LinkedHashMap<>();
-        snapshot.put("schemaVersion", 3); snapshot.put("resultId", id); snapshot.put("request", request);
+        snapshot.put("schemaVersion", 2); snapshot.put("resultId", id); snapshot.put("request", request);
         snapshot.put("result", result); snapshot.put("execution", execution); snapshot.put("viewState", view);
         snapshot.put("executedAt", execution == null ? null : execution.getExecutedAt());
         snapshot.put("savedAt", now);
-        snapshot.put("trust", execution == null ? "LEGACY_UNVERIFIED" : "VERIFIED");
+        if (execution == null) throw new BusinessException(40001,"缺少执行上下文");
+        snapshot.put("trust", "VERIFIED");
         try {
-            results.insert(new AppResult().setResultId(id).setResultType(type).setRelatedObjectType("ANALYSIS_SNAPSHOT_V3")
+            results.insert(new AppResult().setResultId(id).setResultType(type).setRelatedObjectType("ANALYSIS_SNAPSHOT_V2")
                     .setRelatedObjectId(queryId).setSourceDataTime(asOf)
                     .setExecutedAt(execution == null ? now : execution.getExecutedAt()).setCreatedAt(now).setResultSummaryJson(codec.write(snapshot)));
         } catch (DuplicateKeyException conflict) {
@@ -68,7 +69,7 @@ public class AnalysisSnapshotStore {
         if (row == null) throw new BusinessException(40001, "结果快照不存在：" + id);
         var data = codec.readMap(row.getResultSummaryJson());
         data.put("resultId", row.getResultId()); data.put("savedAt", row.getCreatedAt());
-        if (data.get("schemaVersion") == null) { data.put("schemaVersion", 1); data.put("trust", "LEGACY_UNVERIFIED"); }
+        if (!Integer.valueOf(2).equals(data.get("schemaVersion"))) throw new BusinessException(40001,"仅支持V2快照");
         // Restored snapshots use their persistent result ID for paging; they never depend on an expired query cache.
         if (data.get("result") instanceof Map<?, ?> result) result.remove("queryId");
         return codec.read(codec.write(data), snapshotType);

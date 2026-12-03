@@ -12,7 +12,7 @@ export type DatasetMetadataDefinition = {
   options?: string[]
 }
 
-const temporalUnits = ['SECOND', 'MINUTE', 'HOUR', 'DAY', 'WEEK', 'MONTH', 'QUARTER', 'YEAR']
+const temporalUnits = ['SECOND', 'MINUTE', 'HOUR', 'DAY', 'WEEK', 'MONTH', 'QUARTER', 'HALF_YEAR', 'YEAR']
 
 export const datasetMetadataDefinitions: DatasetMetadataDefinition[] = [
   { group: 'BUSINESS', key: 'business_definition', name: '业务定义', valueType: 'STRING', maintainMode: 'MANUAL', component: 'textarea' },

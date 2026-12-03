@@ -8,8 +8,8 @@ export interface AlertMessage {
   metricNameSnapshot?: string
   unitSnapshot?: string
   operator: string
-  threshold: number
-  triggerValue: number
+  evaluationKey: string
+  evidenceJson: string
   messageTitle: string
   messageContent: string
   dataTime?: string

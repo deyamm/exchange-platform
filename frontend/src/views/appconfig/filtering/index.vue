@@ -39,10 +39,12 @@
                     </div>
                     <div class="as-of-time-section">
                         <div class="section-title">截至时间</div>
-                        <AsOfTimePicker ref="timePicker" :disabled="snapshotLoading" v-model="asOfTime" label="" />
+                        <el-date-picker v-model="endPeriod" type="date" value-format="YYYY-MM-DD" placeholder="可选：固定结束周期" clearable />
+                    <AsOfTimePicker ref="timePicker" :disabled="snapshotLoading" v-model="asOfTime" label="" />
                     </div>
                 </section>
                 <section class="configuration-section">
+                    <el-select v-model="detailLevel" style="width:180px"><el-option value="SUMMARY" label="结果与摘要证据" /><el-option value="FULL" label="保存完整窗口序列" /></el-select>
                     <div class="conditions-heading">
                         <div class="section-title">筛选条件</div>
                         <p class="section-hint">组内 AND 优先于 OR</p>
@@ -93,51 +95,13 @@
                         >
                             <div class="condition-heading">
                                 <div class="metric-name">
-                                    <span>{{ metricInfo(condition.metricCode)?.metricName || condition.metricCode }}</span>
+                                    <span>{{ metricInfo(condition.definition.left.metricCode)?.metricName || condition.metricCode }}</span>
                                     <small>{{ condition.metricCode }}</small>
                                 </div>
                             </div>
-                            <div class="condition-inputs">
-                                <el-select
-                                    v-model="condition.operator"
-                                    class="operator-select"
-                                    @change="resetConditionValue(condition)"
-                                >
-                                    <el-option
-                                        v-for="operator in operatorOptions"
-                                        :key="operator.value"
-                                        :label="operator.label"
-                                        :value="operator.value"
-                                    />
-                                </el-select>
-                                <el-input
-                                    v-model="condition.value"
-                                    class="value-input"
-                                    :disabled="isNullOperator(condition.operator)"
-                                    :placeholder="isNullOperator(condition.operator) ? '无需填写' : valuePlaceholder(condition.operator)"
-                                >
-                                    <template v-if="metricInfo(condition.metricCode)?.unit" #suffix>
-                                        {{ metricInfo(condition.metricCode)?.unit }}
-                                    </template>
-                                </el-input>
-                                <el-button
-                                    link
-                                    type="danger"
-                                    class="remove-condition-button"
-                                    aria-label="删除指标"
-                                    title="删除指标"
-                                    @click="removeCondition(groupIndex, conditionIndex)"
-                                >
-                                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                                        <path
-                                            d="M4 4L12 12M12 4L4 12"
-                                            stroke="currentColor"
-                                            stroke-width="1.5"
-                                            stroke-linecap="round"
-                                        />
-                                    </svg>
-                                </el-button>
-                            </div>
+                            <MetricConditionEditor v-model="condition.definition" :target-type="targetType" />
+                            <el-button link type="danger" @click="removeCondition(groupIndex, conditionIndex)">删除条件</el-button>
+                            <el-button link @click="group.conditions.push({ ...copyAnalysis(condition), id: crypto.randomUUID(), definition: cloneCondition(condition.definition) })">复制条件</el-button>
                             <div v-if="conditionIndex < group.conditions.length - 1" class="condition-logic">
                                 <el-select
                                     v-model="condition.nextOperator"
@@ -201,15 +165,16 @@
                     <el-table-column
                         v-for="metricCode in resultMetricCodes"
                         :key="metricCode"
-                        :prop="`metricValues.${metricCode}`"
+                        :prop="`expressionValues.${metricCode}`"
                         :label="metricColumnLabel(metricCode)"
                         min-width="130"
                         :sortable="result.queryId ? 'custom' : false"
                     >
                         <template #default="{ row }">
-                            {{ displayMetricValue(row.metricValues[metricCode], resultCatalog[metricCode]?.unit) }}
+                            {{ displayMetricValue(row.expressionValues[metricCode], row.analysis?.expressionValues?.[metricCode]?.outputUnit || resultCatalog[metricCode]?.unit) }}
                         </template>
                     </el-table-column>
+                    <el-table-column label="证据" width="90"><template #default="{ row }"><AnalysisEvidence :analysis="row.analysis" /></template></el-table-column>
                 </el-table>
                 <el-pagination
                     v-if="hasExecuted"
@@ -249,12 +214,15 @@
 </template>
 
 <script setup lang="ts" name="pagesFiltering">
+import AnalysisEvidence from '/@/components/common/AnalysisEvidence.vue';
 import AnalysisExecutionControls from '/@/components/common/AnalysisExecutionControls.vue';
 import { analysisKey, copyAnalysis, useAnalysisExecution } from '../../../utils/useAnalysisExecution';
 import { computed, onMounted, onDeactivated, onBeforeUnmount, ref } from 'vue';
 import { router } from '/@/router';
 import { ElMessage } from 'element-plus';
 import type { TableInstance } from 'element-plus';
+import MetricConditionEditor from '/@/components/common/MetricConditionEditor.vue';
+import { cloneCondition, outputUnit, newTemporalCondition, expressionText } from '/@/types/metricAnalysis';
 import AsOfTimePicker from '/@/components/common/AsOfTimePicker.vue';
 import MetricSelector from '/@/components/common/MetricSelector.vue';
 import TargetScopeSelector from '/@/components/common/TargetScopeSelector.vue';
@@ -293,6 +261,8 @@ const scopeOptions = ref<TargetScopeOptions>({
     publisher: []
 });
 const asOfTime = ref<string | null>(null);
+const endPeriod = ref<string | null>(null);
+const detailLevel = ref<'SUMMARY' | 'FULL'>('SUMMARY');
 const conditionGroups = ref<EditableGroup[]>([newGroup()]);
 const groupOperator = ref<LogicOperator>('AND');
 const metricCatalog = ref<Record<string, SelectableMetric>>({});
@@ -306,7 +276,7 @@ const metricDialogGroupId = ref<string>();
 const sortMetricCode = ref<string>();
 const sortDirection = ref<SortDirection>();
 const defaultSort = computed(() => ({
-    prop: sortMetricCode.value ? `metricValues.${sortMetricCode.value}` : undefined,
+    prop: sortMetricCode.value ? `expressionValues.${sortMetricCode.value}` : undefined,
     order: sortDirection.value === 'ASC' ? 'ascending' : sortDirection.value === 'DESC' ? 'descending' : null
 }));
 const selectedTargetCodes = ref<string[]>([]);
@@ -338,11 +308,11 @@ const operatorOptions: Array<{ label: string; value: MetricConditionOperator }> 
     { label: '不为空', value: 'IS_NOT_NULL' },
 ];
 
-const resultMetricCodes = computed(() => [...new Set(committed.value?.request.conditionGroups.flatMap(group => group.conditions.map(item => item.metricCode)) || [])]);
+const resultMetricCodes = computed(() => [...new Set(committed.value?.request.conditionGroups.flatMap(group => group.conditions.flatMap(item => [item.left.id, ...(item.right?.kind === 'METRIC' ? [item.right.expression.id] : [])])) || [])]);
 const usedMetricCodes = computed(() => [
     ...new Set(
         conditionGroups.value.flatMap((group) =>
-            group.conditions.map((condition) => condition.metricCode)
+            group.conditions.map((condition) => condition.definition.left.metricCode)
         )
     )
 ]);
@@ -431,6 +401,7 @@ function addMetrics(selectedCodes: string[], selectedMetrics: SelectableMetric[]
         targetGroup.conditions.push({
             id: crypto.randomUUID(),
             metricCode: code,
+            definition: newTemporalCondition(code),
             operator: 'LT',
             value: '',
             nextOperator: 'AND'
@@ -446,13 +417,14 @@ function metricInfo(metricCode: string) {
 
 function metricColumnLabel(metricCode: string) {
 
-    const metric = resultCatalog.value[metricCode];
+    const exp = committed.value?.request.conditionGroups.flatMap(g => g.conditions.flatMap(c => [c.left, ...(c.right?.kind === 'METRIC' ? [c.right.expression] : [])])).find(e => e.id === metricCode);
+    const metric = exp ? resultCatalog.value[exp.metricCode] : undefined;
     const sortLabel =
         sortMetricCode.value === metricCode && sortDirection.value
             ? ` (${sortDirection.value})`
             : '';
 
-    return `${metric?.metricName || `${metricCode}（未记录）`}${metric?.unit ? ` (${metric.unit})` : ''}${sortLabel}`;
+    return `${exp ? expressionText(exp) : metric?.metricName || `${metricCode}（未记录）`}${(exp ? outputUnit(exp, metric?.unit) : metric?.unit) ? ` (${exp ? outputUnit(exp, metric?.unit) : metric?.unit})` : ''}${sortLabel}`;
 }
 
 function isNullOperator(operator: MetricConditionOperator) {
@@ -490,46 +462,15 @@ function toRequest(quiet = false): ScreeningQueryRequest | undefined {
 
     try {
 
-        const groups: MetricConditionGroup[] = conditionGroups.value.map((group) => ({
-            conditions: group.conditions.map((condition, index) => {
-
-                let value: unknown;
-
-                if (condition.restoredOperand && condition.value === condition.restoredOperand.text
-                    && condition.operator === condition.restoredOperand.operator && !isNullOperator(condition.operator)) {
-
-                    value = copyAnalysis(condition.restoredOperand.value);
-                } else if (
-                    condition.operator === 'IN' ||
-                    condition.operator === 'NOT_IN'
-                ) {
-
-                    value = condition.value
-                        .split(',')
-                        .map((item) => item.trim())
-                        .filter(Boolean)
-                        .map(toComparableValue);
-
-                    if (!(value as unknown[]).length)
-                        throw new Error(`${condition.operator} 至少需要一个比较值`);
-                } else if (!isNullOperator(condition.operator)) {
-
-                    if (!condition.value.trim())
-                        throw new Error('请填写比较值');
-
-                    value = toComparableValue(condition.value);
-                }
-
-                return {
-                    metricCode: condition.metricCode,
-                    operator: condition.operator,
-                    ...(index < group.conditions.length - 1 ? { nextOperator: condition.nextOperator } : {}),
-                    ...(value !== undefined ? { value } : {})
-                };
-            })
-        }));
+        const groups: MetricConditionGroup[] = conditionGroups.value.map(group => ({ conditions: group.conditions.map((condition,index) => {
+            const definition = copyAnalysis(condition.definition);
+            delete definition.nextOperator;
+            if (index < group.conditions.length - 1) definition.nextOperator = condition.nextOperator;
+            return definition;
+        }) }));
 
         return {
+            schemaVersion: 2, detailLevel: detailLevel.value, endPeriod: endPeriod.value,
             targetType: targetType.value,
             targetScope: scope.value,
             asOfTime: asOfTime.value,
@@ -560,10 +501,7 @@ async function executeScreening() {
 
         const response = await queryScreeningResult(fixed, 1, pageSize.value);
         if (!lifecycle.current(token)) return;
-        lifecycle.commit(token, response.execution || {
-            schemaVersion: 1, executionId: response.queryId, request: fixed,
-            displayMetadata: { metrics: frozenCatalog }, trust: 'LEGACY_UNVERIFIED'
-        });
+        lifecycle.commit(token, response.execution);
         result.value = copyAnalysis(response);
         hasExecuted.value = true;
         snapshotResultId.value = undefined;
@@ -614,7 +552,7 @@ async function loadResultPage(pageNo: number, nextPageSize = pageSize.value) {
                 failure.value = '执行记录已过期或不存在，当前保留已加载结果，请重新执行';
             } else if (appliedSortMetricCode && appliedSortDirection) {
 
-                resultTable.value?.sort(`metricValues.${appliedSortMetricCode}`,
+                resultTable.value?.sort(`expressionValues.${appliedSortMetricCode}`,
                     appliedSortDirection === 'ASC' ? 'ascending' : 'descending');
             } else {
 
@@ -635,8 +573,8 @@ function handleSortChange({
     order?: 'ascending' | 'descending' | null
 }) {
 
-    const metricCode = prop?.startsWith('metricValues.')
-        ? prop.slice('metricValues.'.length)
+    const metricCode = prop?.startsWith('expressionValues.')
+        ? prop.slice('expressionValues.'.length)
         : undefined;
 
     if (!metricCode || busy.value || saving.value || !result.value.queryId) return;
@@ -725,16 +663,16 @@ function hydrate(params: ScreeningQueryRequest) {
 
     targetType.value = params.targetType;
     asOfTime.value = params.asOfTime;
+    endPeriod.value = params.endPeriod || null;
+    detailLevel.value = params.detailLevel || 'SUMMARY';
     timePicker.value?.restore(params.asOfTime);
     scope.value = copyAnalysis(params.targetScope);
     groupOperator.value = params.groupOperator;
-    conditionGroups.value = params.conditionGroups.map(group => ({
-        id: crypto.randomUUID(), conditions: group.conditions.map(item => ({
-            ...copyAnalysis(item), id: crypto.randomUUID(), nextOperator: item.nextOperator || 'AND',
-            value: Array.isArray(item.value) ? item.value.join(',') : item.value == null ? '' : String(item.value),
-            ...(item.value !== undefined ? { restoredOperand: { text: Array.isArray(item.value) ? item.value.join(',') : String(item.value ?? ''), operator: item.operator, value: copyAnalysis(item.value) } } : {})
-        }))
-    }));
+    detailLevel.value = params.detailLevel;
+    conditionGroups.value = params.conditionGroups.map(group => ({ id: crypto.randomUUID(), conditions: group.conditions.map(item => ({
+        id: item.id, metricCode: item.left.metricCode, definition: copyAnalysis(item), operator: item.operator,
+        nextOperator: item.nextOperator || 'AND', value: ''
+    })) }));
     metricCatalog.value = copyAnalysis(committed.value?.displayMetadata.metrics || {});
     if (committed.value?.displayMetadata.scopeOptions) scopeOptions.value = copyAnalysis(committed.value.displayMetadata.scopeOptions);
     metricDialogVisible.value = false;
@@ -758,10 +696,8 @@ async function loadSnapshot(id: string) {
         if (!snapshot.request || !snapshot.result || !['STOCK', 'INDEX'].includes(snapshot.request.targetType)
             || !Array.isArray(snapshot.request.conditionGroups) || !Array.isArray(snapshot.result.rows)) throw new Error('快照内容不完整');
         if (snapshot.execution && analysisKey(snapshot.execution.request) !== analysisKey(snapshot.request)) throw new Error('快照参数不一致');
-        const context = snapshot.execution || {
-            schemaVersion: 1, request: snapshot.request,
-            executedAt: snapshot.executedAt, displayMetadata: { metrics: {} }, trust: 'LEGACY_UNVERIFIED'
-        };
+        const context = snapshot.execution;
+        if (!context || context.schemaVersion !== 2) throw new Error('仅支持 V2 执行快照');
         lifecycle.commit(token, { ...context, sourceResultId: id });
         result.value = copyAnalysis(snapshot.result);
         result.value.queryId = undefined;

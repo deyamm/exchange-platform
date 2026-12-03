@@ -1,4 +1,7 @@
 package com.exchange.platform.analytics.service.impl;
+import com.exchange.platform.analytics.service.support.MetricAnalysisService;
+import com.exchange.platform.analytics.api.request.MetricConditionRequest;
+import com.exchange.platform.analytics.api.request.MetricConditionGroupRequest;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -84,17 +87,34 @@ public class AlertRuleServiceImpl extends ServiceImpl<AlertRuleMapper, AlertRule
         if (!StringUtils.hasText(request.ruleCode()) || !StringUtils.hasText(request.ruleName()))
             throw new BusinessException(40001, "规则编码和名称不能为空");
         validateStatus(request.status());
-        Map<String, Object> condition = normalizeCondition(request);
-        String operator = String.valueOf(condition.get("operator"));
-        if (!OPERATORS.contains(operator)) throw new BusinessException(40001, "指标提醒操作符不合法");
-        BigDecimal threshold;
-        try { threshold = new BigDecimal(String.valueOf(condition.get("threshold"))); }
-        catch (NumberFormatException ex) { throw new BusinessException(40001, "指标提醒阈值必须为数字"); }
-        String conditionJson = JSON.toJSONString(Map.of("operator", operator, "threshold", threshold));
-
-        // 与指标停用/删除共用锁；始终指标 → 规则 → 关联 → runtime。
-        AppMetric metric = lockMetric(request.metricCode());
-        validateNumericMetric(metric);
+        MetricConditionRequest condition;
+        try { condition = new com.fasterxml.jackson.databind.ObjectMapper().convertValue(request.condition(), MetricConditionRequest.class); }
+        catch (RuntimeException ex) { throw new BusinessException(40001,"提醒条件必须为V2结构"); }
+        var dependencies = MetricAnalysisService.dependencies(List.of(), List.of(new MetricConditionGroupRequest(List.of(condition))));
+        String conditionJson = MetricAnalysisService.json(MetricAnalysisService.conditionDefinition(condition));
+        if (!Objects.equals(request.metricCode(),condition.left().metricCode())) throw new BusinessException(40001,"主指标必须与条件左指标一致");
+        AppMetric metric = null;
+        var lockedDependencies=new java.util.LinkedHashMap<String,AppMetric>();
+        for (String dependency : dependencies.stream().sorted().toList()) {
+            AppMetric locked = lockMetric(dependency); validateNumericMetric(locked);
+            lockedDependencies.put(dependency,locked);
+            if (Objects.equals(dependency,request.metricCode())) metric = locked;
+        }
+        if (metric == null) throw new BusinessException(40001,"缺少提醒主指标");
+        for (String dependency : dependencies) {
+            AppMetric dependencyMetric = lockedDependencies.get(dependency);
+            if (!Objects.equals(metric.getTargetType(),dependencyMetric.getTargetType())) throw new BusinessException(40001,"提醒依赖类型不一致");
+        }
+        for (var expression : java.util.stream.Stream.concat(java.util.stream.Stream.of(MetricAnalysisService.map(condition.left())),
+                condition.right()!=null && "METRIC".equals(condition.right().get("kind")) ? java.util.stream.Stream.of(MetricAnalysisService.map(condition.right().get("expression"))) : java.util.stream.Stream.<java.util.Map<String,Object>>empty()).toList()) {
+            if(condition.observation()==null && "NONE".equals(MetricAnalysisService.map(expression.get("aggregation")).get("method")) && !expression.containsKey("samplePeriod")) continue;
+            var dependency=lockedDependencies.get(expression.get("metricCode"));
+            var source=metadata.getDatasetsForMetricExecution(List.of(dependency.getDatasetCode())).get(dependency.getDatasetCode());
+            if(source==null || source.getDatasetStatus()!=DatasetStatus.ENABLED) throw new BusinessException(40001,"指标时间能力不可用");
+            var caps=MetricAnalysisService.map(source.getTemporalCapabilities());
+            var fields=MetricAnalysisService.map(caps.get("fields"));
+            MetricAnalysisService.assertObservation(expression,condition.observation(),MetricAnalysisService.effectiveCapabilities(caps,MetricAnalysisService.map(fields.get(dependency.getFieldCode()))));
+        }
         AlertRule entity = baseMapper.selectByCodeForUpdate(request.ruleCode());
         if (entity == null) {
             entity = new AlertRule().setRuleCode(request.ruleCode()).setConfigVersion(1L);
@@ -110,7 +130,7 @@ public class AlertRuleServiceImpl extends ServiceImpl<AlertRuleMapper, AlertRule
                 if (incompatible > 0) throw new BusinessException(40001, "更换标的类型前请先移除全部关联");
             }
             boolean conditionChanged = !Objects.equals(entity.getMetricCode(), request.metricCode())
-                    || !sameCondition(entity.getConditionJson(), operator, threshold);
+                    || !MetricAnalysisService.conditionDefinition(MetricAnalysisService.readCondition(entity.getConditionJson())).equals(MetricAnalysisService.conditionDefinition(condition));
             boolean statusChanged = entity.getStatus() != request.status();
             if (conditionChanged || statusChanged) {
                 entity.setConfigVersion(entity.getConfigVersion() + 1);
@@ -256,20 +276,6 @@ public class AlertRuleServiceImpl extends ServiceImpl<AlertRuleMapper, AlertRule
     private static AlertRuleTargetView targetView(AlertRuleTarget target, long count) {
         return new AlertRuleTargetView(target.getId(), MarketAssetType.fromCode(target.getTargetType()),
                 target.getTargetCode(), target.getTargetNameSnapshot(), target.getCreatedAt(), count);
-    }
-    private static Map<String, Object> normalizeCondition(AlertRuleSaveRequest request) {
-        Map<String, Object> condition = new HashMap<>();
-        if (request.condition() instanceof Map<?, ?> map) map.forEach((key, value) -> condition.put(String.valueOf(key), value));
-        if (request.operator() != null) condition.put("operator", request.operator());
-        if (request.threshold() != null) condition.put("threshold", request.threshold());
-        return condition;
-    }
-    private static boolean sameCondition(String json, String operator, BigDecimal threshold) {
-        try {
-            var condition = JSON.parseObject(json);
-            return condition != null && operator.equals(condition.getString("operator"))
-                    && threshold.compareTo(condition.getBigDecimal("threshold")) == 0;
-        } catch (RuntimeException ex) { return false; }
     }
     private static void validateStatus(CommonStatus status) {
         if (status != CommonStatus.ENABLED && status != CommonStatus.DISABLED)

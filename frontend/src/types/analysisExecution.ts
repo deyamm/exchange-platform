@@ -11,7 +11,7 @@ export interface AnalysisExecutionContext<Q = any> {
     executedAt?: string;
     displayMetadata: { metrics?: Record<string, any>; targetType?: string; targetScope?: any; scopeName?: string; scopeOptions?: any };
     resolvedScope?: { count?: number; targetCodes?: string[] };
-    trust?: 'VERIFIED' | 'LEGACY_UNVERIFIED';
+    trust?: 'VERIFIED';
     sourceResultId?: string;
 }
 

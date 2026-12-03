@@ -35,7 +35,7 @@ class AlertRuleTestFixture {
     }
     static AlertRule rule() {
         return new AlertRule().setId(1L).setRuleCode("R").setRuleName("规则").setRuleType(RuleType.METRIC)
-                .setMetricCode("M").setConditionJson("{\"operator\":\"GT\",\"threshold\":10}").setConfigVersion(1L).setStatus(CommonStatus.ENABLED);
+                .setMetricCode("M").setConditionJson(com.exchange.platform.analytics.service.support.MetricAnalysisService.json(TemporalTestSupport.condition("M","GT",10,null))).setConfigVersion(1L).setStatus(CommonStatus.ENABLED);
     }
     static AppMetric metric() {
         return new AppMetric().setMetricCode("M").setMetricName("指标").setTargetType("STOCK").setMetricCategory("FINANCE")

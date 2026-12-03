@@ -5,6 +5,7 @@
       <span class="message-time">{{ formatDateTime(message.triggeredAt) }}</span>
     </div>
     <div class="message-content">{{ message.messageContent }}</div>
+    <AnalysisEvidence :analysis="evidence" />
     <div class="message-footer">
       <el-button link type="primary" @click="emit('view-target', message.targetType, message.targetCode)">查看标的</el-button>
     </div>
@@ -12,9 +13,15 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue'
+import AnalysisEvidence from './AnalysisEvidence.vue'
 import type { AlertMessage } from '/@/types/alertmessage'
 import { formatDateTime } from '/@/utils/marketUtils'
-defineProps<{ message: AlertMessage }>()
+const props = defineProps<{ message: AlertMessage }>()
+const evidence = computed(() => {
+  try { return JSON.parse(props.message.evidenceJson) as Record<string, any> }
+  catch { return undefined }
+})
 const emit = defineEmits<{ (e: 'view-target', targetType: string, targetCode: string): void }>()
 </script>
 

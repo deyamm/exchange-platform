@@ -1,6 +1,7 @@
 package com.exchange.platform.analytics.service.impl;
 
 import java.math.BigDecimal;
+import com.exchange.platform.analytics.service.support.MetricAnalysisService;
 import com.exchange.platform.analytics.service.support.AnalysisExecutionContextFactory;
 import com.exchange.platform.analytics.service.support.AnalysisSnapshotStore;
 import java.util.ArrayList;
@@ -83,42 +84,21 @@ public class ScreeningServiceImpl implements ScreeningService {
             .collect(Collectors.toMap(TargetRef::targetCode, target -> target, (first, ignored) -> first, LinkedHashMap::new));
         List<String> metricCodes = collectMetricCodes(request.conditionGroups());
 
-        // 先为每个“标的 × 指标”补 null。统一取数接口没有返回记录也必须被解释为 missing，不能变成 0。
-        Map<String, Map<String, Object>> matrix = new LinkedHashMap<>();
-        targets.keySet().forEach(targetCode -> {
-            Map<String, Object> values = new LinkedHashMap<>();
-            metricCodes.forEach(metricCode -> values.put(metricCode, null));
-            matrix.put(targetCode, values);
-        });
-        if (!targets.isEmpty()) {
-            // 从数据源查询指标值
-            List<MetricValueView> metricValues = metricValueQueryService.queryMetricValues(
-                new MetricQueryRequest(
-                    request.targetType(), new ArrayList<>(targets.keySet()), metricCodes, request.asOfTime()
-                )
-            );
-            // 将指标值填入 标的代码 * 指标 矩阵
-            for (MetricValueView metricValue : metricValues) {
-                Map<String, Object> targetValues = matrix.get(metricValue.getTargetCode());
-                if (targetValues != null && targetValues.containsKey(metricValue.getMetricCode())) {
-                    targetValues.put(metricValue.getMetricCode(), metricValue.getValue());
-                }
-            }
-        }
-
+        var analysis = metricValueQueryService.evaluate(request.targetType(), new ArrayList<>(targets.keySet()),
+                List.of(), request.conditionGroups(), request.groupOperator(), request.asOfTime(),
+                request.schemaVersion(), request.detailLevel(), request.endPeriod());
         List<ScreeningResultRowView> rows = new ArrayList<>();
-        for (Map.Entry<String, TargetRef> entry : targets.entrySet()) {
-            Map<String, Object> values = matrix.get(entry.getKey());
-            if (matchesAllGroups(values, request.conditionGroups(), request.groupOperator())) {
-                ScreeningResultRowView row = new ScreeningResultRowView();
-                row.setTargetCode(entry.getKey());
+        for (var entry : targets.entrySet()) {
+            var evaluated = analysis.get(entry.getKey());
+            if (evaluated != null && "TRUE".equals(evaluated.get("groupTruth"))) {
+                var row = new ScreeningResultRowView(); row.setTargetCode(entry.getKey());
                 row.setTargetName(entry.getValue().targetName());
-                row.setMetricValues(values);
-                rows.add(row);
+                row.setExpressionValues(MetricAnalysisService.values(evaluated)); row.setAnalysis(evaluated); rows.add(row);
             }
         }
         // 保留原始命中顺序，所有排序视图都引用同一份指标值，取消排序时可恢复。
         var execution = executions.create(request, new ArrayList<>(targets.keySet()), metricCodes);
+        AnalysisExecutionContextFactory.attachEvaluation(execution, analysis);
         String queryId = execution.getExecutionId();
         resultCache.store(ResultType.FILTERING, queryId, execution.getExecutedAt(), request, rows, execution);
         return getResultPage(queryId, pageNo, pageSize);
@@ -223,88 +203,20 @@ public class ScreeningServiceImpl implements ScreeningService {
                 }
             }
         }
+        MetricAnalysisService.dependencies(List.of(),request.conditionGroups());
         rowOrder(request);
     }
 
     private void validateCondition(MetricConditionRequest condition) {
-        if (condition == null || !StringUtils.hasText(condition.metricCode())) {
-            throw new BusinessException(40001, "指标条件及指标编码不能为空");
-        }
-        String operator = normalized(condition.operator());
-        if (!VALUE_OPERATORS.contains(operator) && !NULL_OPERATORS.contains(operator)) {
-            throw new BusinessException(40001, "不支持的条件操作符：" + condition.operator());
-        }
-        if (NULL_OPERATORS.contains(operator)) {
-            return;
-        }
-        if (condition.value() == null) {
-            throw new BusinessException(40001, "操作符 " + operator + " 必须提供比较值");
-        }
-        if (("IN".equals(operator) || "NOT_IN".equals(operator)) && valueList(condition.value()).isEmpty()) {
-            throw new BusinessException(40001, operator + " 必须提供至少一个比较值");
-        }
-        if (NUMERIC_OPERATORS.contains(operator)) {
-            toNumber(condition.value(), "比较值必须是数值");
-        }
-    }
-
-    private boolean matchesAllGroups(Map<String, Object> values, List<MetricConditionGroupRequest> groups, String groupOperator) {
-        boolean useAnd = "AND".equals(normalizeLogic(groupOperator, "条件组连接符"));
-        boolean result = useAnd;
-        for (MetricConditionGroupRequest group : groups) {
-            boolean groupMatched = matchesGroup(values, group);
-            result = useAnd ? result && groupMatched : result || groupMatched;
-        }
-        return result;
-    }
-
-    /** 连续 AND 条件先求值，再将各段按 OR 合并，避免展开造成条件项倍增。 */
-    private boolean matchesGroup(Map<String, Object> values, MetricConditionGroupRequest group) {
-        boolean result = false;
-        boolean andRun = true;
-        for (int index = 0; index < group.conditions().size(); index++) {
-            MetricConditionRequest condition = group.conditions().get(index);
-            boolean conditionMatched = matchesCondition(values.get(condition.metricCode().trim()), condition);
-            andRun = andRun && conditionMatched;
-            if (index == group.conditions().size() - 1
-                    || "OR".equals(normalized(condition.nextOperator()))) {
-                result = result || andRun;
-                andRun = true;
-            }
-        }
-        return result;
-    }
-
-    /** missing 对普通比较永远不命中；只有 IS_NULL 将 null/missing 视为命中。 */
-    private boolean matchesCondition(Object actual, MetricConditionRequest condition) {
-        String operator = normalized(condition.operator());
-        if ("IS_NULL".equals(operator)) return actual == null;
-        if ("IS_NOT_NULL".equals(operator)) return actual != null;
-        if (actual == null) return false;
-        if ("IN".equals(operator) || "NOT_IN".equals(operator)) {
-            boolean contains = valueList(condition.value()).stream().anyMatch(expected -> valuesEqual(actual, expected));
-            return "IN".equals(operator) ? contains : !contains;
-        }
-        if (NUMERIC_OPERATORS.contains(operator)) {
-            int comparison = toNumber(actual, "指标值不是数值，不能执行数值比较")
-                    .compareTo(toNumber(condition.value(), "比较值必须是数值"));
-            return switch (operator) {
-                case "GT" -> comparison > 0;
-                case "GTE" -> comparison >= 0;
-                case "LT" -> comparison < 0;
-                case "LTE" -> comparison <= 0;
-                default -> false;
-            };
-        }
-        boolean equal = valuesEqual(actual, condition.value());
-        return "EQ".equals(operator) ? equal : !equal;
+        if(condition==null) throw new BusinessException(40001,"条件不能为空");
+        MetricAnalysisService.validateExpression(condition.left());
     }
 
     private ScreeningQueryRequest resolveSort(ScreeningQueryRequest request, String metricCode, String direction) {
         // 未传参数兼容原执行请求；显式空字符串用于取消排序。
         if (metricCode == null && direction == null) return request;
         return new ScreeningQueryRequest(request.targetType(), request.targetScope(), request.asOfTime(),
-                request.conditionGroups(), request.groupOperator(), metricCode, direction);
+                request.conditionGroups(), request.groupOperator(), metricCode, direction, request.schemaVersion(), request.detailLevel(), request.endPeriod());
     }
 
     private AnalysisResultCache.RowOrder<ScreeningResultRowView> rowOrder(ScreeningQueryRequest request) {
@@ -316,12 +228,12 @@ public class ScreeningServiceImpl implements ScreeningService {
             return null;
         }
         String metricCode = request.sortMetricCode().trim();
-        if (!collectMetricCodes(request.conditionGroups()).contains(metricCode)) {
+        if (!request.conditionGroups().stream().flatMap(g -> g.conditions().stream()).anyMatch(c -> c.left().id().equals(metricCode) || c.right()!=null && "METRIC".equals(c.right().get("kind")) && metricCode.equals(MetricAnalysisService.map(c.right().get("expression")).get("id")))) {
             throw new BusinessException(40001, "排序指标必须属于本次筛选指标");
         }
         boolean descending = "DESC".equals(normalized(request.sortDirection()));
         Comparator<ScreeningResultRowView> comparator = (left, right) -> compareNullable(
-                left.getMetricValues().get(metricCode), right.getMetricValues().get(metricCode), descending);
+                left.getExpressionValues().get(metricCode), right.getExpressionValues().get(metricCode), descending);
         // 相同指标值按代码稳定排序，使服务端返回顺序可复现。
         return new AnalysisResultCache.RowOrder<>(metricCode + ":" + (descending ? "DESC" : "ASC"),
                 comparator.thenComparing(ScreeningResultRowView::getTargetCode, Comparator.nullsLast(String::compareTo)));
@@ -342,23 +254,7 @@ public class ScreeningServiceImpl implements ScreeningService {
 
     /** 收集所有条件中涉及的指标编码。 */
     private List<String> collectMetricCodes(List<MetricConditionGroupRequest> groups) {
-        LinkedHashSet<String> codes = new LinkedHashSet<>();
-        groups.forEach(group -> group.conditions().forEach(condition -> codes.add(condition.metricCode().trim())));
-        return new ArrayList<>(codes);
-    }
-
-    private List<Object> valueList(Object rawValue) {
-        if (rawValue instanceof Collection<?> collection) return new ArrayList<>(collection);
-        return rawValue == null ? List.of() : List.of(rawValue);
-    }
-
-    private boolean valuesEqual(Object left, Object right) {
-        if (left == null || right == null) return Objects.equals(left, right);
-        try {
-            return toNumber(left, "").compareTo(toNumber(right, "")) == 0;
-        } catch (BusinessException ignored) {
-            return String.valueOf(left).equals(String.valueOf(right));
-        }
+        return MetricAnalysisService.dependencies(List.of(), groups);
     }
 
     private BigDecimal toNumber(Object value, String message) {

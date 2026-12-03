@@ -28,6 +28,7 @@ export function useAnalysisExecution<Q>(draft: () => Q | undefined) {
     function current(token: number) { return sequence === token; }
     function commit(token: number, context: AnalysisExecutionContext<Q>) {
         if (!current(token)) return false;
+        if (!context || context.schemaVersion !== 2 || !context.request || !context.displayMetadata) throw new Error('分析返回缺少 V2 执行上下文');
         committed.value = copyAnalysis(context);
         return true;
     }

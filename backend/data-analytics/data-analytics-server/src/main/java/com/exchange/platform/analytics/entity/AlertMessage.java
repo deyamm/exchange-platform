@@ -22,6 +22,8 @@ public class AlertMessage {
     @TableField("metric_name_snapshot") private String metricNameSnapshot;
     @TableField("unit_snapshot") private String unitSnapshot;
     private String operator;
+    private String evidenceJson;
+    private String evaluationKey;
     private BigDecimal threshold;
     @TableField("trigger_value") private BigDecimal triggerValue;
     @TableField("message_title") private String messageTitle;

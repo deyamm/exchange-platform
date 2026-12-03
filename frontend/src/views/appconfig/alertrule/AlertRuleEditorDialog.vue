@@ -2,7 +2,7 @@
     <el-dialog
         :model-value="open"
         :title="formData?.ruleCode ? '编辑提醒规则' : '新建提醒规则'"
-        width="620px"
+        width="1000px"
         destroy-on-close
         @close="close"
     >
@@ -23,20 +23,7 @@
             </el-form-item>
             <el-form-item label="指标分类">{{ categoryText }}（继承指标）</el-form-item>
             <el-form-item label="适用标的类型">{{ typeText }}（继承指标）</el-form-item>
-            <el-form-item label="触发条件" prop="threshold">
-                <div class="condition-row">
-                    <el-select v-model="form.operator" style="width: 120px">
-                        <el-option
-                            v-for="item in OPERATORS"
-                            :key="item.value"
-                            :label="item.label"
-                            :value="item.value"
-                        />
-                    </el-select>
-                    <el-input-number v-model="form.threshold" :controls="false" />
-                    <span>{{ selectedMetric?.unit || '' }}</span>
-                </div>
-            </el-form-item>
+            <el-form-item label="触发条件"><MetricConditionEditor v-model="definition" :target-type="conditionTargetType" lock-left-metric /></el-form-item>
             <el-form-item label="状态">
                 <el-radio-group v-model="form.status">
                     <el-radio label="ENABLED">启用</el-radio>
@@ -63,6 +50,8 @@
 </template>
 
 <script setup lang="ts">
+import MetricConditionEditor from '/@/components/common/MetricConditionEditor.vue';
+import { newTemporalCondition, type TemporalCondition } from '/@/types/metricAnalysis';
 import { computed, reactive, ref, watch } from 'vue';
 import { ElMessage } from 'element-plus';
 import type { FormInstance, FormRules } from 'element-plus';
@@ -81,19 +70,20 @@ const emit = defineEmits<{
     (e: 'success'): void;
 }>();
 const NUMERIC_TYPES = ['INTEGER', 'DECIMAL', 'NUMBER', 'NUMERIC', 'FLOAT', 'DOUBLE'];
-const OPERATORS = [{ label: '大于', value: 'GT' }, { label: '大于等于', value: 'GTE' }, { label: '小于', value: 'LT' }, { label: '小于等于', value: 'LTE' }, { label: '等于', value: 'EQ' }, { label: '不等于', value: 'NE' }];
 const form = reactive<AlertRule>(createDefaultAlertRule());
+const definition = ref<TemporalCondition>(newTemporalCondition(''));
 const selectedMetric = ref<SelectableMetric | null>(null);
 const formRef = ref<FormInstance>();
 const saving = ref(false);
 const metricDialogVisible = ref(false);
 let session = 0;
 const categoryText = computed(() => METRIC_CATEGORY_TEXT[selectedMetric.value?.metricCategory as keyof typeof METRIC_CATEGORY_TEXT] || '-');
+const conditionTargetType = computed(() => selectedMetric.value?.targetType === 'INDEX' ? 'INDEX' : selectedMetric.value?.targetType === 'STOCK' ? 'STOCK' : undefined);
 const typeText = computed(() => selectedMetric.value?.targetType === 'STOCK' ? '股票' : selectedMetric.value?.targetType === 'INDEX' ? '指数' : '-');
 const rules: FormRules = {
     ruleName: [{ required: true, message: '请输入规则名称', trigger: 'blur' }],
     metricCode: [{ required: true, message: '请选择指标', trigger: 'change' }],
-    threshold: [{ required: true, message: '请输入阈值', trigger: 'change' }],
+
 };
 watch(() => [props.open, props.formData?.ruleCode] as const, () => {
     session++;
@@ -102,12 +92,7 @@ watch(() => [props.open, props.formData?.ruleCode] as const, () => {
     if (!props.open)
         return;
     Object.assign(form, createDefaultAlertRule(), props.formData || {});
-    const condition = (form.condition || {}) as {
-        operator?: AlertRule['operator'];
-        threshold?: number;
-    };
-    form.operator = props.formData?.operator || condition.operator || 'GTE';
-    form.threshold = props.formData?.threshold ?? condition.threshold;
+    definition.value = form.condition && (form.condition as TemporalCondition).left ? JSON.parse(JSON.stringify(form.condition)) : newTemporalCondition(form.metricCode || '');
     // 元数据直接来自单条规则响应，不依赖指标目录前 200 条。
     selectedMetric.value = form.metricCode ? { metricCode: form.metricCode, metricName: form.metricName || form.metricCode,
         metricCategory: form.metricCategory || '', targetType: form.targetType || undefined, unit: form.unit } : null;
@@ -123,10 +108,11 @@ function selectMetric(codes: string[], metrics: SelectableMetric[]) {
     }
     selectedMetric.value = metric;
     form.metricCode = metric.metricCode;
+    definition.value = newTemporalCondition(metric.metricCode);
     metricDialogVisible.value = false;
 }
 
-function clearMetric() { selectedMetric.value = null; form.metricCode = ''; }
+function clearMetric() { selectedMetric.value = null; form.metricCode = ''; definition.value = newTemporalCondition(''); }
 
 function close() { session++; metricDialogVisible.value = false; emit('update:open', false); }
 
@@ -141,12 +127,12 @@ async function submit() {
     }
     if (current !== session || !props.open)
         return;
-    if (!form.ruleName.trim() || !form.metricCode || !form.operator || form.threshold === undefined || !Number.isFinite(form.threshold))
+    if (!form.ruleName.trim() || !definition.value.left.metricCode)
         return;
     saving.value = true;
     try {
         await saveOrUpdateAlertRule({ ruleCode: form.ruleCode || `METRIC_${crypto.randomUUID()}`, ruleName: form.ruleName.trim(), ruleType: 'METRIC',
-            metricCode: form.metricCode, operator: form.operator, threshold: form.threshold, status: form.status, description: form.description });
+            metricCode: definition.value.left.metricCode, condition: definition.value, status: form.status, description: form.description });
         if (current !== session || !props.open)
             return;
         ElMessage.success('规则已保存');

@@ -57,13 +57,13 @@ final class AlertRuleMySqlFixture implements AutoCloseable {
         if (!connected) { process.destroyForcibly(); throw new IllegalStateException("MySQL 启动失败：" + directory.resolve("server.log")); }
         dataSource = source("alert_rule_test"); jdbc = new JdbcTemplate(dataSource);
         try {
-        migrate("alert_rule_test", "5");
-        // 模拟建设期旧单标的定义、水位、消息；升级后保持可映射样本。
-        jdbc.update("INSERT INTO app_metric (metric_code,metric_name,metric_category,target_type,unit,status) VALUES ('M','指标','FINANCE','STOCK','%',1)");
-        jdbc.update("INSERT INTO alert_rule (id,rule_code,rule_name,rule_type,target_type,target_code,metric_code,condition_json,status,effective_end_time) VALUES (1,'OLD','旧规则',1,'STOCK','A','M','{\"operator\":\"GT\",\"threshold\":10}',1,'2000-01-01')");
-        jdbc.update("INSERT INTO alert_rule_runtime (rule_id,last_evaluated_data_time,condition_true) VALUES (1,'2026-12-01 15:00:00',1)");
-        jdbc.update("INSERT INTO alert_message (rule_id,target_type,target_code,metric_code,operator,threshold,trigger_value,message_title,message_content,data_time,triggered_at) VALUES (1,'STOCK','A','M','GT',10,20,'旧消息','历史内容','2026-12-01 15:00:00','2026-12-01 15:00:00')");
         migrate("alert_rule_test", null);
+        // Seed current V2 records; historical backfill is intentionally outside this feature.
+        jdbc.update("INSERT INTO app_metric (metric_code,metric_name,metric_category,target_type,unit,status) VALUES ('M','指标','FINANCE','STOCK','%',1)");
+        jdbc.update("INSERT INTO alert_rule (id,rule_code,rule_name,rule_type,metric_code,condition_json,status,config_version) VALUES (1,'OLD','示例规则',1,'M',?,1,1)", AlertRuleTestFixture.rule().getConditionJson());
+        jdbc.update("INSERT INTO alert_rule_target (id,rule_id,target_type,target_code) VALUES (1,1,'STOCK','A')");
+        jdbc.update("INSERT INTO alert_rule_runtime (rule_id,binding_id,config_version,last_evaluated_data_time,condition_true) VALUES (1,1,1,'2026-12-01 00:00:00',1)");
+        jdbc.update("INSERT INTO alert_message (rule_id,target_type,target_code,metric_code,operator,evidence_json,evaluation_key,message_title,message_content,data_time,triggered_at) VALUES (1,'STOCK','A','M','GT','{}','seed','示例消息','窗口证据','2026-12-01 00:00:00','2026-12-01 00:00:00')");
         var configuration = new MybatisConfiguration(); configuration.setMapUnderscoreToCamelCase(true);
         configuration.setDefaultEnumTypeHandler(com.baomidou.mybatisplus.core.handlers.MybatisEnumTypeHandler.class);
         var interceptor = new MybatisPlusInterceptor(); interceptor.addInnerInterceptor(new PaginationInnerInterceptor(DbType.MYSQL));

@@ -20,9 +20,7 @@ export interface AlertRuleSaveRequest {
     ruleName: string;
     ruleType: 'METRIC';
     metricCode: string;
-    operator: 'GT' | 'GTE' | 'LT' | 'LTE' | 'EQ' | 'NE';
-    threshold: number;
-    condition?: unknown;
+    condition: import('/@/types/metricAnalysis').TemporalCondition;
     status: CommonStatus;
     description?: string;
 }

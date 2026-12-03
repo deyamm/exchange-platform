@@ -11,6 +11,9 @@ import com.exchange.platform.common.core.enums.MarketAssetType;
 public record ComparisonQueryRequest(
         @NotNull MarketAssetType targetType,
         @NotEmpty List<String> targetCodes,
-        @NotEmpty List<String> metricCodes,
-        LocalDateTime asOfTime) {
+        @NotEmpty List<ComparisonRowRequest> rows,
+        LocalDateTime asOfTime,
+        Integer schemaVersion,
+        String detailLevel,
+        String endPeriod) {
 }

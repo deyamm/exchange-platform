@@ -1,0 +1,271 @@
+package com.exchange.platform.analytics.service.support;
+
+import java.time.LocalDateTime;
+import java.util.*;
+import java.security.MessageDigest;
+import java.nio.charset.StandardCharsets;
+import com.fasterxml.jackson.databind.*;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.exchange.platform.analytics.api.enums.CommonStatus;
+import com.exchange.platform.analytics.api.request.*;
+import com.exchange.platform.analytics.entity.AppMetric;
+import com.exchange.platform.analytics.mapper.MetricMapper;
+import com.exchange.platform.collection.api.enums.DatasetStatus;
+import com.exchange.platform.common.core.enums.MarketAssetType;
+import com.exchange.platform.common.core.exception.BusinessException;
+import com.exchange.platform.data.client.DataServiceClient;
+
+/** Compiles trusted bounded plans. Numerical and truth evaluation lives only in Python. */
+public final class MetricAnalysisService {
+    public static final String VERSION = "temporal-v2-endpoint-log";
+    private static final ObjectMapper JSON = new ObjectMapper().findAndRegisterModules()
+        .setSerializationInclusion(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+        .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
+    private final MetricMapper metrics;
+    private final CollectionDatasetMetadataClient datasets;
+    private final DataServiceClient client;
+    public MetricAnalysisService(MetricMapper metrics, CollectionDatasetMetadataClient datasets, DataServiceClient client) {
+        this.metrics = metrics; this.datasets = datasets; this.client = client;
+    }
+    public static Map<String, Object> map(Object value) {
+        return value == null ? new LinkedHashMap<>() : JSON.convertValue(value, new com.fasterxml.jackson.core.type.TypeReference<Map<String,Object>>() {});
+    }
+    public static String json(Object value) {
+        try { return JSON.writeValueAsString(value); }
+        catch(Exception ex) { throw new BusinessException(40001,"分析定义无法序列化"); }
+    }
+    public static MetricConditionRequest readCondition(String value) {
+        try { return JSON.readValue(value,MetricConditionRequest.class); }
+        catch(Exception ex) { throw new BusinessException(40001,"提醒条件必须为完整V2结构"); }
+    }
+    public static Map<String,Object> conditionDefinition(MetricConditionRequest condition) {
+        var result=map(condition);
+        if(condition.right()!=null && "CONSTANT".equals(condition.right().get("kind"))) {
+            var right=new LinkedHashMap<>(condition.right()); right.put("value",decimalStrings(right.get("value"))); result.put("right",right);
+        }
+        return result;
+    }
+    private static Map<String,Object> compiledExpression(Object expression) {
+        var result=map(JSON.convertValue(expression, MetricExpressionRequest.class)); var semantic=new LinkedHashMap<>(result); semantic.remove("id");
+        result.put("expressionKey",hash(semantic)); return result;
+    }
+    private static Map<String,Object> compiledGroup(MetricConditionGroupRequest group) {
+        return Map.of("conditions",group.conditions().stream().map(condition->{
+            var result=map(condition);result.put("left",compiledExpression(condition.left()));
+            if(condition.right()!=null) {
+                var right=new LinkedHashMap<>(condition.right());
+                if("METRIC".equals(right.get("kind"))) right.put("expression",compiledExpression(right.get("expression")));
+                else right.put("value",decimalStrings(right.get("value")));
+                result.put("right",right);
+            }
+            return result;
+        }).toList());
+    }
+    private static Object decimalStrings(Object value) {
+        if(value instanceof Number) return new java.math.BigDecimal(value.toString()).stripTrailingZeros().toPlainString();
+        if(value instanceof Collection<?> values) return values.stream().map(MetricAnalysisService::decimalStrings).toList();
+        return value;
+    }
+    @SuppressWarnings("unchecked")
+    public static List<Map<String,Object>> list(Object value) {
+        return value == null ? List.of() : (List<Map<String,Object>>) value;
+    }
+    public static String hash(Object value) {
+        try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(JSON.writeValueAsString(sorted(value)).getBytes(StandardCharsets.UTF_8))); }
+        catch (Exception e) { throw new IllegalStateException(e); }
+    }
+    private static Object sorted(Object value) {
+        if (value instanceof Map<?,?> map) {
+            var result = new TreeMap<String,Object>(); map.forEach((k,v) -> result.put(String.valueOf(k), sorted(v))); return result;
+        }
+        if (value instanceof Collection<?> values) return values.stream().map(MetricAnalysisService::sorted).toList();
+        return value;
+    }
+    public static MetricExpressionRequest raw(String id, String code) {
+        return new MetricExpressionRequest(id, code, null, Map.of("method", "NONE"));
+    }
+    public static List<String> dependencies(List<MetricExpressionRequest> expressions, List<MetricConditionGroupRequest> groups) {
+        var result = new LinkedHashSet<String>();
+        for (var exp : expressions) { validateExpression(exp); result.add(exp.metricCode()); }
+        var ids = new HashSet<String>();
+        for (var group : groups) {
+            if (group == null || group.conditions() == null || group.conditions().isEmpty()) fail("条件组不能为空");
+            for (int i=0; i<group.conditions().size(); i++) {
+                var c = group.conditions().get(i);
+                if (c == null || c.id() == null || c.id().isBlank() || !ids.add(c.id())) fail("条件ID必须唯一");
+                validateExpression(c.left()); result.add(c.left().metricCode());
+                if (!Set.of("GT","GTE","LT","LTE","EQ","NE","IN","NOT_IN","IS_NULL","IS_NOT_NULL").contains(Objects.toString(c.operator(),""))) fail("条件操作符无效");
+                if (i == group.conditions().size()-1 ? c.nextOperator()!=null : !Set.of("AND","OR").contains(Objects.toString(c.nextOperator(),""))) fail("条件连接符无效");
+                if (Set.of("IS_NULL","IS_NOT_NULL").contains(c.operator())) {
+                    if (c.right()!=null) fail("空值操作符不接受右操作数");
+                } else {
+                    var r = c.right(); if (r == null) fail("缺少比较值");
+                    if ("METRIC".equals(r.get("kind"))) {
+                        if (!r.keySet().equals(Set.of("kind","expression")) || Set.of("IN","NOT_IN").contains(c.operator())) fail("指标比较配置无效");
+                        var exp=JSON.convertValue(r.get("expression"), MetricExpressionRequest.class);
+                        validateExpression(exp); result.add(exp.metricCode());
+                    } else if (!"CONSTANT".equals(r.get("kind")) || !r.keySet().equals(Set.of("kind","value")) || r.get("value")==null) fail("比较常量无效");
+                    else if (Set.of("IN","NOT_IN").contains(c.operator()) && (!(r.get("value") instanceof List<?> values) || values.isEmpty())) fail("集合比较需要非空数组");
+                    else if (Set.of("GT","GTE","LT","LTE").contains(c.operator()) && "CONSTANT".equals(r.get("kind"))) {
+                        try { new java.math.BigDecimal(r.get("value").toString()); }
+                        catch(RuntimeException ex) { fail("有序比较需要有限数值常量"); }
+                    }
+                }
+                if (c.observation()!=null) {
+                    if (!c.observation().keySet().equals(Set.of("mode","window")) || !"ALL".equals(c.observation().get("mode"))) fail("只支持ALL观察");
+                    validateWindow(map(c.observation().get("window")),true);
+                }
+            }
+        }
+        return new ArrayList<>(result);
+    }
+    public static void validateExpression(MetricExpressionRequest exp) {
+        if (exp==null || exp.metricCode()==null || exp.metricCode().isBlank() || exp.id()==null || exp.id().isBlank()) fail("表达式ID和指标不能为空");
+        var a=exp.aggregation(); if(a==null) fail("聚合方法不能为空");
+        String method=Objects.toString(a.get("method"),"");
+        if (!Set.of("NONE","AVG","SUM","MIN","MAX","GEO_AVG","CGR").contains(method)) fail("聚合方法无效");
+        var fields=new HashSet<>(Set.of("method"));
+        if (!"NONE".equals(method)) { fields.add("window"); validateWindow(map(a.get("window")),false); }
+        if ("CGR".equals(method)) { fields.add("rateBasis"); if(!Set.of("PER_PERIOD","ANNUALIZED").contains(Objects.toString(a.get("rateBasis"),""))) fail("CGR需要每期/年化口径"); }
+        if ("GEO_AVG".equals(method)) { fields.add("geometricMode"); if(!Set.of("VALUE","GROWTH_FACTOR").contains(Objects.toString(a.get("geometricMode"),""))) fail("几何均值需要输入口径"); }
+        if(!a.keySet().equals(fields)) fail("聚合参数缺少或不适用");
+        if(exp.samplePeriod()!=null) {
+            var sample=new LinkedHashMap<String,Object>(exp.samplePeriod()); sample.put("length",1); validateWindow(sample,true);
+            if(!"NONE".equals(method)) { var window=map(a.get("window")); if(!Objects.equals(window.get("unit"),sample.get("unit")) || !Objects.equals(window.get("basis"),sample.get("basis"))) fail("采样周期与聚合窗口不一致"); }
+        }
+    }
+    public static void validateWindow(Map<String,Object> w, boolean observation) {
+        if(!w.keySet().equals(Set.of("length","unit","basis"))) fail("窗口必须提供长度、单位和周期依据");
+        try { var n=new java.math.BigDecimal(w.get("length").toString()); if(n.scale()>0 || n.intValueExact()<1 || n.intValueExact()>10000) fail("窗口长度需为1到10000的整数"); }
+        catch(RuntimeException ex) { fail("窗口长度需为1到10000的整数"); }
+        String unit=Objects.toString(w.get("unit"),""), basis=Objects.toString(w.get("basis"),"");
+        if(!Set.of("TRADE_DAY","WEEK","MONTH","QUARTER","HALF_YEAR","YEAR").contains(unit) || !Set.of("CALENDAR","REPORT_PERIOD","TRADE_BAR").contains(basis)) fail("窗口周期无效");
+        if("REPORT_PERIOD".equals(basis) && !Set.of("QUARTER","HALF_YEAR","YEAR").contains(unit) || "TRADE_BAR".equals(basis) && (observation || !"TRADE_DAY".equals(unit))) fail("窗口周期与依据不匹配");
+    }
+    public Map<String,Map<String,Object>> evaluate(MarketAssetType type, List<String> targets,
+            List<MetricExpressionRequest> expressions, List<MetricConditionGroupRequest> groups,
+            String groupOperator, LocalDateTime asOf, Integer schemaVersion, String detailLevel, String endPeriod) {
+        if(!Integer.valueOf(2).equals(schemaVersion)) fail("仅支持schemaVersion=2");
+        if(type==null || targets==null || targets.stream().anyMatch(c->c==null || c.isBlank()) || expressions==null) fail("分析标的或表达式无效");
+        groups=groups==null?List.of():groups;
+        if(!Set.of("AND","OR").contains(Objects.toString(groupOperator,""))) fail("条件组连接符无效");
+        if(!Set.of("SUMMARY","FULL").contains(Objects.toString(detailLevel,"SUMMARY"))) fail("证据级别无效");
+        var codes=dependencies(expressions,groups);
+        if(codes.isEmpty() || codes.size()>200) fail("指标依赖数量无效");
+        var allExpressions=new ArrayList<Map<String,Object>>(); expressions.forEach(e->allExpressions.add(map(e)));
+        for(var g:groups) for(var c:g.conditions()) { allExpressions.add(map(c.left())); if(c.right()!=null && "METRIC".equals(c.right().get("kind"))) allExpressions.add(map(JSON.convertValue(c.right().get("expression"), MetricExpressionRequest.class))); }
+        var identities=new HashMap<String,String>();
+        if(allExpressions.size()>200 || groups.stream().mapToInt(g->g.conditions().size()).sum()>100) fail("表达式或条件数量超限");
+        for(var exp:allExpressions) { String id=exp.get("id").toString(), signature=hash(exp); if(identities.putIfAbsent(id,signature)!=null && !identities.get(id).equals(signature)) fail("表达式ID冲突"); }
+        var definitions=metrics.selectList(new LambdaQueryWrapper<AppMetric>().in(AppMetric::getMetricCode,codes));
+        var catalog=new LinkedHashMap<String,AppMetric>(); definitions.forEach(m->catalog.put(m.getMetricCode(),m));
+        for(String code:codes) {var m=catalog.get(code); if(m==null || m.getStatus()!=CommonStatus.ENABLED || !type.getValue().equals(m.getTargetType())) fail("指标不存在、停用或类型不匹配："+code); }
+        var bindings=datasets.getDatasetsForMetricExecution(definitions.stream().map(AppMetric::getDatasetCode).distinct().toList());
+        var compiled=new ArrayList<Map<String,Object>>(); Map<String,Object> calendar=null;
+        for(var b:bindings.values()) {
+            if(b.getDatasetStatus()!=DatasetStatus.ENABLED || b.getAssetType()!=type || b.getFields()==null) fail("指标Dataset不可用");
+            var binding=new LinkedHashMap<String,Object>();
+            binding.put("datasetCode",b.getDatasetCode()); binding.put("storageType",b.getStorageType()); binding.put("dataSourceCode",b.getDataSourceCode());
+            binding.put("schemaName",b.getSchemaName());binding.put("tableName",b.getTableName());binding.put("targetCodeColumn",b.getTargetCodeColumn());binding.put("dataTimeColumn",b.getDataTimeColumn());
+            var caps=map(b.getTemporalCapabilities()); var overrides=map(caps.remove("fields")); var calendarConfig=map(caps.remove("calendar"));
+            if(!calendarConfig.isEmpty()) { if(calendar!=null && !calendar.equals(calendarConfig)) fail("批次交易日历不兼容"); calendar=calendarConfig; }
+            // Resolve logical field names using trusted Dataset mapping; never accept UI columns.
+            for(String key:List.of("periodColumn","availableTimeColumn","versionColumn")) if(caps.containsKey(key)) {
+                String column=b.getFields().get(String.valueOf(caps.get(key))); if(column==null) fail("时间字段不在Dataset结构中"); caps.put(key,column);
+            }
+            binding.put("temporal",caps); var fields=new ArrayList<Map<String,Object>>();
+            for(var m:definitions) if(Objects.equals(m.getDatasetCode(),b.getDatasetCode())) {
+                String column=b.getFields().get(m.getFieldCode()); if(column==null) fail("指标字段不存在："+m.getMetricCode());
+                var fieldCaps=map(overrides.get(m.getFieldCode())); var effective=effectiveCapabilities(caps,fieldCaps);
+                for(var exp:allExpressions) if(m.getMetricCode().equals(exp.get("metricCode"))) assertCapabilities(exp,effective);
+                for(var group:groups) for(var condition:group.conditions()) {
+                    if(m.getMetricCode().equals(condition.left().metricCode())) assertObservation(map(condition.left()),condition.observation(),effective);
+                    if(condition.right()!=null && "METRIC".equals(condition.right().get("kind"))) {
+                        var right=map(condition.right().get("expression"));
+                        if(m.getMetricCode().equals(right.get("metricCode"))) assertObservation(right,condition.observation(),effective);
+                    }
+                }
+                var field=new LinkedHashMap<String,Object>(); field.put("metricCode",m.getMetricCode());field.put("physicalColumn",column);field.put("outputUnit",Objects.toString(effective.get("outputUnit"),Objects.toString(m.getUnit(),"NUMBER")));field.put("capabilities",fieldCaps); fields.add(field);
+            }
+            binding.put("metrics",fields); compiled.add(binding);
+        }
+        if(compiled.stream().mapToInt(b->list(b.get("metrics")).size()).sum()!=codes.size()) fail("Dataset依赖未完整解析");
+        var plan=new LinkedHashMap<String,Object>();
+        plan.put("schemaVersion",2);plan.put("executionId",UUID.randomUUID().toString());plan.put("targetType",type.getValue());
+        plan.put("effectiveAsOfTime",(asOf==null?LocalDateTime.now(java.time.ZoneId.of("Asia/Shanghai")):asOf).toString());plan.put("timezone","Asia/Shanghai");
+        plan.put("bindings",compiled);plan.put("expressions",expressions.stream().map(MetricAnalysisService::compiledExpression).toList());plan.put("conditionGroups",groups.stream().map(MetricAnalysisService::compiledGroup).toList());plan.put("groupOperator",groupOperator);
+        plan.put("detailLevel",detailLevel==null?"SUMMARY":detailLevel); if(calendar!=null)plan.put("calendar",calendar); if(endPeriod!=null)plan.put("endPeriod",endPeriod);
+        plan.put("planHash",hash(plan));
+        var results=new LinkedHashMap<String,Map<String,Object>>();
+        var unique=new ArrayList<>(new LinkedHashSet<>(targets));
+        for(int i=0;i<unique.size();i+=200) {
+            var batch=unique.subList(i,Math.min(i+200,unique.size()));plan.put("targetCodes",batch);
+            var response=client.evaluateMetricAnalysis(plan);
+            if(response==null || !Integer.valueOf(2).equals(response.get("schemaVersion")) || !Objects.equals(plan.get("executionId"),response.get("executionId")) || !Objects.equals(plan.get("planHash"),response.get("planHash")) || !VERSION.equals(response.get("calculationVersion")) || !Boolean.TRUE.equals(response.get("complete")) || !Boolean.FALSE.equals(response.get("truncated"))) fail("Python分析结果身份或完整性校验失败");
+            var rows=list(response.get("targets")); var seen=new HashSet<String>();
+            for(var row:rows) {
+                String code=String.valueOf(row.get("targetCode"));
+                if(!batch.contains(code) || !seen.add(code) || !type.getValue().equals(row.get("targetType")) || !Set.of("TRUE","FALSE","UNKNOWN").contains(Objects.toString(row.get("groupTruth"),"")) || !map(row.get("expressionValues")).keySet().equals(identities.keySet())) fail("Python返回目标或表达式不完整");
+                var expectedConditions=new HashSet<String>(); groups.forEach(g->g.conditions().forEach(c->expectedConditions.add(c.id())));
+                var proofs=map(row.get("conditionResults"));
+                if(!proofs.keySet().equals(expectedConditions) || !(row.get("inputFingerprint") instanceof String fingerprint) || fingerprint.isBlank()) fail("Python条件证据不完整");
+                for(var entry:proofs.values()) {
+                    var proof=map(entry);
+                    if(!Set.of("TRUE","FALSE","UNKNOWN").contains(Objects.toString(proof.get("truth"),"")) || !(proof.get("expectedCount") instanceof Number) || !(proof.get("validCount") instanceof Number)) fail("Python条件证据无效");
+                }
+                for(var entry:map(row.get("expressionValues")).values()) {
+                    var value=map(entry); String status=Objects.toString(value.get("status"),"");
+                    if(!Set.of("VALID","MISSING","INVALID_NUMERIC_VALUE","INVALID_GEOMETRIC_DOMAIN","INVALID_GROWTH_DOMAIN").contains(status) || value.get("outputUnit")==null) fail("Python表达式证据无效");
+                    if("VALID".equals(status) && !(value.get("value") instanceof String)) fail("Python有效值必须通过字符串传输");
+                    if("VALID".equals(status) && !"TEXT".equals(value.get("valueKind"))) {
+                        try { new java.math.BigDecimal(value.get("value").toString()); }
+                        catch(RuntimeException ex) { fail("Python有效数值必须为有限十进制数"); }
+                    }
+                }
+                row.put("executionId",plan.get("executionId")); row.put("effectiveAsOfTime",plan.get("effectiveAsOfTime")); row.put("calculationVersion",VERSION); row.put("planHash",plan.get("planHash")); results.put(code,row);
+            }
+            if(seen.size()!=batch.size()) fail("Python分析缺少标的结果");
+        }
+        return results;
+    }
+    public static Map<String,Object> effectiveCapabilities(Map<String,Object> caps,Map<String,Object> override) {
+        var result=new LinkedHashMap<>(caps);
+        for(var entry:override.entrySet()) {
+            String key=entry.getKey();
+            if(Set.of("units","bases","methods").contains(key)) {
+                if(!(caps.get(key) instanceof Collection<?> allowed) || !(entry.getValue() instanceof Collection<?> requested) || !allowed.containsAll(requested)) fail("字段时间能力只能收窄Dataset能力");
+            } else if(!Set.of("valueBasis","valueKind","outputUnit","valueScale","growthChain","currency","adjustment","revisionPolicy").contains(key)) fail("字段时间能力包含不允许覆盖的参数");
+            result.put(key,entry.getValue());
+        }
+        return result;
+    }
+    public static void assertCapabilities(Map<String,Object> expression,Map<String,Object> caps) {
+        var agg=map(expression.get("aggregation")); String method=String.valueOf(agg.get("method"));
+        var window=map(agg.get("window")); if(window.isEmpty()) window=map(expression.get("samplePeriod"));
+        if(!"NONE".equals(method) || !window.isEmpty()) {
+            if(!(caps.get("methods") instanceof Collection<?> methods) || !methods.contains(method) || !(caps.get("units") instanceof Collection<?> units) || !units.contains(window.get("unit")) || !(caps.get("bases") instanceof Collection<?> bases) || !bases.contains(window.get("basis"))) fail("指标未声明所需时间能力");
+        }
+        String basis=Objects.toString(window.get("basis"),""), unit=Objects.toString(window.get("unit"),"");
+        if("REPORT_PERIOD".equals(basis) && !caps.containsKey("availableTimeColumn")) fail("财报时间能力缺少公告字段");
+        if("CUMULATIVE_FLOW".equals(caps.get("valueBasis")) && "REPORT_PERIOD".equals(basis)
+            && ("SUM".equals(method) || "CGR".equals(method) && Set.of("QUARTER","HALF_YEAR").contains(unit))) fail("累计流量不能使用该聚合方法");
+        if("CGR".equals(method) && Set.of("RATIO","GROWTH_RATE").contains(Objects.toString(caps.get("valueKind"),""))) fail("比率或增长率指标不能再次进行水平CGR");
+        if("GROWTH_FACTOR".equals(agg.get("geometricMode"))) {
+            var chain=map(caps.get("growthChain"));
+            if(!Boolean.TRUE.equals(chain.get("nonOverlapping")) || !(chain.get("units") instanceof Collection<?> units) || !units.contains(unit) || !Objects.equals(basis,chain.get("basis"))) fail("增长因子均值需要不重叠的增长链");
+        }
+    }
+    public static void assertObservation(Map<String,Object> expression, Map<String,Object> observation, Map<String,Object> caps) {
+        assertCapabilities(expression,caps);
+        if(observation==null) return;
+        var window=map(observation.get("window"));
+        if(!(caps.get("units") instanceof Collection<?> units) || !units.contains(window.get("unit")) || !(caps.get("bases") instanceof Collection<?> bases) || !bases.contains(window.get("basis"))) fail("指标未声明所需观察能力");
+        var sample=map(map(expression.get("aggregation")).get("window")); if(sample.isEmpty()) sample=map(expression.get("samplePeriod"));
+        if(!sample.isEmpty() && (!Objects.equals(sample.get("unit"),window.get("unit")) || !(Objects.equals(sample.get("basis"),window.get("basis")) || "TRADE_BAR".equals(sample.get("basis")) && "CALENDAR".equals(window.get("basis"))))) fail("观察与采样周期不一致");
+    }
+    public static Map<String,Object> values(Map<String,Object> result) {
+        var values=new LinkedHashMap<String,Object>(); map(result.get("expressionValues")).forEach((id,v)->values.put(id,map(v).get("value")));return values;
+    }
+    private static void fail(String message) { throw new BusinessException(40001,message); }
+}

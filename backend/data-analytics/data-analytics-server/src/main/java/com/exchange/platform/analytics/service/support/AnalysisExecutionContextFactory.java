@@ -22,6 +22,15 @@ public class AnalysisExecutionContextFactory {
             CollectionDatasetMetadataClient datasets, MarketTargetService targets) {
         this.metrics = metrics; this.codec = codec; this.datasets = datasets; this.targets = targets;
     }
+    public static void attachEvaluation(AnalysisExecutionContextView context, Map<String,Map<String,Object>> results) {
+        if (results.isEmpty()) return;
+        var first = results.values().iterator().next();
+        context.setExecutionId(Objects.toString(first.get("executionId"), context.getExecutionId()));
+        var metadata = new LinkedHashMap<>(context.getDisplayMetadata());
+        for (String key : List.of("planHash", "calculationVersion", "effectiveAsOfTime", "evidence"))
+            if (first.get(key) != null) metadata.put(key, first.get(key));
+        context.setDisplayMetadata(metadata);
+    }
     public AnalysisExecutionContextView create(Object request, List<String> resolvedCodes, List<String> metricCodes) {
         var params = codec.map(request);
         Map<String, Object> metadata = new LinkedHashMap<>();
@@ -68,7 +77,7 @@ public class AnalysisExecutionContextFactory {
             });
         }
         var context = new AnalysisExecutionContextView();
-        context.setSchemaVersion(3);
+        context.setSchemaVersion(2);
         context.setExecutionId(UUID.randomUUID().toString().replace("-", ""));
         context.setExecutedAt(LocalDateTime.now().truncatedTo(ChronoUnit.MILLIS));
         context.setRequest(request); context.setDisplayMetadata(codec.readMap(codec.write(metadata)));

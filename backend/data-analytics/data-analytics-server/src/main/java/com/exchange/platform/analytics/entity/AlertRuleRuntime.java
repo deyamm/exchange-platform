@@ -18,5 +18,6 @@ public class AlertRuleRuntime {
     @TableField("config_version") private Long configVersion;
     @TableField("last_evaluated_data_time") private LocalDateTime lastEvaluatedDataTime;
     @TableField("condition_true") private Boolean conditionTrue;
+    @TableField("input_fingerprint") private String inputFingerprint;
     @TableField("updated_at") private LocalDateTime updatedAt;
 }
