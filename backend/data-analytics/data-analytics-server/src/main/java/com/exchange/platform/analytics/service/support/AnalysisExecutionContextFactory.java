@@ -20,15 +20,22 @@ public class AnalysisExecutionContextFactory {
     private final MarketTargetService targets;
     public AnalysisExecutionContextFactory(MetricMapper metrics, AnalysisParameterCodec codec,
             CollectionDatasetMetadataClient datasets, MarketTargetService targets) {
-        this.metrics = metrics; this.codec = codec; this.datasets = datasets; this.targets = targets;
+        this.metrics = metrics;
+        this.codec = codec;
+        this.datasets = datasets;
+        this.targets = targets;
     }
-    public static void attachEvaluation(AnalysisExecutionContextView context, Map<String,Map<String,Object>> results) {
-        if (results.isEmpty()) return;
+    /** 把同次分析的执行身份和计算元数据写入上下文，供分页、保存与回放共用。 */
+    public static void attachEvaluation(AnalysisExecutionContextView context,
+            Map<String, Map<String, Object>> results) {
+        if (results.isEmpty())
+            return;
         var first = results.values().iterator().next();
         context.setExecutionId(Objects.toString(first.get("executionId"), context.getExecutionId()));
         var metadata = new LinkedHashMap<>(context.getDisplayMetadata());
         for (String key : List.of("planHash", "calculationVersion", "effectiveAsOfTime", "evidence"))
-            if (first.get(key) != null) metadata.put(key, first.get(key));
+            if (first.get(key) != null)
+                metadata.put(key, first.get(key));
         context.setDisplayMetadata(metadata);
     }
     public AnalysisExecutionContextView create(Object request, List<String> resolvedCodes, List<String> metricCodes) {

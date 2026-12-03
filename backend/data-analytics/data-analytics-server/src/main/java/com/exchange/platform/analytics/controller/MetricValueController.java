@@ -35,10 +35,12 @@ public class MetricValueController {
         this.metricValueQueryService = metricValueQueryService;
     }
 
+    /** 返回指标可用的时间编辑能力，物理取数绑定由服务端保管。 */
     @org.springframework.web.bind.annotation.GetMapping("/{metricCode}/capabilities")
-    public ApiResponse<java.util.Map<String,Object>> capabilities(
+    public ApiResponse<java.util.Map<String, Object>> capabilities(
             @org.springframework.web.bind.annotation.PathVariable String metricCode, HttpServletRequest request) {
-        return ApiResponse.success(metricValueQueryService.temporalCapabilities(metricCode), RequestIdHolder.getRequestId(request));
+        return ApiResponse.success(metricValueQueryService.temporalCapabilities(metricCode),
+                RequestIdHolder.getRequestId(request));
     }
 
     @Operation(summary = "批量查询统一指标值", description = "按指标配置和 Dataset 分组读取截至时间内的最新有效值")

@@ -494,6 +494,7 @@ public class DatasetServiceImpl implements DatasetService, DatasetExecutionServi
         view.setTargetCodeColumn(targetCodeColumn);
         view.setDataTimeColumn(dataTimeColumn);
         view.setFields(physicalColumns);
+        // 时间能力跟随受控执行元数据返回，字段名由分析服务按 Dataset 映射解析。
         String custom = metadataValue(dataset.getId(), "custom_properties");
         if (StringUtils.hasText(custom)) {
             view.setTemporalCapabilities(JSON.parseObject(custom).getObject("temporalCapabilities", Map.class));
@@ -609,7 +610,8 @@ public class DatasetServiceImpl implements DatasetService, DatasetExecutionServi
             throw new BusinessException(40006, "时间单位配置必须是 JSON 对象");
         }
         String unit = Objects.toString(map.get("unit"), "").toUpperCase();
-        List<String> temporal = List.of("SECOND", "MINUTE", "HOUR", "DAY", "WEEK", "MONTH", "QUARTER", "HALF_YEAR", "YEAR");
+        List<String> temporal = List.of("SECOND", "MINUTE", "HOUR", "DAY", "WEEK", "MONTH", "QUARTER", "HALF_YEAR",
+                "YEAR");
         List<String> special = List.of("TICK", "EVENT", "SNAPSHOT", "STATIC");
         if (!temporal.contains(unit) && !(allowSpecial && special.contains(unit)))
             throw new BusinessException(40006, "不支持的时间单位：" + unit);

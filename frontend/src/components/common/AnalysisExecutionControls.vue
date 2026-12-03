@@ -1,79 +1,65 @@
 <template>
-    <div class="execution-entry">
-        <el-button @click="open = true">
-            执行记录<span v-if="modified" class="modified-dot" aria-label="设置已修改" />
-        </el-button>
-        <el-drawer
-            class="analysis-execution-drawer"
-            v-model="open"
-            title="执行信息与历史记录"
-            direction="rtl"
-            size="min(560px, 100vw)"
-            append-to-body
-        >
-            <section class="execution-section" aria-label="当前执行信息">
-                <h3>当前执行</h3>
-                <el-alert v-if="failure" :title="failure" type="warning" :closable="false" />
-                <el-alert v-else-if="busy" title="正在加载本次结果，当前保留上次成功结果" type="info" :closable="false" />
-                <el-alert v-else-if="modified" title="设置已修改，尚未执行" type="warning" :closable="false" />
-                <template v-if="context">
-                    <el-descriptions :column="1" border class="execution-details">
-                        <el-descriptions-item label="执行时间">{{ context.executedAt || '未记录' }}</el-descriptions-item>
-                        <el-descriptions-item label="截至时间">{{ context.request.asOfTime || '最新' }}</el-descriptions-item>
-                        <el-descriptions-item label="标的类型">{{ context.request.targetType === 'INDEX' ? '指数' : '股票' }}</el-descriptions-item>
-                        <el-descriptions-item label="范围">{{ scopeText(context.request, context.displayMetadata) }}</el-descriptions-item>
-                        <el-descriptions-item label="条件 / 指标">
-                            <div class="condition-text">
-                                {{ conditionText(context.request, context.displayMetadata) }}
-                            </div>
-                        </el-descriptions-item>
-                        <el-descriptions-item label="结果概述">{{ resultText(resultCount, context.resolvedScope?.count) }}</el-descriptions-item>
-                        <el-descriptions-item label="保存时间">{{ savedAt || '尚未保存' }}</el-descriptions-item>
-                    </el-descriptions>
-                </template>
-                <el-empty v-else description="尚未执行" :image-size="60" />
-            </section>
-            <el-divider />
-            <section class="execution-section" aria-label="最近执行记录">
-                <div class="history-heading">
-                    <h3>最近保存的执行记录</h3>
-                    <el-button link :loading="historyLoading" @click="refreshHistory">刷新</el-button>
-                </div>
-                <p class="history-hint">展示最近 10 条已保存记录，加载时同时恢复参数和结果。</p>
-                <el-alert v-if="historyError" :title="historyError" type="warning" :closable="false" />
-                <div v-loading="historyLoading">
-                    <el-collapse v-if="records.length" accordion>
-                        <el-collapse-item v-for="record in records" :key="record.resultId" :name="record.resultId">
-                            <template #title>
-                                <div class="record-title">
-                                    <span>{{ record.executedAt || '执行时间未记录' }}</span>
-                                    <small>{{ resultText(record.resultCount, record.scopeCount) }}</small>
-                                </div>
-                            </template>
-                            <el-descriptions :column="1" border>
-                                <el-descriptions-item label="保存时间">{{ record.savedAt || '未记录' }}</el-descriptions-item>
-                                <el-descriptions-item label="截至时间">{{ record.request?.asOfTime || '最新' }}</el-descriptions-item>
-                                <el-descriptions-item label="范围">{{ scopeText(record.request, record.displayMetadata) }}</el-descriptions-item>
-                                <el-descriptions-item label="条件 / 指标">
-                                    <div class="condition-text">
-                                        {{ conditionText(record.request, record.displayMetadata) }}
-                                    </div>
-                                </el-descriptions-item>
-                                <el-descriptions-item label="结果概述">{{ resultText(record.resultCount, record.scopeCount) }}</el-descriptions-item>
-                            </el-descriptions>
-                            <el-button
-                                class="load-record"
-                                type="primary"
-                                :disabled="busy || saving"
-                                @click="$emit('load', record.resultId)"
-                            >加载此记录</el-button>
-                        </el-collapse-item>
-                    </el-collapse>
-                    <el-empty v-else-if="!historyLoading && !historyError" description="暂无已保存的执行记录" :image-size="60" />
-                </div>
-            </section>
-        </el-drawer>
-    </div>
+	<div class="execution-entry">
+		<el-button @click="open = true"> 执行记录<span v-if="modified" class="modified-dot" aria-label="设置已修改" /> </el-button>
+		<el-drawer class="analysis-execution-drawer" v-model="open" title="执行信息与历史记录" direction="rtl" size="min(560px, 100vw)" append-to-body>
+			<section class="execution-section" aria-label="当前执行信息">
+				<h3>当前执行</h3>
+				<el-alert v-if="failure" :title="failure" type="warning" :closable="false" />
+				<el-alert v-else-if="busy" title="正在加载本次结果，当前保留上次成功结果" type="info" :closable="false" />
+				<el-alert v-else-if="modified" title="设置已修改，尚未执行" type="warning" :closable="false" />
+				<template v-if="context">
+					<el-descriptions :column="1" border class="execution-details">
+						<el-descriptions-item label="执行时间">{{ context.executedAt || '未记录' }}</el-descriptions-item>
+						<el-descriptions-item label="截至时间">{{ context.request.asOfTime || '最新' }}</el-descriptions-item>
+						<el-descriptions-item label="标的类型">{{ context.request.targetType === 'INDEX' ? '指数' : '股票' }}</el-descriptions-item>
+						<el-descriptions-item label="范围">{{ scopeText(context.request, context.displayMetadata) }}</el-descriptions-item>
+						<el-descriptions-item label="条件 / 指标">
+							<div class="condition-text">
+								{{ conditionText(context.request, context.displayMetadata) }}
+							</div>
+						</el-descriptions-item>
+						<el-descriptions-item label="结果概述">{{ resultText(resultCount, context.resolvedScope?.count) }}</el-descriptions-item>
+						<el-descriptions-item label="保存时间">{{ savedAt || '尚未保存' }}</el-descriptions-item>
+					</el-descriptions>
+				</template>
+				<el-empty v-else description="尚未执行" :image-size="60" />
+			</section>
+			<el-divider />
+			<section class="execution-section" aria-label="最近执行记录">
+				<div class="history-heading">
+					<h3>最近保存的执行记录</h3>
+					<el-button link :loading="historyLoading" @click="refreshHistory">刷新</el-button>
+				</div>
+				<p class="history-hint">展示最近 10 条已保存记录，加载时同时恢复参数和结果。</p>
+				<el-alert v-if="historyError" :title="historyError" type="warning" :closable="false" />
+				<div v-loading="historyLoading">
+					<el-collapse v-if="records.length" accordion>
+						<el-collapse-item v-for="record in records" :key="record.resultId" :name="record.resultId">
+							<template #title>
+								<div class="record-title">
+									<span>{{ record.executedAt || '执行时间未记录' }}</span>
+									<small>{{ resultText(record.resultCount, record.scopeCount) }}</small>
+								</div>
+							</template>
+							<el-descriptions :column="1" border>
+								<el-descriptions-item label="保存时间">{{ record.savedAt || '未记录' }}</el-descriptions-item>
+								<el-descriptions-item label="截至时间">{{ record.request?.asOfTime || '最新' }}</el-descriptions-item>
+								<el-descriptions-item label="范围">{{ scopeText(record.request, record.displayMetadata) }}</el-descriptions-item>
+								<el-descriptions-item label="条件 / 指标">
+									<div class="condition-text">
+										{{ conditionText(record.request, record.displayMetadata) }}
+									</div>
+								</el-descriptions-item>
+								<el-descriptions-item label="结果概述">{{ resultText(record.resultCount, record.scopeCount) }}</el-descriptions-item>
+							</el-descriptions>
+							<el-button class="load-record" type="primary" :disabled="busy || saving" @click="$emit('load', record.resultId)">加载此记录</el-button>
+						</el-collapse-item>
+					</el-collapse>
+					<el-empty v-else-if="!historyLoading && !historyError" description="暂无已保存的执行记录" :image-size="60" />
+				</div>
+			</section>
+		</el-drawer>
+	</div>
 </template>
 
 <script setup lang="ts">
@@ -82,15 +68,14 @@ import { conditionText as temporalConditionText, expressionText } from '/@/types
 import { getRecentAnalysisResults } from '/@/api/analysisHistoryApi';
 import type { AnalysisExecutionContext, AnalysisHistoryRecord, AnalysisResultType } from '/@/types/analysisExecution';
 const props = defineProps<{
-
-    resultType: AnalysisResultType;
-    busy: boolean;
-    saving: boolean;
-    modified: boolean;
-    failure: string;
-    context?: AnalysisExecutionContext;
-    savedAt?: string;
-    resultCount: number
+	resultType: AnalysisResultType;
+	busy: boolean;
+	saving: boolean;
+	modified: boolean;
+	failure: string;
+	context?: AnalysisExecutionContext;
+	savedAt?: string;
+	resultCount: number;
 }>();
 defineEmits<{ (e: 'load', id: string): void }>();
 const open = ref(false);
@@ -99,53 +84,81 @@ const historyLoading = ref(false);
 const historyError = ref('');
 let historySequence = 0;
 async function refreshHistory() {
-
-    const token = ++historySequence;
-    historyLoading.value = true;
-    historyError.value = '';
-    try {
-
-        const response = await getRecentAnalysisResults(props.resultType);
-        if (token === historySequence) records.value = response.slice(0, 10);
-    } catch {
-
-        if (token === historySequence) historyError.value = '执行记录加载失败，请刷新重试';
-    } finally {
-
-        if (token === historySequence) historyLoading.value = false;
-    }
+	const token = ++historySequence;
+	historyLoading.value = true;
+	historyError.value = '';
+	try {
+		const response = await getRecentAnalysisResults(props.resultType);
+		if (token === historySequence) records.value = response.slice(0, 10);
+	} catch {
+		if (token === historySequence) historyError.value = '执行记录加载失败，请刷新重试';
+	} finally {
+		if (token === historySequence) historyLoading.value = false;
+	}
 }
-watch(open, value => {
-
-    if (value) void refreshHistory();
+watch(open, (value) => {
+	if (value) void refreshHistory();
 });
-watch(() => props.savedAt, () => {
-
-    if (open.value) void refreshHistory();
-});
-const typeName = (request: any) => request?.targetType === 'INDEX' ? '指数' : '股票';
+watch(
+	() => props.savedAt,
+	() => {
+		if (open.value) void refreshHistory();
+	}
+);
+const typeName = (request: any) => (request?.targetType === 'INDEX' ? '指数' : '股票');
 function scopeText(request: any, metadata?: AnalysisExecutionContext['displayMetadata']) {
-
-    if (!request) return '未记录';
-    if (request.targetCodes) return `${typeName(request)}：${request.targetCodes.join('、')}`;
-    const scope = request.targetScope;
-    if (!scope || scope.scopeType === 'ALL') return `全部${typeName(request)}`;
-    const names = Object.values(metadata?.scopeOptions || {}).flat().filter((item: any) => scope.scopeValues?.includes(item.code)).map((item: any) => item.name);
-    const label = metadata?.scopeName || ({ BOARD: '板块', WATCH_GROUP: '关注分组', INDEX_TYPE: '指数类型', INDEX_PUBLISHER: '发布方', PUBLISHER: '发布方' } as Record<string, string>)[scope.scopeType] || scope.scopeType;
-    return `${typeName(request)} · ${label}：${names.length ? names.join('、') : (scope.scopeValues || []).join('、')}`;
+	if (!request) return '未记录';
+	if (request.targetCodes) return `${typeName(request)}：${request.targetCodes.join('、')}`;
+	const scope = request.targetScope;
+	if (!scope || scope.scopeType === 'ALL') return `全部${typeName(request)}`;
+	const names = Object.values(metadata?.scopeOptions || {})
+		.flat()
+		.filter((item: any) => scope.scopeValues?.includes(item.code))
+		.map((item: any) => item.name);
+	const label =
+		metadata?.scopeName ||
+		({ BOARD: '板块', WATCH_GROUP: '关注分组', INDEX_TYPE: '指数类型', INDEX_PUBLISHER: '发布方', PUBLISHER: '发布方' } as Record<string, string>)[
+			scope.scopeType
+		] ||
+		scope.scopeType;
+	return `${typeName(request)} · ${label}：${names.length ? names.join('、') : (scope.scopeValues || []).join('、')}`;
 }
+/** 从已提交请求生成历史说明，保留排序键顺序、条件连接符与观察定义。 */
 function conditionText(request: any, metadata?: AnalysisExecutionContext['displayMetadata']) {
-
-    if (!request) return '未记录';
-    const filters = request.conditionGroups?.map((group: any) => '(' + group.conditions.map((c: any, index: number) => temporalConditionText(c) + (index < group.conditions.length - 1 ? ` ${c.nextOperator} ` : '')).join('') + ')').join(` ${request.groupOperator} `) || '';
-    if (request.rankingRules) return request.rankingRules.map((r: any, i: number) => `${i+1}. ${expressionText(r.expression)} ${r.sortDirection === 'ASC' ? '从低到高' : '从高到低'}`).join('\n') + `\nTop ${request.topN || 50}` + (filters ? `\n过滤：${filters}` : '');
-    if (request.rows) return request.rows.map((row: any) => row.rowType === 'VALUE' ? expressionText(row.expression) : temporalConditionText(row.condition)).join('\n');
-    return filters;
+	if (!request) return '未记录';
+	const filters =
+		request.conditionGroups
+			?.map(
+				(group: any) =>
+					'(' +
+					group.conditions
+						.map((c: any, index: number) => temporalConditionText(c) + (index < group.conditions.length - 1 ? ` ${c.nextOperator} ` : ''))
+						.join('') +
+					')'
+			)
+			.join(` ${request.groupOperator} `) || '';
+	if (request.rankingRules)
+		return (
+			request.rankingRules
+				.map((r: any, i: number) => `${i + 1}. ${expressionText(r.expression)} ${r.sortDirection === 'ASC' ? '从低到高' : '从高到低'}`)
+				.join('\n') +
+			`\nTop ${request.topN || 50}` +
+			(filters ? `\n过滤：${filters}` : '')
+		);
+	if (request.rows)
+		return request.rows
+			.map((row: any) => (row.rowType === 'VALUE' ? expressionText(row.expression) : temporalConditionText(row.condition)))
+			.join('\n');
+	return filters;
 }
 function resultText(count?: number, scopeCount?: number) {
-
-    const summary = props.resultType === 'COMPARISON' ? `对比 ${count ?? 0} 个标的` : props.resultType === 'FILTERING' ? `命中 ${count ?? 0} 个标的` : `排行 ${count ?? 0} 个标的`;
-    return summary + (scopeCount === undefined || scopeCount === null ? '' : ` / 执行范围 ${scopeCount} 个`);
+	const summary =
+		props.resultType === 'COMPARISON'
+			? `对比 ${count ?? 0} 个标的`
+			: props.resultType === 'FILTERING'
+			? `命中 ${count ?? 0} 个标的`
+			: `排行 ${count ?? 0} 个标的`;
+	return summary + (scopeCount === undefined || scopeCount === null ? '' : ` / 执行范围 ${scopeCount} 个`);
 }
 </script>
 <style scoped>

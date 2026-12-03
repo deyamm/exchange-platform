@@ -20,11 +20,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import com.exchange.platform.analytics.api.enums.ResultType;
-import com.exchange.platform.analytics.api.request.MetricQueryRequest;
 import com.exchange.platform.analytics.api.request.RankingQueryRequest;
 import com.exchange.platform.analytics.api.request.RankingResultSaveRequest;
 import com.exchange.platform.analytics.api.request.RankingRuleRequest;
-import com.exchange.platform.analytics.api.response.MetricValueView;
 import com.exchange.platform.analytics.api.response.RankingResultRowView;
 import com.exchange.platform.analytics.api.response.RankingResultView;
 import com.exchange.platform.analytics.api.response.RankingSnapshotView;
@@ -65,20 +63,33 @@ public class RankingServiceImpl implements RankingService {
             .collect(Collectors.toMap(TargetRef::targetCode, target -> target, (first, ignored) -> first, LinkedHashMap::new));
         List<RankingRuleRequest> rules = orderedRules(request.rankingRules());
         var expressions = rules.stream().map(r -> r.expression()).toList();
-        var groups = request.conditionGroups() == null ? List.<com.exchange.platform.analytics.api.request.MetricConditionGroupRequest>of() : request.conditionGroups();
+        var groups = request.conditionGroups() == null
+                ? List.<com.exchange.platform.analytics.api.request.MetricConditionGroupRequest>of()
+                : request.conditionGroups();
         List<String> metrics = MetricAnalysisService.dependencies(expressions, groups);
-        var analysis = targets.isEmpty() ? Map.<String,Map<String,Object>>of() : metricValueQueryService.evaluate(request.targetType(), new ArrayList<>(targets.keySet()), expressions,
-                groups, request.groupOperator(), request.asOfTime(), request.schemaVersion(), request.detailLevel(), request.endPeriod());
+        // 前置条件和排序表达式在同一执行计划中求值，保证窗口与数据版本一致。
+        var analysis = targets.isEmpty()
+                ? Map.<String, Map<String, Object>>of()
+                : metricValueQueryService.evaluate(request.targetType(), new ArrayList<>(targets.keySet()), expressions,
+                        groups, request.groupOperator(), request.asOfTime(), request.schemaVersion(),
+                        request.detailLevel(), request.endPeriod());
         List<RankingResultRowView> rows = new ArrayList<>();
         for (var entry : targets.entrySet()) {
-            var code = entry.getKey(); var target = entry.getValue();
+            var code = entry.getKey();
+            var target = entry.getValue();
             var result = analysis.get(code);
+            // 只有条件被确定证明为 TRUE 的标的进入排序，UNKNOWN 不视为命中。
             if (result != null && "TRUE".equals(result.get("groupTruth"))) {
-                var row = new RankingResultRowView(); row.setTargetCode(code); row.setTargetName(target.targetName());
-                row.setExpressionValues(MetricAnalysisService.values(result)); row.setAnalysis(result); rows.add(row);
+                var row = new RankingResultRowView();
+                row.setTargetCode(code);
+                row.setTargetName(target.targetName());
+                row.setExpressionValues(MetricAnalysisService.values(result));
+                row.setAnalysis(result);
+                rows.add(row);
             }
         }
         Comparator<RankingResultRowView> comparator = Comparator.comparing(RankingResultRowView::getTargetCode);
+        // 从末键向前组合比较器，保留列表优先级；标的编码作为稳定的最终并列键。
         for (int i = rules.size() - 1; i >= 0; i--) {
             RankingRuleRequest rule = rules.get(i);
             Comparator<RankingResultRowView> key = (left, right) -> compareNullable(

@@ -14,6 +14,8 @@ public record ComparisonQueryRequest(
         @NotEmpty List<ComparisonRowRequest> rows,
         LocalDateTime asOfTime,
         Integer schemaVersion,
+        // SUMMARY 保存摘要证据，FULL 额外保存完整输入和逐期观察点。
         String detailLevel,
+        // 可选的固定结束周期，与数据可见性的 asOfTime 分开约束。
         String endPeriod) {
 }

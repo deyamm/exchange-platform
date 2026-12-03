@@ -158,6 +158,7 @@ async function bind(rule: AlertRule) {
     }
 }
 
+/** 与分析页面共用条件说明，保留聚合窗口及连续观察定义。 */
 function conditionText(rule: AlertRule) {
     return temporalConditionText(rule.condition);
 }

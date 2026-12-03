@@ -9,7 +9,8 @@ import lombok.Data;
 public class ScreeningResultRowView {
     private String targetCode;
     private String targetName;
-    /** key 为 metricCode；value 为 null 时表示该标的该指标缺失。 */
+    /** key 为表达式实例 ID；同一指标的不同窗口分别保留，null 表示无有效结果。 */
     private Map<String, Object> expressionValues;
+    /** 本次执行的条件结论、窗口摘要及可选完整输入证据。 */
     private Map<String, Object> analysis;
 }

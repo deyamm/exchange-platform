@@ -28,6 +28,7 @@ import com.exchange.platform.data.client.dto.MetricValue;
     path = "/api/v1"
 )
 public interface DataServiceClient {
+    /** 将服务端编译的 V2 计划交给统一 Python 计算路径，返回值保留十进制字符串及证据。 */
     @org.springframework.web.bind.annotation.PostMapping("/data-analytics/metric-analysis/evaluate")
     java.util.Map<String, Object> evaluateMetricAnalysis(@RequestBody java.util.Map<String, Object> plan);
 

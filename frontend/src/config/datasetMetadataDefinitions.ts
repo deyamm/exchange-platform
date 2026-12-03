@@ -12,6 +12,7 @@ export type DatasetMetadataDefinition = {
   options?: string[]
 }
 
+// 半年周期与共享时间表达式的 HALF_YEAR 单位保持一致。
 const temporalUnits = ['SECOND', 'MINUTE', 'HOUR', 'DAY', 'WEEK', 'MONTH', 'QUARTER', 'HALF_YEAR', 'YEAR']
 
 export const datasetMetadataDefinitions: DatasetMetadataDefinition[] = [

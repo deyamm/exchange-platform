@@ -16,6 +16,7 @@ from app.api.v1.metric_analysis_api import router as metric_analysis_router
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+# 统一挂载时序表达式计算接口，复用分析模块的路由前缀。
 router.include_router(metric_analysis_router)
 
 

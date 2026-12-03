@@ -226,7 +226,9 @@ function onExpand(_row: AlertRule, rows: AlertRule[]) { expandedCodes.value = ro
 
 function bindingsChanged(code: string) { revisions[code] = (revisions[code] || 0) + 1; void fetchData(); }
 
-function conditionText(row: AlertRule) { return temporalConditionText(row.condition as TemporalCondition);
+/** 与分析页面共用条件说明，保留聚合窗口及连续观察定义。 */
+function conditionText(row: AlertRule) {
+    return temporalConditionText(row.condition as TemporalCondition);
 }
 
 async function remove(row: AlertRule) {

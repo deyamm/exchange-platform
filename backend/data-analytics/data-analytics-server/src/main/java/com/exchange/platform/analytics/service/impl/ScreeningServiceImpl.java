@@ -1,18 +1,12 @@
 package com.exchange.platform.analytics.service.impl;
 
 import java.math.BigDecimal;
-import com.exchange.platform.analytics.service.support.MetricAnalysisService;
-import com.exchange.platform.analytics.service.support.AnalysisExecutionContextFactory;
-import com.exchange.platform.analytics.service.support.AnalysisSnapshotStore;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -23,12 +17,14 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import com.exchange.platform.analytics.service.support.MetricAnalysisService;
+import com.exchange.platform.analytics.service.support.AnalysisExecutionContextFactory;
+import com.exchange.platform.analytics.service.support.AnalysisSnapshotStore;
+
 import com.exchange.platform.analytics.api.request.MetricConditionGroupRequest;
 import com.exchange.platform.analytics.api.request.MetricConditionRequest;
-import com.exchange.platform.analytics.api.request.MetricQueryRequest;
 import com.exchange.platform.analytics.api.request.ScreeningQueryRequest;
 import com.exchange.platform.analytics.api.request.ScreeningResultSaveRequest;
-import com.exchange.platform.analytics.api.response.MetricValueView;
 import com.exchange.platform.analytics.api.response.ScreeningResultRowView;
 import com.exchange.platform.analytics.api.response.ScreeningResultView;
 import com.exchange.platform.analytics.api.response.ScreeningSnapshotView;
@@ -53,9 +49,6 @@ import com.exchange.platform.common.core.exception.BusinessException;
 public class ScreeningServiceImpl implements ScreeningService {
 
     private static final Logger log = LoggerFactory.getLogger(ScreeningServiceImpl.class);
-    private static final Set<String> NUMERIC_OPERATORS = Set.of("GT", "GTE", "LT", "LTE");
-    private static final Set<String> VALUE_OPERATORS = Set.of("EQ", "NE", "GT", "GTE", "LT", "LTE", "IN", "NOT_IN");
-    private static final Set<String> NULL_OPERATORS = Set.of("IS_NULL", "IS_NOT_NULL");
 
     private final MetricValueQueryService metricValueQueryService;
     private final MarketTargetService marketTargetService;
@@ -84,16 +77,21 @@ public class ScreeningServiceImpl implements ScreeningService {
             .collect(Collectors.toMap(TargetRef::targetCode, target -> target, (first, ignored) -> first, LinkedHashMap::new));
         List<String> metricCodes = collectMetricCodes(request.conditionGroups());
 
+        // 筛选只消费统一分析返回的三态结论，并把同次计算证据保存在结果中。
         var analysis = metricValueQueryService.evaluate(request.targetType(), new ArrayList<>(targets.keySet()),
                 List.of(), request.conditionGroups(), request.groupOperator(), request.asOfTime(),
                 request.schemaVersion(), request.detailLevel(), request.endPeriod());
         List<ScreeningResultRowView> rows = new ArrayList<>();
         for (var entry : targets.entrySet()) {
             var evaluated = analysis.get(entry.getKey());
+            // 数据不足或计算无效产生 UNKNOWN，不作为筛选命中。
             if (evaluated != null && "TRUE".equals(evaluated.get("groupTruth"))) {
-                var row = new ScreeningResultRowView(); row.setTargetCode(entry.getKey());
+                var row = new ScreeningResultRowView();
+                row.setTargetCode(entry.getKey());
                 row.setTargetName(entry.getValue().targetName());
-                row.setExpressionValues(MetricAnalysisService.values(evaluated)); row.setAnalysis(evaluated); rows.add(row);
+                row.setExpressionValues(MetricAnalysisService.values(evaluated));
+                row.setAnalysis(evaluated);
+                rows.add(row);
             }
         }
         // 保留原始命中顺序，所有排序视图都引用同一份指标值，取消排序时可恢复。
@@ -203,12 +201,13 @@ public class ScreeningServiceImpl implements ScreeningService {
                 }
             }
         }
-        MetricAnalysisService.dependencies(List.of(),request.conditionGroups());
+        MetricAnalysisService.dependencies(List.of(), request.conditionGroups());
         rowOrder(request);
     }
 
     private void validateCondition(MetricConditionRequest condition) {
-        if(condition==null) throw new BusinessException(40001,"条件不能为空");
+        if (condition == null)
+            throw new BusinessException(40001, "条件不能为空");
         MetricAnalysisService.validateExpression(condition.left());
     }
 
@@ -216,7 +215,8 @@ public class ScreeningServiceImpl implements ScreeningService {
         // 未传参数兼容原执行请求；显式空字符串用于取消排序。
         if (metricCode == null && direction == null) return request;
         return new ScreeningQueryRequest(request.targetType(), request.targetScope(), request.asOfTime(),
-                request.conditionGroups(), request.groupOperator(), metricCode, direction, request.schemaVersion(), request.detailLevel(), request.endPeriod());
+                request.conditionGroups(), request.groupOperator(), metricCode, direction, request.schemaVersion(),
+                request.detailLevel(), request.endPeriod());
     }
 
     private AnalysisResultCache.RowOrder<ScreeningResultRowView> rowOrder(ScreeningQueryRequest request) {
@@ -228,7 +228,10 @@ public class ScreeningServiceImpl implements ScreeningService {
             return null;
         }
         String metricCode = request.sortMetricCode().trim();
-        if (!request.conditionGroups().stream().flatMap(g -> g.conditions().stream()).anyMatch(c -> c.left().id().equals(metricCode) || c.right()!=null && "METRIC".equals(c.right().get("kind")) && metricCode.equals(MetricAnalysisService.map(c.right().get("expression")).get("id")))) {
+        if (!request.conditionGroups().stream().flatMap(g -> g.conditions().stream())
+                .anyMatch(c -> c.left().id().equals(metricCode) || c.right() != null
+                        && "METRIC".equals(c.right().get("kind"))
+                        && metricCode.equals(MetricAnalysisService.map(c.right().get("expression")).get("id")))) {
             throw new BusinessException(40001, "排序指标必须属于本次筛选指标");
         }
         boolean descending = "DESC".equals(normalized(request.sortDirection()));

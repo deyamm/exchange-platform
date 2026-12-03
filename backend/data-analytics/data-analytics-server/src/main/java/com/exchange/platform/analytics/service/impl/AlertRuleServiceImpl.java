@@ -3,18 +3,14 @@ import com.exchange.platform.analytics.service.support.MetricAnalysisService;
 import com.exchange.platform.analytics.api.request.MetricConditionRequest;
 import com.exchange.platform.analytics.api.request.MetricConditionGroupRequest;
 
-import java.math.BigDecimal;
 import java.time.LocalDateTime;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
-import com.alibaba.fastjson.JSON;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -36,7 +32,6 @@ import com.exchange.platform.common.core.page.PageResult;
 
 @Service
 public class AlertRuleServiceImpl extends ServiceImpl<AlertRuleMapper, AlertRule> implements AlertRuleService {
-    private static final Set<String> OPERATORS = Set.of("GT", "GTE", "LT", "LTE", "EQ", "NE");
     private static final Set<String> NUMERIC_TYPES = Set.of("INTEGER", "DECIMAL", "NUMBER", "NUMERIC", "FLOAT", "DOUBLE");
     private final MetricMapper metricMapper;
     private final AlertRuleTargetMapper targetMapper;
@@ -88,32 +83,54 @@ public class AlertRuleServiceImpl extends ServiceImpl<AlertRuleMapper, AlertRule
             throw new BusinessException(40001, "规则编码和名称不能为空");
         validateStatus(request.status());
         MetricConditionRequest condition;
-        try { condition = new com.fasterxml.jackson.databind.ObjectMapper().convertValue(request.condition(), MetricConditionRequest.class); }
-        catch (RuntimeException ex) { throw new BusinessException(40001,"提醒条件必须为V2结构"); }
-        var dependencies = MetricAnalysisService.dependencies(List.of(), List.of(new MetricConditionGroupRequest(List.of(condition))));
-        String conditionJson = MetricAnalysisService.json(MetricAnalysisService.conditionDefinition(condition));
-        if (!Objects.equals(request.metricCode(),condition.left().metricCode())) throw new BusinessException(40001,"主指标必须与条件左指标一致");
-        AppMetric metric = null;
-        var lockedDependencies=new java.util.LinkedHashMap<String,AppMetric>();
-        for (String dependency : dependencies.stream().sorted().toList()) {
-            AppMetric locked = lockMetric(dependency); validateNumericMetric(locked);
-            lockedDependencies.put(dependency,locked);
-            if (Objects.equals(dependency,request.metricCode())) metric = locked;
+        try {
+            condition = new com.fasterxml.jackson.databind.ObjectMapper().convertValue(request.condition(),
+                    MetricConditionRequest.class);
+        } catch (RuntimeException ex) {
+            throw new BusinessException(40001, "提醒条件必须为V2结构");
         }
-        if (metric == null) throw new BusinessException(40001,"缺少提醒主指标");
+        var dependencies = MetricAnalysisService.dependencies(List.of(),
+                List.of(new MetricConditionGroupRequest(List.of(condition))));
+        String conditionJson = MetricAnalysisService.json(MetricAnalysisService.conditionDefinition(condition));
+        if (!Objects.equals(request.metricCode(), condition.left().metricCode()))
+            throw new BusinessException(40001, "主指标必须与条件左指标一致");
+        AppMetric metric = null;
+        // 条件左右两侧均可能引用指标；按编码排序加锁，避免不同规则出现锁序倒置。
+        var lockedDependencies = new java.util.LinkedHashMap<String, AppMetric>();
+        for (String dependency : dependencies.stream().sorted().toList()) {
+            AppMetric locked = lockMetric(dependency);
+            validateNumericMetric(locked);
+            lockedDependencies.put(dependency, locked);
+            if (Objects.equals(dependency, request.metricCode()))
+                metric = locked;
+        }
+        if (metric == null)
+            throw new BusinessException(40001, "缺少提醒主指标");
         for (String dependency : dependencies) {
             AppMetric dependencyMetric = lockedDependencies.get(dependency);
-            if (!Objects.equals(metric.getTargetType(),dependencyMetric.getTargetType())) throw new BusinessException(40001,"提醒依赖类型不一致");
+            if (!Objects.equals(metric.getTargetType(), dependencyMetric.getTargetType()))
+                throw new BusinessException(40001, "提醒依赖类型不一致");
         }
-        for (var expression : java.util.stream.Stream.concat(java.util.stream.Stream.of(MetricAnalysisService.map(condition.left())),
-                condition.right()!=null && "METRIC".equals(condition.right().get("kind")) ? java.util.stream.Stream.of(MetricAnalysisService.map(condition.right().get("expression"))) : java.util.stream.Stream.<java.util.Map<String,Object>>empty()).toList()) {
-            if(condition.observation()==null && "NONE".equals(MetricAnalysisService.map(expression.get("aggregation")).get("method")) && !expression.containsKey("samplePeriod")) continue;
-            var dependency=lockedDependencies.get(expression.get("metricCode"));
-            var source=metadata.getDatasetsForMetricExecution(List.of(dependency.getDatasetCode())).get(dependency.getDatasetCode());
-            if(source==null || source.getDatasetStatus()!=DatasetStatus.ENABLED) throw new BusinessException(40001,"指标时间能力不可用");
-            var caps=MetricAnalysisService.map(source.getTemporalCapabilities());
-            var fields=MetricAnalysisService.map(caps.get("fields"));
-            MetricAnalysisService.assertObservation(expression,condition.observation(),MetricAnalysisService.effectiveCapabilities(caps,MetricAnalysisService.map(fields.get(dependency.getFieldCode()))));
+        // 保存时验证两侧表达式的时间能力，避免不可执行的聚合/观察定义进入规则。
+        for (var expression : java.util.stream.Stream.concat(
+                java.util.stream.Stream.of(MetricAnalysisService.map(condition.left())),
+                condition.right() != null && "METRIC".equals(condition.right().get("kind"))
+                        ? java.util.stream.Stream.of(MetricAnalysisService.map(condition.right().get("expression")))
+                        : java.util.stream.Stream.<java.util.Map<String, Object>>empty())
+                .toList()) {
+            if (condition.observation() == null
+                    && "NONE".equals(MetricAnalysisService.map(expression.get("aggregation")).get("method"))
+                    && !expression.containsKey("samplePeriod"))
+                continue;
+            var dependency = lockedDependencies.get(expression.get("metricCode"));
+            var source = metadata.getDatasetsForMetricExecution(List.of(dependency.getDatasetCode()))
+                    .get(dependency.getDatasetCode());
+            if (source == null || source.getDatasetStatus() != DatasetStatus.ENABLED)
+                throw new BusinessException(40001, "指标时间能力不可用");
+            var caps = MetricAnalysisService.map(source.getTemporalCapabilities());
+            var fields = MetricAnalysisService.map(caps.get("fields"));
+            MetricAnalysisService.assertObservation(expression, condition.observation(), MetricAnalysisService
+                    .effectiveCapabilities(caps, MetricAnalysisService.map(fields.get(dependency.getFieldCode()))));
         }
         AlertRule entity = baseMapper.selectByCodeForUpdate(request.ruleCode());
         if (entity == null) {
@@ -129,8 +146,11 @@ public class AlertRuleServiceImpl extends ServiceImpl<AlertRuleMapper, AlertRule
                         .ne(AlertRuleTarget::getTargetType, metric.getTargetType()));
                 if (incompatible > 0) throw new BusinessException(40001, "更换标的类型前请先移除全部关联");
             }
+            // 比较规范化的完整条件；窗口或右侧表达式变化同样使配置版本失效。
             boolean conditionChanged = !Objects.equals(entity.getMetricCode(), request.metricCode())
-                    || !MetricAnalysisService.conditionDefinition(MetricAnalysisService.readCondition(entity.getConditionJson())).equals(MetricAnalysisService.conditionDefinition(condition));
+                    || !MetricAnalysisService
+                            .conditionDefinition(MetricAnalysisService.readCondition(entity.getConditionJson()))
+                            .equals(MetricAnalysisService.conditionDefinition(condition));
             boolean statusChanged = entity.getStatus() != request.status();
             if (conditionChanged || statusChanged) {
                 entity.setConfigVersion(entity.getConfigVersion() + 1);
