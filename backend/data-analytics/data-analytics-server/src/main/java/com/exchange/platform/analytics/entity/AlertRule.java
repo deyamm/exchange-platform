@@ -14,7 +14,7 @@ import lombok.Data;
 import lombok.experimental.Accessors;
 
 /**
- * 预警规则表
+ * 共享提醒规则定义，指标条件和候选范围由提醒与标签输出共同复用。
  */
 @Data
 @Accessors(chain = true)
@@ -26,6 +26,11 @@ public class AlertRule {
 
     @TableField("rule_code")
     private String ruleCode;
+
+    /**
+     * 关闭提醒仅停止消息输出，条件计算和标签来源维护继续执行。
+     */
+    private Boolean notificationEnabled = true;
 
     @TableField("rule_name")
     private String ruleName;
@@ -42,13 +47,20 @@ public class AlertRule {
     @TableField("config_version")
     private Long configVersion;
 
-    @TableField(exist = false) private String inheritedTargetType;
-    @TableField(exist = false) private String metricName;
-    @TableField(exist = false) private String metricCategory;
-    @TableField(exist = false) private String unit;
-    @TableField(exist = false) private long targetCount;
-    @TableField(exist = false) private boolean boundToTarget;
-    @TableField(exist = false) private boolean metricAvailable;
+    @TableField(exist = false)
+    private String inheritedTargetType;
+    @TableField(exist = false)
+    private String metricName;
+    @TableField(exist = false)
+    private String metricCategory;
+    @TableField(exist = false)
+    private String unit;
+    @TableField(exist = false)
+    private long targetCount;
+    @TableField(exist = false)
+    private boolean boundToTarget;
+    @TableField(exist = false)
+    private boolean metricAvailable;
 
     @TableField("condition_json")
     private String conditionJson;

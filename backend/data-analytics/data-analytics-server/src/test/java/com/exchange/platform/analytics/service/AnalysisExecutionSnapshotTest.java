@@ -94,7 +94,7 @@ class AnalysisExecutionSnapshotTest {
         var metrics = mock(MetricValueQueryService.class); var market = mock(MarketTargetService.class);
         TemporalTestSupport.bridge(metrics);
         when(metrics.queryMetricValues(any())).thenReturn(List.of()); when(market.findByCodes(any(), anyList())).thenReturn(List.of());
-        var service = new ComparisonServiceImpl(metrics, stores.metricMapper, market, stores.executions, stores.snapshots, cache.cache);
+        var service = new ComparisonServiceImpl(metrics, market, stores.executions, stores.snapshots, cache.cache);
         var first = service.execute(new ComparisonQueryRequest(MarketAssetType.STOCK, List.of("B", "A"), TemporalTestSupport.rows(List.of("M")), null, 2, "SUMMARY", null));
         assertTrue(stores.resultRows.isEmpty());
         var saved = service.saveResult(new ComparisonResultSaveRequest(first.getQueryId()));

@@ -47,6 +47,7 @@ backend/**/test/**/*
 !backend/data-analytics/data-analytics-server/src/test/java/com/exchange/platform/analytics/service/AlertMessageServiceTest.java
 !backend/data-analytics/data-analytics-server/src/test/java/com/exchange/platform/analytics/service/AlertRuleMySqlFixture.java
 !backend/data-analytics/data-analytics-server/src/test/java/com/exchange/platform/analytics/service/AlertRuleLifecycleIntegrationTest.java
+!backend/data-analytics/data-analytics-server/src/test/java/com/exchange/platform/analytics/service/TagIntegrationTest.java
 
 build/
 **/build/
@@ -96,6 +97,7 @@ frontend/tests/*
 !frontend/tests/analysis-pagination.test.cjs
 !frontend/tests/alert-rule.test.cjs
 !frontend/tests/alert-rule.browser.cjs
+!frontend/tests/tag.test.cjs
 
 npm-debug.log*
 yarn-debug.log*

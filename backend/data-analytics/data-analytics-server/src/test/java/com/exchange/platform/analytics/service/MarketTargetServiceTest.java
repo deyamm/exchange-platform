@@ -160,7 +160,7 @@ class MarketTargetServiceTest {
         AppMetric metric = new AppMetric();
         metric.setMetricCode("M");
         when(catalog.selectList(any())).thenReturn(List.of(metric));
-        var comparison = new ComparisonServiceImpl(metrics, catalog, market, stores.executions, stores.snapshots, fixture.cache).execute(new ComparisonQueryRequest(MarketAssetType.STOCK, List.of("2104", "0000"), TemporalTestSupport.rows(List.of("M")), null, 2, "SUMMARY", null));
+        var comparison = new ComparisonServiceImpl(metrics, market, stores.executions, stores.snapshots, fixture.cache).execute(new ComparisonQueryRequest(MarketAssetType.STOCK, List.of("2104", "0000"), TemporalTestSupport.rows(List.of("M")), null, 2, "SUMMARY", null));
         assertEquals("名称2104", comparison.getTargets().get(0).getTargetName());
         assertEquals("名称0000", comparison.getTargets().get(1).getTargetName());
     }

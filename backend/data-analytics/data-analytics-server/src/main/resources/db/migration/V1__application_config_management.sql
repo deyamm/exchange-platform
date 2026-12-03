@@ -93,28 +93,5 @@ CREATE TABLE IF NOT EXISTS view_config (
     UNIQUE KEY uk_view_config_code (view_code)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='视图配置表';
 
-CREATE TABLE IF NOT EXISTS alert_rule (
-    id BIGINT NOT NULL AUTO_INCREMENT,
-    rule_code VARCHAR(64) NOT NULL,
-    rule_name VARCHAR(128) NOT NULL,
-    rule_type TINYINT NOT NULL DEFAULT 0,
-    target_code VARCHAR(64) NULL,
-    target_type VARCHAR(16) NULL COMMENT '标的类型：STOCK/INDEX/FUTURE/FUND/BOND',
-    group_code VARCHAR(64) NULL,
-    metric_code VARCHAR(64) NULL,
-    condition_json JSON NULL,
-    notice_channels_json JSON NULL,
-    effective_start_time DATETIME NULL,
-    effective_end_time DATETIME NULL,
-    status TINYINT NOT NULL DEFAULT 1,
-    description VARCHAR(500) NULL,
-    created_at DATETIME DEFAULT NULL COMMENT '创建时间',
-    updated_at DATETIME DEFAULT NULL COMMENT '更新时间',
-    created_by VARCHAR(64) NULL,
-    updated_by VARCHAR(64) NULL,
-    PRIMARY KEY (id),
-    UNIQUE KEY uk_alert_rule_code (rule_code),
-    KEY idx_alert_rule_target (target_code),
-    INDEX idx_alert_rule_target_type_code (target_type, target_code)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='提醒规则表';
+
 

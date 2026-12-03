@@ -16,25 +16,68 @@ import com.exchange.platform.analytics.api.enums.RuleType;
 import com.exchange.platform.analytics.entity.*;
 import com.exchange.platform.analytics.mapper.*;
 
-/** 规则 → 关联 → runtime 锁序，与管理写入相同；锁后才判定版本和水位。 */
+/**
+ * 按依赖指标、规则、标签、标的绑定和运行状态顺序加锁，独立提交单个候选结果。
+ */
 @Component
 public class AlertEvaluationWriter {
-    /** 计算前固定规则版本与条件；提交时在锁内重新核对，隔离并发配置变更。 */
-    public record WorkItem(Long ruleId, Long configVersion, Long bindingId, String targetType, String targetCode,
-            String metricCode, String conditionJson) {
+
+    /**
+     * 计算前固定规则条件、版本和标的绑定，附带可选的标签租约凭证。
+     */
+
+    /** 保留原有调用方式，创建不携带标签租约的计算快照。 */
+    public record WorkItem(
+            Long ruleId,
+            Long configVersion,
+            Long bindingId,
+            String targetType,
+            String targetCode,
+            String metricCode,
+            String conditionJson,
+            TagEvaluationWriter.Ticket tagTicket) {
+        public WorkItem(Long ruleId, Long configVersion, Long bindingId, String targetType, String targetCode,
+                String metricCode, String conditionJson) {
+            this(ruleId, configVersion, bindingId, targetType, targetCode, metricCode, conditionJson, null);
+        }
+
+        /**
+         * 为共享计算附加标签提交凭证，不改变原有规则和标的快照。
+         */
+        public WorkItem withTagTicket(TagEvaluationWriter.Ticket ticket) {
+            return new WorkItem(ruleId, configVersion, bindingId, targetType, targetCode, metricCode, conditionJson,
+                    ticket);
+        }
     }
+
+    private TagEvaluationWriter tags;
+
+    /** 注入标签写入组件，在提醒事务内提交合法的自动标签结果。 */
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setTagWriter(TagEvaluationWriter tags) {
+        this.tags = tags;
+    }
+
     private final AlertRuleMapper rules;
     private final AlertRuleTargetMapper targets;
     private final AlertRuleRuntimeMapper runtimes;
     private final AlertMessageMapper messages;
     private final MetricMapper metrics;
 
+    /** 注入规则、候选绑定、运行状态、消息和指标的数据访问依赖。 */
     public AlertEvaluationWriter(AlertRuleMapper rules, AlertRuleTargetMapper targets,
             AlertRuleRuntimeMapper runtimes, AlertMessageMapper messages, MetricMapper metrics) {
-        this.rules = rules; this.targets = targets; this.runtimes = runtimes; this.messages = messages; this.metrics = metrics;
+        this.rules = rules;
+        this.targets = targets;
+        this.runtimes = runtimes;
+        this.messages = messages;
+        this.metrics = metrics;
     }
 
-    /** 独立事务提交单个绑定的状态与消息；仅在确定结论由未满足转为满足时生成消息。 */
+    /**
+     * 在同一短事务内提交合法的标签更新与提醒状态。
+     * 标签先消费未知及同报告期修订结果，提醒分支继续遵守原有水位和消息幂等规则。
+     */
     @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
     public int commit(WorkItem item, Map<String, Object> result) {
         if (!Objects.equals(item.targetType(), result.get("targetType"))
@@ -42,8 +85,7 @@ public class AlertEvaluationWriter {
                 || !MetricAnalysisService.VERSION.equals(result.get("calculationVersion")))
             return 0;
         String truth = Objects.toString(result.get("groupTruth"), "UNKNOWN");
-        // UNKNOWN 不推进水位或条件状态，避免缺失数据打断已有命中状态。
-        if (!Set.of("TRUE", "FALSE").contains(truth))
+        if (!Set.of("TRUE", "FALSE", "UNKNOWN").contains(truth))
             return 0;
         var condition = MetricAnalysisService.readCondition(item.conditionJson());
         var dependencies = MetricAnalysisService.dependencies(java.util.List.of(),
@@ -59,14 +101,6 @@ public class AlertEvaluationWriter {
             if (Objects.equals(dependency, item.metricCode()))
                 metric = locked;
         }
-        var proof = MetricAnalysisService
-                .map(MetricAnalysisService.map(result.get("conditionResults")).get(condition.id()));
-        if (!truth.equals(proof.get("truth")))
-            return 0;
-        LocalDateTime dataTime = parseTime((String) proof.get("windowEnd"));
-        String fingerprint = Objects.toString(result.get("inputFingerprint"), "");
-        if (dataTime == null || fingerprint.isBlank())
-            return 0;
         // 耗时计算在事务外完成；锁后必须重新校验规则版本、条件及绑定仍有效。
         AlertRule rule = rules.selectForUpdate(item.ruleId());
         if (rule == null || rule.getStatus() != CommonStatus.ENABLED || rule.getRuleType() != RuleType.METRIC
@@ -75,13 +109,27 @@ public class AlertEvaluationWriter {
                 || !MetricAnalysisService.conditionDefinition(condition).equals(MetricAnalysisService
                         .conditionDefinition(MetricAnalysisService.readCondition(rule.getConditionJson()))))
             return 0;
+        var tag = tags == null ? null : tags.lockTag(item.tagTicket());
         AlertRuleTarget target = targets.selectForUpdate(item.bindingId());
         if (target == null || !Objects.equals(target.getRuleId(), item.ruleId())
                 || !Objects.equals(target.getTargetType(), item.targetType())
                 || !Objects.equals(target.getTargetCode(), item.targetCode()))
             return 0;
         AlertRuleRuntime runtime = runtimes.selectForUpdate(item.bindingId());
-        // Same-anchor correction replay is intentionally disabled without monotonic source versions.
+        // 标签先消费未知和同报告期修订结果；后面的提醒水位、连续满足判断只约束消息。
+        if (tags != null)
+            tags.commit(item, result, tag);
+        if ("UNKNOWN".equals(truth))
+            return 0;
+        var proof = MetricAnalysisService
+                .map(MetricAnalysisService.map(result.get("conditionResults")).get(condition.id()));
+        if (!truth.equals(proof.get("truth")))
+            return 0;
+        LocalDateTime dataTime = parseTime((String) proof.get("windowEnd"));
+        String fingerprint = Objects.toString(result.get("inputFingerprint"), "");
+        if (dataTime == null || fingerprint.isBlank())
+            return 0;
+        // 提醒仍要求报告期水位前进；标签同周期重算已在上方完成，不会重复生成消息。
         if (runtime != null && runtime.getLastEvaluatedDataTime() != null
                 && !dataTime.isAfter(runtime.getLastEvaluatedDataTime()))
             return 0;
@@ -96,7 +144,7 @@ public class AlertEvaluationWriter {
         else
             runtimes.updateById(runtime);
         // 已确定的 TRUE/FALSE 均推进状态；连续 TRUE 不重复提醒。
-        if (!matched || wasTrue)
+        if (!matched || wasTrue || Boolean.FALSE.equals(rule.getNotificationEnabled()))
             return 0;
         String name = StringUtils.hasText(target.getTargetNameSnapshot())
                 ? target.getTargetNameSnapshot()
@@ -131,12 +179,19 @@ public class AlertEvaluationWriter {
 
     /** 接受时间戳及周期日期，将周期末期统一为 runtime 水位。 */
     private static LocalDateTime parseTime(String value) {
-        if (value == null) return null;
-        try { return LocalDateTime.parse(value); }
-        catch (RuntimeException ignored) {
-            try { return OffsetDateTime.parse(value).toLocalDateTime(); }
-            catch (RuntimeException ignored2) {
-                try { return LocalDate.parse(value).atStartOfDay(); } catch (RuntimeException ignored3) { return null; }
+        if (value == null)
+            return null;
+        try {
+            return LocalDateTime.parse(value);
+        } catch (RuntimeException ignored) {
+            try {
+                return OffsetDateTime.parse(value).toLocalDateTime();
+            } catch (RuntimeException ignored2) {
+                try {
+                    return LocalDate.parse(value).atStartOfDay();
+                } catch (RuntimeException ignored3) {
+                    return null;
+                }
             }
         }
     }

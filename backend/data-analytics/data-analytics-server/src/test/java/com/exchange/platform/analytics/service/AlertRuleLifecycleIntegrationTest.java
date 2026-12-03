@@ -16,119 +16,226 @@ import com.exchange.platform.analytics.service.support.*;
 import com.exchange.platform.analytics.service.support.AlertEvaluationWriter.WorkItem;
 import com.exchange.platform.common.core.enums.MarketAssetType;
 
-/** 运行：-Danalytics.alert.mysql.integration=true；自动创建并销毁独立 MySQL 8 实例。 */
+/**
+ * 使用临时 MySQL 验证规则生命周期、数据迁移和并发提交边界。
+ */
 @EnabledIfSystemProperty(named = "analytics.alert.mysql.integration", matches = "true")
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class AlertRuleLifecycleIntegrationTest {
     static AlertRuleMySqlFixture db;
     static AlertRuleService service;
     static AlertEvaluationWriter writer;
-    @BeforeAll static void start() throws Exception {
+    @BeforeAll
+    static void start() throws Exception {
         db = new AlertRuleMySqlFixture();
-        var market = mock(MarketTargetService.class); when(market.findByCodes(any(), any())).thenAnswer(call -> {
-            MarketAssetType type = call.getArgument(0); List<String> codes = call.getArgument(1);
+        var market = mock(MarketTargetService.class);
+        when(market.findByCodes(any(), any())).thenAnswer(call -> {
+            MarketAssetType type = call.getArgument(0);
+            List<String> codes = call.getArgument(1);
             return codes.stream().map(code -> new MarketTargetService.TargetRef(type, code, "名称" + code)).toList();
         });
-        var metadata = mock(CollectionDatasetMetadataClient.class); AlertRuleTestFixture.metadata(metadata);
-        service = db.transactional(AlertRuleTestFixture.service(db.rules, db.metrics, db.targets, db.runtimes, market, metadata));
-        writer = db.transactional(new AlertEvaluationWriter(db.rules, db.targets, db.runtimes, db.messages, db.metrics));
+        var metadata = mock(CollectionDatasetMetadataClient.class);
+        AlertRuleTestFixture.metadata(metadata);
+        service = db.transactional(
+                AlertRuleTestFixture.service(db.rules, db.metrics, db.targets, db.runtimes, market, metadata));
+        writer = db
+                .transactional(new AlertEvaluationWriter(db.rules, db.targets, db.runtimes, db.messages, db.metrics));
     }
-    @AfterAll static void stop() throws Exception { if (db != null) db.close(); }
-    @Test @Order(1) void createsCurrentV2SchemaAndPreservesCurrentWatermarkAndEvidence() throws Exception {
-        assertEquals(1, db.jdbc.queryForObject("SELECT COUNT(*) FROM alert_rule_target WHERE rule_id=1 AND target_type='STOCK' AND target_code='A'", Integer.class));
-        assertEquals("2026-12-01 00:00:00", db.jdbc.queryForObject("SELECT DATE_FORMAT(last_evaluated_data_time,'%Y-%m-%d %H:%i:%s') FROM alert_rule_runtime WHERE binding_id IS NOT NULL", String.class));
+
+    @AfterAll
+    static void stop() throws Exception {
+        if (db != null)
+            db.close();
+    }
+
+    @Test
+    @Order(1)
+    void createsCurrentV2SchemaAndPreservesCurrentWatermarkAndEvidence() throws Exception {
+        assertEquals(1, db.jdbc.queryForObject(
+                "SELECT COUNT(*) FROM alert_rule_target WHERE rule_id=1 AND target_type='STOCK' AND target_code='A'",
+                Integer.class));
+        assertEquals("2026-12-01 00:00:00", db.jdbc.queryForObject(
+                "SELECT DATE_FORMAT(last_evaluated_data_time,'%Y-%m-%d %H:%i:%s') FROM alert_rule_runtime WHERE binding_id IS NOT NULL",
+                String.class));
         assertEquals(1, db.jdbc.queryForObject("SELECT COUNT(*) FROM alert_message", Integer.class));
         assertEquals("示例规则", service.getAlertRule("OLD").getRuleName());
         assertEquals("STOCK", service.getAlertRule("OLD").getTargetType().name());
-        try (Connection connection = db.dataSource.getConnection()) { connection.createStatement().execute("CREATE DATABASE alert_rule_fresh CHARACTER SET utf8mb4"); }
+        try (Connection connection = db.dataSource.getConnection()) {
+            connection.createStatement().execute("CREATE DATABASE alert_rule_fresh CHARACTER SET utf8mb4");
+        }
         db.migrate("alert_rule_fresh", null);
         var fresh = new org.springframework.jdbc.core.JdbcTemplate(db.source("alert_rule_fresh"));
         assertEquals(0, fresh.queryForObject("SELECT COUNT(*) FROM alert_rule_target", Integer.class));
-        assertEquals(6, fresh.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success=1", Integer.class));
+        assertEquals(7,
+                fresh.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success=1", Integer.class));
     }
+
     void seed() {
-        db.clear(); db.metrics.insert(AlertRuleTestFixture.metric());
+        db.clear();
+        db.metrics.insert(AlertRuleTestFixture.metric());
         db.rules.insert(AlertRuleTestFixture.rule());
     }
-    WorkItem item(AlertRuleTarget target, long version) { return new WorkItem(1L, version, target.getId(), target.getTargetType(), target.getTargetCode(), "M", AlertRuleTestFixture.rule().getConditionJson()); }
-    @Test @Order(2) void paginationFiltersBeforeCountingAndMarksBindingsForCompleteIdentity() {
-        seed();
-        var indexMetric = AlertRuleTestFixture.metric().setMetricCode("IM").setTargetType("INDEX").setMetricCategory("MARKET"); db.metrics.insert(indexMetric);
-        for (int i = 0; i < 45; i++) db.rules.insert(AlertRuleTestFixture.rule().setId(null).setRuleCode("FIN_" + i).setRuleName("候选" + i));
-        for (int i = 0; i < 5; i++) db.rules.insert(AlertRuleTestFixture.rule().setId(null).setRuleCode("INDEX_" + i).setMetricCode("IM"));
-        db.rules.insert(AlertRuleTestFixture.rule().setId(null).setRuleCode("OFF").setStatus(CommonStatus.DISABLED));
-        var query = new AlertRuleQueryRequest(); query.setSelectable(true); query.setTargetType(MarketAssetType.STOCK);
-        query.setMetricCategory("FINANCE"); query.setPageNo(2); query.setKeyword("FIN_"); query.setBindingTargetCode("A");
-        var second = service.getAlertRuleList(query); assertEquals(45, second.total()); assertEquals(20, second.records().size());
-        assertTrue(second.records().stream().allMatch(row -> row.getTargetType() == MarketAssetType.STOCK));
-        String code = second.records().get(0).getRuleCode(); service.addTarget(code, new AlertRuleTargetSaveRequest(MarketAssetType.STOCK, "A"));
-        assertTrue(service.getAlertRuleList(query).records().get(0).isBoundToTarget());
-        query.setBindingTargetCode("B"); assertFalse(service.getAlertRuleList(query).records().get(0).isBoundToTarget());
-        query.setSelectable(false); query.setKeyword(null); query.setTargetCode("A"); assertEquals(1, service.getAlertRuleList(query).total());
-        query.setTargetType(MarketAssetType.INDEX); assertEquals(0, service.getAlertRuleList(query).total());
+
+    WorkItem item(AlertRuleTarget target, long version) {
+        return new WorkItem(1L, version, target.getId(), target.getTargetType(), target.getTargetCode(), "M",
+                AlertRuleTestFixture.rule().getConditionJson());
     }
-    @Test @Order(3) void concurrentDuplicateBindingsCreateOneRowAndIndependentRuntime() throws Exception {
-        seed(); var pool = Executors.newFixedThreadPool(2);
+
+    @Test
+    @Order(2)
+    void paginationFiltersBeforeCountingAndMarksBindingsForCompleteIdentity() {
+        seed();
+        var indexMetric = AlertRuleTestFixture.metric().setMetricCode("IM").setTargetType("INDEX")
+                .setMetricCategory("MARKET");
+        db.metrics.insert(indexMetric);
+        for (int i = 0; i < 45; i++)
+            db.rules.insert(AlertRuleTestFixture.rule().setId(null).setRuleCode("FIN_" + i).setRuleName("候选" + i));
+        for (int i = 0; i < 5; i++)
+            db.rules.insert(AlertRuleTestFixture.rule().setId(null).setRuleCode("INDEX_" + i).setMetricCode("IM"));
+        db.rules.insert(AlertRuleTestFixture.rule().setId(null).setRuleCode("OFF").setStatus(CommonStatus.DISABLED));
+        var query = new AlertRuleQueryRequest();
+        query.setSelectable(true);
+        query.setTargetType(MarketAssetType.STOCK);
+        query.setMetricCategory("FINANCE");
+        query.setPageNo(2);
+        query.setKeyword("FIN_");
+        query.setBindingTargetCode("A");
+        var second = service.getAlertRuleList(query);
+        assertEquals(45, second.total());
+        assertEquals(20, second.records().size());
+        assertTrue(second.records().stream().allMatch(row -> row.getTargetType() == MarketAssetType.STOCK));
+        String code = second.records().get(0).getRuleCode();
+        service.addTarget(code, new AlertRuleTargetSaveRequest(MarketAssetType.STOCK, "A"));
+        assertTrue(service.getAlertRuleList(query).records().get(0).isBoundToTarget());
+        query.setBindingTargetCode("B");
+        assertFalse(service.getAlertRuleList(query).records().get(0).isBoundToTarget());
+        query.setSelectable(false);
+        query.setKeyword(null);
+        query.setTargetCode("A");
+        assertEquals(1, service.getAlertRuleList(query).total());
+        query.setTargetType(MarketAssetType.INDEX);
+        assertEquals(0, service.getAlertRuleList(query).total());
+    }
+
+    @Test
+    @Order(3)
+    void concurrentDuplicateBindingsCreateOneRowAndIndependentRuntime() throws Exception {
+        seed();
+        var pool = Executors.newFixedThreadPool(2);
         try {
             var start = new CountDownLatch(1);
-            Callable<Long> add = () -> { start.await(); return service.addTarget("R", new AlertRuleTargetSaveRequest(MarketAssetType.STOCK, "A")).id(); };
-            var first = pool.submit(add); var second = pool.submit(add); start.countDown();
+            Callable<Long> add = () -> {
+                start.await();
+                return service.addTarget("R", new AlertRuleTargetSaveRequest(MarketAssetType.STOCK, "A")).id();
+            };
+            var first = pool.submit(add);
+            var second = pool.submit(add);
+            start.countDown();
             assertEquals(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS));
             service.addTarget("R", new AlertRuleTargetSaveRequest(MarketAssetType.STOCK, "B"));
-            var bindings = db.targets.selectBatch(1L, 0L, 200); assertEquals(2, bindings.size());
-            assertEquals(1, writer.commit(item(bindings.get(0), 1), AlertMessageServiceTest.value("STOCK", "A", 20, 2)));
+            var bindings = db.targets.selectBatch(1L, 0L, 200);
+            assertEquals(2, bindings.size());
+            assertEquals(1,
+                    writer.commit(item(bindings.get(0), 1), AlertMessageServiceTest.value("STOCK", "A", 20, 2)));
             assertEquals(0, writer.commit(item(bindings.get(1), 1), AlertMessageServiceTest.value("STOCK", "B", 5, 1)));
             service.removeTarget("R", MarketAssetType.STOCK, "A");
             assertEquals(1, db.jdbc.queryForObject("SELECT COUNT(*) FROM alert_rule_runtime", Integer.class));
             assertEquals(1, db.jdbc.queryForObject("SELECT COUNT(*) FROM alert_message", Integer.class));
-        } finally { pool.shutdownNow(); }
+        } finally {
+            pool.shutdownNow();
+        }
     }
-    @Test @Order(4) void lateResultsAreDiscardedAfterRemoveReaddEditDisableAndDelete() {
-        seed(); var added = service.addTarget("R", new AlertRuleTargetSaveRequest(MarketAssetType.STOCK, "A"));
+
+    @Test
+    @Order(4)
+    void lateResultsAreDiscardedAfterRemoveReaddEditDisableAndDelete() {
+        seed();
+        var added = service.addTarget("R", new AlertRuleTargetSaveRequest(MarketAssetType.STOCK, "A"));
         var old = new WorkItem(1L, 1L, added.id(), "STOCK", "A", "M", AlertRuleTestFixture.rule().getConditionJson());
         service.removeTarget("R", MarketAssetType.STOCK, "A");
         var readded = service.addTarget("R", new AlertRuleTargetSaveRequest(MarketAssetType.STOCK, "A"));
-        assertNotEquals(added.id(), readded.id()); assertEquals(0, writer.commit(old, AlertMessageServiceTest.value("STOCK", "A", 20, 1)));
-        var current = new WorkItem(1L, 1L, readded.id(), "STOCK", "A", "M", AlertRuleTestFixture.rule().getConditionJson());
-        service.saveOrUpdateAlertRule(new AlertRuleSaveRequest("R", "规则", RuleType.METRIC, "M", TemporalTestSupport.condition("M","GT",BigDecimal.valueOf(15),null), CommonStatus.ENABLED, null));
+        assertNotEquals(added.id(), readded.id());
+        assertEquals(0, writer.commit(old, AlertMessageServiceTest.value("STOCK", "A", 20, 1)));
+        var current = new WorkItem(1L, 1L, readded.id(), "STOCK", "A", "M",
+                AlertRuleTestFixture.rule().getConditionJson());
+        service.saveOrUpdateAlertRule(new AlertRuleSaveRequest("R", "规则", RuleType.METRIC, "M",
+                TemporalTestSupport.condition("M", "GT", BigDecimal.valueOf(15), null), CommonStatus.ENABLED, null));
         assertEquals(0, writer.commit(current, AlertMessageServiceTest.value("STOCK", "A", 20, 1)));
         current = new WorkItem(1L, 2L, readded.id(), "STOCK", "A", "M", AlertRuleTestFixture.rule().getConditionJson());
-        service.updateAlertRuleStatus("R", CommonStatus.DISABLED); service.updateAlertRuleStatus("R", CommonStatus.ENABLED);
+        service.updateAlertRuleStatus("R", CommonStatus.DISABLED);
+        service.updateAlertRuleStatus("R", CommonStatus.ENABLED);
         assertEquals(0, writer.commit(current, AlertMessageServiceTest.value("STOCK", "A", 20, 1)));
-        service.deleteAlertRule("R"); assertEquals(0, writer.commit(current, AlertMessageServiceTest.value("STOCK", "A", 20, 1)));
+        service.deleteAlertRule("R");
+        assertEquals(0, writer.commit(current, AlertMessageServiceTest.value("STOCK", "A", 20, 1)));
         assertEquals(0, db.jdbc.queryForObject("SELECT COUNT(*) FROM alert_rule_runtime", Integer.class));
         assertEquals(0, db.jdbc.queryForObject("SELECT COUNT(*) FROM alert_message", Integer.class));
     }
-    @Test @Order(5) void concurrentOldValueCannotRegressWatermarkAndHistoryDedupStillCommitsRuntime() throws Exception {
-        seed(); var target = service.addTarget("R", new AlertRuleTargetSaveRequest(MarketAssetType.STOCK, "A"));
+
+    @Test
+    @Order(5)
+    void concurrentOldValueCannotRegressWatermarkAndHistoryDedupStillCommitsRuntime() throws Exception {
+        seed();
+        var target = service.addTarget("R", new AlertRuleTargetSaveRequest(MarketAssetType.STOCK, "A"));
         var item = new WorkItem(1L, 1L, target.id(), "STOCK", "A", "M", AlertRuleTestFixture.rule().getConditionJson());
         var pool = Executors.newFixedThreadPool(2);
         try {
             var start = new CountDownLatch(1);
-            var latest = pool.submit(() -> { start.await(); return writer.commit(item, AlertMessageServiceTest.value("STOCK", "A", 20, 2)); });
-            var older = pool.submit(() -> { start.await(); return writer.commit(item, AlertMessageServiceTest.value("STOCK", "A", 5, 1)); });
+            var latest = pool.submit(() -> {
+                start.await();
+                return writer.commit(item, AlertMessageServiceTest.value("STOCK", "A", 20, 2));
+            });
+            var older = pool.submit(() -> {
+                start.await();
+                return writer.commit(item, AlertMessageServiceTest.value("STOCK", "A", 5, 1));
+            });
             start.countDown();
             assertEquals(1, latest.get(10, TimeUnit.SECONDS));
             assertEquals(0, older.get(10, TimeUnit.SECONDS));
-            assertEquals("2026-12-02 00:00:00", db.jdbc.queryForObject("SELECT DATE_FORMAT(last_evaluated_data_time,'%Y-%m-%d %H:%i:%s') FROM alert_rule_runtime", String.class));
-            service.saveOrUpdateAlertRule(new AlertRuleSaveRequest("R", "规则", RuleType.METRIC, "M", TemporalTestSupport.condition("M","GT",BigDecimal.valueOf(15),null), CommonStatus.ENABLED, null));
-            var edited = new WorkItem(1L, 2L, target.id(), "STOCK", "A", "M", service.getAlertRule("R").getCondition() == null ? "" : com.exchange.platform.analytics.service.support.MetricAnalysisService.json(service.getAlertRule("R").getCondition()));
-            var proof=AlertMessageServiceTest.value("STOCK","A",20,2);
-            var results=com.exchange.platform.analytics.service.support.MetricAnalysisService.map(proof.get("conditionResults"));
-            proof.put("conditionResults",java.util.Map.of(com.exchange.platform.analytics.service.support.MetricAnalysisService.readCondition(edited.conditionJson()).id(),results.values().iterator().next()));
+            assertEquals("2026-12-02 00:00:00",
+                    db.jdbc.queryForObject(
+                            "SELECT DATE_FORMAT(last_evaluated_data_time,'%Y-%m-%d %H:%i:%s') FROM alert_rule_runtime",
+                            String.class));
+            service.saveOrUpdateAlertRule(new AlertRuleSaveRequest("R", "规则", RuleType.METRIC, "M",
+                    TemporalTestSupport.condition("M", "GT", BigDecimal.valueOf(15), null), CommonStatus.ENABLED,
+                    null));
+            var edited = new WorkItem(1L, 2L, target.id(), "STOCK", "A", "M",
+                    service.getAlertRule("R").getCondition() == null
+                            ? ""
+                            : com.exchange.platform.analytics.service.support.MetricAnalysisService
+                                    .json(service.getAlertRule("R").getCondition()));
+            var proof = AlertMessageServiceTest.value("STOCK", "A", 20, 2);
+            var results = com.exchange.platform.analytics.service.support.MetricAnalysisService
+                    .map(proof.get("conditionResults"));
+            proof.put("conditionResults",
+                    java.util.Map.of(com.exchange.platform.analytics.service.support.MetricAnalysisService
+                            .readCondition(edited.conditionJson()).id(), results.values().iterator().next()));
             assertEquals(1, writer.commit(edited, proof));
-            assertEquals(1, db.jdbc.queryForObject("SELECT COUNT(*) FROM alert_rule_runtime WHERE config_version=2 AND condition_true=1", Integer.class));
+            assertEquals(1,
+                    db.jdbc.queryForObject(
+                            "SELECT COUNT(*) FROM alert_rule_runtime WHERE config_version=2 AND condition_true=1",
+                            Integer.class));
             assertEquals(2, db.jdbc.queryForObject("SELECT COUNT(*) FROM alert_message", Integer.class));
-        } finally { pool.shutdownNow(); }
+        } finally {
+            pool.shutdownNow();
+        }
     }
-    @Test @Order(6) void zeroTargetRuleStillPreventsMetricDisableAndDelete() {
+
+    @Test
+    @Order(6)
+    void zeroTargetRuleStillPreventsMetricDisableAndDelete() {
         seed();
         var metadata = mock(CollectionDatasetMetadataClient.class);
-        AppMetricService metrics = db.transactional(new com.exchange.platform.analytics.service.impl.AppMetricServiceImpl(db.rules, metadata) {{ baseMapper = db.metrics; }});
+        AppMetricService metrics = db.transactional(
+                new com.exchange.platform.analytics.service.impl.AppMetricServiceImpl(db.rules, metadata) {
+                    {
+                        baseMapper = db.metrics;
+                    }
+                });
         assertEquals(0, service.getAlertRule("R").getTargetCount());
         assertThrows(com.exchange.platform.common.core.exception.BusinessException.class,
                 () -> metrics.updateMetricStatus("M", CommonStatus.DISABLED));
-        assertThrows(com.exchange.platform.common.core.exception.BusinessException.class, () -> metrics.deleteMetric("M"));
+        assertThrows(com.exchange.platform.common.core.exception.BusinessException.class,
+                () -> metrics.deleteMetric("M"));
         assertEquals(CommonStatus.ENABLED, db.metrics.selectByMetricCodeForUpdate("M").getStatus());
         service.deleteAlertRule("R");
         assertDoesNotThrow(() -> metrics.deleteMetric("M"));
