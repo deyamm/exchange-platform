@@ -29,7 +29,7 @@ def stock_response_cache(cache_name: str, ttl_seconds: int):
             )
 
             if "trade_date" in bound.arguments:
-                bound.arguments["trade_date"] = resolve_trade_date(
+                bound.arguments["trade_date"] = await resolve_trade_date(
                     bound.arguments["trade_date"]
                 )
 

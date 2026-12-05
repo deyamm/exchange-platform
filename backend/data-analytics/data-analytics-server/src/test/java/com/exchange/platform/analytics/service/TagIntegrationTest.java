@@ -7,13 +7,12 @@ import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
-import static org.mockito.ArgumentMatchers.*;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
 import org.mybatis.spring.SqlSessionTemplate;
 import com.exchange.platform.analytics.api.enums.*;
 import com.exchange.platform.analytics.api.request.*;
-import com.exchange.platform.analytics.entity.*;
+import com.exchange.platform.analytics.client.CollectionDatasetMetadataClient;
 import com.exchange.platform.analytics.mapper.*;
 import com.exchange.platform.analytics.service.impl.*;
 import com.exchange.platform.analytics.service.support.*;
@@ -388,25 +387,29 @@ class TagIntegrationTest {
      */
     @Test
     void threeAnnualGrowthRatesMustEachExceedTwentyAndMissingYearIsUnknown() throws Exception {
-        var caps = Map.<String, Object>of("units", List.of("YEAR"), "bases", List.of("REPORT_PERIOD"),
-                "methods", List.of("NONE"), "defaultUnit", "YEAR", "defaultBasis", "REPORT_PERIOD",
-                "availableTimeColumn", "ann_date");
+        var caps = Map.<String, Object>of("dataType", "NUMBER", "semanticType", "PERCENT",
+                "methods", List.of("NONE"), "periods", List.of(Map.of("unit", "YEAR", "bases", List.of("REPORT_PERIOD"))),
+                "defaultPeriod", Map.of("unit", "YEAR", "basis", "REPORT_PERIOD"), "availableTimeColumn", "ann_date");
         var dataset = new com.exchange.platform.collection.api.response.execution.MetricDatasetExecutionView();
         dataset.setDatasetStatus(com.exchange.platform.collection.api.enums.DatasetStatus.ENABLED);
-        dataset.setTemporalCapabilities(caps);
+        dataset.setFieldTypes(Map.of("value", "DECIMAL"));
+        var temporal = new com.exchange.platform.collection.api.response.execution.DatasetTemporalMetadataView();
+        temporal.setCategory("FINANCIAL"); temporal.setUnit("YEAR"); temporal.setInterval(1);
+        temporal.setTimeField("report"); temporal.setAvailableTimeField("ann");
+        dataset.setTemporalMetadata(temporal);
         when(metadata.getDatasetsForMetricExecution(List.of("D"))).thenReturn(Map.of("D", dataset));
         var condition = new MetricConditionRequest("growth3y", TemporalTestSupport.raw("M"), "GT",
-                Map.of("kind", "CONSTANT", "value", "20"),
+                Map.of("kind", "CONSTANT", "value", "0.20"),
                 Map.of("mode", "ALL", "window", Map.of("length", 3, "unit", "YEAR", "basis", "REPORT_PERIOD")), null);
         rules.saveOrUpdateAlertRule(new AlertRuleSaveRequest("R", "连续三年净利润同比增长超过20%", RuleType.METRIC, "M", condition,
                 CommonStatus.ENABLED, null, false, List.of("T"), 1L));
-        writer.commit(claimed("A"), annual(condition, caps, List.of(21, 25, 30)));
+        writer.commit(claimed("A"), annual(condition, caps, List.of("0.21", "0.25", "0.30")));
         assertEquals("ACTIVE", state("RULE"));
         due();
-        writer.commit(claimed("A"), annual(condition, caps, List.of(21, 20, 30)));
+        writer.commit(claimed("A"), annual(condition, caps, List.of("0.21", "0.20", "0.30")));
         assertEquals("INACTIVE", state("RULE")); // Strictly greater: a three-year average cannot substitute for ALL.
         due();
-        writer.commit(claimed("A"), annual(condition, caps, Arrays.asList(21, null, 30)));
+        writer.commit(claimed("A"), annual(condition, caps, Arrays.asList("0.21", null, "0.30")));
         assertEquals("PENDING", state("RULE"));
         assertEquals(0, db.jdbc.queryForObject("SELECT COUNT(*) FROM alert_message", Integer.class));
     }
@@ -414,7 +417,7 @@ class TagIntegrationTest {
     /**
      * 将年度同比值送入真实求值器，空年度不伪造数据点。
      */
-    private Map<String, Object> annual(MetricConditionRequest condition, Map<String, Object> caps, List<Integer> values)
+    private Map<String, Object> annual(MetricConditionRequest condition, Map<String, Object> caps, List<String> values)
             throws Exception {
         var points = new ArrayList<Map<String, Object>>();
         for (int i = 0; i < values.size(); i++)

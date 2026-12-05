@@ -32,11 +32,11 @@ test('shared expressions preserve decimal strings, all units, CGR/GEO parameters
   assert.notEqual(clone.id,c.id);assert.notEqual(clone.left.id,c.left.id);assert.notEqual(clone.right.expression.id,c.right.expression.id);
   assert.deepEqual(plain(clone.observation),plain(c.observation));
   assert.equal(types.outputUnit({...c.left,aggregation:{method:'CGR',rateBasis:'ANNUALIZED'}},'元'),'RATIO');
-  assert.deepEqual(plain(types.allowedBases('HALF_YEAR',['REPORT_PERIOD','CALENDAR','TRADE_BAR'])),['REPORT_PERIOD','CALENDAR']);
+  assert.deepEqual(plain(types.capabilityBases({periods:[{unit:'HALF_YEAR',bases:['REPORT_PERIOD','CALENDAR']}]},'HALF_YEAR')),['REPORT_PERIOD','CALENDAR']);
 });
 test('shared editor emits finite CGR, GEO, NONE sampling and MA60 definitions without stale options',async()=>{
   const events=[], props=vue.reactive({modelValue:{id:'e',metricCode:'CLOSE',aggregation:{method:'NONE'}}});
-  const caps={methods:['NONE','AVG','CGR','GEO_AVG'],units:['TRADE_DAY','HALF_YEAR'],bases:['CALENDAR','TRADE_BAR']};
+  const caps={methods:['NONE','AVG','CGR','GEO_AVG'],geometricModes:['VALUE'],periods:[{unit:'TRADE_DAY',bases:['CALENDAR','TRADE_BAR']},{unit:'HALF_YEAR',bases:['CALENDAR']}]};
   const scope=vue.effectScope();
   const editor=scope.run(()=>load('src/components/common/MetricExpressionEditor.vue',props,
     'module.exports={changeMethod,setAggregation,ma60,changeSample};',events,caps));

@@ -1,6 +1,7 @@
 /** 筛选、排行、对比与提醒共用的 V2 时间表达式及条件定义。 */
 export type WindowUnit = 'TRADE_DAY' | 'WEEK' | 'MONTH' | 'QUARTER' | 'HALF_YEAR' | 'YEAR';
 export type WindowBasis = 'REPORT_PERIOD' | 'CALENDAR' | 'TRADE_BAR';
+
 /** 长度与周期依据共同确定窗口；有效日线与连续交易日的缺失语义不同。 */
 export interface MetricWindow {
 	length: number;
@@ -32,15 +33,17 @@ export interface TemporalCondition {
 }
 /** 服务端公开的时间能力，仅用于约束编辑选项，不包含物理表列定位。 */
 export interface TemporalCapabilities {
-	units?: WindowUnit[];
-	bases?: WindowBasis[];
+	dataType?: 'NUMBER' | 'DATE' | 'DATETIME' | 'TEXT' | 'BOOLEAN';
+	semanticType?: 'NUMBER' | 'PERCENT' | 'PRICE' | 'AMOUNT' | 'QUANTITY';
 	methods?: MetricAggregation['method'][];
-	valueBasis?: string;
-	valueKind?: string;
+	geometricModes?: ('VALUE' | 'GROWTH_FACTOR')[];
+	periods?: { unit: WindowUnit; bases: WindowBasis[] }[];
+	defaultPeriod?: { unit: WindowUnit; basis: WindowBasis };
 	outputUnit?: string;
-	growthChain?: { nonOverlapping: boolean; units: WindowUnit[]; basis: WindowBasis };
-	defaultUnit?: WindowUnit;
-	defaultBasis?: WindowBasis;
+}
+/** 从同一周期选项读取合法依据，避免单位和依据产生非法组合。 */
+export function capabilityBases(capabilities: TemporalCapabilities, unit: WindowUnit, observation = false): WindowBasis[] {
+	return (capabilities.periods?.find((period) => period.unit === unit)?.bases || []).filter((basis) => !observation || basis !== 'TRADE_BAR');
 }
 /** 创建独立原值表达式；未设置采样周期时使用最新可见原值。 */
 export function rawExpression(metricCode: string): MetricExpression {
@@ -68,12 +71,6 @@ export function conditionText(condition?: TemporalCondition): string {
 	return `${expressionText(condition.left)} ${condition.operator} ${right}${w ? `；连续${w.length}${w.unit}全部满足` : ''}`;
 }
 
-/** 财报只支持季/半年/年；有效日线仅用于日聚合，不用于连续观察。 */
-export function allowedBases(unit: WindowUnit, bases: WindowBasis[], observation = false): WindowBasis[] {
-	return bases.filter((b) =>
-		b === 'REPORT_PERIOD' ? ['QUARTER', 'HALF_YEAR', 'YEAR'].includes(unit) : b === 'TRADE_BAR' ? unit === 'TRADE_DAY' && !observation : true
-	);
-}
 /** 增长类计算返回比率，其余表达式沿用基础指标单位。 */
 export function outputUnit(expression: MetricExpression, baseUnit?: string): string | undefined {
 	return expression.aggregation.method === 'CGR' || expression.aggregation.geometricMode === 'GROWTH_FACTOR' ? 'RATIO' : baseUnit;

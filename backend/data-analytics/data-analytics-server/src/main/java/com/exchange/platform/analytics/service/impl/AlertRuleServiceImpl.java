@@ -20,11 +20,11 @@ import com.exchange.platform.analytics.api.enums.CommonStatus;
 import com.exchange.platform.analytics.api.enums.RuleType;
 import com.exchange.platform.analytics.api.request.*;
 import com.exchange.platform.analytics.api.response.*;
+import com.exchange.platform.analytics.client.CollectionDatasetMetadataClient;
 import com.exchange.platform.analytics.converter.AlertRuleConverter;
 import com.exchange.platform.analytics.entity.*;
 import com.exchange.platform.analytics.mapper.*;
 import com.exchange.platform.analytics.service.AlertRuleService;
-import com.exchange.platform.analytics.service.support.CollectionDatasetMetadataClient;
 import com.exchange.platform.analytics.service.support.MarketTargetService;
 import com.exchange.platform.collection.api.enums.DatasetStatus;
 import com.exchange.platform.common.core.enums.MarketAssetType;
@@ -44,8 +44,6 @@ public class AlertRuleServiceImpl extends ServiceImpl<AlertRuleMapper, AlertRule
         this.tags = tags;
     }
 
-    private static final Set<String> NUMERIC_TYPES = Set.of("INTEGER", "DECIMAL", "NUMBER", "NUMERIC", "FLOAT",
-            "DOUBLE");
     private final MetricMapper metricMapper;
     private final AlertRuleTargetMapper targetMapper;
     private final AlertRuleRuntimeMapper runtimeMapper;
@@ -151,10 +149,8 @@ public class AlertRuleServiceImpl extends ServiceImpl<AlertRuleMapper, AlertRule
                     .get(dependency.getDatasetCode());
             if (source == null || source.getDatasetStatus() != DatasetStatus.ENABLED)
                 throw new BusinessException(40001, "指标时间能力不可用");
-            var caps = MetricAnalysisService.map(source.getTemporalCapabilities());
-            var fields = MetricAnalysisService.map(caps.get("fields"));
-            MetricAnalysisService.assertObservation(expression, condition.observation(), MetricAnalysisService
-                    .effectiveCapabilities(caps, MetricAnalysisService.map(fields.get(dependency.getFieldCode()))));
+            MetricAnalysisService.assertObservation(expression, condition.observation(),
+                    com.exchange.platform.analytics.service.support.MetricCapabilityResolver.resolve(dependency, source));
         }
         AlertRule entity = baseMapper.selectByCodeForUpdate(request.ruleCode());
         boolean resetTags = false;
@@ -340,7 +336,7 @@ public class AlertRuleServiceImpl extends ServiceImpl<AlertRuleMapper, AlertRule
                 || dataset.getFields() == null
                 || dataset.getFields().stream()
                         .noneMatch(field -> Objects.equals(metric.getFieldCode(), field.getFieldCode())
-                                && NUMERIC_TYPES.contains(Objects.toString(field.getFieldType(), ""))))
+                                && "NUMBER".equals(com.exchange.platform.analytics.api.support.MetricAggregationPolicy.dataType(field.getFieldType()))))
             throw new BusinessException(40001, "请选择来源有效的数值指标");
     }
 

@@ -1,6 +1,6 @@
 <template>
 	<div class="expression-editor">
-		<el-button link type="primary" :disabled="metricLocked" @click="selectorOpen = true">{{ modelValue.metricCode || '选择指标' }}</el-button>
+		<el-button link type="primary" :disabled="metricLocked" @click="selectorOpen = true"> {{ modelValue.metricCode || '选择指标' }}</el-button>
 		<el-select :model-value="modelValue.aggregation.method" style="width: 155px" @change="changeMethod">
 			<el-option v-for="m in methods" :key="m" :value="m" :label="labels[m]" />
 		</el-select>
@@ -40,7 +40,8 @@
 			style="width: 150px"
 			@change="(v) => setAggregation({ geometricMode: v })"
 		>
-			<el-option value="VALUE" label="正值几何均值" /><el-option v-if="capabilities.growthChain" value="GROWTH_FACTOR" label="增长因子均值" />
+			<el-option value="VALUE" label="正值几何均值" />
+			<el-option v-if="capabilities.geometricModes?.includes('GROWTH_FACTOR')" value="GROWTH_FACTOR" label="增长因子均值" />
 		</el-select>
 		<el-select
 			v-if="modelValue.aggregation.method === 'CGR'"
@@ -50,13 +51,12 @@
 		>
 			<el-option value="PER_PERIOD" label="每期" /><el-option value="ANNUALIZED" label="年化" />
 		</el-select>
-		<el-button v-if="methods.includes('AVG') && units.includes('TRADE_DAY') && bases.includes('TRADE_BAR')" link @click="ma60">MA60</el-button>
-		<small v-if="modelValue.aggregation.method === 'CGR'">跨 N 期需 N+1 个点，首尾必须为正</small>
-		<small v-if="capabilities.valueBasis">{{
-			({ CUMULATIVE_FLOW: '累计值（已报告）', STOCK: '期末值', RATIO: '比率', AS_REPORTED: '已报告值' } as Record<string, string>)[
-				capabilities.valueBasis
-			] || capabilities.valueBasis
-		}}</small>
+		<el-button
+			v-if="methods.includes('AVG') && units.includes('TRADE_DAY') && capabilityBases(capabilities, 'TRADE_DAY').includes('TRADE_BAR')"
+			link
+			@click="ma60"
+			>MA60</el-button
+		>
 		<MetricSelector
 			:open="selectorOpen"
 			selection-mode="SINGLE"
@@ -71,6 +71,7 @@
 import { computed, ref, watch } from 'vue';
 import MetricSelector from './MetricSelector.vue';
 import { getMetricTemporalCapabilities } from '/@/api/metricValueApi';
+import type { TargetType } from '/@/types/targetScope';
 import {
 	rawExpression,
 	type MetricExpression,
@@ -78,10 +79,18 @@ import {
 	type MetricWindow,
 	type WindowUnit,
 	type TemporalCapabilities,
-	allowedBases,
+	capabilityBases,
 } from '/@/types/metricAnalysis';
-const props = defineProps<{ modelValue: MetricExpression; targetType?: import('/@/types/targetScope').TargetType; metricLocked?: boolean }>();
-const emit = defineEmits<{ (e: 'update:modelValue', value: MetricExpression): void; (e: 'capabilities', value: TemporalCapabilities): void }>();
+
+const props = defineProps<{
+	modelValue: MetricExpression;
+	targetType?: TargetType;
+	metricLocked?: boolean;
+}>();
+const emit = defineEmits<{
+	(e: 'update:modelValue', value: MetricExpression): void;
+	(e: 'capabilities', value: TemporalCapabilities): void;
+}>();
 const selectorOpen = ref(false);
 const capabilities = ref<TemporalCapabilities>({});
 // 请求序号防止快速切换指标时，较早返回的能力覆盖当前指标选项。
@@ -105,16 +114,12 @@ watch(
 	},
 	{ immediate: true }
 );
-const methods = computed(() => [
-	...new Set<MetricAggregation['method']>([
-		'NONE',
-		...(capabilities.value.methods || []).filter((m) => m !== 'CGR' || !['RATIO', 'GROWTH_RATE'].includes(capabilities.value.valueKind || '')),
-	]),
-]);
-const units = computed(() => capabilities.value.units || []);
-const bases = computed(() => capabilities.value.bases || []);
-const windowBases = computed(() => allowedBases(props.modelValue.aggregation.window?.unit || units.value[0], bases.value));
-const sampleBases = computed(() => allowedBases(props.modelValue.samplePeriod?.unit || units.value[0], bases.value, true));
+const methods = computed(() =>
+	(capabilities.value.methods || ['NONE']).filter((method) => method === 'NONE' || (capabilities.value.periods || []).length > 0)
+);
+const units = computed(() => (capabilities.value.periods || []).map((period) => period.unit));
+const windowBases = computed(() => capabilityBases(capabilities.value, props.modelValue.aggregation.window?.unit || units.value[0]));
+const sampleBases = computed(() => capabilityBases(capabilities.value, props.modelValue.samplePeriod?.unit || units.value[0], true));
 const labels = {
 	NONE: '不聚合',
 	AVG: '平均 AVG',
@@ -137,7 +142,7 @@ function changeMethod(method: MetricAggregation['method']) {
 		aggregation.window = props.modelValue.aggregation.window || {
 			length: 3,
 			unit: units.value[0] || 'YEAR',
-			basis: allowedBases(units.value[0] || 'YEAR', bases.value)[0] || 'REPORT_PERIOD',
+			basis: capabilityBases(capabilities.value, units.value[0] || 'YEAR')[0] || 'REPORT_PERIOD',
 		};
 	if (method === 'CGR') aggregation.rateBasis = 'PER_PERIOD';
 	if (method === 'GEO_AVG') aggregation.geometricMode = 'VALUE';
@@ -146,7 +151,7 @@ function changeMethod(method: MetricAggregation['method']) {
 /** 变更周期单位后同步收窄周期依据，避免保留无效的单位/依据组合。 */
 function setWindow(patch: Partial<MetricWindow>) {
 	const window = { ...props.modelValue.aggregation.window!, ...patch };
-	const valid = allowedBases(window.unit, bases.value);
+	const valid = capabilityBases(capabilities.value, window.unit);
 	if (!valid.includes(window.basis)) window.basis = valid[0];
 	setAggregation({ window });
 }
@@ -163,7 +168,7 @@ function changeSample(unit: WindowUnit | '') {
 	const { samplePeriod, ...rest } = props.modelValue;
 	emit(
 		'update:modelValue',
-		unit ? { ...rest, samplePeriod: { unit, basis: allowedBases(unit, bases.value, true)[0] as 'REPORT_PERIOD' | 'CALENDAR' } } : rest
+		unit ? { ...rest, samplePeriod: { unit, basis: capabilityBases(capabilities.value, unit, true)[0] as 'REPORT_PERIOD' | 'CALENDAR' } } : rest
 	);
 }
 /** 更换指标时清空旧聚合定义，保留当前界面表达式实例 ID。 */

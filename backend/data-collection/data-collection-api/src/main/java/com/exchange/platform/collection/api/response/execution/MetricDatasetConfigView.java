@@ -22,4 +22,6 @@ public class MetricDatasetConfigView {
     private DatasetStatus datasetStatus;
     private Integer dataTypeVersionNo;
     private List<DataTypeFieldView> fields;
+    /** 不含物理定位的结构化来源时间事实。 */
+    private DatasetTemporalMetadataView temporalMetadata;
 }

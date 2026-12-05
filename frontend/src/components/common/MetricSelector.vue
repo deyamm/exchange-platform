@@ -47,16 +47,18 @@ import { querySelectableMetrics, type SelectableMetric } from '/@/api/commonSele
 import { METRIC_CATEGORY_TEXT, type MetricCategoryFilter } from '/@/types/appmetric/constants';
 import type { TargetType } from '/@/types/targetScope';
 
-const props = withDefaults(defineProps<{
-	open: boolean;
-	targetType?: TargetType;
-	selectionMode: 'SINGLE' | 'MULTIPLE';
-	selectedMetricCodes?: string[];
-	allowedValueTypes?: string[];
-}>(), {
-	selectedMetricCodes: () => [],
-	allowedValueTypes: () => [],
-});
+const props = withDefaults(
+	defineProps<{
+		open: boolean;
+		targetType?: TargetType;
+		selectionMode: 'SINGLE' | 'MULTIPLE';
+		selectedMetricCodes?: string[];
+		allowedValueTypes?: string[];
+	}>(), {
+		selectedMetricCodes: () => [],
+		allowedValueTypes: () => [],
+	}
+);
 
 const emit = defineEmits<{
 	(e: 'confirm', metricCodes: string[], metrics: SelectableMetric[]): void;

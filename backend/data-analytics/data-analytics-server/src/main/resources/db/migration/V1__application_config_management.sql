@@ -53,6 +53,7 @@ CREATE TABLE IF NOT EXISTS app_metric (
     id BIGINT NOT NULL AUTO_INCREMENT,
     metric_code VARCHAR(64) NOT NULL,
     metric_name VARCHAR(128) NOT NULL,
+    semantic_type VARCHAR(16) NULL COMMENT '粗粒度数值语义',
     metric_category VARCHAR(64) NULL,
     target_type VARCHAR(16) NULL COMMENT '标的类型：STOCK/INDEX/FUTURE/FUND/BOND',
     unit VARCHAR(32) NULL,

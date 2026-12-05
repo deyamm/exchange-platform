@@ -6,6 +6,7 @@ import java.util.*;
 import org.springframework.stereotype.Component;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.exchange.platform.analytics.api.response.AnalysisExecutionContextView;
+import com.exchange.platform.analytics.client.CollectionDatasetMetadataClient;
 import com.exchange.platform.analytics.api.request.TargetScopeRequest;
 import com.exchange.platform.analytics.entity.AppMetric;
 import com.exchange.platform.analytics.mapper.MetricMapper;
@@ -49,6 +50,7 @@ public class AnalysisExecutionContextFactory {
             for (AppMetric metric : metricDefinitions) {
                 Map<String, Object> definition = new LinkedHashMap<>();
                 definition.put("metricCode", metric.getMetricCode()); definition.put("metricName", metric.getMetricName());
+                definition.put("semanticType", metric.getSemanticType());
                 definition.put("unit", metric.getUnit()); definition.put("targetType", metric.getTargetType());
                 var binding = bindings.get(metric.getDatasetCode());
                 if (binding != null && binding.getFields() != null) binding.getFields().stream()
@@ -57,8 +59,10 @@ public class AnalysisExecutionContextFactory {
                 definitions.put(metric.getMetricCode(), definition);
             }
         }
-        for (String code : metricCodes) definitions.putIfAbsent(code, Map.of("metricCode", code, "metricName", code + "（未记录）"));
-        metadata.put("metrics", definitions); metadata.put("targetType", params.get("targetType"));
+        for (String code : metricCodes) 
+            definitions.putIfAbsent(code, Map.of("metricCode", code, "metricName", code + "（未记录）"));
+        metadata.put("metrics", definitions); 
+        metadata.put("targetType", params.get("targetType"));
         metadata.put("targetScope", params.get("targetScope"));
         if (params.get("targetScope") != null) {
             var scope = codec.read(codec.write(params.get("targetScope")), TargetScopeRequest.class);

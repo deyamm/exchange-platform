@@ -22,6 +22,7 @@ public class MetricConverter {
         view.setTargetType(MarketAssetType.fromCode(entity.getTargetType()));
         view.setTargetTypeName(entity.getTargetType() == null ? null : MarketAssetType.fromCode(entity.getTargetType()).getDisplayName());
         view.setUnit(entity.getUnit());
+        view.setSemanticType(entity.getSemanticType());
         view.setDatasetCode(entity.getDatasetCode());
         view.setFieldCode(entity.getFieldCode());
         view.setStatus(entity.getStatus());

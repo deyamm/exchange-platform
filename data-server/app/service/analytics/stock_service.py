@@ -75,7 +75,7 @@ class StockService:
         不返回 quoteRows / valuationRows / financialDetail / moneyFlowRows 等大数组。
         """
         # 业务层面统一使用 date 来处理，返回给前端时再转为 YYYY-MM-DD 字符串，避免来回转换
-        requested_trade_date = resolve_trade_date(trade_date)
+        requested_trade_date = await resolve_trade_date(trade_date)
         warnings: List[str] = []
 
         basic = await self.basic_repo.get_stock_basic_detail(full_symbol)
@@ -125,7 +125,7 @@ class StockService:
         trade_date: str | None = None,
     ) -> Dict[str, Any]:
         """标的详情的综合分析结论部分。当前仍以可解释规则和预留入口生成。"""
-        requested_trade_date = resolve_trade_date(trade_date)
+        requested_trade_date = await resolve_trade_date(trade_date)
         
         quote = await self.exchange_repo.get_stock_latest_snapshot(full_symbol, requested_trade_date)
         resolved_trade_date = (quote or {}).get("trade_date") or requested_trade_date
@@ -159,7 +159,7 @@ class StockService:
         行情历史先按复权口径处理，再统一计算技术指标。接口返回图表、技术分析和
         当前区间统计；页面不再依赖原始 quoteRows 重新计算金融指标。
         """
-        requested_trade_date = resolve_trade_date(trade_date)
+        requested_trade_date = await resolve_trade_date(trade_date)
         limit = TradingRange(range_code.upper()).trading_days if range_code else TradingRange.Y1.trading_days
         fetch_limit = limit + TradingRange.Y1.trading_days
 
@@ -221,7 +221,7 @@ class StockService:
         range_code: str | None = None,
     ) -> Dict[str, Any]:
         """估值 Tab 顶部摘要接口。"""
-        requested_trade_date = resolve_trade_date(trade_date)
+        requested_trade_date = await resolve_trade_date(trade_date)
         limit = TradingRange(range_code.upper()).trading_days if range_code else TradingRange.Y1.trading_days
 
         quote = await self.exchange_repo.get_stock_latest_snapshot(full_symbol, requested_trade_date)
@@ -243,7 +243,7 @@ class StockService:
         range_code: str | None = None,
     ) -> Dict[str, Any]:
         """估值通道接口。"""
-        requested_trade_date = resolve_trade_date(trade_date)
+        requested_trade_date = await resolve_trade_date(trade_date)
         limit = TradingRange(range_code.upper()).trading_days if range_code else TradingRange.Y1.trading_days
 
         metric_code = self.normalize_metric_code(metric_code)
@@ -278,7 +278,7 @@ class StockService:
         对外参数和返回结构保持不变。内部只计算指定 metric_code 的摘要和趋势，
         行业统计也只聚合该指标所需字段。
         """
-        requested_trade_date = resolve_trade_date(trade_date)
+        requested_trade_date = await resolve_trade_date(trade_date)
         limit = TradingRange(range_code.upper()).trading_days if range_code else TradingRange.Y1.trading_days
 
         metric_code = self.normalize_metric_code(metric_code)
@@ -330,7 +330,7 @@ class StockService:
         对外参数和返回结构保持不变。内部只加载 dividendRows 所需的 dv_ttm
         行业统计，避免额外聚合 PE/PB/PS。
         """
-        requested_trade_date = resolve_trade_date(trade_date)
+        requested_trade_date = await resolve_trade_date(trade_date)
         limit = TradingRange(range_code.upper()).trading_days if range_code else TradingRange.Y1.trading_days
 
         basic = await self.basic_repo.get_stock_basic_detail(full_symbol)
@@ -396,7 +396,7 @@ class StockService:
         include_quote_rows: bool = True,
     ) -> Dict[str, Any]:
         """资金流 Tab 接口。"""
-        requested_trade_date = resolve_trade_date(trade_date)
+        requested_trade_date = await resolve_trade_date(trade_date)
         limit = TradingRange(range_code.upper()).trading_days if range_code else TradingRange.M3.trading_days
 
         basic = await self.basic_repo.get_stock_basic_detail(full_symbol)
@@ -423,7 +423,7 @@ class StockService:
         trade_date: str | None = None,
     ) -> Dict[str, Any]:
         """行业 Tab 接口。股票使用申万三级行业；指数返回指数基础资料与成分。"""
-        requested_trade_date = resolve_trade_date(trade_date)
+        requested_trade_date = await resolve_trade_date(trade_date)
         stock_basic = await self.basic_repo.get_stock_basic_detail(full_symbol)
         if stock_basic:
             resolved_full_symbol = stock_basic.get("full_symbol") or full_symbol

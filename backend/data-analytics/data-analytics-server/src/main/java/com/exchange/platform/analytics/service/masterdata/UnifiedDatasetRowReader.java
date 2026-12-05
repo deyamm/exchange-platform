@@ -7,7 +7,7 @@ import java.util.Map;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
-import com.exchange.platform.analytics.service.support.CollectionDatasetMetadataClient;
+import com.exchange.platform.analytics.client.CollectionDatasetMetadataClient;
 import com.exchange.platform.collection.api.response.execution.MetricDatasetExecutionView;
 import com.exchange.platform.data.client.DataServiceClient;
 import com.exchange.platform.data.client.dto.DatasetRow;

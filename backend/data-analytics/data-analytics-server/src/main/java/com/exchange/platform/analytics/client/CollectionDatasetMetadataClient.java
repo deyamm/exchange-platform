@@ -1,4 +1,4 @@
-package com.exchange.platform.analytics.service.support;
+package com.exchange.platform.analytics.client;
 
 import java.util.Collection;
 import java.util.Collections;

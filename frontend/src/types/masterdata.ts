@@ -9,7 +9,7 @@ export type SyncType = 'INIT' | 'FULL' | 'INCREMENTAL'
 export type MappingMode = 'FIELD' | 'CONSTANT'
 export type TriggerType = 'MANUAL' | 'AUTO' | 'REPUBLISH'
 export type ReadinessStatus = 'READY' | 'INVALID' | 'DISABLED'
-export type MasterDataTypeCode = 'MARKET_ASSET_STOCK' | 'MARKET_ASSET_INDEX'
+export type MasterDataTypeCode = 'MARKET_ASSET_STOCK' | 'MARKET_ASSET_INDEX' | 'MARKET_TRADE_CAL'
 
 export interface MdFieldDefinition {
     fieldCode: string
@@ -123,7 +123,7 @@ export interface AssetMemberDisplay extends AssetMember {
 export interface SyncBatch {
     id: number
     assetType?: MasterDataAssetType
-    masterDataType?: 'MARKET_ASSET_STOCK' | 'MARKET_ASSET_INDEX' | null
+    masterDataType?: 'MARKET_ASSET_STOCK' | 'MARKET_ASSET_INDEX' | 'MARKET_TRADE_CAL' | null
     bindingId?: number | null
     bindingCode?: string | null
     bindingName?: string | null

@@ -4,13 +4,19 @@ import java.util.Map;
 import org.springframework.stereotype.Component;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.DecimalNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.core.JsonProcessingException;
 
 /** Snapshot JSON codec, including exact decimal values stored in MySQL JSON. */
 @Component
 public class AnalysisParameterCodec {
+
     private final ObjectMapper json;
     private final ObjectMapper storage;
+
     public AnalysisParameterCodec(ObjectMapper json) {
         this.json = json.copy().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
                 .disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
@@ -24,30 +30,51 @@ public class AnalysisParameterCodec {
         });
         this.storage = this.json.copy().registerModule(decimals);
     }
-    public Map<String, Object> map(Object value) { return json.convertValue(value, new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {}); }
-    public Map<String, Object> readMap(String value) { return read(value, Map.class); }
+
+    public Map<String, Object> map(Object value) { 
+        return json.convertValue(value, new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {}); 
+    }
+
+    public Map<String, Object> readMap(String value) { 
+        return read(value, Map.class); 
+    }
+
     public String write(Object value) {
-        try { return storage.writeValueAsString(value); }
-        catch (JsonProcessingException e) { throw new IllegalStateException("分析执行序列化失败", e); }
+        try { 
+            return storage.writeValueAsString(value); 
+        }
+        catch (JsonProcessingException e) { 
+            throw new IllegalStateException("分析执行序列化失败", e); 
+        }
     }
+
     public <T> T read(String value, Class<T> type) {
-        try { return json.readValue(restoreDecimals(value), type); }
-        catch (JsonProcessingException e) { throw new IllegalStateException("分析执行读取失败", e); }
+        try { 
+            return json.readValue(restoreDecimals(value), type); 
+        }
+        catch (JsonProcessingException e) { 
+            throw new IllegalStateException("分析执行读取失败", e); 
+        }
     }
+
     private String restoreDecimals(String value) throws JsonProcessingException {
         return restoreNode(json.readTree(value)).toString();
     }
-    private com.fasterxml.jackson.databind.JsonNode restoreNode(com.fasterxml.jackson.databind.JsonNode node) {
+
+    private JsonNode restoreNode(JsonNode node) {
         if (node.isObject()) {
             if (node.size() == 1 && node.has("__analysis_decimal_v2__")) {
-                return new com.fasterxml.jackson.databind.node.DecimalNode(new java.math.BigDecimal(node.get("__analysis_decimal_v2__").asText()));
+                return new DecimalNode(new java.math.BigDecimal(node.get("__analysis_decimal_v2__").asText()));
             }
-            var object = (com.fasterxml.jackson.databind.node.ObjectNode) node;
-            var names = new java.util.ArrayList<String>(); object.fieldNames().forEachRemaining(names::add);
-            for (String name : names) object.set(name, restoreNode(object.get(name)));
+            var object = (ObjectNode) node;
+            var names = new java.util.ArrayList<String>(); 
+            object.fieldNames().forEachRemaining(names::add);
+            for (String name : names) 
+                object.set(name, restoreNode(object.get(name)));
         } else if (node.isArray()) {
-            var array = (com.fasterxml.jackson.databind.node.ArrayNode) node;
-            for (int i = 0; i < array.size(); i++) array.set(i, restoreNode(array.get(i)));
+            var array = (ArrayNode) node;
+            for (int i = 0; i < array.size(); i++) 
+                array.set(i, restoreNode(array.get(i)));
         }
         return node;
     }

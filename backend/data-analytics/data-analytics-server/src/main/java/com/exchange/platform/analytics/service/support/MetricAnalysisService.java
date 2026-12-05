@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.*;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.exchange.platform.analytics.api.enums.CommonStatus;
 import com.exchange.platform.analytics.api.request.*;
+import com.exchange.platform.analytics.client.CollectionDatasetMetadataClient;
 import com.exchange.platform.analytics.entity.AppMetric;
 import com.exchange.platform.analytics.mapper.MetricMapper;
 import com.exchange.platform.collection.api.enums.DatasetStatus;
@@ -20,27 +21,32 @@ import com.exchange.platform.data.client.DataServiceClient;
  * 负责依赖、Dataset 时间能力和返回证据校验；数值计算与三态判断统一由 Python 执行。
  */
 public final class MetricAnalysisService {
-    public static final String VERSION = "temporal-v2-endpoint-log";
-    private static final ObjectMapper JSON = new ObjectMapper().findAndRegisterModules()
-            .setSerializationInclusion(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
-            .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
+    public static final String VERSION = "temporal-v3-typed-policy";
+
+    // 自动注册序列化模块、忽略空字段、使用可读的日期时间格式，并使用 BigDecimal 处理浮点数，降低精度损失
+    private static final ObjectMapper JSON = new ObjectMapper()
+        .findAndRegisterModules()
+        .setSerializationInclusion(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+        .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
+
     private final MetricMapper metrics;
     private final CollectionDatasetMetadataClient datasets;
     private final DataServiceClient client;
+    private final com.exchange.platform.analytics.service.MasterDataService masterData;
+
     public MetricAnalysisService(MetricMapper metrics, CollectionDatasetMetadataClient datasets,
-            DataServiceClient client) {
+            DataServiceClient client, com.exchange.platform.analytics.service.MasterDataService masterData) {
         this.metrics = metrics;
         this.datasets = datasets;
         this.client = client;
+        this.masterData = masterData;
     }
 
-    /** 将协议对象转为可编译映射；空值统一视为空映射。 */
+    /** 将对象统一转换成 Map；空值统一视为空的 LinkedHashMap。 */
     public static Map<String, Object> map(Object value) {
-        return value == null
-                ? new LinkedHashMap<>()
-                : JSON.convertValue(value, new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {
-                });
+        return value == null ? new LinkedHashMap<>()
+                : JSON.convertValue(value, new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {});
     }
 
     /** 使用统一序列化配置保存条件及计算证据。 */
@@ -52,7 +58,7 @@ public final class MetricAnalysisService {
         }
     }
 
-    /** 从持久化定义恢复完整 V2 条件，拒绝旧版或不兼容结构。 */
+    /** 从持久化定义恢复完整提醒条件。 */
     public static MetricConditionRequest readCondition(String value) {
         try {
             return JSON.readValue(value, MetricConditionRequest.class);
@@ -138,9 +144,8 @@ public final class MetricAnalysisService {
         return new MetricExpressionRequest(id, code, null, Map.of("method", "NONE"));
     }
 
-    /** 校验条件结构并按首次出现顺序收集依赖，包含比较右侧的指标表达式。 */
-    public static List<String> dependencies(List<MetricExpressionRequest> expressions,
-            List<MetricConditionGroupRequest> groups) {
+    /** 校验条件结构并按首次出现顺序收集需要的指标，包含比较右侧的指标表达式。 */
+    public static List<String> dependencies(List<MetricExpressionRequest> expressions, List<MetricConditionGroupRequest> groups) {
         var result = new LinkedHashSet<String>();
         for (var exp : expressions) {
             validateExpression(exp);
@@ -264,32 +269,35 @@ public final class MetricAnalysisService {
             fail("窗口周期与依据不匹配");
     }
 
-    /** 编译逻辑定义、解析受信物理绑定，再分批调用 Python 并校验执行身份与证据完整性。 */
+    /** 指标分析。
+     * @return 以标的代码为键的指标值映射，包含计算证据和条件结果。
+    */
     public Map<String, Map<String, Object>> evaluate(MarketAssetType type, List<String> targets,
-            List<MetricExpressionRequest> expressions, List<MetricConditionGroupRequest> groups, String groupOperator,
-            LocalDateTime asOf, Integer schemaVersion, String detailLevel, String endPeriod) {
+            List<MetricExpressionRequest> expressions, List<MetricConditionGroupRequest> groups, String groupOperator, LocalDateTime asOf, Integer schemaVersion, String detailLevel, String endPeriod) {
+        // 1. 验证请求参数
         if (!Integer.valueOf(2).equals(schemaVersion))
             fail("仅支持schemaVersion=2");
-        if (type == null || targets == null || targets.stream().anyMatch(c -> c == null || c.isBlank())
-                || expressions == null)
+        if (type == null || targets == null || targets.stream().anyMatch(c -> c == null || c.isBlank()) || expressions == null)
             fail("分析标的或表达式无效");
         groups = groups == null ? List.of() : groups;
         if (!Set.of("AND", "OR").contains(Objects.toString(groupOperator, "")))
             fail("条件组连接符无效");
         if (!Set.of("SUMMARY", "FULL").contains(Objects.toString(detailLevel, "SUMMARY")))
             fail("证据级别无效");
+
+        // 2. 收集指标依赖、验证条件结构、检查表达式ID冲突和数量上限
         var codes = dependencies(expressions, groups);
         if (codes.isEmpty() || codes.size() > 200)
             fail("指标依赖数量无效");
-        // 汇集所有表达式用于身份冲突检查和后续字段能力验证。
         var allExpressions = new ArrayList<Map<String, Object>>();
+        // 添加表达式
         expressions.forEach(e -> allExpressions.add(map(e)));
+        // 添加筛选条件组中的左侧及右侧表达式
         for (var g : groups)
             for (var c : g.conditions()) {
                 allExpressions.add(map(c.left()));
                 if (c.right() != null && "METRIC".equals(c.right().get("kind")))
-                    allExpressions
-                            .add(map(JSON.convertValue(c.right().get("expression"), MetricExpressionRequest.class)));
+                    allExpressions.add(map(JSON.convertValue(c.right().get("expression"), MetricExpressionRequest.class)));
             }
         var identities = new HashMap<String, String>();
         if (allExpressions.size() > 200 || groups.stream().mapToInt(g -> g.conditions().size()).sum() > 100)
@@ -299,7 +307,7 @@ public final class MetricAnalysisService {
             if (identities.putIfAbsent(id, signature) != null && !identities.get(id).equals(signature))
                 fail("表达式ID冲突");
         }
-        // 只从启用指标及受控 Dataset 元数据解析依赖，不接受请求中的物理表列。
+        // 3. 只从启用指标及 Dataset 元数据解析依赖，不接受请求中的物理表列。
         var definitions = metrics.selectList(new LambdaQueryWrapper<AppMetric>().in(AppMetric::getMetricCode, codes));
         var catalog = new LinkedHashMap<String, AppMetric>();
         definitions.forEach(m -> catalog.put(m.getMetricCode(), m));
@@ -308,10 +316,14 @@ public final class MetricAnalysisService {
             if (m == null || m.getStatus() != CommonStatus.ENABLED || !type.getValue().equals(m.getTargetType()))
                 fail("指标不存在、停用或类型不匹配：" + code);
         }
-        var bindings = datasets
-                .getDatasetsForMetricExecution(definitions.stream().map(AppMetric::getDatasetCode).distinct().toList());
+        // 指标对应数据集的信息
+        var bindings = datasets.getDatasetsForMetricExecution(
+            definitions.stream().map(AppMetric::getDatasetCode).distinct().toList()
+        );
+        // 4. 
         var compiled = new ArrayList<Map<String, Object>>();
-        Map<String, Object> calendar = null;
+        boolean calendarRequired = false;
+        var expressionTypes = new HashMap<String, String>();
         for (var b : bindings.values()) {
             if (b.getDatasetStatus() != DatasetStatus.ENABLED || b.getAssetType() != type || b.getFields() == null)
                 fail("指标Dataset不可用");
@@ -323,22 +335,7 @@ public final class MetricAnalysisService {
             binding.put("tableName", b.getTableName());
             binding.put("targetCodeColumn", b.getTargetCodeColumn());
             binding.put("dataTimeColumn", b.getDataTimeColumn());
-            var caps = map(b.getTemporalCapabilities());
-            var overrides = map(caps.remove("fields"));
-            var calendarConfig = map(caps.remove("calendar"));
-            if (!calendarConfig.isEmpty()) {
-                if (calendar != null && !calendar.equals(calendarConfig))
-                    fail("批次交易日历不兼容");
-                calendar = calendarConfig;
-            }
-            // Resolve logical field names using trusted Dataset mapping; never accept UI columns.
-            for (String key : List.of("periodColumn", "availableTimeColumn", "versionColumn"))
-                if (caps.containsKey(key)) {
-                    String column = b.getFields().get(String.valueOf(caps.get(key)));
-                    if (column == null)
-                        fail("时间字段不在Dataset结构中");
-                    caps.put(key, column);
-                }
+            var caps = MetricCapabilityResolver.temporal(b);
             binding.put("temporal", caps);
             var fields = new ArrayList<Map<String, Object>>();
             for (var m : definitions)
@@ -346,11 +343,17 @@ public final class MetricAnalysisService {
                     String column = b.getFields().get(m.getFieldCode());
                     if (column == null)
                         fail("指标字段不存在：" + m.getMetricCode());
-                    var fieldCaps = map(overrides.get(m.getFieldCode()));
-                    var effective = effectiveCapabilities(caps, fieldCaps);
+                    var effective = MetricCapabilityResolver.resolve(m, b);
+                    if ("DAY".equals(caps.get("sourceUnit"))) {
+                        calendarRequired |= allExpressions.stream().anyMatch(exp -> m.getMetricCode().equals(exp.get("metricCode"))
+                                && (!map(map(exp.get("aggregation")).get("window")).isEmpty() || exp.containsKey("samplePeriod")))
+                                || groups.stream().anyMatch(group -> group.conditions().stream().anyMatch(condition -> condition.observation() != null));
+                    }
                     for (var exp : allExpressions)
-                        if (m.getMetricCode().equals(exp.get("metricCode")))
+                        if (m.getMetricCode().equals(exp.get("metricCode"))) {
                             assertCapabilities(exp, effective);
+                            expressionTypes.put(exp.get("id").toString(), effective.get("dataType").toString());
+                        }
                     for (var group : groups)
                         for (var condition : group.conditions()) {
                             if (m.getMetricCode().equals(condition.left().metricCode()))
@@ -366,7 +369,7 @@ public final class MetricAnalysisService {
                     field.put("physicalColumn", column);
                     field.put("outputUnit",
                             Objects.toString(effective.get("outputUnit"), Objects.toString(m.getUnit(), "NUMBER")));
-                    field.put("capabilities", fieldCaps);
+                    field.put("capabilities", effective);
                     fields.add(field);
                 }
             binding.put("metrics", fields);
@@ -387,8 +390,10 @@ public final class MetricAnalysisService {
         plan.put("conditionGroups", groups.stream().map(MetricAnalysisService::compiledGroup).toList());
         plan.put("groupOperator", groupOperator);
         plan.put("detailLevel", detailLevel == null ? "SUMMARY" : detailLevel);
-        if (calendar != null)
-            plan.put("calendar", calendar);
+        if (calendarRequired) {
+            plan.put("calendar", MasterDataCalendarReader.read(masterData,
+                    LocalDateTime.parse(plan.get("effectiveAsOfTime").toString()).toLocalDate()));
+        }
         if (endPeriod != null)
             plan.put("endPeriod", endPeriod);
         // targetCodes 在摘要之后按批写入，使不同标的批次共享同一计划身份。
@@ -429,15 +434,19 @@ public final class MetricAnalysisService {
                             || !(proof.get("validCount") instanceof Number))
                         fail("Python条件证据无效");
                 }
-                for (var entry : map(row.get("expressionValues")).values()) {
-                    var value = map(entry);
+                for (var entry : map(row.get("expressionValues")).entrySet()) {
+                    var value = map(entry.getValue());
+                    if (!Objects.equals(expressionTypes.get(entry.getKey()), value.get("dataType"))) {
+                        fail("Python结果类型与指标字段类型不一致");
+                    }
                     String status = Objects.toString(value.get("status"), "");
                     if (!Set.of("VALID", "MISSING", "INVALID_NUMERIC_VALUE", "INVALID_GEOMETRIC_DOMAIN",
                             "INVALID_GROWTH_DOMAIN").contains(status) || value.get("outputUnit") == null)
                         fail("Python表达式证据无效");
-                    if ("VALID".equals(status) && !(value.get("value") instanceof String))
+                    if ("VALID".equals(status) && ("BOOLEAN".equals(value.get("dataType"))
+                            ? !(value.get("value") instanceof Boolean) : !(value.get("value") instanceof String)))
                         fail("Python有效值必须通过字符串传输");
-                    if ("VALID".equals(status) && !"TEXT".equals(value.get("valueKind"))) {
+                    if ("VALID".equals(status) && "NUMBER".equals(value.get("dataType"))) {
                         try {
                             new java.math.BigDecimal(value.get("value").toString());
                         } catch (RuntimeException ex) {
@@ -457,51 +466,31 @@ public final class MetricAnalysisService {
         return results;
     }
 
-    /** 字段配置可以收窄 Dataset 支持范围，并覆盖允许的数值口径字段。 */
-    public static Map<String, Object> effectiveCapabilities(Map<String, Object> caps, Map<String, Object> override) {
-        var result = new LinkedHashMap<>(caps);
-        for (var entry : override.entrySet()) {
-            String key = entry.getKey();
-            if (Set.of("units", "bases", "methods").contains(key)) {
-                if (!(caps.get(key) instanceof Collection<?> allowed)
-                        || !(entry.getValue() instanceof Collection<?> requested) || !allowed.containsAll(requested))
-                    fail("字段时间能力只能收窄Dataset能力");
-            } else if (!Set.of("valueBasis", "valueKind", "outputUnit", "valueScale", "growthChain", "currency",
-                    "adjustment", "revisionPolicy").contains(key))
-                fail("字段时间能力包含不允许覆盖的参数");
-            result.put(key, entry.getValue());
+    /** 校验服务端类型策略和合法周期配对，不再按细分业务语义禁止聚合。 */
+    public static void assertCapabilities(Map<String, Object> expression, Map<String, Object> caps) {
+        var aggregation = map(expression.get("aggregation"));
+        String method = Objects.toString(aggregation.get("method"), "");
+        if (!(caps.get("methods") instanceof Collection<?> methods) || !methods.contains(method)) {
+            fail("字段类型和指标语义不支持该聚合方法");
         }
-        return result;
+        var window = map(aggregation.get("window"));
+        if (window.isEmpty()) {
+            window = map(expression.get("samplePeriod"));
+        }
+        if (!window.isEmpty()) {
+            assertPeriod(window, caps);
+        }
+        if ("GEO_AVG".equals(method) && (!(caps.get("geometricModes") instanceof Collection<?> modes)
+                || !modes.contains(aggregation.get("geometricMode")))) {
+            fail("指标语义不支持该几何均值模式");
+        }
     }
 
-    /** 校验聚合能力与数值语义，阻止累计流量重复求和和不兼容的增长计算。 */
-    public static void assertCapabilities(Map<String, Object> expression, Map<String, Object> caps) {
-        var agg = map(expression.get("aggregation"));
-        String method = String.valueOf(agg.get("method"));
-        var window = map(agg.get("window"));
-        if (window.isEmpty())
-            window = map(expression.get("samplePeriod"));
-        if (!"NONE".equals(method) || !window.isEmpty()) {
-            if (!(caps.get("methods") instanceof Collection<?> methods) || !methods.contains(method)
-                    || !(caps.get("units") instanceof Collection<?> units) || !units.contains(window.get("unit"))
-                    || !(caps.get("bases") instanceof Collection<?> bases) || !bases.contains(window.get("basis")))
-                fail("指标未声明所需时间能力");
-        }
-        String basis = Objects.toString(window.get("basis"), ""), unit = Objects.toString(window.get("unit"), "");
-        if ("REPORT_PERIOD".equals(basis) && !caps.containsKey("availableTimeColumn"))
-            fail("财报时间能力缺少公告字段");
-        if ("CUMULATIVE_FLOW".equals(caps.get("valueBasis")) && "REPORT_PERIOD".equals(basis)
-                && ("SUM".equals(method) || "CGR".equals(method) && Set.of("QUARTER", "HALF_YEAR").contains(unit)))
-            fail("累计流量不能使用该聚合方法");
-        if ("CGR".equals(method)
-                && Set.of("RATIO", "GROWTH_RATE").contains(Objects.toString(caps.get("valueKind"), "")))
-            fail("比率或增长率指标不能再次进行水平CGR");
-        if ("GROWTH_FACTOR".equals(agg.get("geometricMode"))) {
-            var chain = map(caps.get("growthChain"));
-            if (!Boolean.TRUE.equals(chain.get("nonOverlapping"))
-                    || !(chain.get("units") instanceof Collection<?> units) || !units.contains(unit)
-                    || !Objects.equals(basis, chain.get("basis")))
-                fail("增长因子均值需要不重叠的增长链");
+    /** 单位与依据必须属于同一合法配对，避免两个独立列表生成错误组合。 */
+    private static void assertPeriod(Map<String, Object> window, Map<String, Object> caps) {
+        if (list(caps.get("periods")).stream().noneMatch(period -> Objects.equals(period.get("unit"), window.get("unit"))
+                && period.get("bases") instanceof Collection<?> bases && bases.contains(window.get("basis")))) {
+            fail("数据集来源频率不支持该周期");
         }
     }
 
@@ -512,9 +501,7 @@ public final class MetricAnalysisService {
         if (observation == null)
             return;
         var window = map(observation.get("window"));
-        if (!(caps.get("units") instanceof Collection<?> units) || !units.contains(window.get("unit"))
-                || !(caps.get("bases") instanceof Collection<?> bases) || !bases.contains(window.get("basis")))
-            fail("指标未声明所需观察能力");
+        assertPeriod(window, caps);
         var sample = map(map(expression.get("aggregation")).get("window"));
         if (sample.isEmpty())
             sample = map(expression.get("samplePeriod"));

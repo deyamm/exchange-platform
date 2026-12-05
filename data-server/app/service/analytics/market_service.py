@@ -65,7 +65,7 @@ class MarketService:
             4. 指数成分股只查basic库中的成分股关系，不再为每个指数重复查询stock_k_daily。
         """
         # 未传入 trade_date 时，统一使用 datetime_utils.resolve_trade_date 获取最近交易日；
-        latest_trade_date = resolve_trade_date(trade_date)
+        latest_trade_date = await resolve_trade_date(trade_date)
         logger.info(f"查询市场概览，trade_date={latest_trade_date}")
 
         # 读取全市场股票快照
@@ -114,7 +114,7 @@ class MarketService:
 
         total_amount = sum(to_float(row.get("turnover")) for row in stock_rows)
 
-        prev_date = get_previous_trade_date(trade_date)
+        prev_date = await get_previous_trade_date(trade_date)
         prev_amount = await self.exchange_repo.get_total_stock_amount(prev_date.strftime("%Y-%m-%d"))
 
         return {

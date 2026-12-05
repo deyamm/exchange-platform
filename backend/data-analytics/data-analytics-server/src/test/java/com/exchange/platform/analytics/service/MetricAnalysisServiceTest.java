@@ -2,11 +2,11 @@ package com.exchange.platform.analytics.service;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
-import static org.mockito.ArgumentMatchers.*;
 import java.util.*;
 import org.junit.jupiter.api.*;
 import com.exchange.platform.analytics.api.enums.CommonStatus;
 import com.exchange.platform.analytics.api.request.*;
+import com.exchange.platform.analytics.client.CollectionDatasetMetadataClient;
 import com.exchange.platform.analytics.entity.AppMetric;
 import com.exchange.platform.analytics.mapper.MetricMapper;
 import com.exchange.platform.analytics.service.support.*;
@@ -20,17 +20,21 @@ class MetricAnalysisServiceTest {
     final MetricMapper metrics=mock(MetricMapper.class);
     final CollectionDatasetMetadataClient datasets=mock(CollectionDatasetMetadataClient.class);
     final DataServiceClient client=mock(DataServiceClient.class);
-    final MetricAnalysisService planner=new MetricAnalysisService(metrics,datasets,client);
+    final MetricAnalysisService planner=new MetricAnalysisService(metrics,datasets,client,mock(MasterDataService.class));
     final List<Map<String,Object>> captured=new ArrayList<>();
     @BeforeEach void fixture() {
-        when(metrics.selectList(any())).thenReturn(List.of(new AppMetric().setMetricCode("CLOSE").setMetricName("收盘价").setDatasetCode("D").setFieldCode("C").setTargetType("STOCK").setStatus(CommonStatus.ENABLED).setUnit("PRICE")));
+        when(metrics.selectList(any())).thenReturn(List.of(new AppMetric().setMetricCode("CLOSE").setMetricName("收盘价").setDatasetCode("D").setFieldCode("C").setSemanticType("PRICE").setTargetType("STOCK").setStatus(CommonStatus.ENABLED).setUnit("PRICE")));
         var b=new MetricDatasetExecutionView(); b.setDatasetCode("D");b.setDatasetStatus(DatasetStatus.ENABLED);b.setAssetType(MarketAssetType.STOCK);
-        b.setStorageType("MYSQL");b.setDataSourceCode("exchange");b.setSchemaName("type_exchange_data");b.setTableName("daily");b.setTargetCodeColumn("symbol");b.setDataTimeColumn("trade_date");b.setFields(Map.of("C","close"));
+        b.setStorageType("MYSQL");b.setDataSourceCode("exchange");b.setSchemaName("type_exchange_data");b.setTableName("daily");b.setTargetCodeColumn("symbol");b.setDataTimeColumn("trade_date");b.setFields(Map.of("C","close","time","trade_date"));
+        b.setFieldTypes(Map.of("C","DECIMAL","time","DATE"));
+        var temporal = new com.exchange.platform.collection.api.response.execution.DatasetTemporalMetadataView();
+        temporal.setCategory("GENERAL"); temporal.setUnit("DAY"); temporal.setInterval(1); temporal.setTimeField("time");
+        b.setTemporalMetadata(temporal);
         when(datasets.getDatasetsForMetricExecution(any())).thenReturn(Map.of("D",b));
         when(client.evaluateMetricAnalysis(any())).thenAnswer(call->{
             Map<String,Object> plan=call.getArgument(0);captured.add(new LinkedHashMap<>(plan));
             var sources=new LinkedHashMap<String,Object>();
-            for(Object code:(List<?>)plan.get("targetCodes")) sources.put(code.toString(),Map.of("CLOSE",Map.of("rows",List.of(Map.of("periodKey","2026-12-01","value","123.123456789012345678")),"capabilities",Map.of(),"outputUnit","PRICE")));
+            for(Object code:(List<?>)plan.get("targetCodes")) sources.put(code.toString(),Map.of("CLOSE",Map.of("rows",List.of(Map.of("periodKey","2026-12-01","value","123.123456789012345678")),"capabilities",Map.of("dataType","NUMBER","semanticType","PRICE","methods",List.of("NONE"),"geometricModes",List.of("VALUE"),"periods",List.of()),"outputUnit","PRICE")));
             var result=TemporalTestSupport.evaluate(Map.of("sources",sources,"expressions",plan.get("expressions"),"groups",plan.get("conditionGroups"),"groupOperator",plan.get("groupOperator"),"targetType","STOCK","plan",plan));
             return new LinkedHashMap<>(Map.of("schemaVersion",2,"executionId",plan.get("executionId"),"planHash",plan.get("planHash"),"calculationVersion",MetricAnalysisService.VERSION,"complete",true,"truncated",false,"targets",new ArrayList<>(result.values())));
         });
@@ -56,10 +60,11 @@ class MetricAnalysisServiceTest {
             assertThrows(BusinessException.class,()->run(List.of("T0")));
         }
     }
-    @Test void fieldCapabilitiesCanOnlyNarrowAndRightDependenciesAreCollected() {
-        assertThrows(BusinessException.class,()->MetricAnalysisService.effectiveCapabilities(Map.of("methods",List.of("NONE")),Map.of("methods",List.of("AVG"))));
-        assertThrows(BusinessException.class,()->MetricAnalysisService.effectiveCapabilities(Map.of(),Map.of("periodColumn","injected")));
-        assertEquals(List.of("NONE"),MetricAnalysisService.effectiveCapabilities(Map.of("methods",List.of("NONE","AVG")),Map.of("methods",List.of("NONE"))).get("methods"));
+    @Test void coarsePolicyAndRightDependenciesAreCollected() {
+        var policy = com.exchange.platform.analytics.api.support.MetricAggregationPolicy.methods("NUMBER", "AMOUNT");
+        assertTrue(policy.containsAll(List.of("SUM", "AVG", "CGR")));
+        assertFalse(com.exchange.platform.analytics.api.support.MetricAggregationPolicy.methods("NUMBER", "PERCENT").contains("CGR"));
+        assertEquals(List.of("NONE"), com.exchange.platform.analytics.api.support.MetricAggregationPolicy.methods("TEXT", null));
         var c=new MetricConditionRequest("compare",TemporalTestSupport.raw("CLOSE"),"GT",Map.of("kind","METRIC","expression",TemporalTestSupport.raw("OTHER")),null,null);
         assertEquals(List.of("CLOSE","OTHER"),MetricAnalysisService.dependencies(List.of(),List.of(new MetricConditionGroupRequest(List.of(c)))));
     }

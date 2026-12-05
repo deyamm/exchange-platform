@@ -4,6 +4,7 @@ import static org.mockito.Mockito.*;
 import java.util.List;
 import java.util.Map;
 import com.exchange.platform.analytics.api.enums.*;
+import com.exchange.platform.analytics.client.CollectionDatasetMetadataClient;
 import com.exchange.platform.analytics.entity.*;
 import com.exchange.platform.analytics.mapper.*;
 import com.exchange.platform.analytics.service.impl.AlertRuleServiceImpl;
@@ -39,7 +40,7 @@ class AlertRuleTestFixture {
     }
     static AppMetric metric() {
         return new AppMetric().setMetricCode("M").setMetricName("指标").setTargetType("STOCK").setMetricCategory("FINANCE")
-                .setDatasetCode("D").setFieldCode("value").setUnit("%").setStatus(CommonStatus.ENABLED);
+                .setDatasetCode("D").setFieldCode("value").setSemanticType("PERCENT").setUnit("%").setStatus(CommonStatus.ENABLED);
     }
     static AlertRuleTarget target(long id, String type, String code) {
         return new AlertRuleTarget().setId(id).setRuleId(1L).setTargetType(type).setTargetCode(code).setTargetNameSnapshot("名称" + code);

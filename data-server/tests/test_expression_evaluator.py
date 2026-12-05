@@ -22,10 +22,13 @@ def condition(left, value, observation=None, right=None, operator="GT"):
 
 
 def source(rows, **caps):
-    return dict(rows=rows, outputUnit="NUMBER", capabilities=dict(
-        units=["TRADE_DAY", "WEEK", "MONTH", "QUARTER", "HALF_YEAR", "YEAR"],
-        bases=["CALENDAR", "TRADE_BAR", "REPORT_PERIOD"],
-        methods=["NONE", "AVG", "SUM", "MIN", "MAX", "GEO_AVG", "CGR"], **caps))
+    defaults = dict(dataType="NUMBER", semanticType="NUMBER", geometricModes=["VALUE"],
+        periods=[dict(unit=unit, bases=(["CALENDAR", "TRADE_BAR"] if unit == "TRADE_DAY" else
+                ["CALENDAR", "REPORT_PERIOD"] if unit in {"QUARTER", "HALF_YEAR", "YEAR"} else ["CALENDAR"]))
+                for unit in ["TRADE_DAY", "WEEK", "MONTH", "QUARTER", "HALF_YEAR", "YEAR"]],
+        methods=["NONE", "AVG", "SUM", "MIN", "MAX", "GEO_AVG", "CGR"])
+    defaults.update(caps)
+    return dict(rows=rows, outputUnit="NUMBER", capabilities=defaults)
 
 
 class FormulaTest(unittest.TestCase):
@@ -87,7 +90,7 @@ class EvaluationTest(unittest.TestCase):
     def test_financial_three_year_average_and_continuous_yoy_are_different(self):
         rows = [dict(periodKey=f'{y}-12-31',value=v,sourceTime=f'{y+1}-03-01')
                 for y,v in zip([2022,2023,2024],['21','19','23'])]
-        data = {'ROE':source(rows,defaultUnit='YEAR',defaultBasis='REPORT_PERIOD',availableTimeColumn='ann')}
+        data = {'ROE':source(rows,defaultPeriod=dict(unit='YEAR',basis='REPORT_PERIOD'),availableTimeColumn='ann')}
         avg = expression('ROE','AVG',3,'YEAR','REPORT_PERIOD')
         result = Evaluator(data,'2026-01-01').evaluate([], [{'conditions':[condition(avg,'15')]}])
         self.assertEqual(result['groupTruth'],'TRUE')
@@ -99,7 +102,7 @@ class EvaluationTest(unittest.TestCase):
     def test_plain_none_comparison_needs_no_calendar_and_keeps_latest_report(self):
         exp = expression('ROE')
         data = {'ROE': source([dict(periodKey='2025-12-31',value=10), dict(periodKey='2026-09-30', value=20)],
-                    defaultUnit='YEAR', defaultBasis='REPORT_PERIOD',availableTimeColumn='ann_date')}
+                    defaultPeriod=dict(unit='YEAR',basis='REPORT_PERIOD'),availableTimeColumn='ann_date')}
         c = condition(exp, '15')
         result = Evaluator(data, '2026-12-03T18:00:00').evaluate([], [{'conditions':[c]}])
         self.assertEqual(result['groupTruth'], 'TRUE')
@@ -170,20 +173,52 @@ class EvaluationTest(unittest.TestCase):
         rows += [dict(periodKey="2025-06-30", sourceTime="2025-08-01", value=999),
                  dict(periodKey="2024-12-31", sourceTime="2027-01-01", value=999)]
         exp = expression("PROFIT", "CGR", 3, "YEAR", "REPORT_PERIOD", rateBasis="PER_PERIOD")
-        data = {"PROFIT": source(rows, defaultUnit="QUARTER", defaultBasis="REPORT_PERIOD", availableTimeColumn="ann_date")}
+        data = {"PROFIT": source(rows, defaultPeriod=dict(unit="QUARTER",basis="REPORT_PERIOD"), availableTimeColumn="ann_date")}
         result = Evaluator(data, "2026-01-01T00:00:00").evaluate([exp], [])
         self.assertEqual(result["expressionValues"][exp["id"]]["value"], "0.100000000000000000")
         data["PROFIT"]["rows"] = [r for r in rows if r["periodKey"] != "2022-12-31"]
         result = Evaluator(data, "2026-01-01T00:00:00").evaluate([exp], [])
         self.assertEqual(result["expressionValues"][exp["id"]]["status"], "MISSING")
 
-    def test_cumulative_flow_cannot_sum_or_compute_quarterly_cgr(self):
-        data = {"PROFIT": source([], valueBasis="CUMULATIVE_FLOW", availableTimeColumn="ann_date")}
-        for method in ["SUM", "CGR"]:
-            kwargs = {"rateBasis": "PER_PERIOD"} if method == "CGR" else {}
-            exp = expression("PROFIT", method, 3, "QUARTER", "REPORT_PERIOD", **kwargs)
-            with self.assertRaises(ValueError):
-                Evaluator(data, "2026-01-01T00:00:00").evaluate([exp], [])
+    def test_operator_can_sum_financial_quarters_and_compute_cgr(self):
+        rows = [dict(periodKey=p, value=v) for p, v in zip(
+            ["2025-03-31", "2025-06-30", "2025-09-30", "2025-12-31"], [100, 110, 121, "133.1"])]
+        data = {"PROFIT": source(rows, availableTimeColumn="ann_date")}
+        total = expression("PROFIT", "SUM", 3, "QUARTER", "REPORT_PERIOD")
+        cgr = expression("PROFIT", "CGR", 3, "QUARTER", "REPORT_PERIOD", rateBasis="PER_PERIOD")
+        result = Evaluator(data, "2026-01-01T00:00:00").evaluate([total, cgr], [])
+        self.assertEqual(result["expressionValues"][total["id"]]["value"], "364.100000000000000000")
+        self.assertEqual(result["expressionValues"][cgr["id"]]["value"], "0.100000000000000000")
+
+    def test_percent_growth_factor_uses_normalized_values_and_constants(self):
+        rows = [dict(periodKey="2024-12-31", value="0.2"), dict(periodKey="2025-12-31", value="-0.1")]
+        data = {"RATE": source(rows, semanticType="PERCENT", geometricModes=["VALUE", "GROWTH_FACTOR"],
+                               availableTimeColumn="ann")}
+        exp = expression("RATE", "GEO_AVG", 2, "YEAR", "REPORT_PERIOD", geometricMode="GROWTH_FACTOR")
+        c = condition(exp, "0.03")
+        result = Evaluator(data, "2026-01-01").evaluate([], [{"conditions": [c]}])
+        self.assertEqual(result["groupTruth"], "TRUE")
+        self.assertEqual(result["expressionValues"][exp["id"]]["value"], "0.039230484541326376")
+
+    def test_daily_readiness_and_actual_calendar_year_annualization(self):
+        rows = [dict(periodKey="2026-12-02", value="100"), dict(periodKey="2026-12-03", value="110")]
+        data = {"CLOSE": source(rows, dailyClose=True, availableDateOnly=True)}
+        early = Evaluator(data, "2026-12-03T17:29:00").evaluate([expression()], [])
+        ready = Evaluator(data, "2026-12-03T17:30:00").evaluate([expression()], [])
+        self.assertEqual(early["expressionValues"][expression()["id"]]["value"], "100.000000000000000000")
+        self.assertEqual(ready["expressionValues"][expression()["id"]]["value"], "110.000000000000000000")
+        calendar = [date(2025, 1, 2), date(2025, 1, 3), date(2026, 12, 2)]
+        evaluator = Evaluator(data, "2026-12-03", calendar, calendar_start="2025-01-01")
+        self.assertEqual(evaluator.trading_periods_per_year(), 2)
+        self.assertIsNone(Evaluator(data, "2026-12-03", calendar).trading_periods_per_year())
+
+    def test_non_numeric_raw_preserves_type_and_text_identity(self):
+        for kind, value in [("TEXT", "001"), ("BOOLEAN", True), ("DATE", "2025-12-31")]:
+            data = {"X": source([dict(periodKey="2025-12-31", value=value)], dataType=kind, semanticType=None)}
+            result = Evaluator(data, "2026-01-01").evaluate([expression("X")], [])
+            self.assertEqual(result["expressionValues"][expression("X")["id"]]["value"], value)
+        self.assertEqual(compare(dict(status="VALID", value="001", dataType="TEXT"),
+                                 dict(status="VALID", value="1", dataType="TEXT"), "EQ"), "FALSE")
 
     def test_three_valued_logic_and_null_domain(self):
         self.assertEqual(logic("FALSE", "UNKNOWN", "AND"), "FALSE")

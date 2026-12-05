@@ -27,7 +27,7 @@ class AlertMessageServiceTest {
                                     Map.of("M", Map.of("rows",
                                             List.of(Map.of("periodKey", "2026-12-" + String.format("%02d", day),
                                                     "value", value)),
-                                            "outputUnit", "%", "capabilities", Map.of()))),
+                                            "outputUnit", "%", "capabilities", Map.of("dataType", "NUMBER", "semanticType", "NUMBER", "methods", List.of("NONE"), "geometricModes", List.of("VALUE"), "periods", List.of())))),
                             "expressions", List.of(), "groups",
                             List.of(Map.of("conditions",
                                     List.of(com.exchange.platform.analytics.service.support.MetricAnalysisService

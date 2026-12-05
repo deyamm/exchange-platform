@@ -29,6 +29,7 @@ public class MasterDataValidator {
             switch (rule.type()) {
                 case "INTEGER_MIN" -> validateMin(rule, candidates);
                 case "DATE_ORDER" -> validateDateOrder(rule, candidates);
+                case "TRADE_CALENDAR" -> validateCalendar(candidates);
                 default -> throw new IllegalArgumentException("不支持的主数据规则: " + rule.type());
             }
         }
@@ -50,6 +51,35 @@ public class MasterDataValidator {
             Object left = row.get(from), right = row.get(to);
             if (left != null && right != null && ((LocalDate) left).isAfter((LocalDate) right))
                 throw new IllegalArgumentException("字段 " + from + " 不得晚于 " + to);
+        }
+    }
+
+    /** 校验公共日历自然日连续、开市标识及前一交易日链，禁止补造工作日。 */
+    public static void validateCalendar(List<Map<String, Object>> rows) {
+        var ordered = rows.stream().sorted(java.util.Comparator.comparing(row -> (LocalDate) row.get("cal_date"))).toList();
+        if (ordered.isEmpty()) {
+            throw new IllegalArgumentException("交易日历不能为空");
+        }
+        LocalDate previousDate = null;
+        LocalDate lastOpen = null;
+        for (var row : ordered) {
+            LocalDate current = (LocalDate) row.get("cal_date");
+            LocalDate previousTrade = (LocalDate) row.get("pretrade_date");
+            Object open = row.get("is_open");
+            if (!(Integer.valueOf(0).equals(open) || Integer.valueOf(1).equals(open))
+                    || previousTrade == null || !previousTrade.isBefore(current)) {
+                throw new IllegalArgumentException("日历开市标识或前一交易日无效：" + current);
+            }
+            if (previousDate != null && !previousDate.plusDays(1).equals(current)) {
+                throw new IllegalArgumentException("交易日历缺少自然日：" + previousDate.plusDays(1));
+            }
+            if (lastOpen != null && !lastOpen.equals(previousTrade)) {
+                throw new IllegalArgumentException("前一交易日链不一致：" + current);
+            }
+            if (Integer.valueOf(1).equals(open)) {
+                lastOpen = current;
+            }
+            previousDate = current;
         }
     }
 

@@ -11,6 +11,7 @@ import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import com.exchange.platform.analytics.api.enums.*;
 import com.exchange.platform.analytics.api.request.*;
+import com.exchange.platform.analytics.client.CollectionDatasetMetadataClient;
 import com.exchange.platform.analytics.entity.*;
 import com.exchange.platform.analytics.service.support.*;
 import com.exchange.platform.analytics.service.support.AlertEvaluationWriter.WorkItem;
@@ -66,8 +67,12 @@ class AlertRuleLifecycleIntegrationTest {
         db.migrate("alert_rule_fresh", null);
         var fresh = new org.springframework.jdbc.core.JdbcTemplate(db.source("alert_rule_fresh"));
         assertEquals(0, fresh.queryForObject("SELECT COUNT(*) FROM alert_rule_target", Integer.class));
-        assertEquals(7,
+        assertEquals(6,
                 fresh.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success=1", Integer.class));
+        assertEquals(3, fresh.queryForObject("SELECT COUNT(*) FROM information_schema.columns "
+                + "WHERE table_schema='alert_rule_fresh' AND table_name='md_market_trade_cal'", Integer.class));
+        assertEquals(1, fresh.queryForObject("SELECT COUNT(*) FROM information_schema.columns "
+                + "WHERE table_schema='alert_rule_fresh' AND table_name='app_metric' AND column_name='semantic_type'", Integer.class));
     }
 
     void seed() {

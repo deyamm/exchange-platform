@@ -95,7 +95,7 @@ class IndexService:
 
         clean_symbol = full_symbol.strip()
         # 业务层面统一使用 date 来处理，返回给前端时再转为 YYYY-MM-DD 字符串，避免来回转换
-        requested_trade_date = resolve_trade_date(trade_date)
+        requested_trade_date = await resolve_trade_date(trade_date)
         
         basic = await self.basic_repo.get_index_basic_detail(clean_symbol)
         
@@ -136,7 +136,7 @@ class IndexService:
         """获取指数行情和技术指标历史数据，返回给前端绘制行情走势图和技术指标图表。"""
         
         clean_symbol = full_symbol.strip()
-        resolved_trade_date = resolve_trade_date(trade_date)
+        resolved_trade_date = await resolve_trade_date(trade_date)
         limit = TradingRange(range_code.upper()).trading_days if range_code else TradingRange.Y1.trading_days
         fetch_limit = limit + TradingRange.Y1.trading_days
 
@@ -166,7 +166,7 @@ class IndexService:
         成分股列表以分页形式返回，该函数只返回 page=1、page_size=10 的成分股数据，具体分页数据由 get_index_constituent_page 接口提供。
         同时会把完整成分股 records 列表缓存到 Redis，缓存内容只包含成分股列表本身。
         """
-        resolved_trade_date = resolve_trade_date(trade_date)
+        resolved_trade_date = await resolve_trade_date(trade_date)
 
         clean_symbol = full_symbol.strip()
         industry_context = await self.load_industry_context(clean_symbol)
@@ -201,7 +201,7 @@ class IndexService:
         """
 
         clean_symbol = full_symbol.strip()
-        resolved_trade_date = resolve_trade_date(trade_date)
+        resolved_trade_date = await resolve_trade_date(trade_date)
 
         normalized_page = max(int(page or 1), 1)
         normalized_page_size = max(int(page_size or 10), 1)

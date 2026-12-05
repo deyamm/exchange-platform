@@ -17,6 +17,7 @@
                     >
                         <el-option label="股票主数据" value="MARKET_ASSET_STOCK" />
                         <el-option label="指数主数据" value="MARKET_ASSET_INDEX" />
+                        <el-option label="公共交易日历" value="MARKET_TRADE_CAL" />
                     </el-select>
                 </el-form-item>
                 <el-form-item label="Dataset">
@@ -72,7 +73,7 @@
                     </template>
                 </el-table-column>
                 <el-table-column label="类型" width="85">
-                    <template #default="{ row }">{{ row.assetType === 'STOCK' ? '股票' : row.assetType === 'INDEX' ? '指数' : '关系' }}</template>
+                    <template #default="{ row }">{{ row.masterDataType === 'MARKET_TRADE_CAL' ? '日历' : row.assetType === 'STOCK' ? '股票' : row.assetType === 'INDEX' ? '指数' : '关系' }}</template>
                 </el-table-column>
                 <el-table-column prop="masterDataType" label="MasterDataType" min-width="145">
                     <template #default="{ row }">{{ row.masterDataType || '-' }}</template>

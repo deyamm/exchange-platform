@@ -37,7 +37,7 @@ final class TemporalTestSupport {
                     for(var row:raw) if(target.equals(row.getTargetCode()) && code.equals(row.getMetricCode())) {
                         points.add(Map.of("periodKey",row.getDataTime()==null?"2026-01-01":row.getDataTime().substring(0,10),"value",row.getValue().toString()));
                     }
-                    data.put(code,Map.of("rows",points,"outputUnit","NUMBER","capabilities",Map.of()));
+                    data.put(code,Map.of("rows",points,"outputUnit","NUMBER","capabilities",Map.of("dataType","NUMBER","semanticType","NUMBER","methods",List.of("NONE"),"geometricModes",List.of("VALUE"),"periods",List.of())));
                 }
                 sources.put(target,data);
             }
@@ -49,7 +49,7 @@ final class TemporalTestSupport {
         Path root=Path.of("").toAbsolutePath();
         while(!Files.isDirectory(root.resolve("data-server"))) root=root.getParent();
         String script="import json,sys\nfrom app.service.analytics.expression_evaluator import Evaluator,VERSION,digest\nq=json.load(sys.stdin)\nif 'plan' in q:\n p=q['plan']; assert p['planHash']==digest({k:v for k,v in p.items() if k not in {'planHash','targetCodes'}})\nr={}\nfor code,sources in q['sources'].items():\n x=Evaluator(sources,'2030-01-01').evaluate(q['expressions'],q['groups'],q['groupOperator'])\n x.update(targetCode=code,targetType=q['targetType'],calculationVersion=VERSION)\n r[code]=x\njson.dump(r,sys.stdout)\n";
-        Process process=new ProcessBuilder("python3","-c",script).directory(root.resolve("data-server").toFile()).redirectError(ProcessBuilder.Redirect.INHERIT).start();
+        Process process=new ProcessBuilder(System.getProperty("analytics.python", "python3"),"-c",script).directory(root.resolve("data-server").toFile()).redirectError(ProcessBuilder.Redirect.INHERIT).start();
         try(var out=process.getOutputStream()) {JSON.writeValue(out,input);}
         var result=JSON.readValue(process.getInputStream(),new TypeReference<Map<String,Map<String,Object>>>(){});
         if(process.waitFor()!=0) throw new AssertionError("Python fixture evaluation failed");

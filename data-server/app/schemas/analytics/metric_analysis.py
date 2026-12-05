@@ -1,6 +1,6 @@
 """Internal V2 contract. Physical bindings are only supplied by analytics Java."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Literal, List, Dict, Optional
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.alias_generators import to_camel
@@ -11,12 +11,51 @@ class InternalModel(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
 
 
-# 单个逻辑指标到物理列的绑定，以及允许收窄的字段级时间能力。
+class PeriodOption(InternalModel):
+    """服务端解析的合法时间轴。"""
+
+    unit: Literal["TRADE_DAY", "WEEK", "MONTH", "QUARTER", "HALF_YEAR", "YEAR"]
+    bases: List[Literal["CALENDAR", "REPORT_PERIOD", "TRADE_BAR"]]
+
+
+class DefaultPeriod(InternalModel):
+    """来源默认时间轴，原值读取仍保留全部报告。"""
+
+    unit: str
+    basis: str
+
+
+class MetricCapabilities(InternalModel):
+    """类型策略的只读结果，不接受字段覆盖或尺度配置。"""
+
+    data_type: Literal["NUMBER", "DATE", "DATETIME", "TEXT", "BOOLEAN"]
+    semantic_type: Optional[Literal["NUMBER", "PERCENT", "PRICE", "AMOUNT", "QUANTITY"]] = None
+    methods: List[Literal["NONE", "AVG", "SUM", "MIN", "MAX", "GEO_AVG", "CGR"]]
+    geometric_modes: List[Literal["VALUE", "GROWTH_FACTOR"]]
+    periods: List[PeriodOption]
+    default_period: Optional[DefaultPeriod] = None
+    output_unit: str
+
+
+class TemporalMetadata(InternalModel):
+    """Java 已校验的来源时间事实与列映射。"""
+
+    period_column: str
+    available_time_column: str
+    version_column: Optional[str] = None
+    source_unit: str
+    source_interval: int = Field(ge=1)
+    available_date_only: bool
+    financial: bool
+    daily_close: bool
+
+
+# 单个逻辑指标到物理列的绑定，以及服务端生成的类型策略。
 class AnalysisMetric(InternalModel):
     metric_code: str
     physical_column: str
     output_unit: str
-    capabilities: Dict[str, Any] = Field(default_factory=dict)
+    capabilities: MetricCapabilities
 
 
 # Java 从 Dataset 元数据解析出的单表读取计划，禁止由前端提供物理定位。
@@ -28,18 +67,24 @@ class AnalysisBinding(InternalModel):
     table_name: str
     target_code_column: str
     data_time_column: str
-    temporal: Dict[str, Any] = Field(default_factory=dict)
+    temporal: TemporalMetadata
     metrics: List[AnalysisMetric] = Field(min_length=1, max_length=200)
 
 
-# 显式交易日历的物理定位与市场范围。
+class CalendarRow(BaseModel):
+    """公共主数据日历的三个业务字段，保留源字段名称。"""
+
+    model_config = ConfigDict(extra="forbid")
+    cal_date: date
+    is_open: Literal[0, 1]
+    pretrade_date: date
+
+
 class AnalysisCalendar(InternalModel):
-    schema_name: str
-    table_name: str
-    date_column: str
-    open_column: str
-    market_column: str
-    market_code: str
+    """统一主数据查询产生的日期快照，不再包含物理定位。"""
+
+    type_code: Literal["MARKET_TRADE_CAL"]
+    rows: List[CalendarRow] = Field(min_length=1, max_length=25000)
 
 
 # V2 内部执行计划；同一计划可分批执行不同标的集合。

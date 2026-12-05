@@ -17,13 +17,13 @@ import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.exchange.platform.analytics.api.enums.CommonStatus;
 import com.exchange.platform.analytics.api.request.AppMetricSaveRequest;
 import com.exchange.platform.analytics.api.response.AppMetricView;
+import com.exchange.platform.analytics.client.CollectionDatasetMetadataClient;
 import com.exchange.platform.analytics.converter.MetricConverter;
 import com.exchange.platform.analytics.entity.AppMetric;
 import com.exchange.platform.analytics.entity.AlertRule;
 import com.exchange.platform.analytics.mapper.AlertRuleMapper;
 import com.exchange.platform.analytics.mapper.MetricMapper;
 import com.exchange.platform.analytics.service.AppMetricService;
-import com.exchange.platform.analytics.service.support.CollectionDatasetMetadataClient;
 import com.exchange.platform.collection.api.enums.DatasetStatus;
 import com.exchange.platform.collection.api.response.execution.MetricDatasetConfigView;
 import com.exchange.platform.common.core.exception.BusinessException;
@@ -95,13 +95,14 @@ public class AppMetricServiceImpl extends ServiceImpl<MetricMapper, AppMetric> i
         } else if (entity.getTargetType() == null) {
             // 跨库迁移无法可靠反查旧指标类型，首次人工维护时补齐；此后同样不可变。
             entity.setTargetType(request.targetType().getValue());
-        } else if (entity.getTargetType() != request.targetType().getValue()) {
+        } else if (!entity.getTargetType().equals(request.targetType().getValue())) {
             // targetType 参与下游标的身份，创建后不能修改，避免已有引用在不知情下跨类型。
             throw new BusinessException(40001, "指标标的类型创建后不可修改");
         }
         entity.setMetricName(request.metricName().trim())
             .setMetricCategory(request.metricCategory())
             .setUnit(request.unit())
+            .setSemanticType(request.semanticType())
             .setDatasetCode(request.datasetCode())
             .setFieldCode(request.fieldCode())
             .setDescription(request.description());
@@ -189,8 +190,19 @@ public class AppMetricServiceImpl extends ServiceImpl<MetricMapper, AppMetric> i
         if (!request.targetType().name().equals(dataset.getAssetType().name())) {
             throw new BusinessException(40001, "指标标的类型与来源数据集标的类型不一致");
         }
+        var field = dataset.getFields() == null ? null : dataset.getFields().stream()
+                .filter(item -> request.fieldCode().equals(item.getFieldCode())).findFirst().orElse(null);
+        if (field != null) {
+            try {
+                com.exchange.platform.analytics.api.support.MetricAggregationPolicy.validate(
+                        com.exchange.platform.analytics.api.support.MetricAggregationPolicy.dataType(field.getFieldType()),
+                        request.semanticType());
+            } catch (IllegalArgumentException ex) {
+                throw new BusinessException(40001, ex.getMessage());
+            }
+        }
         boolean fieldBelongsToDataset = dataset.getFields() != null ? dataset.getFields().stream()
-                .anyMatch(field -> request.fieldCode().equals(field.getFieldCode())) : false;
+                .anyMatch(item -> request.fieldCode().equals(item.getFieldCode())) : false;
         if (!fieldBelongsToDataset) {
             throw new BusinessException(40001, "来源字段不属于数据集当前数据类型版本");
         }

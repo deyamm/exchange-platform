@@ -8,9 +8,9 @@
 			@update:model-value="(v) => update({ left: v })"
 		/>
 		<div class="comparison">
-			<el-select :model-value="modelValue.operator" style="width: 120px" @change="changeOperator"
-				><el-option v-for="(label, op) in operators" :key="op" :value="op" :label="label"
-			/></el-select>
+			<el-select :model-value="modelValue.operator" style="width: 120px" @change="changeOperator">
+				<el-option v-for="(label, op) in availableOperators" :key="op" :value="op" :label="label" />
+			</el-select>
 			<template v-if="!nullOperator">
 				<el-select :model-value="modelValue.right?.kind || 'CONSTANT'" style="width: 120px" @change="changeKind">
 					<el-option value="CONSTANT" label="固定值" /><el-option
@@ -56,7 +56,12 @@
 			</template>
 		</div>
 		<small>{{ conditionText(modelValue) }}</small>
-		<small v-if="modelValue.left.aggregation.method === 'CGR' || modelValue.left.aggregation.geometricMode === 'GROWTH_FACTOR'"
+		<small
+			v-if="
+				leftCapabilities.semanticType === 'PERCENT' ||
+				modelValue.left.aggregation.method === 'CGR' ||
+				modelValue.left.aggregation.geometricMode === 'GROWTH_FACTOR'
+			"
 			>增长率结果按比率比较：20% 输入 0.20</small
 		>
 	</div>
@@ -64,15 +69,20 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import MetricExpressionEditor from './MetricExpressionEditor.vue';
+import type { TargetType } from '/@/types/targetScope';
 import {
 	conditionText,
 	rawExpression,
 	type TemporalCondition,
 	type MetricWindow,
 	type TemporalCapabilities,
-	allowedBases,
+	capabilityBases,
 } from '/@/types/metricAnalysis';
-const props = defineProps<{ modelValue: TemporalCondition; targetType?: import('/@/types/targetScope').TargetType; lockLeftMetric?: boolean }>();
+const props = defineProps<{
+	modelValue: TemporalCondition;
+	targetType?: TargetType;
+	lockLeftMetric?: boolean;
+}>();
 const emit = defineEmits<{ (e: 'update:modelValue', value: TemporalCondition): void }>();
 const operators = {
 	GT: '大于',
@@ -90,10 +100,20 @@ const units = { TRADE_DAY: '交易日', WEEK: '周', MONTH: '月', QUARTER: '季
 const leftCapabilities = ref<TemporalCapabilities>({});
 // 连续观察不能采用跳过缺失值的有效日线依据，只提供可连续定位的周期。
 const observationUnits = computed(() =>
-	(leftCapabilities.value.units || []).filter((unit) => allowedBases(unit, leftCapabilities.value.bases || [], true).length)
+	(leftCapabilities.value.periods || []).filter((period) => period.bases.some((basis) => basis !== 'TRADE_BAR')).map((period) => period.unit)
 );
 const observationBases = computed(() =>
-	allowedBases(props.modelValue.observation?.window.unit || observationUnits.value[0], leftCapabilities.value.bases || [], true)
+	capabilityBases(leftCapabilities.value, props.modelValue.observation?.window.unit || observationUnits.value[0], true)
+);
+const availableOperators = computed(() =>
+	Object.fromEntries(
+		Object.entries(operators).filter(
+			([operator]) =>
+				!leftCapabilities.value.dataType ||
+				leftCapabilities.value.dataType === 'NUMBER' ||
+				['EQ', 'NE', 'IN', 'NOT_IN', 'IS_NULL', 'IS_NOT_NULL'].includes(operator)
+		)
+	)
 );
 const nullOperator = computed(() => ['IS_NULL', 'IS_NOT_NULL'].includes(props.modelValue.operator));
 const constantText = computed(() =>
@@ -140,8 +160,8 @@ function toggleObservation(enabled: boolean) {
 					mode: 'ALL',
 					window: {
 						length: 3,
-						unit: spec?.unit || leftCapabilities.value.defaultUnit || observationUnits.value[0],
-						basis: spec?.basis === 'REPORT_PERIOD' || leftCapabilities.value.defaultBasis === 'REPORT_PERIOD' ? 'REPORT_PERIOD' : 'CALENDAR',
+						unit: spec?.unit || leftCapabilities.value.defaultPeriod?.unit || observationUnits.value[0],
+						basis: spec?.basis === 'REPORT_PERIOD' || leftCapabilities.value.defaultPeriod?.basis === 'REPORT_PERIOD' ? 'REPORT_PERIOD' : 'CALENDAR',
 					},
 			  }
 			: undefined,
@@ -150,7 +170,7 @@ function toggleObservation(enabled: boolean) {
 /** 观察单位变化时同步校正周期依据。 */
 function setObservation(patch: Partial<MetricWindow>) {
 	const window = { ...props.modelValue.observation!.window, ...patch };
-	const valid = allowedBases(window.unit, leftCapabilities.value.bases || [], true);
+	const valid = capabilityBases(leftCapabilities.value, window.unit, true);
 	if (!valid.includes(window.basis)) window.basis = valid[0];
 	update({ observation: { mode: 'ALL', window } });
 }

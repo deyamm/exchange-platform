@@ -24,6 +24,8 @@ public class MetricDatasetExecutionView {
     private String dataTimeColumn;
     // 逻辑字段 → 物理列映射
     private Map<String, String> fields;
-    /** Dataset 时间能力及字段覆盖，分析服务据此解析受信物理读取计划。 */
-    private Map<String, Object> temporalCapabilities;
+    /** 当前版本的字段类型，供分析策略派生使用。 */
+    private Map<String, String> fieldTypes;
+    /** 数据集来源时间事实。 */
+    private DatasetTemporalMetadataView temporalMetadata;
 }

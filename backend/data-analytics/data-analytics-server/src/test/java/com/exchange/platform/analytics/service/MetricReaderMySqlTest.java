@@ -20,8 +20,8 @@ class MetricReaderMySqlTest {
                 db.jdbc.update("INSERT INTO type_exchange_data.temporal_fixture VALUES (?, ?, ?, 1, ?)",target,year+"-12-31",(year+1)+"-03-01",year);
             db.jdbc.update("INSERT INTO type_exchange_data.temporal_fixture VALUES ('A','2025-12-31','2027-01-01',2,999)");
             var input=Map.of("schemaName","type_exchange_data","tableName","temporal_fixture","datasetCode","fixture","dataSourceCode","exchange","storageType","MYSQL",
-                "targetCodeColumn","symbol","dataTimeColumn","report_date","temporal",Map.of("periodColumn","report_date","availableTimeColumn","announcement","versionColumn","revision"),
-                "metrics",List.of(Map.of("metricCode","M","physicalColumn","value","outputUnit","NUMBER")));
+                "targetCodeColumn","symbol","dataTimeColumn","report_date","temporal",Map.of("periodColumn","report_date","availableTimeColumn","announcement","versionColumn","revision","sourceUnit","YEAR","sourceInterval",1,"financial",true,"availableDateOnly",false,"dailyClose",false),
+                "metrics",List.of(Map.of("metricCode","M","physicalColumn","value","outputUnit","NUMBER","capabilities",Map.of("dataType","NUMBER","semanticType","NUMBER","methods",List.of("NONE"),"geometricModes",List.of("VALUE"),"periods",List.of(),"outputUnit","NUMBER"))));
             Path root=Path.of("").toAbsolutePath();while(!Files.isDirectory(root.resolve("data-server")))root=root.getParent();
             String script="import json,sys\nfrom datetime import datetime\nfrom app.schemas.analytics.metric_analysis import AnalysisBinding\nfrom app.service.analytics.metric_analysis_service import history_sql\nb=AnalysisBinding(**json.load(sys.stdin))\ns,p=history_sql(b,['A','B'],datetime(2026,12,3,18),2)\nprint(json.dumps({'sql':s}))\n";
             var builder=new ProcessBuilder(System.getProperty("analytics.python","python3"),"-c",script).directory(root.resolve("data-server").toFile()).redirectError(ProcessBuilder.Redirect.INHERIT);

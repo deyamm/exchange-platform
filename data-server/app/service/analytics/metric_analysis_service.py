@@ -58,7 +58,7 @@ def history_sql(binding, codes, as_of, max_rows, end_period=None):
     """Visible-time predicate is INSIDE version and per-target row selection."""
     location = table(binding.schema_name, binding.table_name)
     target = identifier(binding.target_code_column)
-    temporal = binding.temporal
+    temporal = binding.temporal.model_dump(by_alias=True, exclude_none=True)
     period = identifier(temporal.get("periodColumn", binding.data_time_column))
     available = identifier(temporal.get("availableTimeColumn", binding.data_time_column))
     version = identifier(temporal["versionColumn"]) if temporal.get("versionColumn") else None
@@ -66,10 +66,10 @@ def history_sql(binding, codes, as_of, max_rows, end_period=None):
     params.update(as_of=as_of, max_rows=max_rows + 1, input_cap=MAX_INPUT_POINTS + 1)
     placeholders = ",".join(":" + name for name in params if name.startswith("target_"))
     visibility = f"{available} <= :as_of"
-    if temporal.get("availableDateOnly"):
+    if temporal.get("availableDateOnly") and not temporal.get("dailyClose"):
         visibility = f"{available} < :visible_date"
         params["visible_date"] = as_of.date()
-    elif temporal.get("defaultBasis") != "REPORT_PERIOD" and temporal.get("dailyClose", False):
+    elif not temporal.get("financial") and temporal.get("dailyClose", False):
         visibility += f" AND {period} <= :ready_date"
         params["ready_date"] = (
             as_of.date()
@@ -165,7 +165,7 @@ class MetricAnalysisService:
 
     # 按 Dataset 分别取数，再在内存中按标的汇集依赖，保持单 Dataset 查询边界。
     async def _evaluate(self, query, expressions):
-        calendar = await self._calendar(query) if query.calendar else []
+        calendar = self._calendar(query) if query.calendar else []
         sources = {code: {} for code in query.target_codes}
         count = 0
         for binding in query.bindings:
@@ -173,7 +173,8 @@ class MetricAnalysisService:
             engine = get_engine_by_schema(binding.schema_name)
             for code in query.target_codes:
                 for metric in binding.metrics:
-                    caps = dict(binding.temporal, **metric.capabilities)
+                    caps = dict(binding.temporal.model_dump(by_alias=True, exclude_none=True),
+                                **metric.capabilities.model_dump(by_alias=True, exclude_none=True))
                     sources[code][metric.metric_code] = dict(
                         rows=[], capabilities=caps, outputUnit=metric.output_unit
                     )
@@ -235,7 +236,8 @@ class MetricAnalysisService:
             response_count = 0
             for code in query.target_codes:
                 evaluator = Evaluator(
-                    sources[code], query.effective_as_of_time, calendar, query.end_period
+                    sources[code], query.effective_as_of_time, calendar, query.end_period,
+                    min(row.cal_date for row in query.calendar.rows) if query.calendar else None
                 )
                 result = evaluator.evaluate(
                     query.expressions,
@@ -262,34 +264,8 @@ class MetricAnalysisService:
 
         return await run_in_threadpool(calculate)
 
-    # 先验证日历逐日覆盖到截至日期，再提取开市日；不能用工作日推算交易日。
-    async def _calendar(self, query):
-        calendar = query.calendar
-        location = table(calendar.schema_name, calendar.table_name)
-        date_col, market_col, open_col = map(
-            identifier, [calendar.date_column, calendar.market_column, calendar.open_column]
-        )
-        sql = f"SELECT {date_col} AS calendar_date, {open_col} AS is_open FROM {location} WHERE {market_col}=:market AND {date_col}<=:end_date ORDER BY {date_col} DESC LIMIT :limit"
-        async with get_engine_by_schema(calendar.schema_name).connect() as connection:
-            rows = (
-                (
-                    await connection.execute(
-                        text(sql),
-                        dict(
-                            market=calendar.market_code,
-                            end_date=query.effective_as_of_time.date(),
-                            limit=MAX_CALENDAR_DAYS + 1,
-                        ),
-                    )
-                )
-                .mappings()
-                .all()
-            )
-        dates = sorted(day(row["calendar_date"]) for row in rows)
-        if (
-            not dates
-            or dates[-1] != query.effective_as_of_time.date()
-            or any(b - a != timedelta(days=1) for a, b in zip(dates, dates[1:]))
-        ):
-            raise ValueError("exchange calendar coverage is incomplete or stale")
-        return [row["calendar_date"] for row in rows if row["is_open"] == 1]
+    def _calendar(self, query):
+        """校验统一主数据快照逐日覆盖、前一交易日链，再提取开市日。"""
+        from app.service.analytics.trade_calendar_service import validate_calendar
+
+        return validate_calendar(query.calendar.rows, query.effective_as_of_time.date())

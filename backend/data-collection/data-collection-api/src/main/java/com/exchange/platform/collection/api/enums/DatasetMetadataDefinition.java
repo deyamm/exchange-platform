@@ -10,6 +10,9 @@ import java.util.stream.Collectors;
 public enum DatasetMetadataDefinition {
     BUSINESS_DEFINITION("BUSINESS", "business_definition", "业务定义", "STRING", DatasetMetadataMaintainMode.MANUAL),
     BUSINESS_SCOPE("BUSINESS", "business_scope", "业务范围", "STRING", DatasetMetadataMaintainMode.MANUAL),
+    DATASET_CATEGORY("BUSINESS", "dataset_category", "数据集类别", "STRING", DatasetMetadataMaintainMode.MANUAL),
+    FINANCIAL_AVAILABLE_TIME_FIELD("BUSINESS", "financial_available_time_field", "公告时间字段", "STRING", DatasetMetadataMaintainMode.MANUAL),
+    FINANCIAL_REVISION_FIELD("BUSINESS", "financial_revision_field", "修订排序字段", "STRING", DatasetMetadataMaintainMode.MANUAL),
     DATA_GRANULARITY("BUSINESS", "data_granularity", "数据粒度", "JSON", DatasetMetadataMaintainMode.MANUAL),
     DATA_TIME_FIELD("BUSINESS", "data_time_field", "数据时间字段", "STRING", DatasetMetadataMaintainMode.MANUAL),
     UNIT("BUSINESS", "unit", "数据单位", "STRING", DatasetMetadataMaintainMode.MANUAL),

@@ -28,3 +28,13 @@ CREATE TABLE IF NOT EXISTS md_market_asset_index (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='指数及广义组合主数据扩展';
 
 
+
+-- 公共交易日历仅包含三个源业务字段，来源由主数据统一绑定配置。
+CREATE TABLE IF NOT EXISTS md_market_trade_cal (
+    cal_date DATE NOT NULL COMMENT '日历日期',
+    is_open TINYINT NOT NULL COMMENT '是否开市：0休市、1开市',
+    pretrade_date DATE NOT NULL COMMENT '前一交易日',
+    PRIMARY KEY (cal_date),
+    CONSTRAINT ck_md_trade_cal_open CHECK (is_open IN (0, 1)),
+    CONSTRAINT ck_md_trade_cal_previous CHECK (pretrade_date < cal_date)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='三所合并公共交易日历';

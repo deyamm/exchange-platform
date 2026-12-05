@@ -20,5 +20,7 @@ public record AppMetricSaveRequest(
     @Size(max = 32, message = "单位长度不能超过32个字符") String unit,
     @NotBlank(message = "来源数据集不能为空") @Size(max = 64, message = "来源数据集编码长度不能超过64个字符") String datasetCode,
     @NotBlank(message = "来源字段不能为空") @Size(max = 64, message = "来源字段编码长度不能超过64个字符") String fieldCode,
+    /** 数值指标的粗粒度语义，非数值指标留空。 */
+    String semanticType,
     @Size(max = 500, message = "指标说明长度不能超过500个字符") String description
 ) {}

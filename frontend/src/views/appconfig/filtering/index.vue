@@ -39,14 +39,21 @@
 					</div>
 					<div class="as-of-time-section">
 						<div class="section-title">截至时间</div>
-						<el-date-picker v-model="endPeriod" type="date" value-format="YYYY-MM-DD" placeholder="可选：固定结束周期" clearable />
+						<el-date-picker 
+							v-model="endPeriod" 
+							type="date" 
+							value-format="YYYY-MM-DD" 
+							placeholder="可选：固定结束周期" 
+							clearable 
+						/>
 						<AsOfTimePicker ref="timePicker" :disabled="snapshotLoading" v-model="asOfTime" label="" />
 					</div>
 				</section>
 				<section class="configuration-section">
-					<el-select v-model="detailLevel" style="width: 180px"
-						><el-option value="SUMMARY" label="结果与摘要证据" /><el-option value="FULL" label="保存完整窗口序列"
-					/></el-select>
+					<el-select v-model="detailLevel" style="width: 180px">
+						<el-option value="SUMMARY" label="结果与摘要证据" />
+						<el-option value="FULL" label="保存完整窗口序列" />
+					</el-select>
 					<div class="conditions-heading">
 						<div class="section-title">筛选条件</div>
 						<p class="section-hint">组内 AND 优先于 OR</p>
@@ -59,21 +66,19 @@
 						<div class="group-toolbar">
 							<span>条件组 {{ groupIndex + 1 }}</span>
 							<div class="group-actions">
-								<el-button size="small" @click="openMetricSelector(group.id)">添加指标</el-button>
-								<el-button v-if="conditionGroups.length > 1" link type="danger" aria-label="删除组" title="删除组" @click="removeGroup(groupIndex)">
-									<svg
-										width="16"
-										height="16"
-										viewBox="0 0 24 24"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="1.8"
-										stroke-linecap="round"
-										stroke-linejoin="round"
-										aria-hidden="true"
-									>
-										<path d="M3 6h18M9 6V4h6v2M5 6l1 14h12l1-14M10 10v6M14 10v6" />
-									</svg>
+								<el-button 
+									size="small" 
+									@click="openMetricSelector(group.id)"
+								>添加指标</el-button>
+								<el-button 
+									v-if="conditionGroups.length > 1" 
+									link 
+									type="danger" 
+									aria-label="删除组" 
+									title="删除组" 
+									:icon="Delete"
+									@click="removeGroup(groupIndex)"
+								>
 								</el-button>
 							</div>
 						</div>
@@ -86,16 +91,18 @@
 								</div>
 							</div>
 							<MetricConditionEditor v-model="condition.definition" :target-type="targetType" />
-							<el-button link type="danger" @click="removeCondition(groupIndex, conditionIndex)">删除条件</el-button>
-							<el-button
-								link
-								@click="
-									group.conditions.push({ ...copyAnalysis(condition), id: crypto.randomUUID(), definition: cloneCondition(condition.definition) })
-								"
-								>复制条件</el-button
-							>
+							<el-button 
+								link 
+								type="danger" 
+								@click="removeCondition(groupIndex, conditionIndex)"
+							>删除条件</el-button>
 							<div v-if="conditionIndex < group.conditions.length - 1" class="condition-logic">
-								<el-select v-model="condition.nextOperator" class="logic-select" size="small" aria-label="与下一个指标条件的关系">
+								<el-select 
+									v-model="condition.nextOperator" 
+									class="logic-select" 
+									size="small" 
+									aria-label="与下一个指标条件的关系"
+								>
 									<el-option label="AND" value="AND" />
 									<el-option label="OR" value="OR" />
 								</el-select>
@@ -202,6 +209,7 @@
 </template>
 
 <script setup lang="ts" name="pagesFiltering">
+import { Delete } from '@element-plus/icons-vue'
 import AnalysisEvidence from '/@/components/common/AnalysisEvidence.vue';
 import AnalysisExecutionControls from '/@/components/common/AnalysisExecutionControls.vue';
 import { analysisKey, copyAnalysis, useAnalysisExecution } from '../../../utils/useAnalysisExecution';
@@ -210,7 +218,7 @@ import { router } from '/@/router';
 import { ElMessage } from 'element-plus';
 import type { TableInstance } from 'element-plus';
 import MetricConditionEditor from '/@/components/common/MetricConditionEditor.vue';
-import { cloneCondition, outputUnit, newTemporalCondition, expressionText } from '/@/types/metricAnalysis';
+import { outputUnit, newTemporalCondition, expressionText } from '/@/types/metricAnalysis';
 import AsOfTimePicker from '/@/components/common/AsOfTimePicker.vue';
 import MetricSelector from '/@/components/common/MetricSelector.vue';
 import TargetScopeSelector from '/@/components/common/TargetScopeSelector.vue';
@@ -281,19 +289,6 @@ const resultCatalog = computed(() => committed.value?.displayMetadata?.metrics |
 let resultRequestVersion = 0;
 let appliedSortMetricCode: string | undefined;
 let appliedSortDirection: SortDirection | undefined;
-
-const operatorOptions: Array<{ label: string; value: MetricConditionOperator }> = [
-	{ label: '= 等于', value: 'EQ' },
-	{ label: '≠ 不等于', value: 'NE' },
-	{ label: '> 大于', value: 'GT' },
-	{ label: '≥ 大于等于', value: 'GTE' },
-	{ label: '< 小于', value: 'LT' },
-	{ label: '≤ 小于等于', value: 'LTE' },
-	{ label: '属于', value: 'IN' },
-	{ label: '不属于', value: 'NOT_IN' },
-	{ label: '为空', value: 'IS_NULL' },
-	{ label: '不为空', value: 'IS_NOT_NULL' },
-];
 
 // 结果列按表达式实例 ID 去重，保留左右两侧及同指标不同窗口的独立结果。
 const resultMetricCodes = computed(() => [

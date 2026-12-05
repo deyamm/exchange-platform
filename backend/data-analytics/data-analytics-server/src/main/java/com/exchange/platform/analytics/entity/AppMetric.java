@@ -39,6 +39,9 @@ public class AppMetric {
     @TableField("unit")
     private String unit;
 
+    /** 聚合策略仅使用字段类型和此粗粒度语义。 */
+    private String semanticType;
+
     /** 新版来源绑定：旧 data_source_code 保留在表中仅用于历史记录回溯。 */
     @TableField("dataset_code")
     private String datasetCode;

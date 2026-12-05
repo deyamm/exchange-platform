@@ -44,6 +44,9 @@ public class MasterDataPublishExecutor {
         batchMapper.updateById(batch);
 
         List<Map<String, Object>> candidates = readAndMapRows(plan).stream().map(row -> normalize(row, definition)).toList();
+        if (definition.typeCode() == com.exchange.platform.analytics.api.enums.MasterDataType.MARKET_TRADE_CAL) {
+            candidates = mergeCalendar(candidates);
+        }
         MasterDataValidator.validate(definition, candidates);
         
         long existing = store.countAll(definition);
@@ -65,6 +68,18 @@ public class MasterDataPublishExecutor {
             .setStatus(SyncBatchStatus.PUBLISHED)
             .setPublishedAt(LocalDateTime.now());
         batchMapper.updateById(batch);
+    }
+
+    /** 同日相同记录合并；三所日历有差异时拒绝发布，不任意选择一个市场。 */
+    private List<Map<String, Object>> mergeCalendar(List<Map<String, Object>> rows) {
+        Map<Object, Map<String, Object>> dates = new LinkedHashMap<>();
+        for (var row : rows) {
+            var existing = dates.putIfAbsent(row.get("cal_date"), row);
+            if (existing != null && !existing.equals(row)) {
+                throw new IllegalArgumentException("三所公共日历同日记录冲突：" + row.get("cal_date"));
+            }
+        }
+        return List.copyOf(dates.values());
     }
 
     private Map<String, Object> normalize(Map<String, Object> row, MasterDataTypeDefinition definition) {

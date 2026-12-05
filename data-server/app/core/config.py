@@ -43,6 +43,8 @@ class Settings(BaseSettings):
 
     TIMEZONE: str = "Asia/Shanghai"
     # Spring Boot callback endpoint base URL (used to POST final results)
+    # 分析服务的统一主数据查询地址。
+    ANALYTICS_BASE_URL: str = "http://localhost:8081"
     SPRING_CALLBACK_BASE_URL: str = "http://localhost:8080"
 
     # 具体实现方式后期再定

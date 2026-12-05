@@ -18,7 +18,7 @@ public class MasterDataValueConverter {
         try {
             return switch (field.valueType().toUpperCase(Locale.ROOT)) {
                 case "STRING" -> value;
-                case "INTEGER" -> raw instanceof Number n ? n.intValue() : Integer.valueOf(value);
+                case "INTEGER" -> new java.math.BigDecimal(value).intValueExact();
                 case "DATE" -> toDate(raw, value);
                 case "DATETIME" -> toDateTime(raw, value);
                 case "ENUM" -> enumValue(field, value);
@@ -36,7 +36,7 @@ public class MasterDataValueConverter {
         try {
             return switch (field.valueType().toUpperCase(Locale.ROOT)) {
                 case "STRING" -> value;
-                case "INTEGER" -> raw instanceof Number n ? n.intValue() : Integer.valueOf(value);
+                case "INTEGER" -> new java.math.BigDecimal(value).intValueExact();
                 case "DATE" -> toDate(raw, value);
                 case "DATETIME" -> toDateTime(raw, value);
                 case "ENUM" -> enumCode(raw, field);
@@ -56,7 +56,9 @@ public class MasterDataValueConverter {
             return d.toLocalDate();
         if (raw instanceof Timestamp ts) 
             return ts.toLocalDateTime().toLocalDate();
-        return LocalDate.parse(value);
+        return LocalDate.parse(value, value.matches("[0-9]{8}")
+                ? java.time.format.DateTimeFormatter.BASIC_ISO_DATE
+                : java.time.format.DateTimeFormatter.ISO_LOCAL_DATE);
     }
 
     private static LocalDateTime toDateTime(Object raw, String value) {

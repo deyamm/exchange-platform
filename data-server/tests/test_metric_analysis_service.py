@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from pydantic import ValidationError
-from app.schemas.analytics.metric_analysis import MetricAnalysisQuery, AnalysisBinding
+from app.schemas.analytics.metric_analysis import MetricAnalysisQuery, AnalysisBinding, TemporalMetadata
 from app.service.analytics.metric_analysis_service import MetricAnalysisService, history_sql, source_allowed
 from app.service.analytics.expression_evaluator import VERSION, digest
 
@@ -17,7 +17,11 @@ def request(**changes):
                  effectiveAsOfTime="2026-12-03T18:00:00", timezone="Asia/Shanghai",
                  bindings=[dict(datasetCode="daily", storageType="MYSQL", dataSourceCode="exchange", schemaName="type_exchange_data",
                      tableName="daily", targetCodeColumn="symbol", dataTimeColumn="trade_date",
-                     metrics=[dict(metricCode="CLOSE",physicalColumn="close",outputUnit="PRICE")])],
+                     temporal=dict(periodColumn="trade_date", availableTimeColumn="trade_date", sourceUnit="DAY",
+                                   sourceInterval=1, financial=False, availableDateOnly=True, dailyClose=True),
+                     metrics=[dict(metricCode="CLOSE",physicalColumn="close",outputUnit="PRICE", capabilities=dict(
+                         dataType="NUMBER", semanticType="PRICE", methods=["NONE", "AVG"], geometricModes=["VALUE"],
+                         periods=[dict(unit="TRADE_DAY", bases=["CALENDAR", "TRADE_BAR"])], outputUnit="PRICE"))])],
                  expressions=[dict(id="close",metricCode="CLOSE",aggregation=dict(method="NONE"))])
     value.update(changes)
     value['planHash']=digest({k:v for k,v in value.items() if k not in {'planHash','targetCodes'}})
@@ -47,7 +51,7 @@ class ServiceTest(unittest.TestCase):
 
     def test_reader_uses_bound_parameters_and_per_target_row_number(self):
         q=request()
-        q.bindings[0].temporal=dict(periodColumn="report_date",availableTimeColumn="announcement",availableDateOnly=True,versionColumn="revision")
+        q.bindings[0].temporal=TemporalMetadata(periodColumn="report_date",availableTimeColumn="announcement",availableDateOnly=True,versionColumn="revision", sourceUnit="YEAR",sourceInterval=1,financial=True,dailyClose=False)
         sql,params=history_sql(q.bindings[0], ["A' OR 1=1"], q.effective_as_of_time, 20)
         self.assertIn('PARTITION BY `symbol`',sql)
         self.assertIn('`announcement` < :visible_date',sql)

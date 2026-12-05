@@ -64,7 +64,7 @@ public record PublishPlan(Long bindingId, String bindingCode, MasterDataType mas
      * </p>
      */
     public String orderByFieldCode() {
-        String targetOrderField = "assetCode";
+        String targetOrderField = masterDataType == MasterDataType.MARKET_TRADE_CAL ? "cal_date" : "assetCode";
 
         if (fieldMappings.isEmpty()) {
             return datasetFieldCodes.contains(targetOrderField) ? targetOrderField : firstDatasetField();

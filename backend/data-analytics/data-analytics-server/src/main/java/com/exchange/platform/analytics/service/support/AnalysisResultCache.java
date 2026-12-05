@@ -62,8 +62,7 @@ public class AnalysisResultCache {
         store(type, queryId, executedAt, request, rows, null);
     }
 
-    public void store(ResultType type, String queryId, LocalDateTime executedAt, Object request, List<?> rows,
-            AnalysisExecutionContextView execution) {
+    public void store(ResultType type, String queryId, LocalDateTime executedAt, Object request, List<?> rows, AnalysisExecutionContextView execution) {
         String key = key(type, queryId);
         Map<String, String> fields = new LinkedHashMap<>();
         fields.put(META, encode(new Metadata(encode(request), executedAt, rows.size(), execution)));

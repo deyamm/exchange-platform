@@ -67,19 +67,27 @@ public class AnalysisSnapshotStore {
         return id;
     }
     private AppResult find(ResultType type, String id) {
-        return results.selectOne(new LambdaQueryWrapper<AppResult>().eq(AppResult::getResultId, id).eq(AppResult::getResultType, type));
+        return results.selectOne(
+            new LambdaQueryWrapper<AppResult>()
+                .eq(AppResult::getResultId, id)
+                .eq(AppResult::getResultType, type)
+        );
     }
     public <T> T read(ResultType type, String id, Class<T> snapshotType) {
-        if (id == null || id.isBlank()) throw new BusinessException(40001, "结果标识不能为空");
+        if (id == null || id.isBlank()) 
+            throw new BusinessException(40001, "结果标识不能为空");
         var row = find(type, id.trim());
-        if (row == null) throw new BusinessException(40001, "结果快照不存在：" + id);
+        if (row == null) 
+            throw new BusinessException(40001, "结果快照不存在：" + id);
         var data = codec.readMap(row.getResultSummaryJson());
         data.put("resultId", row.getResultId());
         data.put("savedAt", row.getCreatedAt());
+
         if (!Integer.valueOf(2).equals(data.get("schemaVersion")))
             throw new BusinessException(40001, "仅支持V2快照");
         // Restored snapshots use their persistent result ID for paging; they never depend on an expired query cache.
-        if (data.get("result") instanceof Map<?, ?> result) result.remove("queryId");
+        if (data.get("result") instanceof Map<?, ?> result) 
+            result.remove("queryId");
         return codec.read(codec.write(data), snapshotType);
     }
     public List<Map<String, Object>> recent(ResultType type) {

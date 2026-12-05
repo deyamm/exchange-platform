@@ -8,7 +8,8 @@ import com.baomidou.mybatisplus.annotation.IEnum;
  */
 public enum MasterDataType implements IEnum<String> {
     MARKET_ASSET_STOCK("股票主数据", "MARKET_ASSET", "ENTITY"), 
-    MARKET_ASSET_INDEX("指数主数据", "MARKET_ASSET", "ENTITY");
+    MARKET_ASSET_INDEX("指数主数据", "MARKET_ASSET", "ENTITY"),
+    MARKET_TRADE_CAL("公共交易日历", "MARKET", "CALENDAR");
 
     private final String displayName;
     private final String domain;

@@ -20,6 +20,7 @@ import com.exchange.platform.analytics.api.request.PublishedMasterDataQueryReque
 import com.exchange.platform.analytics.api.response.PublishedMasterDataTypeDetailView;
 import com.exchange.platform.analytics.api.response.PublishedMasterDataTypeView;
 import com.exchange.platform.analytics.api.response.SyncBatchView;
+import com.exchange.platform.analytics.client.CollectionDatasetMetadataClient;
 import com.exchange.platform.analytics.api.registry.MasterDataTypeDefinition;
 import com.exchange.platform.analytics.entity.masterdata.MdSyncBatch;
 import com.exchange.platform.analytics.mapper.masterdata.MdSyncBatchMapper;
@@ -27,7 +28,6 @@ import com.exchange.platform.analytics.service.MasterDataService;
 import com.exchange.platform.analytics.service.masterdata.MasterDataPublishApplicationService;
 import com.exchange.platform.analytics.service.masterdata.MasterDataQuery;
 import com.exchange.platform.analytics.service.masterdata.MasterDataTypeRegistry;
-import com.exchange.platform.analytics.service.support.CollectionDatasetMetadataClient;
 import com.exchange.platform.analytics.utils.masterdata.MasterDataStore;
 import com.exchange.platform.collection.api.response.execution.MetricDatasetConfigView;
 import com.exchange.platform.common.core.exception.BusinessException;

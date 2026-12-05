@@ -18,6 +18,9 @@ public class AppMetricView {
     private MarketAssetType targetType;
     private String targetTypeName;
     private String unit;
+
+    /** 聚合策略仅使用字段类型和此粗粒度语义。 */
+    private String semanticType;
     /** 稳定数据集编码，作为指标来源绑定的一部分。 */
     private String datasetCode;
     /** 数据集当前数据类型版本中的稳定字段编码。 */

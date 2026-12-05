@@ -16,12 +16,16 @@ import org.springframework.util.StringUtils;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.exchange.platform.analytics.api.enums.CommonStatus;
+import com.exchange.platform.analytics.api.request.MetricConditionGroupRequest;
+import com.exchange.platform.analytics.api.request.MetricExpressionRequest;
 import com.exchange.platform.analytics.api.request.MetricQueryRequest;
 import com.exchange.platform.analytics.api.response.MetricValueView;
+import com.exchange.platform.analytics.client.CollectionDatasetMetadataClient;
 import com.exchange.platform.analytics.entity.AppMetric;
 import com.exchange.platform.analytics.mapper.MetricMapper;
 import com.exchange.platform.analytics.service.MetricValueQueryService;
-import com.exchange.platform.analytics.service.support.CollectionDatasetMetadataClient;
+import com.exchange.platform.analytics.service.support.MetricAnalysisService;
+import com.exchange.platform.common.core.enums.MarketAssetType;
 import com.exchange.platform.common.core.exception.BusinessException;
 import com.exchange.platform.data.client.DataServiceClient;
 /**
@@ -35,13 +39,15 @@ public class MetricValueQueryServiceImpl implements MetricValueQueryService {
 
     private final MetricMapper metricMapper;
     private final CollectionDatasetMetadataClient datasetMetadataClient;
-    private final com.exchange.platform.analytics.service.support.MetricAnalysisService analysis;
+    private final MetricAnalysisService analysis;
+    private final com.exchange.platform.analytics.service.MasterDataService masterData;
 
-    public MetricValueQueryServiceImpl(MetricMapper metricMapper, CollectionDatasetMetadataClient datasetMetadataClient, DataServiceClient dataServiceClient) {
+    public MetricValueQueryServiceImpl(MetricMapper metricMapper, CollectionDatasetMetadataClient datasetMetadataClient, DataServiceClient dataServiceClient, com.exchange.platform.analytics.service.MasterDataService masterData) {
+        this.masterData = masterData;
         this.metricMapper = metricMapper;
         this.datasetMetadataClient = datasetMetadataClient;
-        this.analysis = new com.exchange.platform.analytics.service.support.MetricAnalysisService(metricMapper,
-                datasetMetadataClient, dataServiceClient);
+        this.analysis = new MetricAnalysisService(metricMapper,
+                datasetMetadataClient, dataServiceClient, masterData);
     }
 
     /** 合并 Dataset 与字段时间能力，仅返回编辑器需要的公开选项和数值口径。 */
@@ -55,27 +61,18 @@ public class MetricValueQueryServiceImpl implements MetricValueQueryService {
                 .get(metric.getDatasetCode());
         if (binding == null)
             throw new BusinessException(40001, "指标来源不可用");
-        var caps = com.exchange.platform.analytics.service.support.MetricAnalysisService
-                .map(binding.getTemporalCapabilities());
-        var fields = com.exchange.platform.analytics.service.support.MetricAnalysisService.map(caps.get("fields"));
-        caps = com.exchange.platform.analytics.service.support.MetricAnalysisService.effectiveCapabilities(caps,
-                com.exchange.platform.analytics.service.support.MetricAnalysisService
-                        .map(fields.get(metric.getFieldCode())));
-        // 使用白名单隔离物理表列及日历定位信息。
-        var visible = new LinkedHashMap<String, Object>();
-        for (String key : List.of("units", "bases", "methods", "valueBasis", "valueKind", "outputUnit", "growthChain",
-                "valueScale", "defaultUnit", "defaultBasis"))
-            if (caps.containsKey(key))
-                visible.put(key, caps.get(key));
-        visible.putIfAbsent("methods", List.of("NONE"));
-        return visible;
+        var capabilities = com.exchange.platform.analytics.service.support.MetricCapabilityResolver.resolve(metric, binding);
+        if (binding.getTemporalMetadata() != null && "DAY".equals(binding.getTemporalMetadata().getUnit())
+                && masterData.publishedTypes(null).stream().noneMatch(view -> view.typeCode()
+                        == com.exchange.platform.analytics.api.enums.MasterDataType.MARKET_TRADE_CAL)) {
+            capabilities.put("periods", List.of());
+            capabilities.remove("defaultPeriod");
+        }
+        return capabilities;
     }
 
     @Override
-    public Map<String, Map<String, Object>> evaluate(com.exchange.platform.common.core.enums.MarketAssetType type,
-            List<String> targets, List<com.exchange.platform.analytics.api.request.MetricExpressionRequest> expressions,
-            List<com.exchange.platform.analytics.api.request.MetricConditionGroupRequest> groups, String groupOperator,
-            java.time.LocalDateTime asOf, Integer schemaVersion, String detailLevel, String endPeriod) {
+    public Map<String, Map<String, Object>> evaluate(MarketAssetType type, List<String> targets, List<MetricExpressionRequest> expressions, List<MetricConditionGroupRequest> groups, String groupOperator, java.time.LocalDateTime asOf, Integer schemaVersion, String detailLevel, String endPeriod) {
         return analysis.evaluate(type, targets, expressions, groups, groupOperator, asOf, schemaVersion, detailLevel,
                 endPeriod);
     }
@@ -88,14 +85,14 @@ public class MetricValueQueryServiceImpl implements MetricValueQueryService {
     public List<MetricValueView> queryMetricValues(MetricQueryRequest request) {
         // 普通指标查询也走共享计算路径，保持截至时间及版本可见性语义一致。
         var expressions = normalizeCodes(request.metricCodes(), "指标编码").stream()
-                .map(code -> com.exchange.platform.analytics.service.support.MetricAnalysisService.raw(code, code))
+                .map(code -> MetricAnalysisService.raw(code, code))
                 .toList();
         var results = evaluate(request.targetType(), normalizeCodes(request.targetCodes(), "标的编码"), expressions,
                 List.of(), "AND", request.asOfTime(), 2, "SUMMARY", null);
         var values = new ArrayList<MetricValueView>();
         results.forEach((target, result) -> expressions.forEach(exp -> {
-            var value = com.exchange.platform.analytics.service.support.MetricAnalysisService
-                    .map(com.exchange.platform.analytics.service.support.MetricAnalysisService
+            var value = MetricAnalysisService
+                    .map(MetricAnalysisService
                             .map(result.get("expressionValues")).get(exp.id()));
             var view = new MetricValueView();
             view.setTargetType(request.targetType().getValue());
