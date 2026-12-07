@@ -38,80 +38,18 @@
 						</div>
 					</div>
 					<div class="as-of-time-section">
-						<div class="section-title">截至时间</div>
-						<el-date-picker 
-							v-model="endPeriod" 
-							type="date" 
-							value-format="YYYY-MM-DD" 
-							placeholder="可选：固定结束周期" 
-							clearable 
-						/>
+						<div class="section-title">数据时间</div>
 						<AsOfTimePicker ref="timePicker" :disabled="snapshotLoading" v-model="asOfTime" label="" />
 					</div>
 				</section>
 				<section class="configuration-section">
-					<el-select v-model="detailLevel" style="width: 180px">
-						<el-option value="SUMMARY" label="结果与摘要证据" />
-						<el-option value="FULL" label="保存完整窗口序列" />
-					</el-select>
-					<div class="conditions-heading">
-						<div class="section-title">筛选条件</div>
-						<p class="section-hint">组内 AND 优先于 OR</p>
-						<el-select v-model="groupOperator" class="group-logic-select" size="small" aria-label="条件组之间的关系">
-							<el-option label="组间 AND" value="AND" />
-							<el-option label="组间 OR" value="OR" />
-						</el-select>
-					</div>
-					<div v-for="(group, groupIndex) in conditionGroups" :key="group.id" class="condition-group">
-						<div class="group-toolbar">
-							<span>条件组 {{ groupIndex + 1 }}</span>
-							<div class="group-actions">
-								<el-button 
-									size="small" 
-									@click="openMetricSelector(group.id)"
-								>添加指标</el-button>
-								<el-button 
-									v-if="conditionGroups.length > 1" 
-									link 
-									type="danger" 
-									aria-label="删除组" 
-									title="删除组" 
-									:icon="Delete"
-									@click="removeGroup(groupIndex)"
-								>
-								</el-button>
-							</div>
-						</div>
-						<div v-if="!group.conditions.length" class="empty-group">请添加指标条件</div>
-						<div v-for="(condition, conditionIndex) in group.conditions" :key="condition.id" class="condition-row">
-							<div class="condition-heading">
-								<div class="metric-name">
-									<span>{{ metricInfo(condition.definition.left.metricCode)?.metricName || condition.metricCode }}</span>
-									<small>{{ condition.metricCode }}</small>
-								</div>
-							</div>
-							<MetricConditionEditor v-model="condition.definition" :target-type="targetType" />
-							<el-button 
-								link 
-								type="danger" 
-								@click="removeCondition(groupIndex, conditionIndex)"
-							>删除条件</el-button>
-							<div v-if="conditionIndex < group.conditions.length - 1" class="condition-logic">
-								<el-select 
-									v-model="condition.nextOperator" 
-									class="logic-select" 
-									size="small" 
-									aria-label="与下一个指标条件的关系"
-								>
-									<el-option label="AND" value="AND" />
-									<el-option label="OR" value="OR" />
-								</el-select>
-							</div>
-						</div>
-					</div>
-					<div class="condition-actions">
-						<el-button @click="addGroup">添加条件组</el-button>
-					</div>
+					<div class="section-title">筛选条件</div>
+					<MetricConditionGroups
+						v-model="conditionGroups"
+						v-model:group-operator="groupOperator"
+						:target-type="targetType"
+						@metrics="rememberMetrics"
+					/>
 				</section>
 				<div class="configuration-footer">
 					<el-button type="primary" :loading="loading" @click="executeScreening">执行筛选</el-button>
@@ -148,8 +86,11 @@
 					@selection-change="selectedTargetCodes = $event.map((row: any) => row.targetCode)"
 				>
 					<el-table-column type="selection" :reserve-selection="true" width="48" />
-					<el-table-column prop="targetCode" label="代码" min-width="120" />
-					<el-table-column prop="targetName" label="名称" min-width="130" />
+					<el-table-column label="标的" min-width="170"
+						><template #default="{ row }"
+							>{{ row.targetName }} <small>{{ row.targetCode }}</small></template
+						></el-table-column
+					>
 					<el-table-column
 						v-for="metricCode in resultMetricCodes"
 						:key="metricCode"
@@ -162,13 +103,18 @@
 							{{
 								displayMetricValue(
 									row.expressionValues[metricCode],
-									row.analysis?.expressionValues?.[metricCode]?.outputUnit || resultCatalog[metricCode]?.unit
+									row.analysis?.expressionValues?.[metricCode]?.outputUnit,
+									row.analysis?.expressionValues?.[metricCode]
 								)
 							}}
+							<small class="data-time"
+								>{{ row.analysis?.expressionValues?.[metricCode]?.actualDataTime || row.analysis?.expressionValues?.[metricCode]?.periodKey
+								}}{{ row.analysis?.expressionValues?.[metricCode]?.partial ? '（本期未完成）' : '' }}</small
+							>
 						</template>
 					</el-table-column>
 					<el-table-column label="证据" width="90"
-						><template #default="{ row }"><AnalysisEvidence :analysis="row.analysis" /></template
+						><template #default="{ row }"><AnalysisEvidence :analysis="row.analysis" :metrics="resultCatalog" /></template
 					></el-table-column>
 				</el-table>
 				<el-pagination
@@ -197,19 +143,10 @@
 			@confirm="confirmScope"
 			@cancel="scopeDialogVisible = false"
 		/>
-		<MetricSelector
-			:key="targetType"
-			:open="metricDialogVisible && !snapshotLoading"
-			:target-type="targetType"
-			selection-mode="MULTIPLE"
-			@confirm="addMetrics"
-			@cancel="metricDialogVisible = false"
-		/>
 	</div>
 </template>
 
 <script setup lang="ts" name="pagesFiltering">
-import { Delete } from '@element-plus/icons-vue'
 import AnalysisEvidence from '/@/components/common/AnalysisEvidence.vue';
 import AnalysisExecutionControls from '/@/components/common/AnalysisExecutionControls.vue';
 import { analysisKey, copyAnalysis, useAnalysisExecution } from '../../../utils/useAnalysisExecution';
@@ -217,10 +154,10 @@ import { computed, onMounted, onDeactivated, onBeforeUnmount, ref } from 'vue';
 import { router } from '/@/router';
 import { ElMessage } from 'element-plus';
 import type { TableInstance } from 'element-plus';
-import MetricConditionEditor from '/@/components/common/MetricConditionEditor.vue';
-import { outputUnit, newTemporalCondition, expressionText } from '/@/types/metricAnalysis';
+import MetricConditionGroups from '/@/components/common/MetricConditionGroups.vue';
+import { formatMetricValue } from '/@/types/metricUnits';
+import { outputUnit, expressionText } from '/@/types/metricAnalysis';
 import AsOfTimePicker from '/@/components/common/AsOfTimePicker.vue';
-import MetricSelector from '/@/components/common/MetricSelector.vue';
 import TargetScopeSelector from '/@/components/common/TargetScopeSelector.vue';
 import TargetScopeSummary from '/@/components/common/TargetScopeSummary.vue';
 import type { SelectableMetric } from '/@/api/commonSelectorApi';
@@ -232,16 +169,7 @@ import {
 	getScreeningResultSnapshot,
 } from '/@/api/screeningApi';
 import { emptyTargetScope, type TargetScope, type TargetScopeOptions, type TargetType } from '/@/types/targetScope';
-import type {
-	EditableCondition,
-	EditableGroup,
-	LogicOperator,
-	MetricConditionGroup,
-	MetricConditionOperator,
-	ScreeningQueryRequest,
-	ScreeningResult,
-	SortDirection,
-} from '/@/types/screening';
+import type { LogicOperator, MetricConditionGroup, ScreeningQueryRequest, ScreeningResult, SortDirection } from '/@/types/screening';
 
 const targetType = ref<TargetType>('STOCK');
 let scopeOptionsRequest = 0;
@@ -253,18 +181,22 @@ const scopeOptions = ref<TargetScopeOptions>({
 	publisher: [],
 });
 const asOfTime = ref<string | null>(null);
-const endPeriod = ref<string | null>(null);
-const detailLevel = ref<'SUMMARY' | 'FULL'>('SUMMARY');
-const conditionGroups = ref<EditableGroup[]>([newGroup()]);
+const conditionGroups = ref<{ id?: string; conditions: import('/@/types/metricAnalysis').TemporalCondition[] }[]>([
+	{ id: crypto.randomUUID(), conditions: [] },
+]);
 const groupOperator = ref<LogicOperator>('AND');
+function rememberMetrics(metrics: SelectableMetric[]) {
+	metrics.forEach((metric) => {
+		metricCatalog.value[metric.metricCode] = metric;
+	});
+}
+
 const metricCatalog = ref<Record<string, SelectableMetric>>({});
 const result = ref<ScreeningResult>({ total: 0, rows: [] });
 const resultTable = ref<TableInstance>();
 const hasExecuted = ref(false);
 const loading = ref(false);
 const scopeDialogVisible = ref(false);
-const metricDialogVisible = ref(false);
-const metricDialogGroupId = ref<string>();
 const sortMetricCode = ref<string>();
 const sortDirection = ref<SortDirection>();
 const defaultSort = computed(() => ({
@@ -298,15 +230,7 @@ const resultMetricCodes = computed(() => [
 		) || []
 	),
 ]);
-const usedMetricCodes = computed(() => [
-	...new Set(conditionGroups.value.flatMap((group) => group.conditions.map((condition) => condition.definition.left.metricCode))),
-]);
-
 onMounted(loadScopeOptions);
-
-function newGroup(): EditableGroup {
-	return { id: crypto.randomUUID(), conditions: [] };
-}
 
 async function loadScopeOptions() {
 	const type = targetType.value;
@@ -324,9 +248,7 @@ async function changeTargetType() {
 		indexType: [],
 		publisher: [],
 	};
-	conditionGroups.value = [newGroup()];
-	metricDialogVisible.value = false;
-	metricDialogGroupId.value = undefined;
+	conditionGroups.value = [{ id: crypto.randomUUID(), conditions: [] }];
 	metricCatalog.value = {};
 	await loadScopeOptions().catch(() => {});
 }
@@ -336,56 +258,6 @@ function confirmScope(nextScope: TargetScope) {
 	scopeDialogVisible.value = false;
 }
 
-function addGroup() {
-	conditionGroups.value.push(newGroup());
-}
-
-function removeGroup(index: number) {
-	if (conditionGroups.value[index].id === metricDialogGroupId.value) {
-		metricDialogVisible.value = false;
-		metricDialogGroupId.value = undefined;
-	}
-	conditionGroups.value.splice(index, 1);
-}
-
-function removeCondition(groupIndex: number, conditionIndex: number) {
-	conditionGroups.value[groupIndex].conditions.splice(conditionIndex, 1);
-}
-
-function openMetricSelector(groupId: string) {
-	metricDialogGroupId.value = groupId;
-	metricDialogVisible.value = true;
-}
-
-function addMetrics(selectedCodes: string[], selectedMetrics: SelectableMetric[]) {
-	metricDialogVisible.value = false;
-	const targetGroup = conditionGroups.value.find((group) => group.id === metricDialogGroupId.value);
-	metricDialogGroupId.value = undefined;
-	if (!targetGroup || !selectedCodes.length) return;
-
-	// 确认值仅代表本次添加；元数据由选择器跨页缓存，不再重查第一页。
-	const selected = new Map(selectedMetrics.map((metric) => [metric.metricCode, metric]));
-	if (selectedCodes.some((code) => !selected.has(code))) {
-		ElMessage.warning('所选指标信息不完整，请重新选择');
-		return;
-	}
-	selectedCodes.forEach((code) => {
-		metricCatalog.value[code] = selected.get(code)!;
-		targetGroup.conditions.push({
-			id: crypto.randomUUID(),
-			metricCode: code,
-			definition: newTemporalCondition(code),
-			operator: 'LT',
-			value: '',
-			nextOperator: 'AND',
-		});
-	});
-}
-
-function metricInfo(metricCode: string) {
-	return metricCatalog.value[metricCode];
-}
-
 function metricColumnLabel(metricCode: string) {
 	const exp = committed.value?.request.conditionGroups
 		.flatMap((g) => g.conditions.flatMap((c) => [c.left, ...(c.right?.kind === 'METRIC' ? [c.right.expression] : [])]))
@@ -393,26 +265,9 @@ function metricColumnLabel(metricCode: string) {
 	const metric = exp ? resultCatalog.value[exp.metricCode] : undefined;
 	const sortLabel = sortMetricCode.value === metricCode && sortDirection.value ? ` (${sortDirection.value})` : '';
 
-	return `${exp ? expressionText(exp) : metric?.metricName || `${metricCode}（未记录）`}${
-		(exp ? outputUnit(exp, metric?.unit) : metric?.unit) ? ` (${exp ? outputUnit(exp, metric?.unit) : metric?.unit})` : ''
-	}${sortLabel}`;
-}
-
-function isNullOperator(operator: MetricConditionOperator) {
-	return operator === 'IS_NULL' || operator === 'IS_NOT_NULL';
-}
-
-function valuePlaceholder(operator: MetricConditionOperator) {
-	return operator === 'IN' || operator === 'NOT_IN' ? '多个值用逗号分隔' : '输入比较值';
-}
-
-function resetConditionValue(condition: EditableCondition) {
-	condition.value = '';
-}
-
-function toComparableValue(value: string): string | number {
-	const trimmed = value.trim();
-	return trimmed !== '' && Number.isFinite(Number(trimmed)) ? Number(trimmed) : trimmed;
+	return `${
+		exp ? expressionText(exp).replace(exp.metricCode, metric?.metricName || exp.metricCode) : metric?.metricName || `${metricCode}（未记录）`
+	}${(exp ? outputUnit(exp, metric?.unit) : metric?.unit) ? ` (${exp ? outputUnit(exp, metric?.unit) : metric?.unit})` : ''}${sortLabel}`;
 }
 
 /** 固定 V2 条件结构，并规范末项连接符及本次执行的窗口/证据选项。 */
@@ -424,18 +279,14 @@ function toRequest(quiet = false): ScreeningQueryRequest | undefined {
 
 	try {
 		const groups: MetricConditionGroup[] = conditionGroups.value.map((group) => ({
-			conditions: group.conditions.map((condition, index) => {
-				const definition = copyAnalysis(condition.definition);
-				delete definition.nextOperator;
-				if (index < group.conditions.length - 1) definition.nextOperator = condition.nextOperator;
-				return definition;
-			}),
+			conditions: group.conditions.map((condition, index) => ({
+				...copyAnalysis(condition),
+				nextOperator: index < group.conditions.length - 1 ? condition.nextOperator || 'AND' : undefined,
+			})),
 		}));
 
 		return {
 			schemaVersion: 2,
-			detailLevel: detailLevel.value,
-			endPeriod: endPeriod.value,
 			targetType: targetType.value,
 			targetScope: scope.value,
 			asOfTime: asOfTime.value,
@@ -455,7 +306,6 @@ async function executeScreening() {
 	const candidate = toRequest();
 	if (!candidate) return;
 	const fixed = copyAnalysis(candidate);
-	const frozenCatalog = copyAnalysis(metricCatalog.value);
 	const token = lifecycle.begin();
 	resultRequestVersion++;
 	loading.value = true;
@@ -531,9 +381,8 @@ function handleSortChange({ prop, order }: { prop?: string; order?: 'ascending' 
 	return loadResultPage(1);
 }
 
-function displayMetricValue(value: unknown, unit?: string) {
-	if (value === null || value === undefined || value === '') return '-';
-	return `${value}${unit ? ` ${unit}` : ''}`;
+function displayMetricValue(value: unknown, unit?: string, detail?: any) {
+	return formatMetricValue(value, unit, detail);
 }
 
 async function saveResultSnapshot() {
@@ -593,27 +442,12 @@ async function goCompare() {
 function hydrate(params: ScreeningQueryRequest) {
 	targetType.value = params.targetType;
 	asOfTime.value = params.asOfTime;
-	endPeriod.value = params.endPeriod || null;
-	detailLevel.value = params.detailLevel || 'SUMMARY';
 	timePicker.value?.restore(params.asOfTime);
 	scope.value = copyAnalysis(params.targetScope);
 	groupOperator.value = params.groupOperator;
-	detailLevel.value = params.detailLevel;
-	conditionGroups.value = params.conditionGroups.map((group) => ({
-		id: crypto.randomUUID(),
-		conditions: group.conditions.map((item) => ({
-			id: item.id,
-			metricCode: item.left.metricCode,
-			definition: copyAnalysis(item),
-			operator: item.operator,
-			nextOperator: item.nextOperator || 'AND',
-			value: '',
-		})),
-	}));
+	conditionGroups.value = params.conditionGroups.map((group) => ({ id: crypto.randomUUID(), conditions: copyAnalysis(group.conditions) }));
 	metricCatalog.value = copyAnalysis(committed.value?.displayMetadata.metrics || {});
 	if (committed.value?.displayMetadata.scopeOptions) scopeOptions.value = copyAnalysis(committed.value.displayMetadata.scopeOptions);
-	metricDialogVisible.value = false;
-	metricDialogGroupId.value = undefined;
 	scopeDialogVisible.value = false;
 	void loadScopeOptions().catch(() => {});
 }
@@ -621,7 +455,6 @@ async function loadSnapshot(id: string) {
 	if (!id || saving.value) return;
 	const token = lifecycle.begin();
 	resultRequestVersion++;
-	metricDialogVisible.value = false;
 	snapshotLoading.value = true;
 	loading.value = true;
 	try {
@@ -677,341 +510,217 @@ onBeforeUnmount(() => {
 
 <style scoped lang="scss">
 .result-pagination {
-    margin-top: 16px;
-    justify-content: flex-end;
+	margin-top: 16px;
+	justify-content: flex-end;
 }
 
 .screening-page {
-    min-width: 0;
+	min-width: 0;
 }
 
 .page-heading,
-.result-header,
-.conditions-heading,
-.group-toolbar,
-.group-actions,
-.condition-actions {
-    display: flex;
-    align-items: center;
+.result-header {
+	display: flex;
+	align-items: center;
 }
 
 .page-heading {
-    justify-content: space-between;
-    gap: 16px;
-    margin-bottom: 18px;
+	justify-content: space-between;
+	gap: 16px;
+	margin-bottom: 18px;
 }
 
 .page-heading > div:first-child {
-    min-width: 0;
+	min-width: 0;
 }
 
 .page-heading h2 {
-    margin: 0 0 6px;
-    font-size: 20px;
+	margin: 0 0 6px;
+	font-size: 20px;
 }
 
-.page-heading p,
-.section-hint,
-.result-note {
-    margin: 0;
-    color: var(--el-text-color-secondary);
-    font-size: 13px;
+.page-heading p {
+	margin: 0;
+	color: var(--el-text-color-secondary);
+	font-size: 13px;
 }
 
 /* 页面主体：左侧筛选配置保持紧凑，右侧结果区域占据主要空间 */
 .screening-layout {
-    display: grid;
-    grid-template-columns: minmax(320px, 360px) minmax(0, 1fr);
-    gap: 20px;
-    align-items: start;
+	display: grid;
+	grid-template-columns: minmax(320px, 360px) minmax(0, 1fr);
+	gap: 20px;
+	align-items: start;
 }
 
 .configuration-card,
 .result-card {
-    min-width: 0;
-    border: 1px solid var(--el-border-color);
-    border-radius: 8px;
-    overflow: hidden;
+	min-width: 0;
+	border: 1px solid var(--el-border-color);
+	border-radius: 8px;
+	overflow: hidden;
 }
 
 .configuration-card :deep(.el-card__header),
 .result-card :deep(.el-card__header) {
-    padding: 14px 16px;
-    border-bottom: 1px solid var(--el-border-color-lighter);
-    background: var(--el-fill-color-lighter);
+	padding: 14px 16px;
+	border-bottom: 1px solid var(--el-border-color-lighter);
+	background: var(--el-fill-color-lighter);
 }
 
 .configuration-card :deep(.el-card__body),
 .result-card :deep(.el-card__body) {
-    padding: 16px;
+	padding: 16px;
 }
 
 /* 左侧各配置区域独立成块，增强组件之间的边界和留白 */
 .configuration-section {
-    margin-bottom: 12px;
-    padding: 14px;
-    border: 1px solid var(--el-border-color-lighter);
-    border-radius: 6px;
-    background: var(--el-bg-color);
+	margin-bottom: 12px;
+	padding: 14px;
+	border: 1px solid var(--el-border-color-lighter);
+	border-radius: 6px;
+	background: var(--el-bg-color);
 }
 
 .configuration-section:last-of-type {
-    margin-bottom: 0;
+	margin-bottom: 0;
 }
 
 .target-type-section {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	flex-wrap: wrap;
 }
 
 .target-type-section .section-title {
-    margin: 0;
-    flex-shrink: 0;
+	margin: 0;
+	flex-shrink: 0;
 }
 
 .scope-time-section {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    align-items: start;
-    gap: 10px;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+	align-items: start;
+	gap: 10px;
 }
 
 .scope-field {
-    min-width: 0;
+	min-width: 0;
 }
 
 .scope-time-section .scope-section {
-    min-width: 0;
-    min-height: var(--el-component-size, 32px);
-    flex-wrap: nowrap;
-    gap: 4px;
+	min-width: 0;
+	min-height: var(--el-component-size, 32px);
+	flex-wrap: nowrap;
+	gap: 4px;
 }
 
 .scope-time-section .scope-section :deep(.el-button) {
-    flex-shrink: 0;
+	flex-shrink: 0;
 }
 
 .scope-time-section .scope-section > :first-child {
-    min-width: 0;
-    overflow-wrap: anywhere;
+	min-width: 0;
+	overflow-wrap: anywhere;
 }
 
 .as-of-time-section {
-    min-width: 0;
+	min-width: 0;
 }
 
 .scope-field .section-title,
 .as-of-time-section .section-title {
-    margin-bottom: 8px;
+	margin-bottom: 8px;
 }
 
 .as-of-time-section :deep(.el-date-editor),
 .as-of-time-section :deep(.el-input) {
-    width: 100%;
-    min-width: 0;
+	width: 100%;
+	min-width: 0;
 }
 
 .scope-section {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 12px;
-    cursor: pointer;
-    transition: border-color 0.2s ease, background-color 0.2s ease;
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 12px;
+	cursor: pointer;
+	transition: border-color 0.2s ease, background-color 0.2s ease;
 }
 
 .scope-section:hover {
-    border-color: var(--el-color-primary-light-5);
-    background: var(--el-color-primary-light-9);
+	border-color: var(--el-color-primary-light-5);
+	background: var(--el-color-primary-light-9);
 }
 
 .section-title {
-    margin-bottom: 12px;
-    font-weight: 600;
+	margin-bottom: 12px;
+	font-weight: 600;
 }
 
-.conditions-heading,
-.group-toolbar,
 .result-header {
-    justify-content: space-between;
-}
-
-.conditions-heading {
-    gap: 6px;
-}
-
-.conditions-heading .section-hint {
-    flex: 1;
-    min-width: 0;
-    font-size: 12px;
-}
-
-.group-logic-select {
-    width: 88px;
-    flex-shrink: 0;
-}
-
-.conditions-heading .section-title {
-    margin: 0;
-}
-
-.condition-group {
-    margin-top: 12px;
-    padding: 12px;
-    border: 1px solid var(--el-border-color);
-    border-radius: 6px;
-    background: var(--el-fill-color-extra-light);
-}
-
-.group-toolbar {
-    margin-bottom: 10px;
-    font-size: 13px;
-    font-weight: 600;
-}
-
-.group-actions {
-    gap: 6px;
-}
-
-.logic-select {
-    width: 72px;
-    flex-shrink: 0;
-}
-
-.condition-row {
-    padding: 10px 0;
-    border-top: 1px dashed var(--el-border-color-lighter);
-}
-
-.condition-row:first-of-type {
-    border-top: 0;
-}
-
-.condition-heading,
-.condition-inputs {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-}
-
-.condition-heading {
-    justify-content: space-between;
-    margin-bottom: 8px;
-}
-
-.metric-name {
-    display: flex;
-    flex: 1;
-    flex-direction: row;
-    align-items: baseline;
-    gap: 6px;
-    min-width: 0;
-    overflow-wrap: anywhere;
-}
-
-.metric-name small {
-    color: var(--el-text-color-secondary);
-}
-
-.condition-logic {
-    display: flex;
-    justify-content: flex-end;
-    margin-top: 6px;
-}
-
-.remove-condition-button {
-    flex-shrink: 0;
-    margin-left: 0;
-    padding: 4px;
-}
-
-.operator-select {
-    width: 96px;
-    flex-shrink: 0;
-}
-
-.value-input {
-    flex: 1;
-    min-width: 0;
-}
-
-.empty-group {
-    padding: 6px 0;
-    color: var(--el-text-color-secondary);
-    font-size: 13px;
-}
-
-.condition-actions {
-    justify-content: flex-end;
-    gap: 8px;
-    margin-top: 14px;
-    flex-wrap: wrap;
+	justify-content: space-between;
 }
 
 .configuration-footer {
-    margin-top: 16px;
-    padding-top: 16px;
-    border-top: 1px solid var(--el-border-color-lighter);
-    text-align: right;
+	margin-top: 16px;
+	padding-top: 16px;
+	border-top: 1px solid var(--el-border-color-lighter);
+	text-align: right;
 }
 
 .result-header {
-    gap: 12px;
-    flex-wrap: wrap;
+	gap: 12px;
+	flex-wrap: wrap;
 }
 
 .result-header > span:last-child {
-    display: flex;
-    gap: 8px;
-    flex-wrap: wrap;
+	display: flex;
+	gap: 8px;
+	flex-wrap: wrap;
 }
 
 .result-header > span:last-child :deep(.el-button + .el-button) {
-    margin-left: 0;
+	margin-left: 0;
 }
 
 .result-header em {
-    margin-left: 10px;
-    color: var(--el-color-primary);
-    font-style: normal;
-    font-size: 14px;
+	margin-left: 10px;
+	color: var(--el-color-primary);
+	font-style: normal;
+	font-size: 14px;
 }
 
 .result-table {
-    width: 100%;
-    margin-top: 14px;
-}
-
-.result-note {
-    margin-top: 10px;
+	width: 100%;
+	margin-top: 14px;
 }
 
 @media (max-width: 1024px) {
-    .screening-layout {
-        grid-template-columns: 1fr;
-    }
+	.screening-layout {
+		grid-template-columns: 1fr;
+	}
 }
 
 @media (max-width: 640px) {
-    .page-heading {
-        gap: 12px;
-    }
+	.page-heading {
+		gap: 12px;
+	}
 
-    .screening-layout {
-        grid-template-columns: minmax(0, 1fr);
-        gap: 14px;
-    }
+	.screening-layout {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 14px;
+	}
 
-    .configuration-card :deep(.el-card__body),
-    .result-card :deep(.el-card__body) {
-        padding: 12px;
-    }
+	.configuration-card :deep(.el-card__body),
+	.result-card :deep(.el-card__body) {
+		padding: 12px;
+	}
 
-    .configuration-section {
-        padding: 12px;
-    }
+	.configuration-section {
+		padding: 12px;
+	}
 }
 </style>

@@ -70,13 +70,15 @@ public class MasterDataTypeRegistry {
         );
         // 三所日历合并为公共日历，日期是唯一业务主键，不保存交易所字段。
         register(new MasterDataTypeDefinition(MasterDataType.MARKET_TRADE_CAL, "公共交易日历", "MARKET", "CALENDAR",
-                List.of(field("cal_date", "日历日期", "DATE", true),
-                        field("is_open", "是否开市", "INTEGER", true),
-                        field("pretrade_date", "前一交易日", "DATE", true)),
-                List.of("cal_date"),
-                new StorageDefinition("md_market_trade_cal", Map.of("cal_date", "cal_date",
-                        "is_open", "is_open", "pretrade_date", "pretrade_date")),
-                List.of(new ValidationRule("TRADE_CALENDAR", List.of()))));
+            List.of(
+                field("cal_date", "日历日期", "DATE", true),
+                field("is_open", "是否开市", "INTEGER", true),
+                field("pretrade_date", "前一交易日", "DATE", false)
+            ),
+            List.of("cal_date"),
+            new StorageDefinition("md_market_trade_cal", Map.of("cal_date", "cal_date",
+                    "is_open", "is_open", "pretrade_date", "pretrade_date")),
+            List.of(new ValidationRule("TRADE_CALENDAR", List.of()))));
 
     }
 

@@ -126,13 +126,15 @@ function scopeText(request: any, metadata?: AnalysisExecutionContext['displayMet
 /** 从已提交请求生成历史说明，保留排序键顺序、条件连接符与观察定义。 */
 function conditionText(request: any, metadata?: AnalysisExecutionContext['displayMetadata']) {
 	if (!request) return '未记录';
+	const named = (text: string) =>
+		Object.entries(metadata?.metrics || {}).reduce((label, [code, metric]) => label.split(code).join(metric.metricName || code), text);
 	const filters =
 		request.conditionGroups
 			?.map(
 				(group: any) =>
 					'(' +
 					group.conditions
-						.map((c: any, index: number) => temporalConditionText(c) + (index < group.conditions.length - 1 ? ` ${c.nextOperator} ` : ''))
+						.map((c: any, index: number) => named(temporalConditionText(c)) + (index < group.conditions.length - 1 ? ` ${c.nextOperator} ` : ''))
 						.join('') +
 					')'
 			)
@@ -140,15 +142,12 @@ function conditionText(request: any, metadata?: AnalysisExecutionContext['displa
 	if (request.rankingRules)
 		return (
 			request.rankingRules
-				.map((r: any, i: number) => `${i + 1}. ${expressionText(r.expression)} ${r.sortDirection === 'ASC' ? '从低到高' : '从高到低'}`)
+				.map((r: any, i: number) => `${i + 1}. ${named(expressionText(r.expression))} ${r.sortDirection === 'ASC' ? '从低到高' : '从高到低'}`)
 				.join('\n') +
 			`\nTop ${request.topN || 50}` +
 			(filters ? `\n过滤：${filters}` : '')
 		);
-	if (request.rows)
-		return request.rows
-			.map((row: any) => (row.rowType === 'VALUE' ? expressionText(row.expression) : temporalConditionText(row.condition)))
-			.join('\n');
+	if (request.rows) return request.rows.map((row: any) => named(expressionText(row.expression))).join('\n');
 	return filters;
 }
 function resultText(count?: number, scopeCount?: number) {
@@ -163,123 +162,123 @@ function resultText(count?: number, scopeCount?: number) {
 </script>
 <style scoped>
 .execution-entry {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    flex-shrink: 0;
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	flex-shrink: 0;
 }
 
 .execution-entry > .el-button {
-    padding-inline: 16px;
+	padding-inline: 16px;
 }
 
 .modified-dot {
-    width: 7px;
-    height: 7px;
-    margin-left: 6px;
-    flex-shrink: 0;
-    border-radius: 50%;
-    background: var(--el-color-warning);
+	width: 7px;
+	height: 7px;
+	margin-left: 6px;
+	flex-shrink: 0;
+	border-radius: 50%;
+	background: var(--el-color-warning);
 }
 
 /* Drawer is appended to body; anchor global selectors to its own class. */
 :global(.analysis-execution-drawer .el-drawer__header) {
-    margin-bottom: 0;
-    padding: 20px 24px 16px;
-    border-bottom: 1px solid var(--el-border-color-lighter);
+	margin-bottom: 0;
+	padding: 20px 24px 16px;
+	border-bottom: 1px solid var(--el-border-color-lighter);
 }
 
 :global(.analysis-execution-drawer .el-drawer__body) {
-    padding: 20px 24px 24px;
+	padding: 20px 24px 24px;
 }
 
 .execution-section {
-    min-width: 0;
-    padding: 16px;
-    border: 1px solid var(--el-border-color-lighter);
-    border-radius: 8px;
-    background: var(--el-bg-color);
+	min-width: 0;
+	padding: 16px;
+	border: 1px solid var(--el-border-color-lighter);
+	border-radius: 8px;
+	background: var(--el-bg-color);
 }
 
 .execution-section > .el-alert + .el-alert,
 .execution-details + .el-alert {
-    margin-top: 12px;
+	margin-top: 12px;
 }
 
 h3 {
-    margin: 0 0 12px;
-    font-size: 16px;
-    font-weight: 600;
+	margin: 0 0 12px;
+	font-size: 16px;
+	font-weight: 600;
 }
 
 .execution-details {
-    margin-top: 12px;
+	margin-top: 12px;
 }
 
 .history-heading {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 12px;
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 12px;
 }
 
 .history-heading h3 {
-    margin: 0;
+	margin: 0;
 }
 
 .history-hint,
 .record-title small {
-    color: var(--el-text-color-secondary);
-    font-size: 13px;
+	color: var(--el-text-color-secondary);
+	font-size: 13px;
 }
 
 .history-hint {
-    margin: 8px 0 16px;
-    line-height: 1.6;
+	margin: 8px 0 16px;
+	line-height: 1.6;
 }
 
 .history-hint + .el-alert {
-    margin-bottom: 12px;
+	margin-bottom: 12px;
 }
 
 .record-title {
-    display: flex;
-    flex-direction: column;
-    line-height: 1.6;
-    padding: 10px 0;
-    min-width: 0;
+	display: flex;
+	flex-direction: column;
+	line-height: 1.6;
+	padding: 10px 0;
+	min-width: 0;
 }
 
 .condition-text {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
 }
 
 .load-record {
-    margin-top: 12px;
+	margin-top: 12px;
 }
 
 :deep(.el-descriptions__content) {
-    overflow-wrap: anywhere;
+	overflow-wrap: anywhere;
 }
 
 :deep(.el-collapse-item__header) {
-    height: auto;
-    min-height: 54px;
+	height: auto;
+	min-height: 54px;
 }
 
 :deep(.el-collapse-item__content) {
-    padding-bottom: 16px;
+	padding-bottom: 16px;
 }
 
 @media (max-width: 640px) {
-    :global(.analysis-execution-drawer .el-drawer__header),
-    :global(.analysis-execution-drawer .el-drawer__body) {
-        padding: 16px;
-    }
+	:global(.analysis-execution-drawer .el-drawer__header),
+	:global(.analysis-execution-drawer .el-drawer__body) {
+		padding: 16px;
+	}
 
-    .execution-section {
-        padding: 12px;
-    }
+	.execution-section {
+		padding: 12px;
+	}
 }
 </style>

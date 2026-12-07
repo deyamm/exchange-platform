@@ -13,27 +13,9 @@ export interface MetricConditionGroup {
 	conditions: MetricCondition[];
 }
 
-export interface EditableCondition {
-	id: string;
-	metricCode: string;
-	definition: import('./metricAnalysis').TemporalCondition;
-	operator: MetricConditionOperator;
-	value: string;
-	/** Retain typed historical operands until the user changes their editor value. */
-	restoredOperand?: { text: string; operator: MetricConditionOperator; value: unknown };
-	nextOperator: LogicOperator;
-}
-
-export interface EditableGroup {
-	id: string;
-	conditions: EditableCondition[];
-}
-
 /** 提交给服务端的筛选协议；不包含 datasetCode、fieldCode 和物理字段。 */
 export interface ScreeningQueryRequest {
 	schemaVersion: 2;
-	detailLevel: 'SUMMARY' | 'FULL';
-	endPeriod?: string | null;
 	targetType: TargetType;
 	targetScope: TargetScope;
 	asOfTime: string | null;

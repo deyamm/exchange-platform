@@ -17,18 +17,16 @@ import com.exchange.platform.common.core.exception.BusinessException;
 import com.exchange.platform.data.client.DataServiceClient;
 
 /**
- * 将共享时间表达式编译为受信的、有界的执行计划。
- * 负责依赖、Dataset 时间能力和返回证据校验；数值计算与三态判断统一由 Python 执行。
+ * 将共享时间表达式编译为受信的、有界的执行计划。 负责依赖、Dataset 时间能力和返回证据校验；数值计算与三态判断统一由 Python 执行。
  */
 public final class MetricAnalysisService {
-    public static final String VERSION = "temporal-v3-typed-policy";
+    public static final String VERSION = "temporal-v4-report-series";
 
     // 自动注册序列化模块、忽略空字段、使用可读的日期时间格式，并使用 BigDecimal 处理浮点数，降低精度损失
-    private static final ObjectMapper JSON = new ObjectMapper()
-        .findAndRegisterModules()
-        .setSerializationInclusion(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
-        .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
+    private static final ObjectMapper JSON = new ObjectMapper().findAndRegisterModules()
+            .setSerializationInclusion(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+            .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
 
     private final MetricMapper metrics;
     private final CollectionDatasetMetadataClient datasets;
@@ -46,7 +44,8 @@ public final class MetricAnalysisService {
     /** 将对象统一转换成 Map；空值统一视为空的 LinkedHashMap。 */
     public static Map<String, Object> map(Object value) {
         return value == null ? new LinkedHashMap<>()
-                : JSON.convertValue(value, new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {});
+                : JSON.convertValue(value, new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {
+                });
     }
 
     /** 使用统一序列化配置保存条件及计算证据。 */
@@ -145,7 +144,8 @@ public final class MetricAnalysisService {
     }
 
     /** 校验条件结构并按首次出现顺序收集需要的指标，包含比较右侧的指标表达式。 */
-    public static List<String> dependencies(List<MetricExpressionRequest> expressions, List<MetricConditionGroupRequest> groups) {
+    public static List<String> dependencies(List<MetricExpressionRequest> expressions,
+            List<MetricConditionGroupRequest> groups) {
         var result = new LinkedHashSet<String>();
         for (var exp : expressions) {
             validateExpression(exp);
@@ -164,8 +164,7 @@ public final class MetricAnalysisService {
                 if (!Set.of("GT", "GTE", "LT", "LTE", "EQ", "NE", "IN", "NOT_IN", "IS_NULL", "IS_NOT_NULL")
                         .contains(Objects.toString(c.operator(), "")))
                     fail("条件操作符无效");
-                if (i == group.conditions().size() - 1
-                        ? c.nextOperator() != null
+                if (i == group.conditions().size() - 1 ? c.nextOperator() != null
                         : !Set.of("AND", "OR").contains(Objects.toString(c.nextOperator(), "")))
                     fail("条件连接符无效");
                 if (Set.of("IS_NULL", "IS_NOT_NULL").contains(c.operator())) {
@@ -213,6 +212,12 @@ public final class MetricAnalysisService {
         if (exp == null || exp.metricCode() == null || exp.metricCode().isBlank() || exp.id() == null
                 || exp.id().isBlank())
             fail("表达式ID和指标不能为空");
+        if (exp.financial() != null && (!exp.financial().keySet().equals(Set.of("reportType", "valueMode"))
+                || !Set.of("Q1", "H1", "Q3", "ANNUAL").contains(exp.financial().get("reportType"))
+                || !Set.of("REPORTED", "QUARTER").contains(exp.financial().get("valueMode"))))
+            fail("财务报告类型或取值口径无效");
+        if (exp.displayLength() != null && (exp.displayLength() < 1 || exp.displayLength() > 10000))
+            fail("展示长度需为1到10000的整数");
         var a = exp.aggregation();
         if (a == null)
             fail("聚合方法不能为空");
@@ -261,7 +266,7 @@ public final class MetricAnalysisService {
             fail("窗口长度需为1到10000的整数");
         }
         String unit = Objects.toString(w.get("unit"), ""), basis = Objects.toString(w.get("basis"), "");
-        if (!Set.of("TRADE_DAY", "WEEK", "MONTH", "QUARTER", "HALF_YEAR", "YEAR").contains(unit)
+        if (!Set.of("DAY", "TRADE_DAY", "WEEK", "MONTH", "QUARTER", "HALF_YEAR", "YEAR").contains(unit)
                 || !Set.of("CALENDAR", "REPORT_PERIOD", "TRADE_BAR").contains(basis))
             fail("窗口周期无效");
         if ("REPORT_PERIOD".equals(basis) && !Set.of("QUARTER", "HALF_YEAR", "YEAR").contains(unit)
@@ -269,20 +274,24 @@ public final class MetricAnalysisService {
             fail("窗口周期与依据不匹配");
     }
 
-    /** 指标分析。
+    /**
+     * 指标分析。
+     * 
      * @return 以标的代码为键的指标值映射，包含计算证据和条件结果。
-    */
+     */
     public Map<String, Map<String, Object>> evaluate(MarketAssetType type, List<String> targets,
-            List<MetricExpressionRequest> expressions, List<MetricConditionGroupRequest> groups, String groupOperator, LocalDateTime asOf, Integer schemaVersion, String detailLevel, String endPeriod) {
+            List<MetricExpressionRequest> expressions, List<MetricConditionGroupRequest> groups, String groupOperator,
+            LocalDateTime asOf, Integer schemaVersion, String detailLevel) {
         // 1. 验证请求参数
         if (!Integer.valueOf(2).equals(schemaVersion))
             fail("仅支持schemaVersion=2");
-        if (type == null || targets == null || targets.stream().anyMatch(c -> c == null || c.isBlank()) || expressions == null)
+        if (type == null || targets == null || targets.stream().anyMatch(c -> c == null || c.isBlank())
+                || expressions == null)
             fail("分析标的或表达式无效");
         groups = groups == null ? List.of() : groups;
         if (!Set.of("AND", "OR").contains(Objects.toString(groupOperator, "")))
             fail("条件组连接符无效");
-        if (!Set.of("SUMMARY", "FULL").contains(Objects.toString(detailLevel, "SUMMARY")))
+        if (!Set.of("SUMMARY", "FULL", "AUTO").contains(Objects.toString(detailLevel, "SUMMARY")))
             fail("证据级别无效");
 
         // 2. 收集指标依赖、验证条件结构、检查表达式ID冲突和数量上限
@@ -297,7 +306,8 @@ public final class MetricAnalysisService {
             for (var c : g.conditions()) {
                 allExpressions.add(map(c.left()));
                 if (c.right() != null && "METRIC".equals(c.right().get("kind")))
-                    allExpressions.add(map(JSON.convertValue(c.right().get("expression"), MetricExpressionRequest.class)));
+                    allExpressions
+                            .add(map(JSON.convertValue(c.right().get("expression"), MetricExpressionRequest.class)));
             }
         var identities = new HashMap<String, String>();
         if (allExpressions.size() > 200 || groups.stream().mapToInt(g -> g.conditions().size()).sum() > 100)
@@ -317,10 +327,9 @@ public final class MetricAnalysisService {
                 fail("指标不存在、停用或类型不匹配：" + code);
         }
         // 指标对应数据集的信息
-        var bindings = datasets.getDatasetsForMetricExecution(
-            definitions.stream().map(AppMetric::getDatasetCode).distinct().toList()
-        );
-        // 4. 
+        var bindings = datasets
+                .getDatasetsForMetricExecution(definitions.stream().map(AppMetric::getDatasetCode).distinct().toList());
+        // 4.
         var compiled = new ArrayList<Map<String, Object>>();
         boolean calendarRequired = false;
         var expressionTypes = new HashMap<String, String>();
@@ -344,10 +353,13 @@ public final class MetricAnalysisService {
                     if (column == null)
                         fail("指标字段不存在：" + m.getMetricCode());
                     var effective = MetricCapabilityResolver.resolve(m, b);
-                    if ("DAY".equals(caps.get("sourceUnit"))) {
-                        calendarRequired |= allExpressions.stream().anyMatch(exp -> m.getMetricCode().equals(exp.get("metricCode"))
-                                && (!map(map(exp.get("aggregation")).get("window")).isEmpty() || exp.containsKey("samplePeriod")))
-                                || groups.stream().anyMatch(group -> group.conditions().stream().anyMatch(condition -> condition.observation() != null));
+                    if (Boolean.TRUE.equals(caps.get("dailyClose"))) {
+                        calendarRequired |= allExpressions.stream()
+                                .anyMatch(exp -> m.getMetricCode().equals(exp.get("metricCode"))
+                                        && (!map(map(exp.get("aggregation")).get("window")).isEmpty()
+                                                || exp.containsKey("samplePeriod")))
+                                || groups.stream().anyMatch(group -> group.conditions().stream()
+                                        .anyMatch(condition -> condition.observation() != null));
                     }
                     for (var exp : allExpressions)
                         if (m.getMetricCode().equals(exp.get("metricCode"))) {
@@ -389,13 +401,30 @@ public final class MetricAnalysisService {
         plan.put("expressions", expressions.stream().map(MetricAnalysisService::compiledExpression).toList());
         plan.put("conditionGroups", groups.stream().map(MetricAnalysisService::compiledGroup).toList());
         plan.put("groupOperator", groupOperator);
-        plan.put("detailLevel", detailLevel == null ? "SUMMARY" : detailLevel);
+        plan.put("detailLevel", detailLevel == null ? "AUTO" : detailLevel);
         if (calendarRequired) {
-            plan.put("calendar", MasterDataCalendarReader.read(masterData,
-                    LocalDateTime.parse(plan.get("effectiveAsOfTime").toString()).toLocalDate()));
+            var date = LocalDateTime.parse(plan.get("effectiveAsOfTime").toString()).toLocalDate();
+            var through = date;
+            for (var exp : allExpressions) {
+                var period = map(map(exp.get("aggregation")).get("window"));
+                if (period.isEmpty())
+                    period = map(exp.get("samplePeriod"));
+                String unit = Objects.toString(period.get("unit"), "");
+                var end = switch (unit) {
+                case "WEEK" -> date.plusDays(7 - date.getDayOfWeek().getValue());
+                case "MONTH" -> date.withDayOfMonth(date.lengthOfMonth());
+                case "QUARTER" -> java.time.LocalDate.of(date.getYear(), ((date.getMonthValue() - 1) / 3 + 1) * 3, 1)
+                        .with(java.time.temporal.TemporalAdjusters.lastDayOfMonth());
+                case "HALF_YEAR" -> java.time.LocalDate.of(date.getYear(), date.getMonthValue() <= 6 ? 6 : 12, 1)
+                        .with(java.time.temporal.TemporalAdjusters.lastDayOfMonth());
+                case "YEAR" -> java.time.LocalDate.of(date.getYear(), 12, 31);
+                default -> date;
+                };
+                if (!exp.containsKey("financial") && end.isAfter(through))
+                    through = end;
+            }
+            plan.put("calendar", MasterDataCalendarReader.read(masterData, through));
         }
-        if (endPeriod != null)
-            plan.put("endPeriod", endPeriod);
         // targetCodes 在摘要之后按批写入，使不同标的批次共享同一计划身份。
         plan.put("planHash", hash(plan));
         var results = new LinkedHashMap<String, Map<String, Object>>();
@@ -443,8 +472,9 @@ public final class MetricAnalysisService {
                     if (!Set.of("VALID", "MISSING", "INVALID_NUMERIC_VALUE", "INVALID_GEOMETRIC_DOMAIN",
                             "INVALID_GROWTH_DOMAIN").contains(status) || value.get("outputUnit") == null)
                         fail("Python表达式证据无效");
-                    if ("VALID".equals(status) && ("BOOLEAN".equals(value.get("dataType"))
-                            ? !(value.get("value") instanceof Boolean) : !(value.get("value") instanceof String)))
+                    if ("VALID".equals(status)
+                            && ("BOOLEAN".equals(value.get("dataType")) ? !(value.get("value") instanceof Boolean)
+                                    : !(value.get("value") instanceof String)))
                         fail("Python有效值必须通过字符串传输");
                     if ("VALID".equals(status) && "NUMBER".equals(value.get("dataType"))) {
                         try {
@@ -468,6 +498,13 @@ public final class MetricAnalysisService {
 
     /** 校验服务端类型策略和合法周期配对，不再按细分业务语义禁止聚合。 */
     public static void assertCapabilities(Map<String, Object> expression, Map<String, Object> caps) {
+        var financial = map(expression.get("financial"));
+        if (!financial.isEmpty()) {
+            if (!Boolean.TRUE.equals(caps.get("financial"))
+                    || !(caps.get("reportTypes") instanceof Collection<?> reports)
+                    || !reports.contains(financial.get("reportType")))
+                fail("来源不支持所选财务报告");
+        }
         var aggregation = map(expression.get("aggregation"));
         String method = Objects.toString(aggregation.get("method"), "");
         if (!(caps.get("methods") instanceof Collection<?> methods) || !methods.contains(method)) {
@@ -479,6 +516,9 @@ public final class MetricAnalysisService {
         }
         if (!window.isEmpty()) {
             assertPeriod(window, caps);
+            if (!financial.isEmpty()
+                    && (!"YEAR".equals(window.get("unit")) || !"REPORT_PERIOD".equals(window.get("basis"))))
+                fail("财务指标按同类报告逐年计算");
         }
         if ("GEO_AVG".equals(method) && (!(caps.get("geometricModes") instanceof Collection<?> modes)
                 || !modes.contains(aggregation.get("geometricMode")))) {
@@ -488,8 +528,9 @@ public final class MetricAnalysisService {
 
     /** 单位与依据必须属于同一合法配对，避免两个独立列表生成错误组合。 */
     private static void assertPeriod(Map<String, Object> window, Map<String, Object> caps) {
-        if (list(caps.get("periods")).stream().noneMatch(period -> Objects.equals(period.get("unit"), window.get("unit"))
-                && period.get("bases") instanceof Collection<?> bases && bases.contains(window.get("basis")))) {
+        if (list(caps.get("periods")).stream()
+                .noneMatch(period -> Objects.equals(period.get("unit"), window.get("unit"))
+                        && period.get("bases") instanceof Collection<?> bases && bases.contains(window.get("basis")))) {
             fail("数据集来源频率不支持该周期");
         }
     }

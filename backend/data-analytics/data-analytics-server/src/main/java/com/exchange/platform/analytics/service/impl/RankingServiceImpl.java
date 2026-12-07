@@ -46,10 +46,12 @@ public class RankingServiceImpl implements RankingService {
     private final AnalysisResultCache resultCache;
 
     public RankingServiceImpl(MetricValueQueryService metricValueQueryService, MarketTargetService marketTargetService,
-            AnalysisResultCache resultCache, AnalysisExecutionContextFactory executions, AnalysisSnapshotStore snapshots) {
+            AnalysisResultCache resultCache, AnalysisExecutionContextFactory executions,
+            AnalysisSnapshotStore snapshots) {
         this.metricValueQueryService = metricValueQueryService;
         this.marketTargetService = marketTargetService;
-        this.executions = executions; this.snapshots = snapshots;
+        this.executions = executions;
+        this.snapshots = snapshots;
         this.resultCache = resultCache;
     }
 
@@ -58,9 +60,9 @@ public class RankingServiceImpl implements RankingService {
         log.info("[Service] execute request={}", request);
         validate(request);
         AnalysisResultCache.validatePage(pageNo, pageSize);
-        Map<String, TargetRef> targets = marketTargetService
-            .resolveScope(request.targetType(), request.targetScope()).stream()
-            .collect(Collectors.toMap(TargetRef::targetCode, target -> target, (first, ignored) -> first, LinkedHashMap::new));
+        Map<String, TargetRef> targets = marketTargetService.resolveScope(request.targetType(), request.targetScope())
+                .stream().collect(Collectors.toMap(TargetRef::targetCode, target -> target, (first, ignored) -> first,
+                        LinkedHashMap::new));
         List<RankingRuleRequest> rules = orderedRules(request.rankingRules());
         var expressions = rules.stream().map(r -> r.expression()).toList();
         var groups = request.conditionGroups() == null
@@ -68,11 +70,9 @@ public class RankingServiceImpl implements RankingService {
                 : request.conditionGroups();
         List<String> metrics = MetricAnalysisService.dependencies(expressions, groups);
         // 前置条件和排序表达式在同一执行计划中求值，保证窗口与数据版本一致。
-        var analysis = targets.isEmpty()
-                ? Map.<String, Map<String, Object>>of()
+        var analysis = targets.isEmpty() ? Map.<String, Map<String, Object>>of()
                 : metricValueQueryService.evaluate(request.targetType(), new ArrayList<>(targets.keySet()), expressions,
-                        groups, request.groupOperator(), request.asOfTime(), request.schemaVersion(),
-                        request.detailLevel(), request.endPeriod());
+                        groups, request.groupOperator(), request.asOfTime(), request.schemaVersion(), "AUTO");
         List<RankingResultRowView> rows = new ArrayList<>();
         for (var entry : targets.entrySet()) {
             var code = entry.getKey();
@@ -114,8 +114,8 @@ public class RankingServiceImpl implements RankingService {
     @Override
     public RankingResultView getResultPage(String queryId, int pageNo, int pageSize) {
         AnalysisResultCache.validatePage(pageNo, pageSize);
-        var cached = resultCache.page(ResultType.RANKING, queryId, pageNo, pageSize,
-                RankingQueryRequest.class, RankingResultRowView.class);
+        var cached = resultCache.page(ResultType.RANKING, queryId, pageNo, pageSize, RankingQueryRequest.class,
+                RankingResultRowView.class);
         RankingResultView result = new RankingResultView();
         result.setQueryId(queryId);
         result.setExecution(cached.execution());
@@ -128,10 +128,13 @@ public class RankingServiceImpl implements RankingService {
 
     @Override
     public RankingSnapshotView saveResult(RankingResultSaveRequest save) {
-        var cached = resultCache.all(ResultType.RANKING, save.queryId(), RankingQueryRequest.class, RankingResultRowView.class);
+        var cached = resultCache.all(ResultType.RANKING, save.queryId(), RankingQueryRequest.class,
+                RankingResultRowView.class);
         var view = snapshots.normalizeView(save.viewState());
         var rows = cached.rows();
-        var result = new RankingResultView(); result.setRows(rows); result.setTotal(rows.size());
+        var result = new RankingResultView();
+        result.setRows(rows);
+        result.setTotal(rows.size());
         var id = snapshots.save(ResultType.RANKING, save.queryId(), cached.request(), result, cached.execution(), view,
                 cached.request().asOfTime());
         return getSavedResult(id, 1, (Integer) view.get("pageSize"));
@@ -148,7 +151,8 @@ public class RankingServiceImpl implements RankingService {
         var snapshot = getSavedResult(resultId);
         snapshot.getResult().setTotal(snapshot.getResult().getRows().size());
         snapshot.getResult().setRows(AnalysisResultCache.slice(snapshot.getResult().getRows(), pageNo, pageSize));
-        snapshot.getResult().setPageNo(pageNo); snapshot.getResult().setPageSize(pageSize);
+        snapshot.getResult().setPageNo(pageNo);
+        snapshot.getResult().setPageSize(pageSize);
         return snapshot;
     }
 

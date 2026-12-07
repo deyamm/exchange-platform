@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 
 import com.exchange.platform.analytics.api.support.MetricAggregationPolicy;
+import com.exchange.platform.analytics.api.support.MetricUnitPolicy;
 import com.exchange.platform.analytics.entity.AppMetric;
 import com.exchange.platform.collection.api.response.execution.MetricDatasetExecutionView;
 import com.exchange.platform.common.core.exception.BusinessException;
@@ -25,6 +26,7 @@ public final class MetricCapabilityResolver {
         Map<String, Object> result = new LinkedHashMap<>();
         try {
             result.put("dataType", type);
+            result.put("metricName", metric.getMetricName());
             if (metric.getSemanticType() != null) {
                 result.put("semanticType", metric.getSemanticType());
             }
@@ -33,25 +35,43 @@ public final class MetricCapabilityResolver {
         } catch (IllegalArgumentException ex) {
             throw new BusinessException(40001, ex.getMessage());
         }
-        result.put("outputUnit", "PERCENT".equals(metric.getSemanticType()) ? "RATIO"
-                : metric.getUnit() == null ? type : metric.getUnit());
+        MetricUnitPolicy.Unit metricUnit;
+        try {
+            metricUnit = MetricUnitPolicy.resolve(metric.getSemanticType(), metric.getUnit());
+        } catch (IllegalArgumentException exception) {
+            throw new BusinessException(40001, exception.getMessage());
+        }
+        result.put("outputUnit", "NUMBER".equals(type) ? metricUnit.base() : type);
+        result.put("inputScale", metricUnit.scale());
+        result.put("displayUnit", "PERCENT".equals(metric.getSemanticType()) ? "%" : metricUnit.label());
+        result.put("displayScale", "PERCENT".equals(metric.getSemanticType()) ? "0.01" : metricUnit.scale());
+        boolean financial = source.getTemporalMetadata() != null
+                && "FINANCIAL".equals(source.getTemporalMetadata().getCategory());
+        result.put("financial", financial);
+        if (financial)
+            result.put("methods",
+                    ((List<?>) result.get("methods")).stream().filter(m -> !"GEO_AVG".equals(m)).toList());
         var periods = new ArrayList<Map<String, Object>>();
         var temporal = source.getTemporalMetadata();
         if (temporal != null && temporal.getTimeField() != null && Integer.valueOf(1).equals(temporal.getInterval())) {
             String unit = temporal.getUnit();
             if ("FINANCIAL".equals(temporal.getCategory())) {
-                List<String> units = List.of("QUARTER", "HALF_YEAR", "YEAR");
-                if (units.contains(unit) && temporal.getAvailableTimeField() != null) {
-                    units.subList(units.indexOf(unit), units.size()).forEach(value ->
-                            periods.add(Map.of("unit", value, "bases", List.of("REPORT_PERIOD"))));
-                }
-            } else if ("DAY".equals(unit)) {
+                List<String> reports = switch (unit) {
+                case "QUARTER" -> List.of("Q1", "H1", "Q3", "ANNUAL");
+                case "HALF_YEAR" -> List.of("H1", "ANNUAL");
+                case "YEAR" -> List.of("ANNUAL");
+                default -> List.of();
+                };
+                result.put("reportTypes", reports);
+                if (!reports.isEmpty() && temporal.getAvailableTimeField() != null)
+                    periods.add(Map.of("unit", "YEAR", "bases", List.of("REPORT_PERIOD")));
+            } else if ("MARKET".equals(temporal.getCategory()) && "DAY".equals(unit)) {
                 periods.add(Map.of("unit", "TRADE_DAY", "bases", List.of("CALENDAR", "TRADE_BAR")));
                 for (String value : List.of("WEEK", "MONTH", "QUARTER", "HALF_YEAR", "YEAR")) {
                     periods.add(Map.of("unit", value, "bases", List.of("CALENDAR")));
                 }
             } else {
-                List<String> units = List.of("MONTH", "QUARTER", "HALF_YEAR", "YEAR");
+                List<String> units = List.of("DAY", "MONTH", "QUARTER", "HALF_YEAR", "YEAR");
                 // 仅提供同频期间，不隐式重采样稀疏的月度或年度来源。
                 if (units.contains(unit)) {
                     periods.add(Map.of("unit", unit, "bases", List.of("CALENDAR")));
@@ -61,8 +81,8 @@ public final class MetricCapabilityResolver {
         result.put("periods", periods);
         if (!periods.isEmpty()) {
             var first = periods.get(0);
-            result.put("defaultPeriod", Map.of("unit", first.get("unit"),
-                    "basis", ((List<?>) first.get("bases")).get(0)));
+            result.put("defaultPeriod",
+                    Map.of("unit", first.get("unit"), "basis", ((List<?>) first.get("bases")).get(0)));
         }
         return result;
     }
@@ -80,10 +100,10 @@ public final class MetricCapabilityResolver {
         boolean financial = "FINANCIAL".equals(metadata.getCategory());
         String available = financial ? metadata.getAvailableTimeField() : metadata.getTimeField();
         result.put("availableTimeColumn", column(source, available));
-        result.put("availableDateOnly", "DATE".equals(MetricAggregationPolicy.dataType(source.getFieldTypes().get(available))));
+        result.put("availableDateOnly",
+                "DATE".equals(MetricAggregationPolicy.dataType(source.getFieldTypes().get(available))));
         result.put("financial", financial);
-        result.put("dailyClose", !financial && "DAY".equals(metadata.getUnit())
-                && "DATE".equals(MetricAggregationPolicy.dataType(source.getFieldTypes().get(metadata.getTimeField()))));
+        result.put("dailyClose", "MARKET".equals(metadata.getCategory()) && "DAY".equals(metadata.getUnit()));
         if (metadata.getRevisionField() != null && !metadata.getRevisionField().isBlank()) {
             result.put("versionColumn", column(source, metadata.getRevisionField()));
         }

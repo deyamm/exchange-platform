@@ -1,4 +1,5 @@
 package com.exchange.platform.analytics.service.impl;
+
 import com.exchange.platform.analytics.service.support.MetricAnalysisService;
 import com.exchange.platform.analytics.api.request.*;
 
@@ -10,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -44,10 +46,14 @@ public class ComparisonServiceImpl implements ComparisonService {
     private final AnalysisSnapshotStore snapshots;
     private final AnalysisResultCache resultCache;
 
-    public ComparisonServiceImpl(MetricValueQueryService metricValueQueryService, MarketTargetService marketTargetService, AnalysisExecutionContextFactory executions, AnalysisSnapshotStore snapshots, AnalysisResultCache resultCache) {
+    public ComparisonServiceImpl(MetricValueQueryService metricValueQueryService,
+            MarketTargetService marketTargetService, AnalysisExecutionContextFactory executions,
+            AnalysisSnapshotStore snapshots, AnalysisResultCache resultCache) {
         this.metricValueQueryService = metricValueQueryService;
         this.marketTargetService = marketTargetService;
-        this.executions = executions; this.snapshots = snapshots; this.resultCache = resultCache;
+        this.executions = executions;
+        this.snapshots = snapshots;
+        this.resultCache = resultCache;
     }
 
     @Override
@@ -55,71 +61,113 @@ public class ComparisonServiceImpl implements ComparisonService {
         log.info("[Service] execute request={}", request);
         validate(request);
         List<String> targets = normalize(request.targetCodes());
-        // 取值行和条件行分别编译；条件行展示自己的三态结果，不据此剔除对比标的。
-        var expressions = new ArrayList<MetricExpressionRequest>();
-        var groups = new ArrayList<MetricConditionGroupRequest>();
-        var rowIds = new java.util.HashSet<String>();
-        for (var row : request.rows()) {
-            if (row.rowId() == null || !rowIds.add(row.rowId()))
-                throw new BusinessException(40001, "对比行ID必须唯一");
-            if ("VALUE".equals(row.rowType()) && row.expression() != null && row.condition() == null)
-                expressions.add(row.expression());
-            else if ("CONDITION".equals(row.rowType()) && row.condition() != null && row.expression() == null)
-                groups.add(new MetricConditionGroupRequest(List.of(row.condition())));
-            else
-                throw new BusinessException(40001, "对比行类型无效");
-        }
+        var expressions = request.rows().stream().map(ComparisonRowRequest::expression).toList();
+        var groups = List.<MetricConditionGroupRequest>of();
         var metrics = MetricAnalysisService.dependencies(expressions, groups);
         var evaluated = metricValueQueryService.evaluate(request.targetType(), targets, expressions, groups, "AND",
-                request.asOfTime(), request.schemaVersion(), request.detailLevel(), request.endPeriod());
+                request.asOfTime(), request.schemaVersion(), "AUTO");
         ComparisonResultView result = new ComparisonResultView();
         result.setTargetType(request.targetType());
         Map<String, String> targetNames = marketTargetService.findByCodes(request.targetType(), targets).stream()
                 .collect(Collectors.toMap(TargetRef::targetCode, TargetRef::targetName, (left, right) -> left));
         result.setTargets(targets.stream()
                 .map(code -> new ComparisonTargetView(code, targetNames.getOrDefault(code, code))).toList());
-        // 保留请求行顺序，按标的填充结果与证据；同行可展示聚合值或条件真值。
-        result.setRows(request.rows().stream().map(definition -> {
-            var row = new ComparisonMetricRowView();
-            row.setRowId(definition.rowId());
-            row.setRowType(definition.rowType());
-            var expression = definition.expression() != null ? definition.expression() : definition.condition().left();
-            row.setMetricCode(expression.metricCode());
-            row.setMetricName(expression.metricCode());
-            var values = new LinkedHashMap<String, Object>();
-            var evidence = new LinkedHashMap<String, Object>();
-            for (String target : targets) {
-                var analysis = evaluated.get(target);
-                evidence.put(target, analysis);
-                if ("VALUE".equals(definition.rowType())) {
-                    var value = MetricAnalysisService
-                            .map(MetricAnalysisService.map(analysis.get("expressionValues")).get(expression.id()));
-                    values.put(target, value.get("value"));
-                    row.setUnit((String) value.get("outputUnit"));
-                } else {
-                    var condition = MetricAnalysisService.map(MetricAnalysisService
-                            .map(analysis.get("conditionResults")).get(definition.condition().id()));
-                    values.put(target, condition.get("truth"));
-                }
-            }
-            row.setValues(values);
-            row.setAnalysis(evidence);
-            return row;
-        }).toList());
         var execution = executions.create(request, targets, metrics);
         AnalysisExecutionContextFactory.attachEvaluation(execution, evaluated);
         result.setQueryId(execution.getExecutionId());
         result.setExecution(execution);
-        resultCache.store(ResultType.COMPARISON, execution.getExecutionId(), execution.getExecutedAt(), request, List.of(result), execution);
+        var catalog = MetricAnalysisService.map(execution.getDisplayMetadata().get("metrics"));
+        var output = new ArrayList<ComparisonMetricRowView>();
+        // 项目按请求顺序排列，每个项目再按观察期从新到旧展开。
+        for (var definition : request.rows()) {
+            var periods = new java.util.TreeSet<String>();
+            evaluated.values().forEach(analysis -> displayPoints(analysis, definition.expression().id())
+                    .forEach(point -> periods.add(Objects.toString(point.get("periodKey"), ""))));
+            for (String period : periods.descendingSet()) {
+                output.add(matrixRow(definition, period, targets, evaluated, catalog));
+            }
+        }
+        result.setRows(output);
+        resultCache.store(ResultType.COMPARISON, execution.getExecutionId(), execution.getExecutedAt(), request,
+                List.of(result), execution);
         return result;
     }
 
+    /** 一个项目只读取统一计算返回的多期结果，不把输入窗口冒充多期结果。 */
+    private List<Map<String, Object>> displayPoints(Map<String, Object> analysis, String expressionId) {
+        var value = MetricAnalysisService
+                .map(MetricAnalysisService.map(analysis.get("expressionValues")).get(expressionId));
+        var points = MetricAnalysisService.list(value.get("displayPoints"));
+        return points.isEmpty() ? List.of(value) : points;
+    }
+
+    /** 固定单元格的值、数据日期和明细，使展开与保存沿用同次执行。 */
+    private ComparisonMetricRowView matrixRow(ComparisonRowRequest definition, String period, List<String> targets,
+            Map<String, Map<String, Object>> evaluated, Map<String, Object> catalog) {
+        var expression = definition.expression();
+        var row = new ComparisonMetricRowView();
+        row.setRowId(definition.rowId() + ":" + period);
+        row.setMetricCode(expression.metricCode());
+        row.setMetricName(projectName(expression, catalog));
+        row.setPeriodKey(period);
+        var values = new LinkedHashMap<String, Object>();
+        var evidence = new LinkedHashMap<String, Object>();
+        var details = new LinkedHashMap<String, Object>();
+        var times = new LinkedHashMap<String, String>();
+        for (String target : targets) {
+            var analysis = evaluated.get(target);
+            var point = displayPoints(analysis, expression.id()).stream()
+                    .filter(value -> period.equals(Objects.toString(value.get("periodKey"), ""))).findFirst()
+                    .orElse(Map.of());
+            values.put(target, point.get("value"));
+            details.put(target, point);
+            times.put(target, Objects.toString(point.get("actualDataTime"), ""));
+            row.setUnit(Objects.toString(point.get("outputUnit"), ""));
+            var cellEvidence = new LinkedHashMap<>(analysis);
+            cellEvidence.put("expressionValues", Map.of(expression.id(), point));
+            cellEvidence.put("conditionResults", Map.of());
+            evidence.put(target, cellEvidence);
+        }
+        row.setValues(values);
+        row.setAnalysis(evidence);
+        row.setDetails(details);
+        row.setDataTimes(times);
+        return row;
+    }
+
+    /** 名称同时说明报告、口径和算法，避免相同指标的不同项目难以区分。 */
+    private String projectName(MetricExpressionRequest expression, Map<String, Object> catalog) {
+        String name = Objects.toString(
+                MetricAnalysisService.map(catalog.get(expression.metricCode())).get("metricName"),
+                expression.metricCode());
+        var financial = expression.financial();
+        if (financial != null) {
+            String report = switch (financial.get("reportType")) {
+            case "Q1" -> "一季报";
+            case "H1" -> "半年报";
+            case "Q3" -> "三季报";
+            default -> "年报";
+            };
+            name += "｜" + report + "｜" + ("QUARTER".equals(financial.get("valueMode")) ? "当季值" : "报告值");
+        }
+        String method = Objects.toString(expression.aggregation().get("method"));
+        String label = Map.of("NONE", "直接取值", "AVG", "平均", "SUM", "合计", "MIN", "最小", "MAX", "最大", "CGR",
+                financial == null ? "复合增长" : "年均复合增长", "GEO_AVG", "几何均值").get(method);
+        var window = MetricAnalysisService.map(expression.aggregation().get("window"));
+        var units = Map.of("DAY", "日", "TRADE_DAY", "交易日", "WEEK", "周", "MONTH", "月", "QUARTER", "季度", "HALF_YEAR",
+                "半年", "YEAR", "年");
+        return name + "｜" + label
+                + (window.isEmpty() ? "" : "（" + window.get("length") + units.get(window.get("unit")) + "）");
+    }
+
+    /** 保存的是缓存中的完整矩阵与执行元数据。 */
     @Override
     public ComparisonSnapshotView saveResult(ComparisonResultSaveRequest save) {
-        var cached = resultCache.all(ResultType.COMPARISON, save.queryId(), ComparisonQueryRequest.class, ComparisonResultView.class);
+        var cached = resultCache.all(ResultType.COMPARISON, save.queryId(), ComparisonQueryRequest.class,
+                ComparisonResultView.class);
         var result = cached.rows().get(0);
-        var id = snapshots.save(ResultType.COMPARISON, save.queryId(), cached.request(), result, cached.execution(), Map.of(),
-                cached.request().asOfTime());
+        var id = snapshots.save(ResultType.COMPARISON, save.queryId(), cached.request(), result, cached.execution(),
+                Map.of(), cached.request().asOfTime());
         return getSavedResult(id);
     }
 
@@ -128,15 +176,27 @@ public class ComparisonServiceImpl implements ComparisonService {
         return snapshots.read(ResultType.COMPARISON, resultId, ComparisonSnapshotView.class);
     }
 
+    /** 执行前检查项目身份与标的集合，不接受旧的判断项目。 */
     private void validate(ComparisonQueryRequest request) {
         if (request == null || request.targetType() == null || request.targetCodes() == null || request.rows() == null)
             throw new BusinessException(40001, "对比请求不完整");
         if (request.targetType() != MarketAssetType.STOCK && request.targetType() != MarketAssetType.INDEX)
             throw new BusinessException(40001, "当前仅支持股票和指数对比");
-        if (normalize(request.targetCodes()).isEmpty() || request.rows().isEmpty())
-            throw new BusinessException(40001, "对比标的和指标不能为空");
+        if (normalize(request.targetCodes()).size() < 2 || request.rows().isEmpty()) {
+            throw new BusinessException(40001, "至少需要两个对比标的和一个指标项目");
+        }
+        var rowIds = new java.util.HashSet<String>();
+        for (var row : request.rows()) {
+            if (row == null || !StringUtils.hasText(row.rowId()) || !rowIds.add(row.rowId())) {
+                throw new BusinessException(40001, "对比项目ID必须非空且唯一");
+            }
+            if (row.expression() == null) {
+                throw new BusinessException(40001, "对比只支持指标取值项目");
+            }
+        }
     }
 
+    /** 标的去空、去重并保持用户选择顺序。 */
     private List<String> normalize(List<String> raw) {
         if (raw == null)
             return List.of();

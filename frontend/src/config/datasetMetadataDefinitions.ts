@@ -26,7 +26,7 @@ export const datasetMetadataDefinitions: DatasetMetadataDefinition[] = [
 		valueType: 'STRING',
 		maintainMode: 'MANUAL',
 		component: 'select',
-		options: ['GENERAL', 'FINANCIAL'],
+		options: ['GENERAL', 'MARKET', 'FINANCIAL'],
 	},
 	{
 		group: 'BUSINESS',
@@ -56,7 +56,6 @@ export const datasetMetadataDefinitions: DatasetMetadataDefinition[] = [
 		options: [...temporalUnits, 'TICK', 'EVENT', 'SNAPSHOT', 'STATIC'],
 	},
 	{ group: 'BUSINESS', key: 'data_time_field', name: '数据时间字段', valueType: 'STRING', maintainMode: 'MANUAL', component: 'time-field' },
-	{ group: 'BUSINESS', key: 'unit', name: '数据单位', valueType: 'STRING', maintainMode: 'MANUAL', component: 'text' },
 	{ group: 'BUSINESS', key: 'currency', name: '货币类型', valueType: 'STRING', maintainMode: 'MANUAL', component: 'text' },
 	{ group: 'BUSINESS', key: 'business_key', name: '业务主键', valueType: 'JSON', maintainMode: 'CONFIG_DERIVED' },
 	{ group: 'MANAGEMENT', key: 'data_owner', name: '数据负责人', valueType: 'STRING', maintainMode: 'MANUAL', component: 'text' },

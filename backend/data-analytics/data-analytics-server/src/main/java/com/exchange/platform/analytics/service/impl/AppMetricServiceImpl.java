@@ -30,13 +30,12 @@ import com.exchange.platform.common.core.exception.BusinessException;
 import com.exchange.platform.common.core.page.PageResult;
 import com.exchange.platform.common.core.enums.MarketAssetType;
 
-
 @Service
 public class AppMetricServiceImpl extends ServiceImpl<MetricMapper, AppMetric> implements AppMetricService {
 
     private static final Logger log = LoggerFactory.getLogger(AppMetricServiceImpl.class);
-    private static final List<String> ALLOWED_CATEGORIES = List.of(
-            "MARKET", "VALUATION", "FINANCE", "GROWTH", "RISK", "OTHER");
+    private static final List<String> ALLOWED_CATEGORIES = List.of("MARKET", "VALUATION", "FINANCE", "GROWTH", "RISK",
+            "OTHER");
 
     private final AlertRuleMapper alertRuleMapper;
     private final CollectionDatasetMetadataClient collectionDatasetMetadataClient;
@@ -49,17 +48,20 @@ public class AppMetricServiceImpl extends ServiceImpl<MetricMapper, AppMetric> i
 
     @Override
     @Transactional(readOnly = true)
-    public PageResult<AppMetricView> getMetricList(String keyword, String metricCategory, MarketAssetType targetType, CommonStatus status, Integer pageNo, Integer pageSize) {
+    public PageResult<AppMetricView> getMetricList(String keyword, String metricCategory, MarketAssetType targetType,
+            CommonStatus status, Integer pageNo, Integer pageSize) {
 
-        log.info("[Service] getMetricList keyword={}, metricCategory={}, targetType={}, status={}, pageNo={}, pageSize={}", keyword, metricCategory, targetType, status, pageNo, pageSize);
+        log.info(
+                "[Service] getMetricList keyword={}, metricCategory={}, targetType={}, status={}, pageNo={}, pageSize={}",
+                keyword, metricCategory, targetType, status, pageNo, pageSize);
 
         Integer safePageNo = (pageNo == null || pageNo < 1) ? 1 : pageNo;
         Integer safePageSize = (pageSize == null || pageSize < 1) ? 20 : Math.min(200, pageSize);
 
         LambdaQueryWrapper<AppMetric> wrapper = new LambdaQueryWrapper<>();
-        wrapper
-            .and(StringUtils.hasText(keyword), nested -> nested.like(AppMetric::getMetricName, keyword).or().like(AppMetric::getMetricCode, keyword))
-            .eq(StringUtils.hasText(metricCategory), AppMetric::getMetricCategory, metricCategory);
+        wrapper.and(StringUtils.hasText(keyword),
+                nested -> nested.like(AppMetric::getMetricName, keyword).or().like(AppMetric::getMetricCode, keyword))
+                .eq(StringUtils.hasText(metricCategory), AppMetric::getMetricCategory, metricCategory);
         if (targetType != null) {
             wrapper.eq(AppMetric::getTargetType, targetType.getValue());
         }
@@ -68,11 +70,11 @@ public class AppMetricServiceImpl extends ServiceImpl<MetricMapper, AppMetric> i
         }
 
         Page<AppMetric> page = this.page(new Page<>(safePageNo, safePageSize), wrapper);
-        Map<String, MetricDatasetConfigView> bindings = collectionDatasetMetadataClient.getDatasetsForMetricConfiguration(
-                page.getRecords().stream().map(AppMetric::getDatasetCode).collect(Collectors.toSet()));
+        Map<String, MetricDatasetConfigView> bindings = collectionDatasetMetadataClient
+                .getDatasetsForMetricConfiguration(
+                        page.getRecords().stream().map(AppMetric::getDatasetCode).collect(Collectors.toSet()));
         List<AppMetricView> viewList = page.getRecords().stream()
-            .map(metric -> toView(metric, bindings.get(metric.getDatasetCode())))
-            .collect(Collectors.toList());
+                .map(metric -> toView(metric, bindings.get(metric.getDatasetCode()))).collect(Collectors.toList());
         return new PageResult<>(safePageNo, safePageSize, page.getTotal(), viewList);
     }
 
@@ -82,30 +84,29 @@ public class AppMetricServiceImpl extends ServiceImpl<MetricMapper, AppMetric> i
         log.info("[Service] saveOrUpdateMetric request={}", request);
 
         validateMetricRequest(request);
+        String unit;
+        try {
+            unit = com.exchange.platform.analytics.api.support.MetricUnitPolicy
+                    .resolve(request.semanticType(), request.unit()).code();
+        } catch (IllegalArgumentException exception) {
+            throw new BusinessException(40001, exception.getMessage());
+        }
 
-        AppMetric entity = this.getOne(
-            new LambdaQueryWrapper<AppMetric>()
-                .eq(AppMetric::getMetricCode, request.metricCode())
-        );
+        AppMetric entity = this
+                .getOne(new LambdaQueryWrapper<AppMetric>().eq(AppMetric::getMetricCode, request.metricCode()));
 
         if (entity == null) {
             entity = new AppMetric();
             entity.setMetricCode(request.metricCode());
             entity.setTargetType(request.targetType().getValue());
-        } else if (entity.getTargetType() == null) {
-            // 跨库迁移无法可靠反查旧指标类型，首次人工维护时补齐；此后同样不可变。
-            entity.setTargetType(request.targetType().getValue());
+
         } else if (!entity.getTargetType().equals(request.targetType().getValue())) {
             // targetType 参与下游标的身份，创建后不能修改，避免已有引用在不知情下跨类型。
             throw new BusinessException(40001, "指标标的类型创建后不可修改");
         }
-        entity.setMetricName(request.metricName().trim())
-            .setMetricCategory(request.metricCategory())
-            .setUnit(request.unit())
-            .setSemanticType(request.semanticType())
-            .setDatasetCode(request.datasetCode())
-            .setFieldCode(request.fieldCode())
-            .setDescription(request.description());
+        entity.setMetricName(request.metricName().trim()).setMetricCategory(request.metricCategory()).setUnit(unit)
+                .setSemanticType(request.semanticType()).setDatasetCode(request.datasetCode())
+                .setFieldCode(request.fieldCode()).setDescription(request.description());
 
         // 新增指标默认启用；普通编辑绝不接收 status，从而不能绕过停用引用校验。
         if (entity.getId() == null) {
@@ -113,8 +114,8 @@ public class AppMetricServiceImpl extends ServiceImpl<MetricMapper, AppMetric> i
         }
 
         this.saveOrUpdate(entity);
-        MetricDatasetConfigView binding = collectionDatasetMetadataClient.getDatasetsForMetricConfiguration(List.of(entity.getDatasetCode()))
-                .get(entity.getDatasetCode());
+        MetricDatasetConfigView binding = collectionDatasetMetadataClient
+                .getDatasetsForMetricConfiguration(List.of(entity.getDatasetCode())).get(entity.getDatasetCode());
         return toView(entity, binding);
     }
 
@@ -172,14 +173,15 @@ public class AppMetricServiceImpl extends ServiceImpl<MetricMapper, AppMetric> i
 
     /** 对来自 UI 或直接 API 调用的保存请求执行最终来源约束，前端校验不能替代此校验。 */
     private void validateMetricRequest(AppMetricSaveRequest request) {
-        if (request == null || !StringUtils.hasText(request.metricCode()) || !StringUtils.hasText(request.metricName())) {
+        if (request == null || !StringUtils.hasText(request.metricCode())
+                || !StringUtils.hasText(request.metricName())) {
             throw new BusinessException(40001, "指标编码和名称不能为空");
         }
         if (!ALLOWED_CATEGORIES.contains(request.metricCategory())) {
             throw new BusinessException(40001, "指标分类不合法");
         }
-        Map<String, MetricDatasetConfigView> bindings = collectionDatasetMetadataClient.getDatasetsForMetricConfiguration(
-                Collections.singletonList(request.datasetCode()));
+        Map<String, MetricDatasetConfigView> bindings = collectionDatasetMetadataClient
+                .getDatasetsForMetricConfiguration(Collections.singletonList(request.datasetCode()));
         MetricDatasetConfigView dataset = bindings.get(request.datasetCode());
         if (dataset == null) {
             throw new BusinessException(40001, "来源数据集不存在");
@@ -190,27 +192,28 @@ public class AppMetricServiceImpl extends ServiceImpl<MetricMapper, AppMetric> i
         if (!request.targetType().name().equals(dataset.getAssetType().name())) {
             throw new BusinessException(40001, "指标标的类型与来源数据集标的类型不一致");
         }
-        var field = dataset.getFields() == null ? null : dataset.getFields().stream()
-                .filter(item -> request.fieldCode().equals(item.getFieldCode())).findFirst().orElse(null);
+        var field = dataset.getFields() == null ? null
+                : dataset.getFields().stream().filter(item -> request.fieldCode().equals(item.getFieldCode()))
+                        .findFirst().orElse(null);
         if (field != null) {
             try {
-                com.exchange.platform.analytics.api.support.MetricAggregationPolicy.validate(
-                        com.exchange.platform.analytics.api.support.MetricAggregationPolicy.dataType(field.getFieldType()),
-                        request.semanticType());
+                com.exchange.platform.analytics.api.support.MetricAggregationPolicy
+                        .validate(com.exchange.platform.analytics.api.support.MetricAggregationPolicy
+                                .dataType(field.getFieldType()), request.semanticType());
             } catch (IllegalArgumentException ex) {
                 throw new BusinessException(40001, ex.getMessage());
             }
         }
-        boolean fieldBelongsToDataset = dataset.getFields() != null ? dataset.getFields().stream()
-                .anyMatch(item -> request.fieldCode().equals(item.getFieldCode())) : false;
+        boolean fieldBelongsToDataset = dataset.getFields() != null
+                ? dataset.getFields().stream().anyMatch(item -> request.fieldCode().equals(item.getFieldCode()))
+                : false;
         if (!fieldBelongsToDataset) {
             throw new BusinessException(40001, "来源字段不属于数据集当前数据类型版本");
         }
     }
 
     /**
-     * 停用、删除采用行锁读取。提醒规则写入也会锁定同一指标，因此引用检查和变更之间
-     * 不会被一个并发的新提醒规则插入打断。
+     * 停用、删除采用行锁读取。提醒规则写入也会锁定同一指标，因此引用检查和变更之间 不会被一个并发的新提醒规则插入打断。
      */
     private AppMetric requireMetricForUpdate(String metricCode) {
         AppMetric metric = baseMapper.selectByMetricCodeForUpdate(metricCode);
@@ -227,8 +230,9 @@ public class AppMetricServiceImpl extends ServiceImpl<MetricMapper, AppMetric> i
             return view;
         }
         view.setDatasetName(dataset.getDatasetName());
-        dataset.getFields().stream().filter(field -> metric.getFieldCode() != null
-                && metric.getFieldCode().equals(field.getFieldCode())).findFirst().ifPresent(field -> {
+        dataset.getFields().stream()
+                .filter(field -> metric.getFieldCode() != null && metric.getFieldCode().equals(field.getFieldCode()))
+                .findFirst().ifPresent(field -> {
                     view.setFieldName(field.getFieldName());
                     view.setFieldType(field.getFieldType());
                 });

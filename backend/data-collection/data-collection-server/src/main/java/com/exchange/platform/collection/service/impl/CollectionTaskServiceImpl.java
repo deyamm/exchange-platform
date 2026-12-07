@@ -740,7 +740,7 @@ public class CollectionTaskServiceImpl extends ServiceImpl<TaskTemplateMapper, T
                 || !Objects.equals(latestVersion.getTaskDesc(), syncData.taskDesc())
                 || !Objects.equals(latestVersion.getHandlerName(), syncData.handlerName())
                 || !Objects.equals(latestVersion.getDataSource(), syncData.dataSource())
-                || !Objects.equals(latestVersion.getAssetType(), assetType)
+                || !Objects.equals(latestVersion.getAssetType(), assetType.getValue())
                 || !Objects.equals(latestVersion.getBizType(), syncData.bizType())
                 || !Objects.equals(latestVersion.getParamsSchemaJson(), paramsSchemaJson)
                 || !Objects.equals(latestVersion.getRuleCategoryCodes(), ruleCategoryCodes);

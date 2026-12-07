@@ -27,15 +27,8 @@ public class AlertEvaluationWriter {
      */
 
     /** 保留原有调用方式，创建不携带标签租约的计算快照。 */
-    public record WorkItem(
-            Long ruleId,
-            Long configVersion,
-            Long bindingId,
-            String targetType,
-            String targetCode,
-            String metricCode,
-            String conditionJson,
-            TagEvaluationWriter.Ticket tagTicket) {
+    public record WorkItem(Long ruleId, Long configVersion, Long bindingId, String targetType, String targetCode,
+            String metricCode, String conditionJson, TagEvaluationWriter.Ticket tagTicket) {
         public WorkItem(Long ruleId, Long configVersion, Long bindingId, String targetType, String targetCode,
                 String metricCode, String conditionJson) {
             this(ruleId, configVersion, bindingId, targetType, targetCode, metricCode, conditionJson, null);
@@ -65,8 +58,8 @@ public class AlertEvaluationWriter {
     private final MetricMapper metrics;
 
     /** 注入规则、候选绑定、运行状态、消息和指标的数据访问依赖。 */
-    public AlertEvaluationWriter(AlertRuleMapper rules, AlertRuleTargetMapper targets,
-            AlertRuleRuntimeMapper runtimes, AlertMessageMapper messages, MetricMapper metrics) {
+    public AlertEvaluationWriter(AlertRuleMapper rules, AlertRuleTargetMapper targets, AlertRuleRuntimeMapper runtimes,
+            AlertMessageMapper messages, MetricMapper metrics) {
         this.rules = rules;
         this.targets = targets;
         this.runtimes = runtimes;
@@ -75,8 +68,7 @@ public class AlertEvaluationWriter {
     }
 
     /**
-     * 在同一短事务内提交合法的标签更新与提醒状态。
-     * 标签先消费未知及同报告期修订结果，提醒分支继续遵守原有水位和消息幂等规则。
+     * 在同一短事务内提交合法的标签更新与提醒状态。 标签先消费未知及同报告期修订结果，提醒分支继续遵守原有水位和消息幂等规则。
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
     public int commit(WorkItem item, Map<String, Object> result) {
@@ -125,7 +117,8 @@ public class AlertEvaluationWriter {
                 .map(MetricAnalysisService.map(result.get("conditionResults")).get(condition.id()));
         if (!truth.equals(proof.get("truth")))
             return 0;
-        LocalDateTime dataTime = parseTime((String) proof.get("windowEnd"));
+        LocalDateTime dataTime = parseTime(
+                Objects.toString(proof.get("actualDataTime"), (String) proof.get("windowEnd")));
         String fingerprint = Objects.toString(result.get("inputFingerprint"), "");
         if (dataTime == null || fingerprint.isBlank())
             return 0;
@@ -146,8 +139,7 @@ public class AlertEvaluationWriter {
         // 已确定的 TRUE/FALSE 均推进状态；连续 TRUE 不重复提醒。
         if (!matched || wasTrue || Boolean.FALSE.equals(rule.getNotificationEnabled()))
             return 0;
-        String name = StringUtils.hasText(target.getTargetNameSnapshot())
-                ? target.getTargetNameSnapshot()
+        String name = StringUtils.hasText(target.getTargetNameSnapshot()) ? target.getTargetNameSnapshot()
                 : item.targetCode();
         var last = MetricAnalysisService.map(proof.get("lastPoint"));
         var left = MetricAnalysisService.map(last.get("leftValue"));

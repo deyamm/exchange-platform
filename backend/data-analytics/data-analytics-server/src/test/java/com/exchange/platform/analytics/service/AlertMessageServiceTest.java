@@ -21,19 +21,16 @@ class AlertMessageServiceTest {
         try {
             var condition = com.exchange.platform.analytics.service.support.MetricAnalysisService
                     .readCondition(AlertRuleTestFixture.rule().getConditionJson());
-            var result = TemporalTestSupport
-                    .evaluate(Map.of("sources",
-                            Map.of(code,
-                                    Map.of("M", Map.of("rows",
-                                            List.of(Map.of("periodKey", "2026-12-" + String.format("%02d", day),
-                                                    "value", value)),
-                                            "outputUnit", "%", "capabilities", Map.of("dataType", "NUMBER", "semanticType", "NUMBER", "methods", List.of("NONE"), "geometricModes", List.of("VALUE"), "periods", List.of())))),
-                            "expressions", List.of(), "groups",
-                            List.of(Map.of("conditions",
-                                    List.of(com.exchange.platform.analytics.service.support.MetricAnalysisService
-                                            .map(condition)))),
-                            "groupOperator", "AND", "targetType", type))
-                    .get(code);
+            var result = TemporalTestSupport.evaluate(Map.of("sources",
+                    Map.of(code, Map.of("M", Map.of("rows",
+                            List.of(Map.of("periodKey", "2026-12-" + String.format("%02d", day), "value", value)),
+                            "outputUnit", "%", "capabilities",
+                            Map.of("dataType", "NUMBER", "semanticType", "NUMBER", "methods", List.of("NONE"),
+                                    "geometricModes", List.of("VALUE"), "periods", List.of())))),
+                    "expressions", List.of(), "groups",
+                    List.of(Map.of("conditions", List
+                            .of(com.exchange.platform.analytics.service.support.MetricAnalysisService.map(condition)))),
+                    "groupOperator", "AND", "targetType", type)).get(code);
             return result;
         } catch (Exception e) {
             throw new AssertionError(e);
@@ -105,11 +102,11 @@ class AlertMessageServiceTest {
         verifyNoInteractions(values);
         when(targets.selectBatch(anyLong(), anyLong(), anyInt()))
                 .thenReturn(List.of(AlertRuleTestFixture.target(11, "STOCK", "A")));
-        when(values.evaluate(any(), anyList(), anyList(), anyList(), anyString(), any(), any(), any(), any()))
+        when(values.evaluate(any(), anyList(), anyList(), anyList(), anyString(), any(), any(), any()))
                 .thenReturn(Map.of("A", value("INDEX", "A", 20, 1)));
         service.evaluateEnabledRules();
         verifyNoInteractions(writer);
-        when(values.evaluate(any(), anyList(), anyList(), anyList(), anyString(), any(), any(), any(), any()))
+        when(values.evaluate(any(), anyList(), anyList(), anyList(), anyString(), any(), any(), any()))
                 .thenReturn(Map.of("A", value("STOCK", "A", 20, 1)));
         service.evaluateEnabledRules();
         verify(writer).commit(any(), any());
@@ -126,12 +123,13 @@ class AlertMessageServiceTest {
                 .toList();
         when(f.targets.selectBatch(1L, 0L, 200)).thenReturn(bindings.subList(0, 200));
         when(f.targets.selectBatch(1L, 200L, 200)).thenReturn(bindings.subList(200, 205));
-        when(values.evaluate(any(), anyList(), anyList(), anyList(), anyString(), any(), any(), any(), any()))
+        when(values.evaluate(any(), anyList(), anyList(), anyList(), anyString(), any(), any(), any()))
                 .thenAnswer(call -> {
                     List<String> codes = call.getArgument(1);
                     assertTrue(codes.size() <= 200);
                     var result = new LinkedHashMap<String, Map<String, Object>>();
-                    // This test isolates batching/transaction failure; truth evaluation has separate real-engine tests.
+                    // This test isolates batching/transaction failure; truth evaluation has
+                    // separate real-engine tests.
                     codes.forEach(code -> result.put(code, Map.of("targetType", "STOCK", "targetCode", code)));
                     return result;
                 });
@@ -143,8 +141,7 @@ class AlertMessageServiceTest {
         var service = new AlertMessageServiceImpl(f.rules, mock(AlertMessageMapper.class), f.targets, f.metrics, values,
                 writer);
         assertEquals(204, service.evaluateEnabledRules());
-        verify(values, times(2)).evaluate(any(), anyList(), anyList(), anyList(), anyString(), any(), any(), any(),
-                any());
+        verify(values, times(2)).evaluate(any(), anyList(), anyList(), anyList(), anyString(), any(), any(), any());
         verify(writer, times(205)).commit(any(), any());
     }
 
@@ -159,10 +156,9 @@ class AlertMessageServiceTest {
         var tags = mock(com.exchange.platform.analytics.service.support.TagEvaluationWriter.class);
         when(f.rules.selectList(any())).thenReturn(List.of(f.rule()));
         when(f.metrics.selectList(any())).thenReturn(List.of(f.metric()));
-        when(f.targets.selectBatch(anyLong(), anyLong(), anyInt()))
-                .thenReturn(List.of(f.target(11, "STOCK", "A")));
+        when(f.targets.selectBatch(anyLong(), anyLong(), anyInt())).thenReturn(List.of(f.target(11, "STOCK", "A")));
         when(tags.claim(any())).thenThrow(new IllegalStateException("tag preparation unavailable"));
-        when(values.evaluate(any(), anyList(), anyList(), anyList(), anyString(), any(), any(), any(), any()))
+        when(values.evaluate(any(), anyList(), anyList(), anyList(), anyString(), any(), any(), any()))
                 .thenReturn(Map.of("A", value("STOCK", "A", 20, 1)));
         when(writer.commit(any(), any())).thenReturn(1);
         var service = new AlertMessageServiceImpl(f.rules, mock(AlertMessageMapper.class), f.targets, f.metrics, values,

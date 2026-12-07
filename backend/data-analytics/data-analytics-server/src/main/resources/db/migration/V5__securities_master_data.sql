@@ -33,8 +33,7 @@ CREATE TABLE IF NOT EXISTS md_market_asset_index (
 CREATE TABLE IF NOT EXISTS md_market_trade_cal (
     cal_date DATE NOT NULL COMMENT '日历日期',
     is_open TINYINT NOT NULL COMMENT '是否开市：0休市、1开市',
-    pretrade_date DATE NOT NULL COMMENT '前一交易日',
+    pretrade_date DATE COMMENT '前一交易日' DEFAULT NULL,
     PRIMARY KEY (cal_date),
-    CONSTRAINT ck_md_trade_cal_open CHECK (is_open IN (0, 1)),
-    CONSTRAINT ck_md_trade_cal_previous CHECK (pretrade_date < cal_date)
+    CONSTRAINT ck_md_trade_cal_open CHECK (is_open IN (0, 1))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='三所合并公共交易日历';

@@ -24,7 +24,9 @@
 			</el-form-item>
 
 			<el-form-item label="单位">
-				<el-input v-model="form.unit" maxlength="32" placeholder="例如：%、元、倍、股" />
+				<el-select v-model="form.unit" :disabled="!numericField" placeholder="请选择来源字段数值的单位"
+					><el-option v-for="item in availableUnits" :key="item.value" :value="item.value" :label="item.label"
+				/></el-select>
 			</el-form-item>
 
 			<el-form-item label="指标说明">
@@ -109,6 +111,7 @@
 </template>
 
 <script setup lang="ts">
+import { unitOptions } from '/@/types/metricUnits';
 import { computed, reactive, ref, watch } from 'vue';
 import type { FormInstance, FormRules } from 'element-plus';
 import { ElMessage } from 'element-plus';
@@ -154,6 +157,13 @@ const selectedDataset = computed(() => datasetOptions.value.find((item) => item.
 
 const selectedField = computed(() => fieldOptions.value.find((item) => item.fieldCode === form.fieldCode));
 
+const availableUnits = computed(() => unitOptions[form.semanticType || ''] || []);
+watch(
+	() => form.semanticType,
+	() => {
+		if (!availableUnits.value.some((item) => item.value === form.unit)) form.unit = availableUnits.value[0]?.value || '';
+	}
+);
 const semanticOptions = [
 	{ value: 'NUMBER', label: '数值' },
 	{ value: 'PERCENT', label: '百分比' },

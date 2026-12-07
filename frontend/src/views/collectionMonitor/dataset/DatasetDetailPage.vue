@@ -118,7 +118,7 @@
 												v-for="option in definition.options"
 												:key="option"
 												:value="option"
-												:label="option === 'FINANCIAL' ? '财务' : '普通'"
+												:label="{ FINANCIAL: '财务', MARKET: '行情', GENERAL: '普通' }[option] || option"
 											/>
 										</el-select>
 

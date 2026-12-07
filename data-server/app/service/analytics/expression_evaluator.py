@@ -6,14 +6,31 @@ All numeric operands and returned numeric values use Decimal, precision 34 and
 
 from calendar import monthrange
 from datetime import date, datetime, time, timedelta
-from decimal import Decimal, DecimalException, InvalidOperation, localcontext, ROUND_HALF_EVEN
+from decimal import (
+    Decimal,
+    DecimalException,
+    InvalidOperation,
+    localcontext,
+    ROUND_HALF_EVEN,
+)
 from hashlib import sha256
 import json
 
-VERSION = "temporal-v3-typed-policy"
-UNITS = {"TRADE_DAY", "WEEK", "MONTH", "QUARTER", "HALF_YEAR", "YEAR"}
+VERSION = "temporal-v4-report-series"
+UNITS = {"DAY", "TRADE_DAY", "WEEK", "MONTH", "QUARTER", "HALF_YEAR", "YEAR"}
 METHODS = {"NONE", "AVG", "SUM", "MIN", "MAX", "GEO_AVG", "CGR"}
-OPERATORS = {"GT", "GTE", "LT", "LTE", "EQ", "NE", "IN", "NOT_IN", "IS_NULL", "IS_NOT_NULL"}
+OPERATORS = {
+    "GT",
+    "GTE",
+    "LT",
+    "LTE",
+    "EQ",
+    "NE",
+    "IN",
+    "NOT_IN",
+    "IS_NULL",
+    "IS_NOT_NULL",
+}
 QUANTUM = Decimal("1e-18")
 
 
@@ -28,7 +45,11 @@ def digest(value):
 
     return sha256(
         json.dumps(
-            safe(value), sort_keys=True, separators=(",", ":"), default=str, ensure_ascii=False
+            safe(value),
+            sort_keys=True,
+            separators=(",", ":"),
+            default=str,
+            ensure_ascii=False,
         ).encode()
     ).hexdigest()
 
@@ -93,7 +114,9 @@ def validate_window(window, observation=False):
 
 # 语义键忽略界面实例 ID，使相同表达式可复用计算结果。
 def expression_key(expression):
-    return digest({k: v for k, v in expression.items() if k not in {"id", "expressionKey"}})
+    return digest(
+        {k: v for k, v in expression.items() if k not in {"id", "expressionKey"}}
+    )
 
 
 # 只允许当前聚合方法适用的参数，防止切换方法后残留参数改变定义。
@@ -103,11 +126,28 @@ def validate_expression(expression):
         "metricCode",
         "aggregation",
         "samplePeriod",
+        "financial",
+        "displayLength",
         "expressionKey",
     }:
         raise ValueError("invalid expression fields")
     if not expression.get("metricCode") or not expression.get("id"):
         raise ValueError("expression id and metricCode required")
+    financial = expression.get("financial")
+    if financial is not None and (
+        not isinstance(financial, dict)
+        or set(financial) != {"reportType", "valueMode"}
+        or financial["reportType"] not in {"Q1", "H1", "Q3", "ANNUAL"}
+        or financial["valueMode"] not in {"REPORTED", "QUARTER"}
+    ):
+        raise ValueError("invalid financial report selection")
+    length = expression.get("displayLength", 1)
+    if (
+        isinstance(length, bool)
+        or not isinstance(length, int)
+        or not 1 <= length <= 10000
+    ):
+        raise ValueError("displayLength must be between 1 and 10000")
     agg = expression.get("aggregation", {})
     method = agg.get("method")
     if method not in METHODS:
@@ -130,11 +170,13 @@ def validate_expression(expression):
         if set(sample) != {"unit", "basis"} or sample["basis"] == "TRADE_BAR":
             raise ValueError("invalid samplePeriod")
         validate_window(dict(sample, length=1))
-        if method != "NONE" and sample != {k: agg["window"][k] for k in ("unit", "basis")}:
+        if method != "NONE" and sample != {
+            k: agg["window"][k] for k in ("unit", "basis")
+        }:
             raise ValueError("samplePeriod must agree with aggregation window")
-    if expression.get("expressionKey") and expression["expressionKey"] != expression_key(
-        expression
-    ):
+    if expression.get("expressionKey") and expression[
+        "expressionKey"
+    ] != expression_key(expression):
         raise ValueError("expressionKey mismatch")
 
 
@@ -149,7 +191,14 @@ def validate_definition(expressions, groups, group_operator):
         if set(group) != {"conditions"} or not group["conditions"]:
             raise ValueError("empty or invalid condition group")
         for index, condition in enumerate(group["conditions"]):
-            if set(condition) - {"id", "left", "right", "operator", "observation", "nextOperator"}:
+            if set(condition) - {
+                "id",
+                "left",
+                "right",
+                "operator",
+                "observation",
+                "nextOperator",
+            }:
                 raise ValueError("invalid condition fields")
             if not condition.get("id") or condition["id"] in conditions:
                 raise ValueError("condition IDs must be unique")
@@ -169,7 +218,10 @@ def validate_definition(expressions, groups, group_operator):
                 if right is not None:
                     raise ValueError("null operator has no right operand")
             else:
-                if not isinstance(right, dict) or right.get("kind") not in {"METRIC", "CONSTANT"}:
+                if not isinstance(right, dict) or right.get("kind") not in {
+                    "METRIC",
+                    "CONSTANT",
+                }:
                     raise ValueError("right operand required")
                 if right["kind"] == "METRIC":
                     if set(right) != {"kind", "expression"} or op in {"IN", "NOT_IN"}:
@@ -185,10 +237,15 @@ def validate_definition(expressions, groups, group_operator):
                     try:
                         number(right["value"])
                     except (ValueError, InvalidOperation):
-                        raise ValueError("ordered comparisons require a finite numeric constant")
+                        raise ValueError(
+                            "ordered comparisons require a finite numeric constant"
+                        )
             observation = condition.get("observation")
             if observation:
-                if set(observation) != {"mode", "window"} or observation["mode"] != "ALL":
+                if (
+                    set(observation) != {"mode", "window"}
+                    or observation["mode"] != "ALL"
+                ):
                     raise ValueError("only ALL observation supported")
                 validate_window(observation["window"], observation=True)
     if len(all_expressions) > 200 or len(conditions) > 100:
@@ -208,7 +265,9 @@ def validate_definition(expressions, groups, group_operator):
 def aggregate(values, aggregation, periods_per_year=None):
     """Returns (decimal string, status). N CGR intervals require N+1 points."""
     method = aggregation["method"]
-    expected = 1 if method == "NONE" else aggregation["window"]["length"] + (method == "CGR")
+    expected = (
+        1 if method == "NONE" else aggregation["window"]["length"] + (method == "CGR")
+    )
     if len(values) != expected or any(value is None for value in values):
         return None, "MISSING"
     with localcontext() as ctx:
@@ -232,7 +291,9 @@ def aggregate(values, aggregation, periods_per_year=None):
                 if any(n <= 0 for n in factors):
                     return None, "INVALID_GEOMETRIC_DOMAIN"
                 # 在对数域求几何均值；增长率先转为增长因子，计算后再减 1。
-                result = (sum(n.ln() for n in factors) / len(factors)).exp() - (1 if growth else 0)
+                result = (sum(n.ln() for n in factors) / len(factors)).exp() - (
+                    1 if growth else 0
+                )
             elif method == "CGR":
                 if numbers[0] <= 0 or numbers[-1] <= 0:
                     return None, "INVALID_GROWTH_DOMAIN"
@@ -243,7 +304,9 @@ def aggregate(values, aggregation, periods_per_year=None):
                         raise ValueError("periodsPerYear required for annualization")
                 # CGR 仅由首尾值和间隔数决定；中间点仍须存在，以证明窗口完整。
                 result = (
-                    (numbers[-1].ln() - numbers[0].ln()) * number(factor) / (len(numbers) - 1)
+                    (numbers[-1].ln() - numbers[0].ln())
+                    * number(factor)
+                    / (len(numbers) - 1)
                 ).exp() - 1
             else:
                 raise ValueError("unsupported aggregation")
@@ -261,7 +324,9 @@ def logic(left, right, operator):
             else "UNKNOWN" if "UNKNOWN" in (left, right) else "TRUE"
         )
     return (
-        "TRUE" if "TRUE" in (left, right) else "UNKNOWN" if "UNKNOWN" in (left, right) else "FALSE"
+        "TRUE"
+        if "TRUE" in (left, right)
+        else "UNKNOWN" if "UNKNOWN" in (left, right) else "FALSE"
     )
 
 
@@ -301,6 +366,8 @@ def compare(left, right, operator):
 
 
 def previous_period(value, unit):
+    if unit == "DAY":
+        return value - timedelta(days=1)
     if unit == "WEEK":
         return value - timedelta(days=7)
     months = {"MONTH": 1, "QUARTER": 3, "HALF_YEAR": 6, "YEAR": 12}[unit]
@@ -310,7 +377,7 @@ def previous_period(value, unit):
 
 
 def bucket_end(value, unit):
-    if unit == "TRADE_DAY":
+    if unit in {"TRADE_DAY", "DAY"}:
         return value
     if unit == "WEEK":
         return value + timedelta(days=6 - value.weekday())
@@ -321,8 +388,10 @@ def bucket_end(value, unit):
 
 def supported_period(caps, spec):
     """单位和依据必须匹配同一服务端生成的周期选项。"""
-    return any(p["unit"] == spec["unit"] and spec["basis"] in p["bases"]
-               for p in caps.get("periods", []))
+    return any(
+        p["unit"] == spec["unit"] and spec["basis"] in p["bases"]
+        for p in caps.get("periods", [])
+    )
 
 
 def caps_unit(source):
@@ -350,6 +419,11 @@ def raw_value(value, data_type):
         return None, "INVALID_NUMERIC_VALUE"
 
 
+def sampling_key(spec):
+    """观察是否保留缺口只影响观察位置，不改变底层采样序列的缓存身份。"""
+    return digest({key: value for key, value in spec.items() if key != "observation"})
+
+
 class Evaluator:
     """Evaluate one target using already bounded, trusted source rows.
 
@@ -358,10 +432,12 @@ class Evaluator:
     calendar is an explicit sequence of actual open dates, never weekdays.
     """
 
-    def __init__(self, sources, as_of, calendar=None, end_period=None, calendar_start=None):
+    def __init__(
+        self, sources, as_of, calendar=None, calendar_start=None, calendar_end=None
+    ):
         self.as_of = visible_time(as_of)
         self.calendar_start = day(calendar_start) if calendar_start else None
-        self.end_period = day(end_period) if end_period else None
+        self.calendar_end = day(calendar_end) if calendar_end else None
         self.calendar = sorted(set(day(d) for d in calendar or []))
         self.sources = sources
         self.canonical = {}
@@ -377,7 +453,9 @@ class Evaluator:
             for raw in source["rows"]:
                 period = day(raw["periodKey"])
                 available = visible_time(
-                    raw.get("sourceTime", raw["periodKey"]), caps.get("availableDateOnly", False) and not caps.get("dailyClose", False)
+                    raw.get("sourceTime", raw["periodKey"]),
+                    caps.get("availableDateOnly", False)
+                    and not caps.get("dailyClose", False),
                 )
                 if (
                     available > self.as_of
@@ -385,11 +463,24 @@ class Evaluator:
                     or caps.get("dailyClose", False)
                     and period == self.as_of.date()
                     and self.as_of.time() < time(17, 30)
-                    or self.end_period
-                    and period > self.end_period
                 ):
                     continue
                 row = dict(raw, periodKey=period.isoformat())
+                if (
+                    caps.get("dataType") == "NUMBER"
+                    and row.get("value") is not None
+                    and caps.get("inputScale", "1") != "1"
+                ):
+                    try:
+                        with localcontext() as context:
+                            context.prec = 34
+                            row["value"] = normalized(
+                                number(row["value"])
+                                * number(caps.get("inputScale", "1"))
+                            )
+                    except (ValueError, DecimalException):
+                        # 换算失败不能退回未换算的源值，否则会产生单位错误的有效结果。
+                        row["value"] = "INVALID"
                 version = str(raw.get("sourceVersion", ""))
                 try:
                     version_key = (0, number(version))
@@ -399,7 +490,7 @@ class Evaluator:
                 if (
                     period in rows
                     and order == rows[period][0]
-                    and raw.get("value") != rows[period][1].get("value")
+                    and row.get("value") != rows[period][1].get("value")
                 ):
                     raise ValueError("ambiguous duplicate period version")
                 if period not in rows or order > rows[period][0]:
@@ -411,10 +502,24 @@ class Evaluator:
         agg = expression["aggregation"]
         spec = expression.get("samplePeriod") or agg.get("window")
         caps = self.sources[expression["metricCode"]].get("capabilities", {})
+        financial = expression.get("financial")
+        if financial is None and caps.get("reportTypes"):
+            financial = {"reportType": "ANNUAL", "valueMode": "REPORTED"}
+        if financial:
+            if observation and (
+                observation["window"]["unit"] != "YEAR"
+                or observation["window"]["basis"] != "REPORT_PERIOD"
+            ):
+                raise ValueError(
+                    "financial observations must use the selected report annually"
+                )
+            return dict(unit="YEAR", basis="REPORT_PERIOD", **financial)
         if observation:
             axis = observation["window"]
             if not supported_period(caps, axis):
-                raise ValueError("metric does not declare requested observation capability")
+                raise ValueError(
+                    "metric does not declare requested observation capability"
+                )
             if spec and not (
                 spec["unit"] == axis["unit"]
                 and (
@@ -424,7 +529,20 @@ class Evaluator:
                 )
             ):
                 raise ValueError("incompatible observation frequency")
-            return {k: (spec or axis)[k] for k in ("unit", "basis")}
+            return dict(
+                {k: (spec or axis)[k] for k in ("unit", "basis")},
+                observation=True,
+                includePartial=caps.get("dailyClose", False)
+                and caps.get("semanticType") == "PRICE"
+                and agg["method"] not in {"NONE", "CGR"},
+            )
+        if spec:
+            return dict(
+                {k: spec[k] for k in ("unit", "basis")},
+                includePartial=caps.get("dailyClose", False)
+                and caps.get("semanticType") == "PRICE"
+                and agg["method"] not in {"NONE", "CGR"},
+            )
         return (
             {k: spec[k] for k in ("unit", "basis")}
             if spec
@@ -438,78 +556,190 @@ class Evaluator:
     def check_capability(self, expression, spec):
         """消费 Java 编译的类型策略，仅保留方法、模式和时间轴校验。"""
         caps = self.sources[expression["metricCode"]].get("capabilities", {})
+        if expression.get("financial") and not caps.get("financial"):
+            raise ValueError("financial selection requires a financial source")
+        if spec.get("reportType"):
+            if spec["reportType"] not in caps.get("reportTypes", []):
+                raise ValueError("source does not provide selected report type")
+            if expression["aggregation"]["method"] == "GEO_AVG":
+                raise ValueError("financial geometric mean is not supported")
         aggregation = expression["aggregation"]
         method = aggregation["method"]
         if method not in caps.get("methods", []):
             raise ValueError("metric type does not support requested method")
-        if (method != "NONE" or expression.get("samplePeriod")) and not supported_period(caps, spec):
+        if (
+            method != "NONE" or expression.get("samplePeriod")
+        ) and not supported_period(caps, spec):
             raise ValueError("source frequency does not support requested period")
         if spec["basis"] == "REPORT_PERIOD" and not caps.get("availableTimeColumn"):
             raise ValueError("report availability metadata required")
-        if method == "GEO_AVG" and aggregation["geometricMode"] not in caps.get("geometricModes", []):
+        if method == "GEO_AVG" and aggregation["geometricMode"] not in caps.get(
+            "geometricModes", []
+        ):
             raise ValueError("metric semantic type does not support geometric mode")
 
-    # 按周期生成可复用序列；自然周期使用真实交易日历中的最后一个开市日。
+    def financial_end(self, spec):
+        """按固定披露期限计算所有标的共同使用的最新报告年份。"""
+        report = spec["reportType"]
+        year = self.as_of.year
+        while True:
+            boundary = {
+                "Q1": datetime(year, 5, 1),
+                "H1": datetime(year, 9, 1),
+                "Q3": datetime(year, 11, 1),
+                "ANNUAL": datetime(year + 1, 5, 1),
+            }[report]
+            if boundary <= self.as_of:
+                month = {"Q1": 3, "H1": 6, "Q3": 9, "ANNUAL": 12}[report]
+                return date(year, month, monthrange(year, month)[1])
+            year -= 1
+
+    def previous(self, value, spec):
+        """财务只回退同类报告的一年，其余来源按采样周期回退。"""
+        if spec.get("reportType"):
+            return value.replace(year=value.year - 1)
+        return previous_period(value, spec["unit"])
+
+    def ready_days(self):
+        """当日日线自上海时间 17:30 起才进入可用范围。"""
+        return [
+            p
+            for p in self.calendar
+            if p < self.as_of.date()
+            or p == self.as_of.date()
+            and self.as_of.time() >= time(17, 30)
+        ]
+
+    def complete_end(self, unit):
+        """结合本周期全部计划交易日判断完成，不能把缺少未来日历误判为完成。"""
+        end = bucket_end(self.as_of.date(), unit)
+        if self.calendar_end is not None and self.calendar_end < end:
+            raise ValueError("exchange calendar must cover the requested period end")
+        planned = [p for p in self.calendar if bucket_end(p, unit) == end]
+        if planned and planned[-1] in self.ready_days():
+            return end
+        return previous_period(end, unit)
+
+    # 财务序列先按同年报告差分，再按所选报告位置逐年聚合。
     def series(self, code, spec):
-        key = (code, spec["unit"], spec["basis"], spec.get("raw", False))
-        if key in self.cache:
-            return self.cache[key]
+        cache_key = (code, sampling_key(spec))
+        if cache_key in self.cache:
+            return self.cache[cache_key]
         rows = self.canonical[code]
         unit, basis = spec["unit"], spec["basis"]
-        if spec.get("raw"):
+        if spec.get("reportType"):
+            month = {"Q1": 3, "H1": 6, "Q3": 9, "ANNUAL": 12}[spec["reportType"]]
+            result = {}
+            for period, row in rows.items():
+                if period.month != month or period != date(
+                    period.year, month, monthrange(period.year, month)[1]
+                ):
+                    continue
+                value = row.get("value")
+                dependencies = [dict(row)]
+                if spec["valueMode"] == "QUARTER" and month != 3:
+                    previous = date(
+                        period.year, month - 3, monthrange(period.year, month - 3)[1]
+                    )
+                    prior = rows.get(previous)
+                    dependencies.append(
+                        dict(prior or {}, periodKey=previous.isoformat())
+                    )
+                    if value is None or prior is None or prior.get("value") is None:
+                        value = None
+                    else:
+                        try:
+                            with localcontext() as context:
+                                context.prec = 34
+                                value = normalized(
+                                    number(value) - number(prior["value"])
+                                )
+                        except (ValueError, DecimalException):
+                            value = "INVALID"
+                result[period] = dict(
+                    row,
+                    value=value,
+                    reportInputs=dependencies,
+                    reportType=spec["reportType"],
+                    valueMode=spec["valueMode"],
+                )
+        elif spec.get("raw") or unit in {"TRADE_DAY", "DAY"}:
             result = rows
-        elif basis == "REPORT_PERIOD":
-            result = {p: r for p, r in rows.items() if p == bucket_end(p, unit)}
-        elif unit == "TRADE_DAY":
-            result = rows
-        elif caps_unit(self.sources[code]) == unit:
+        elif basis == "REPORT_PERIOD" or caps_unit(self.sources[code]) == unit:
             result = {p: r for p, r in rows.items() if p == bucket_end(p, unit)}
         else:
             if not self.calendar:
                 raise ValueError("real exchange calendar required")
             representatives = {}
+            ready = set(self.ready_days())
             for trading_day in self.calendar:
-                end = bucket_end(trading_day, unit)
-                if end < self.as_of.date():
-                    representatives[end] = trading_day
-            result = {end: rows[p] for end, p in representatives.items() if p in rows}
-        self.cache[key] = result
+                representatives[bucket_end(trading_day, unit)] = trading_day
+            result = {
+                end: rows[p]
+                for end, p in representatives.items()
+                if p in ready and p in rows
+            }
+            if spec.get("includePartial"):
+                current = bucket_end(self.as_of.date(), unit)
+                available = [
+                    p
+                    for p in rows
+                    if p in ready
+                    and bucket_end(p, unit) == current
+                    and rows[p].get("value") is not None
+                ]
+                if available:
+                    latest = max(available)
+                    result[current] = dict(
+                        rows[latest], partial=representatives.get(current) != latest
+                    )
+        self.cache[cache_key] = result
         return result
 
-    # 构造预期周期轴；缺失周期保留在轴上，不能用更早数据补齐连续观察。
+    # 预期观察位置独立于各标的是否已有数据，缺年、缺日不得跳过。
     def anchors(self, expressions, spec, count):
-        if spec["basis"] == "REPORT_PERIOD":
-            available = [p for exp in expressions for p in self.series(exp["metricCode"], spec)]
-            if not available and not self.end_period:
-                return []
-            end = self.end_period or max(available)
-            if end != bucket_end(end, spec["unit"]):
-                raise ValueError("endPeriod must be a period end")
+        if spec.get("reportType"):
+            end = self.financial_end(spec)
+        elif spec.get("raw"):
+            points = [
+                p for exp in expressions for p in self.canonical[exp["metricCode"]]
+            ]
+            return sorted(set(points))[-count:]
+        elif spec["basis"] == "REPORT_PERIOD":
+            raise ValueError(
+                "financial sources must declare report types and use an annual report selection"
+            )
         elif spec["unit"] == "TRADE_DAY":
+            ready = self.ready_days()
             if not self.calendar:
                 raise ValueError("real exchange calendar required")
-            ready = [
-                p
-                for p in self.calendar
-                if (not self.end_period or p <= self.end_period)
-                and (
-                    p < self.as_of.date()
-                    or p == self.as_of.date()
-                    and self.as_of.time() >= time(17, 30)
-                )
-            ]
             return ready[-count:]
+        elif spec["unit"] == "DAY":
+            end = self.as_of.date()
+        elif any(
+            self.sources[exp["metricCode"]].get("capabilities", {}).get("dailyClose")
+            for exp in expressions
+        ):
+            end = self.complete_end(spec["unit"])
+            if spec.get("includePartial"):
+                current = bucket_end(self.as_of.date(), spec["unit"])
+                # Whether the current period has started depends on the calendar, not a target's missing value.
+                started = any(
+                    bucket_end(p, spec["unit"]) == current for p in self.ready_days()
+                )
+                has_data = any(
+                    current in self.series(exp["metricCode"], spec)
+                    for exp in expressions
+                )
+                if started and (spec.get("observation") or has_data):
+                    end = current
         else:
-            end = self.end_period or bucket_end(self.as_of.date(), spec["unit"])
-            if end != bucket_end(end, spec["unit"]):
-                raise ValueError("endPeriod must be a period end")
-            if self.end_period and end >= self.as_of.date():
-                raise ValueError("endPeriod must be a completed period")
+            end = bucket_end(self.as_of.date(), spec["unit"])
             if end >= self.as_of.date():
                 end = previous_period(end, spec["unit"])
         result = [end]
         for _ in range(count - 1):
-            result.append(previous_period(result[-1], spec["unit"]))
+            result.append(self.previous(result[-1], spec))
         return sorted(result)
 
     def trading_periods_per_year(self):
@@ -518,14 +748,15 @@ class Evaluator:
             year = self.as_of.year - 1
             start = date(year, 1, 1)
             self._annual_trading_periods = (
-                None if self.calendar_start is None or self.calendar_start > start
+                None
+                if self.calendar_start is None or self.calendar_start > start
                 else sum(current.year == year for current in self.calendar)
             )
         return self._annual_trading_periods
 
     # 在指定观察点计算窗口值，并记录实际使用的输入及预热数据作为证据。
     def evaluate_expression(self, expression, anchor, spec):
-        cache_key = (expression_key(expression), anchor, digest(spec))
+        cache_key = (expression_key(expression), anchor, sampling_key(spec))
         if cache_key in self.expression_cache:
             return self.expression_cache[cache_key]
         code = expression["metricCode"]
@@ -534,26 +765,34 @@ class Evaluator:
         caps = source.get("capabilities", {})
         rows = self.series(code, spec)
         agg = expression["aggregation"]
-        count = 1 if agg["method"] == "NONE" else agg["window"]["length"] + (agg["method"] == "CGR")
+        count = (
+            1
+            if agg["method"] == "NONE"
+            else agg["window"]["length"] + (agg["method"] == "CGR")
+        )
         keys = []
         if anchor is not None:
             if agg["method"] == "NONE":
                 keys = [anchor]
             elif spec["basis"] == "TRADE_BAR":
                 keys = sorted(
-                    p for p, row in rows.items() if p <= anchor and row.get("value") is not None
+                    p
+                    for p, row in rows.items()
+                    if p <= anchor and row.get("value") is not None
                 )[-count:]
-                if anchor not in rows:  # a suspended observation cannot borrow an earlier bar
-                    keys = []
+                # Aggregation may end at the last valid bar. Observation completeness is checked separately.
             elif spec["unit"] == "TRADE_DAY":
                 keys = [p for p in self.calendar if p <= anchor][-count:]
             else:
                 keys = [anchor]
                 for _ in range(count - 1):
-                    keys.append(previous_period(keys[-1], spec["unit"]))
+                    keys.append(self.previous(keys[-1], spec))
                 keys.sort()
-        series_id = code + ":" + digest(spec)[:16]
-        self.series_metadata[series_id] = {"metricCode": code, "samplePeriod": dict(spec)}
+        series_id = code + ":" + sampling_key(spec)[:16]
+        self.series_metadata[series_id] = {
+            "metricCode": code,
+            "samplePeriod": {k: v for k, v in spec.items() if k != "observation"},
+        }
         self.work_points += len(keys)
         if self.work_points > 1000000:
             raise ValueError(
@@ -572,11 +811,24 @@ class Evaluator:
             )
             self.used.setdefault(series_id, {})[key] = point
             inputs.append(value)
-        periods = {"WEEK": 52, "MONTH": 12, "QUARTER": 4, "HALF_YEAR": 2, "YEAR": 1}.get(
-            spec["unit"], self.trading_periods_per_year()
-        )
+        periods = {
+            "WEEK": 52,
+            "MONTH": 12,
+            "QUARTER": 4,
+            "HALF_YEAR": 2,
+            "YEAR": 1,
+        }.get(spec["unit"], self.trading_periods_per_year())
         value, status = aggregate(inputs, agg, periods)
-        if agg["method"] == "NONE" and caps.get("dataType") != "NUMBER" and inputs:
+        if (
+            spec.get("reportType")
+            and agg["method"] == "CGR"
+            and status == "VALID"
+            and any(number(v) <= 0 for v in inputs)
+        ):
+            value, status = None, "INVALID_GROWTH_DOMAIN"
+        if spec.get("valueMode") == "QUARTER" and caps.get("dataType") != "NUMBER":
+            value, status = None, "INVALID_NUMERIC_VALUE"
+        elif agg["method"] == "NONE" and caps.get("dataType") != "NUMBER" and inputs:
             raw = rows.get(anchor, {}).get("value")
             value, status = raw_value(raw, caps.get("dataType"))
         output_unit = (
@@ -587,9 +839,27 @@ class Evaluator:
         result = {
             "value": value,
             "status": status,
+            "metricCode": code,
+            "displayUnit": (
+                "%"
+                if agg["method"] == "CGR" or agg.get("geometricMode") == "GROWTH_FACTOR"
+                else caps.get("displayUnit", output_unit)
+            ),
+            "displayScale": (
+                "0.01"
+                if agg["method"] == "CGR" or agg.get("geometricMode") == "GROWTH_FACTOR"
+                else caps.get("displayScale", "1")
+            ),
+            "actualDataTime": (
+                rows.get(keys[-1], {}).get("periodKey") if keys else None
+            ),
+            "partial": bool(keys and rows.get(keys[-1], {}).get("partial")),
+            "financial": expression.get("financial"),
             "outputUnit": output_unit,
             "dataType": caps.get("dataType", "NUMBER"),
-            "semanticType": "PERCENT" if output_unit == "RATIO" else caps.get("semanticType"),
+            "semanticType": (
+                "PERCENT" if output_unit == "RATIO" else caps.get("semanticType")
+            ),
             "periodKey": None if anchor is None else anchor.isoformat(),
             "seriesId": series_id,
             "windowStart": keys[0].isoformat() if keys else None,
@@ -605,31 +875,54 @@ class Evaluator:
     def constant(self, expression, value):
         """常量和入库值采用相同的规范单位，不做任何隐式尺度换算。"""
         caps = self.sources[expression["metricCode"]].get("capabilities", {})
+
         def convert(item):
             if caps.get("dataType") == "BOOLEAN" and isinstance(item, str):
                 return {"true": True, "false": False}.get(item.lower(), item)
             return item
-        return {"value": [convert(v) for v in value] if isinstance(value, list) else convert(value),
-                "status": "VALID", "dataType": caps.get("dataType", "NUMBER")}
+
+        return {
+            "value": (
+                [convert(v) for v in value]
+                if isinstance(value, list)
+                else convert(value)
+            ),
+            "status": "VALID",
+            "dataType": caps.get("dataType", "NUMBER"),
+        }
 
     # 先计算表达式，再按观察轴比较条件，最后汇总三态结论与摘要/完整证据。
-    def evaluate(self, expressions, groups, group_operator="AND", detail_level="SUMMARY"):
+    def evaluate(
+        self, expressions, groups, group_operator="AND", detail_level="SUMMARY"
+    ):
         all_expressions = validate_definition(expressions, groups, group_operator)
         if any(exp["metricCode"] not in self.sources for exp in all_expressions):
             raise ValueError("missing metric binding")
-        if detail_level not in {"SUMMARY", "FULL"}:
+        if detail_level not in {"SUMMARY", "FULL", "AUTO"}:
             raise ValueError("unsupported detailLevel")
         values, results, observation_points = {}, {}, {}
         for expression in all_expressions:
             spec = self.period_spec(expression)
             # Plain NONE is the latest visible raw value; temporal requests use expected anchors.
-            if expression["aggregation"]["method"] == "NONE" and not expression.get("samplePeriod"):
+            if spec.get("raw") and expression.get("displayLength", 1) == 1:
                 anchors = sorted(self.canonical[expression["metricCode"]])[-1:]
             else:
                 anchors = self.anchors([expression], spec, 1)
-            values[expression["id"]] = self.evaluate_expression(
-                expression, anchors[-1] if anchors else None, spec
+            length = expression.get("displayLength", 1)
+            if length > 1:
+                if spec.get("raw"):
+                    raise ValueError("multi-period display requires a period")
+                anchors = self.anchors([expression], spec, length)
+            points = [
+                self.evaluate_expression(expression, anchor, spec) for anchor in anchors
+            ]
+            values[expression["id"]] = dict(
+                points[-1]
+                if points
+                else self.evaluate_expression(expression, None, spec)
             )
+            if length > 1:
+                values[expression["id"]]["displayPoints"] = points
         group_truths = []
         for group in groups:
             runs, run = [], "TRUE"
@@ -640,9 +933,13 @@ class Evaluator:
                 spec = self.period_spec(left, observation)
                 if right_exp:
                     right_spec = self.period_spec(right_exp, observation)
-                    if spec["unit"] != right_spec["unit"] or (spec["basis"] == "REPORT_PERIOD") != (
-                        right_spec["basis"] == "REPORT_PERIOD"
-                    ):
+                    if spec.get("reportType") != right_spec.get("reportType"):
+                        raise ValueError(
+                            "financial operands must use the same report type"
+                        )
+                    if spec["unit"] != right_spec["unit"] or (
+                        spec["basis"] == "REPORT_PERIOD"
+                    ) != (right_spec["basis"] == "REPORT_PERIOD"):
                         raise ValueError("incompatible operand frequency")
                     lu = values[left["id"]]["outputUnit"]
                     ru = values[right_exp["id"]]["outputUnit"]
@@ -650,16 +947,14 @@ class Evaluator:
                         raise ValueError("incompatible operand units")
                     lc = self.sources[left["metricCode"]].get("capabilities", {})
                     rc = self.sources[right_exp["metricCode"]].get("capabilities", {})
-                    if any(
-                        lc.get(k) != rc.get(k) for k in ("currency", "adjustment")
-                    ):
+                    if any(lc.get(k) != rc.get(k) for k in ("currency", "adjustment")):
                         raise ValueError("incompatible currency or adjustment")
                 count = observation["window"]["length"] if observation else 1
-                axis = observation["window"] if observation else spec
+                axis = spec
                 if (
                     not observation
                     and left["aggregation"]["method"] == "NONE"
-                    and not left.get("samplePeriod")
+                    and spec.get("raw")
                 ):
                     if right_exp and not right_spec.get("raw"):
                         anchors = self.anchors([right_exp], right_spec, count)
@@ -671,23 +966,44 @@ class Evaluator:
                         ]
                         anchors = [max(raw_keys)] if raw_keys else [None]
                 else:
-                    anchors = self.anchors([left] + ([right_exp] if right_exp else []), axis, count)
+                    anchors = self.anchors(
+                        [left] + ([right_exp] if right_exp else []), axis, count
+                    )
                 points = []
                 for anchor in anchors:
                     lv = self.evaluate_expression(left, anchor, spec)
                     rv = (
                         self.evaluate_expression(right_exp, anchor, right_spec)
                         if right_exp
-                        else self.constant(left, (condition.get("right") or {}).get("value"))
+                        else self.constant(
+                            left, (condition.get("right") or {}).get("value")
+                        )
                     )
                     truth = compare(lv, rv, condition["operator"])
+                    if observation:
+                        operands = [(left, spec)] + (
+                            [(right_exp, right_spec)] if right_exp else []
+                        )
+                        for exp, operand_spec in operands:
+                            if (
+                                operand_spec["basis"] == "TRADE_BAR"
+                                and self.canonical[exp["metricCode"]]
+                                .get(anchor, {})
+                                .get("value")
+                                is None
+                            ):
+                                truth = "UNKNOWN"
                     points.append(
                         {
                             "periodKey": anchor.isoformat() if anchor else None,
                             "leftValue": lv,
                             "rightValue": rv,
                             "truth": truth,
-                            "reason": None if truth != "UNKNOWN" else "INCOMPLETE_OR_INVALID_INPUT",
+                            "reason": (
+                                None
+                                if truth != "UNKNOWN"
+                                else "INCOMPLETE_OR_INVALID_INPUT"
+                            ),
                         }
                     )
                 # ALL completeness dominates FALSE; a missing point is not a proved continuous window.
@@ -695,7 +1011,9 @@ class Evaluator:
                 truth = (
                     "UNKNOWN"
                     if valid != count
-                    else "TRUE" if all(p["truth"] == "TRUE" for p in points) else "FALSE"
+                    else (
+                        "TRUE" if all(p["truth"] == "TRUE" for p in points) else "FALSE"
+                    )
                 )
                 fingerprint = digest(
                     {"condition": condition, "points": points, "inputs": self.used}
@@ -705,11 +1023,29 @@ class Evaluator:
                     "expectedCount": count,
                     "validCount": valid,
                     "matchedCount": sum(p["truth"] == "TRUE" for p in points),
-                    "windowStart": anchors[0].isoformat() if anchors and anchors[0] else None,
-                    "windowEnd": anchors[-1].isoformat() if anchors and anchors[-1] else None,
+                    "windowStart": (
+                        anchors[0].isoformat() if anchors and anchors[0] else None
+                    ),
+                    "windowEnd": (
+                        anchors[-1].isoformat() if anchors and anchors[-1] else None
+                    ),
+                    "actualDataTime": max(
+                        (
+                            str(v.get("actualDataTime"))
+                            for v in (
+                                [points[-1]["leftValue"], points[-1]["rightValue"]]
+                                if points
+                                else []
+                            )
+                            if v.get("actualDataTime")
+                        ),
+                        default=None,
+                    ),
                     "inputFingerprint": fingerprint,
                     "lastPoint": points[-1] if points else None,
-                    "failurePoint": next((p for p in points if p["truth"] != "TRUE"), None),
+                    "failurePoint": next(
+                        (p for p in points if p["truth"] != "TRUE"), None
+                    ),
                 }
                 results[condition["id"]] = result
                 observation_points[condition["id"]] = points
@@ -740,9 +1076,25 @@ class Evaluator:
                             for k, v in source.get("capabilities", {}).items()
                             if k
                             in {
-                                "dataType", "semanticType", "methods", "geometricModes", "periods",
-                                "defaultPeriod", "sourceUnit", "sourceInterval", "financial", "outputUnit",
-                                "availableTimeColumn", "availableDateOnly", "versionColumn", "dailyClose",
+                                "metricName",
+                                "dataType",
+                                "semanticType",
+                                "methods",
+                                "geometricModes",
+                                "periods",
+                                "defaultPeriod",
+                                "sourceUnit",
+                                "sourceInterval",
+                                "financial",
+                                "outputUnit",
+                                "availableTimeColumn",
+                                "availableDateOnly",
+                                "versionColumn",
+                                "dailyClose",
+                                "inputScale",
+                                "displayUnit",
+                                "displayScale",
+                                "reportTypes",
                             }
                         },
                     }
@@ -751,9 +1103,11 @@ class Evaluator:
                 "calculationVersion": VERSION,
             },
         }
-        if detail_level == "FULL":
+        if detail_level in {"FULL", "AUTO"}:
             result["inputSeries"] = {
-                sid: dict(self.series_metadata[sid], points=[rows[p] for p in sorted(rows)])
+                sid: dict(
+                    self.series_metadata[sid], points=[rows[p] for p in sorted(rows)]
+                )
                 for sid, rows in self.used.items()
             }
             result["observationPoints"] = observation_points

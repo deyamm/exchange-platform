@@ -24,8 +24,7 @@ public final class MasterDataCalendarReader {
         List<Map<String, Object>> rows = new ArrayList<>();
         boolean complete = false;
         for (int page = 1; page <= MAX_DAYS / 200 + 1 && !complete; page++) {
-            var response = service.queryPublished(new PublishedMasterDataQueryRequest(MasterDataType.MARKET_TRADE_CAL,
-                    null, Map.of(), Map.of(), List.of(), "cal_date", true, page, 200));
+            var response = service.queryPublished(new PublishedMasterDataQueryRequest(MasterDataType.MARKET_TRADE_CAL,null, Map.of(), Map.of(), List.of(), "cal_date", true, page, 200));
             if (response == null || response.records() == null || response.records().isEmpty()) {
                 break;
             }

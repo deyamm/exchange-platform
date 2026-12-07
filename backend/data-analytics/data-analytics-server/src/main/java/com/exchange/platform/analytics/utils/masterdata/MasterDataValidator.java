@@ -27,10 +27,10 @@ public class MasterDataValidator {
         }
         for (ValidationRule rule : definition.validationRules()) {
             switch (rule.type()) {
-                case "INTEGER_MIN" -> validateMin(rule, candidates);
-                case "DATE_ORDER" -> validateDateOrder(rule, candidates);
-                case "TRADE_CALENDAR" -> validateCalendar(candidates);
-                default -> throw new IllegalArgumentException("不支持的主数据规则: " + rule.type());
+            case "INTEGER_MIN" -> validateMin(rule, candidates);
+            case "DATE_ORDER" -> validateDateOrder(rule, candidates);
+            case "TRADE_CALENDAR" -> validateCalendar(candidates);
+            default -> throw new IllegalArgumentException("不支持的主数据规则: " + rule.type());
             }
         }
     }
@@ -56,7 +56,8 @@ public class MasterDataValidator {
 
     /** 校验公共日历自然日连续、开市标识及前一交易日链，禁止补造工作日。 */
     public static void validateCalendar(List<Map<String, Object>> rows) {
-        var ordered = rows.stream().sorted(java.util.Comparator.comparing(row -> (LocalDate) row.get("cal_date"))).toList();
+        var ordered = rows.stream().sorted(java.util.Comparator.comparing(row -> (LocalDate) row.get("cal_date")))
+                .toList();
         if (ordered.isEmpty()) {
             throw new IllegalArgumentException("交易日历不能为空");
         }
@@ -66,8 +67,11 @@ public class MasterDataValidator {
             LocalDate current = (LocalDate) row.get("cal_date");
             LocalDate previousTrade = (LocalDate) row.get("pretrade_date");
             Object open = row.get("is_open");
+            if (previousTrade == null && !current.equals(LocalDate.of(1990, 12, 19))) {
+                throw new IllegalArgumentException("前一交易日不能为空：" + current);
+            }
             if (!(Integer.valueOf(0).equals(open) || Integer.valueOf(1).equals(open))
-                    || previousTrade == null || !previousTrade.isBefore(current)) {
+                    || (previousTrade != null && !previousTrade.isBefore(current))) {
                 throw new IllegalArgumentException("日历开市标识或前一交易日无效：" + current);
             }
             if (previousDate != null && !previousDate.plusDays(1).equals(current)) {

@@ -53,7 +53,7 @@ public class MasterDataTokenResolver {
         List<String> values = new ArrayList<>();
         int pageNo = 1;
         long fetched = 0;
-        final int pageSize = 500;
+        final int pageSize = 200;
         long total;
         do {
             MasterDataType masterDataType = MasterDataType.valueOf(type);

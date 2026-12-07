@@ -281,7 +281,8 @@ public class DatasetServiceImpl implements DatasetService, DatasetExecutionServi
 
     /** 合并保存后的状态，只对财务数据集接受公告和修订配置。 */
     private void validateTemporalUpdate(Dataset dataset, List<DatasetMetadataUpdateRequest.Item> items) {
-        Map<String, String> state = new LinkedHashMap<>(loadBusinessMetadata(List.of(dataset)).getOrDefault(dataset.getId(), Map.of()));
+        Map<String, String> state = new LinkedHashMap<>(
+                loadBusinessMetadata(List.of(dataset)).getOrDefault(dataset.getId(), Map.of()));
         var seen = new HashSet<String>();
         for (var item : items) {
             if (item == null || item.metadataGroup() == null || item.metadataKey() == null) {
@@ -296,15 +297,27 @@ public class DatasetServiceImpl implements DatasetService, DatasetExecutionServi
             }
         }
         String category = state.getOrDefault("dataset_category", "GENERAL");
-        if (!List.of("GENERAL", "FINANCIAL").contains(category)) {
-            throw new BusinessException(40006, "数据集类别必须为普通或财务");
+        if (!List.of("GENERAL", "MARKET", "FINANCIAL").contains(category)) {
+            throw new BusinessException(40006, "数据集类别必须为普通、行情或财务");
+        }
+        if ("MARKET".equals(category)) {
+            String granularity = state.get("data_granularity");
+            if (!StringUtils.hasText(granularity) || !StringUtils.hasText(state.get("data_time_field"))) {
+                throw new BusinessException(40006, "行情数据集必须设置日线粒度和数据时间字段");
+            }
+            validateGranularity(granularity, true);
+            var grain = JSON.parseObject(granularity);
+            if (!"DAY".equals(grain.getString("unit")) || grain.getIntValue("interval") != 1) {
+                throw new BusinessException(40006, "行情数据集当前仅支持间隔为1的日线");
+            }
+            validateTimeField(dataset, state.get("data_time_field"));
         }
         List<String> financialKeys = List.of("financial_available_time_field", "financial_revision_field");
         if (!"FINANCIAL".equals(category)) {
             for (var item : items) {
                 if (BUSINESS.equalsIgnoreCase(item.metadataGroup()) && financialKeys.contains(item.metadataKey())
                         && StringUtils.hasText(item.metadataValue())) {
-                    throw new BusinessException(40006, "普通数据集不能设置财务时间属性");
+                    throw new BusinessException(40006, "非财务数据集不能设置财务时间属性");
                 }
             }
             for (String key : financialKeys) {
@@ -339,7 +352,9 @@ public class DatasetServiceImpl implements DatasetService, DatasetExecutionServi
                 : JSON.parseArray(version.getFieldSchemaContent(), DataTypeFieldView.class);
         String type = fields.stream().filter(field -> code.equals(field.getFieldCode()))
                 .map(DataTypeFieldView::getFieldType).findFirst().orElse("").toUpperCase();
-        if (!List.of("INT", "INTEGER", "BIGINT", "SMALLINT", "TINYINT", "LONG", "SHORT", "DATE", "DATETIME", "TIMESTAMP").contains(type)) {
+        if (!List
+                .of("INT", "INTEGER", "BIGINT", "SMALLINT", "TINYINT", "LONG", "SHORT", "DATE", "DATETIME", "TIMESTAMP")
+                .contains(type)) {
             throw new BusinessException(40006, "修订排序字段必须为整数或日期时间类型");
         }
     }
@@ -370,7 +385,7 @@ public class DatasetServiceImpl implements DatasetService, DatasetExecutionServi
         Map<String, DataTypeVersion> versions = loadCurrentDataTypeVersions(datasets);
         var metadata = loadBusinessMetadata(datasets);
         return datasets.stream().map(dataset -> toMetricDatasetConfigView(dataset, versions, metadata))
-            .collect(Collectors.toList());
+                .collect(Collectors.toList());
     }
 
     /**
@@ -410,21 +425,17 @@ public class DatasetServiceImpl implements DatasetService, DatasetExecutionServi
     private Map<String, DataTypeVersion> loadCurrentDataTypeVersions(List<Dataset> datasets) {
 
         List<String> dataTypeCodes = datasets.stream().map(Dataset::getDataTypeCode).filter(StringUtils::hasText)
-            .distinct().collect(Collectors.toList());
+                .distinct().collect(Collectors.toList());
         if (dataTypeCodes.isEmpty()) {
             return Collections.emptyMap();
         }
 
         return dataTypeVersionMapper
-            .selectList(
-                new LambdaQueryWrapper<DataTypeVersion>().in(DataTypeVersion::getDataTypeCode, dataTypeCodes))
-            .stream()
-            .collect(
-                Collectors.toMap(
-                    version -> dataTypeVersionKey(version.getDataTypeCode(), version.getVersion()),
-                    version -> version, 
-                    (left, right) -> left)
-            );
+                .selectList(
+                        new LambdaQueryWrapper<DataTypeVersion>().in(DataTypeVersion::getDataTypeCode, dataTypeCodes))
+                .stream().collect(
+                        Collectors.toMap(version -> dataTypeVersionKey(version.getDataTypeCode(), version.getVersion()),
+                                version -> version, (left, right) -> left));
     }
 
     /** 将 Dataset 转换为指标配置阶段使用的逻辑元数据视图。 */
@@ -439,10 +450,10 @@ public class DatasetServiceImpl implements DatasetService, DatasetExecutionServi
         view.setTemporalMetadata(temporalMetadata(metadata.getOrDefault(dataset.getId(), Map.of())));
 
         DataTypeVersion version = versions
-            .get(dataTypeVersionKey(dataset.getDataTypeCode(), dataset.getDataTypeVersionNo()));
+                .get(dataTypeVersionKey(dataset.getDataTypeCode(), dataset.getDataTypeVersionNo()));
         view.setFields(
-            version == null || !StringUtils.hasText(version.getFieldSchemaContent()) ? Collections.emptyList()
-                : JSON.parseArray(version.getFieldSchemaContent(), DataTypeFieldView.class));
+                version == null || !StringUtils.hasText(version.getFieldSchemaContent()) ? Collections.emptyList()
+                        : JSON.parseArray(version.getFieldSchemaContent(), DataTypeFieldView.class));
         return view;
     }
 
@@ -451,37 +462,30 @@ public class DatasetServiceImpl implements DatasetService, DatasetExecutionServi
         Map<String, DataTypeVersion> versions = loadCurrentDataTypeVersions(datasets);
 
         List<String> storageMappingCodes = datasets.stream().map(Dataset::getStorageMappingCode)
-            .filter(StringUtils::hasText).distinct().collect(Collectors.toList());
+                .filter(StringUtils::hasText).distinct().collect(Collectors.toList());
 
         Map<String, StorageMapping> storageMappings = storageMappingCodes.isEmpty() ? Collections.emptyMap()
-            : storageMappingMapper
-                .selectList(new LambdaQueryWrapper<StorageMapping>().in(StorageMapping::getStorageMappingCode,
-                    storageMappingCodes))
-                .stream()
-                .collect(Collectors.toMap(
-                    StorageMapping::getStorageMappingCode, 
-                    mapping -> mapping,
-                    (left, right) -> left)
-                );
+                : storageMappingMapper
+                        .selectList(new LambdaQueryWrapper<StorageMapping>().in(StorageMapping::getStorageMappingCode,
+                                storageMappingCodes))
+                        .stream().collect(Collectors.toMap(StorageMapping::getStorageMappingCode, mapping -> mapping,
+                                (left, right) -> left));
 
         List<String> dataSourceCodes = storageMappings.values().stream().map(StorageMapping::getDataSourceCode)
-            .filter(StringUtils::hasText).distinct().collect(Collectors.toList());
+                .filter(StringUtils::hasText).distinct().collect(Collectors.toList());
 
         Map<String, DataSourceConfig> dataSources = dataSourceCodes.isEmpty() ? Collections.emptyMap()
-            : dataSourceConfigMapper
-                .selectList(new LambdaQueryWrapper<DataSourceConfig>().in(DataSourceConfig::getDataSourceCode,
-                    dataSourceCodes))
-                .stream().collect(Collectors.toMap(
-                    DataSourceConfig::getDataSourceCode, 
-                    source -> source,
-                    (left, right) -> left)
-                );
+                : dataSourceConfigMapper
+                        .selectList(new LambdaQueryWrapper<DataSourceConfig>().in(DataSourceConfig::getDataSourceCode,
+                                dataSourceCodes))
+                        .stream().collect(Collectors.toMap(DataSourceConfig::getDataSourceCode, source -> source,
+                                (left, right) -> left));
 
         Map<String, List<StorageColumnMapping>> columnMappings = storageMappingCodes.isEmpty() ? Collections.emptyMap()
-            : storageColumnMappingMapper
-                .selectList(new LambdaQueryWrapper<StorageColumnMapping>()
-                    .in(StorageColumnMapping::getStorageMappingCode, storageMappingCodes))
-                .stream().collect(Collectors.groupingBy(StorageColumnMapping::getStorageMappingCode));
+                : storageColumnMappingMapper
+                        .selectList(new LambdaQueryWrapper<StorageColumnMapping>()
+                                .in(StorageColumnMapping::getStorageMappingCode, storageMappingCodes))
+                        .stream().collect(Collectors.groupingBy(StorageColumnMapping::getStorageMappingCode));
 
         return new MetricExecutionContext(versions, storageMappings, dataSources, columnMappings,
                 loadBusinessMetadata(datasets));
@@ -492,8 +496,9 @@ public class DatasetServiceImpl implements DatasetService, DatasetExecutionServi
         var ids = datasets.stream().map(Dataset::getId).filter(Objects::nonNull).distinct().toList();
         Map<Long, Map<String, String>> result = new LinkedHashMap<>();
         if (!ids.isEmpty()) {
-            metadataMapper.selectList(new LambdaQueryWrapper<DatasetMetadata>()
-                    .in(DatasetMetadata::getDatasetId, ids).eq(DatasetMetadata::getMetadataGroup, BUSINESS))
+            metadataMapper
+                    .selectList(new LambdaQueryWrapper<DatasetMetadata>().in(DatasetMetadata::getDatasetId, ids)
+                            .eq(DatasetMetadata::getMetadataGroup, BUSINESS))
                     .forEach(item -> result.computeIfAbsent(item.getDatasetId(), id -> new LinkedHashMap<>())
                             .put(item.getMetadataKey(), item.getMetadataValue()));
         }
@@ -540,7 +545,7 @@ public class DatasetServiceImpl implements DatasetService, DatasetExecutionServi
         }
 
         DataTypeVersion version = context.versions()
-            .get(dataTypeVersionKey(dataset.getDataTypeCode(), dataset.getDataTypeVersionNo()));
+                .get(dataTypeVersionKey(dataset.getDataTypeCode(), dataset.getDataTypeVersionNo()));
         if (version == null || !StringUtils.hasText(version.getFieldSchemaContent())) {
             throw new BusinessException(40006, "数据集当前字段结构无效：" + dataset.getDatasetCode());
         }
@@ -548,25 +553,26 @@ public class DatasetServiceImpl implements DatasetService, DatasetExecutionServi
         List<DataTypeFieldView> currentFields = JSON.parseArray(version.getFieldSchemaContent(),
                 DataTypeFieldView.class);
         List<String> currentFieldCodes = currentFields.stream().map(DataTypeFieldView::getFieldCode)
-            .filter(StringUtils::hasText).collect(Collectors.toList());
+                .filter(StringUtils::hasText).collect(Collectors.toList());
 
-        List<StorageColumnMapping> columns = context.columnMappings().getOrDefault(mapping.getStorageMappingCode(), Collections.emptyList());
+        List<StorageColumnMapping> columns = context.columnMappings().getOrDefault(mapping.getStorageMappingCode(),
+                Collections.emptyList());
 
         Map<String, String> physicalColumns = columns.stream()
-            .filter(column -> StringUtils.hasText(column.getDataTypeFieldCode())
-                && StringUtils.hasText(column.getPhysicalColumnName()))
-            .filter(column -> currentFieldCodes.contains(column.getDataTypeFieldCode()))
-            .collect(Collectors.toMap(
-                StorageColumnMapping::getDataTypeFieldCode,
-                StorageColumnMapping::getPhysicalColumnName, 
-                (left, right) -> left)
-            );
+                .filter(column -> StringUtils.hasText(column.getDataTypeFieldCode())
+                        && StringUtils.hasText(column.getPhysicalColumnName()))
+                .filter(column -> currentFieldCodes.contains(column.getDataTypeFieldCode()))
+                .collect(Collectors.toMap(StorageColumnMapping::getDataTypeFieldCode,
+                        StorageColumnMapping::getPhysicalColumnName, (left, right) -> left));
 
         String targetCodeColumn = physicalColumns.get("full_symbol");
-        String dataTimeField = context.businessMetadata().getOrDefault(dataset.getId(), Map.of()).get("data_time_field");
+        String dataTimeField = context.businessMetadata().getOrDefault(dataset.getId(), Map.of())
+                .get("data_time_field");
         String dataTimeColumn = physicalColumns.get(dataTimeField);
-        // if (!StringUtils.hasText(targetCodeColumn) || !StringUtils.hasText(dataTimeColumn)) {
-        //     throw new BusinessException(40006, "数据集缺少标的代码或数据时间字段映射：" + dataset.getDatasetCode());
+        // if (!StringUtils.hasText(targetCodeColumn) ||
+        // !StringUtils.hasText(dataTimeColumn)) {
+        // throw new BusinessException(40006, "数据集缺少标的代码或数据时间字段映射：" +
+        // dataset.getDatasetCode());
         // }
 
         MetricDatasetExecutionView view = new MetricDatasetExecutionView();
@@ -580,8 +586,8 @@ public class DatasetServiceImpl implements DatasetService, DatasetExecutionServi
         view.setTargetCodeColumn(targetCodeColumn);
         view.setDataTimeColumn(dataTimeColumn);
         view.setFields(physicalColumns);
-        view.setFieldTypes(currentFields.stream().collect(Collectors.toMap(
-                DataTypeFieldView::getFieldCode, DataTypeFieldView::getFieldType, (left, right) -> left)));
+        view.setFieldTypes(currentFields.stream().collect(Collectors.toMap(DataTypeFieldView::getFieldCode,
+                DataTypeFieldView::getFieldType, (left, right) -> left)));
         view.setTemporalMetadata(temporalMetadata(context.businessMetadata().getOrDefault(dataset.getId(), Map.of())));
         return view;
     }
@@ -592,19 +598,16 @@ public class DatasetServiceImpl implements DatasetService, DatasetExecutionServi
     }
 
     /** 指标执行阶段批量查询所需的信息。 */
-    private record MetricExecutionContext(
-        Map<String, DataTypeVersion> versions,
-        Map<String, StorageMapping> storageMappings, 
-        Map<String, DataSourceConfig> dataSources,
-        Map<String, List<StorageColumnMapping>> columnMappings, 
-        Map<Long, Map<String, String>> businessMetadata
-    ) {}
+    private record MetricExecutionContext(Map<String, DataTypeVersion> versions,
+            Map<String, StorageMapping> storageMappings, Map<String, DataSourceConfig> dataSources,
+            Map<String, List<StorageColumnMapping>> columnMappings, Map<Long, Map<String, String>> businessMetadata) {
+    }
 
     /** 查询已加载数据集当前引用的数据类型版本结构，注意，这里的结构不是最新的数据类型字段，而是当前数据集所使用的结构。 */
     private List<?> loadStructure(Dataset dataset) {
         DataTypeVersion version = dataTypeVersionMapper.selectOne(new LambdaQueryWrapper<DataTypeVersion>()
-            .eq(DataTypeVersion::getDataTypeCode, dataset.getDataTypeCode())
-            .eq(DataTypeVersion::getVersion, dataset.getDataTypeVersionNo()).last("LIMIT 1"));
+                .eq(DataTypeVersion::getDataTypeCode, dataset.getDataTypeCode())
+                .eq(DataTypeVersion::getVersion, dataset.getDataTypeVersionNo()).last("LIMIT 1"));
         if (version == null || !StringUtils.hasText(version.getFieldSchemaContent())) {
             return Collections.emptyList();
         }
@@ -639,13 +642,9 @@ public class DatasetServiceImpl implements DatasetService, DatasetExecutionServi
 
     /** 读取指定数据集的存储分组元数据值。 */
     private String metadataValue(Long datasetId, String group, String key) {
-        DatasetMetadata value = metadataMapper.selectOne(
-            new LambdaQueryWrapper<DatasetMetadata>()
-                .eq(DatasetMetadata::getDatasetId, datasetId)
-                .eq(DatasetMetadata::getMetadataGroup, group)
-                .eq(DatasetMetadata::getMetadataKey, key)
-                .last("LIMIT 1")
-        );
+        DatasetMetadata value = metadataMapper.selectOne(new LambdaQueryWrapper<DatasetMetadata>()
+                .eq(DatasetMetadata::getDatasetId, datasetId).eq(DatasetMetadata::getMetadataGroup, group)
+                .eq(DatasetMetadata::getMetadataKey, key).last("LIMIT 1"));
         return value == null ? null : value.getMetadataValue();
     }
 
@@ -705,8 +704,8 @@ public class DatasetServiceImpl implements DatasetService, DatasetExecutionServi
             throw new BusinessException(40006, "不支持的时间单位：" + unit);
         if (temporal.contains(unit)) {
             Object interval = map.get("interval");
-            if (!(interval instanceof Integer || interval instanceof Long)
-                    || ((Number) interval).longValue() < 1 || ((Number) interval).longValue() > Integer.MAX_VALUE)
+            if (!(interval instanceof Integer || interval instanceof Long) || ((Number) interval).longValue() < 1
+                    || ((Number) interval).longValue() > Integer.MAX_VALUE)
                 throw new BusinessException(40006, "interval 必须是大于等于 1 的整数");
         } else if (map.containsKey("interval"))
             throw new BusinessException(40006, "特殊粒度不应包含 interval");
@@ -835,7 +834,7 @@ public class DatasetServiceImpl implements DatasetService, DatasetExecutionServi
         view.setDatasetName(entity.getDatasetName());
         view.setAssetType(MarketAssetType.fromCode(entity.getAssetType()));
         view.setAssetTypeName(entity.getAssetType() == null ? null
-            : MarketAssetType.fromCode(entity.getAssetType()).getDisplayName());
+                : MarketAssetType.fromCode(entity.getAssetType()).getDisplayName());
         view.setDescription(entity.getDescription());
         view.setTaskConfigCode(entity.getTaskConfigCode());
         view.setTaskCode(entity.getTaskCode());
@@ -846,17 +845,10 @@ public class DatasetServiceImpl implements DatasetService, DatasetExecutionServi
         view.setDatasetStatus(entity.getDatasetStatus());
         view.setRecordCount(entity.getRecordCount());
         view.setLastSuccessTime(entity.getLastSuccessTime());
-        List<DatasetMetadata> metadata = metadataMapper.selectList(
-            new LambdaQueryWrapper<DatasetMetadata>()
-                .eq(DatasetMetadata::getDatasetId, entity.getId())
-                .eq(DatasetMetadata::getMetadataGroup, STORAGE)
-            );
+        List<DatasetMetadata> metadata = metadataMapper.selectList(new LambdaQueryWrapper<DatasetMetadata>()
+                .eq(DatasetMetadata::getDatasetId, entity.getId()).eq(DatasetMetadata::getMetadataGroup, STORAGE));
         Map<String, String> values = metadata.stream().collect(
-            Collectors.toMap(
-                DatasetMetadata::getMetadataKey, 
-                DatasetMetadata::getMetadataValue, 
-                (a, b) -> a)
-            );
+                Collectors.toMap(DatasetMetadata::getMetadataKey, DatasetMetadata::getMetadataValue, (a, b) -> a));
         view.setStorageType(values.get("storage_type"));
         view.setDatasourceCode(values.get("datasource_code"));
         view.setSchemaName(values.get("schema_name"));

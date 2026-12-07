@@ -6,6 +6,7 @@ import java.util.*;
 import org.springframework.stereotype.Component;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.exchange.platform.analytics.api.response.AnalysisExecutionContextView;
+import com.exchange.platform.analytics.api.response.TargetScopeOptionView;
 import com.exchange.platform.analytics.client.CollectionDatasetMetadataClient;
 import com.exchange.platform.analytics.api.request.TargetScopeRequest;
 import com.exchange.platform.analytics.entity.AppMetric;
@@ -71,11 +72,14 @@ public class AnalysisExecutionContextFactory {
                 if (options != null) {
                     Map<String, Object> selected = new LinkedHashMap<>();
                     var values = scope.scopeValues() == null ? List.<String>of() : scope.scopeValues();
-                    var lists = Map.of("board", options.getBoard() == null ? List.<com.exchange.platform.analytics.api.response.TargetScopeOptionView>of() : options.getBoard(),
-                            "watchGroup", options.getWatchGroup() == null ? List.<com.exchange.platform.analytics.api.response.TargetScopeOptionView>of() : options.getWatchGroup(),
-                            "indexType", options.getIndexType() == null ? List.<com.exchange.platform.analytics.api.response.TargetScopeOptionView>of() : options.getIndexType(),
-                            "publisher", options.getPublisher() == null ? List.<com.exchange.platform.analytics.api.response.TargetScopeOptionView>of() : options.getPublisher());
-                    lists.forEach((key, items) -> selected.put(key, items.stream().filter(item -> values.contains(item.getCode())).toList()));
+                    var lists = Map.of(
+                        "board", options.getBoard() == null ? List.<TargetScopeOptionView>of() : options.getBoard(),
+                        "watchGroup", options.getWatchGroup() == null ? List.<TargetScopeOptionView>of() : options.getWatchGroup(),
+                        "indexType", options.getIndexType() == null ? List.<TargetScopeOptionView>of() : options.getIndexType(),
+                        "publisher", options.getPublisher() == null ? List.<TargetScopeOptionView>of() : options.getPublisher());
+                    lists.forEach(
+                        (key, items) -> selected.put(key, items.stream().filter(item -> values.contains(item.getCode())).toList())
+                    );
                     metadata.put("scopeOptions", selected);
                 }
             }

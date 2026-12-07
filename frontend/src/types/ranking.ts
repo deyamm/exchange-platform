@@ -10,8 +10,6 @@ export interface RankingRule {
 }
 export interface RankingQueryRequest {
 	schemaVersion: 2;
-	detailLevel: 'SUMMARY' | 'FULL';
-	endPeriod?: string | null;
 	conditionGroups: import('./screening').MetricConditionGroup[];
 	groupOperator: 'AND' | 'OR';
 	targetType: TargetType;

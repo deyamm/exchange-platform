@@ -39,8 +39,7 @@
 							</div>
 						</div>
 						<div class="as-of-time-section">
-							<div class="section-title">截至时间</div>
-							<el-date-picker v-model="endPeriod" type="date" value-format="YYYY-MM-DD" placeholder="可选：固定结束周期" clearable />
+							<div class="section-title">数据时间</div>
 							<AsOfTimePicker ref="timePicker" :disabled="snapshotLoading" v-model="asOfTime" label="" />
 						</div>
 					</section>
@@ -66,14 +65,8 @@
 								<span class="priority">{{ index + 1 }}</span>
 								<span class="drag">⠿</span>
 								<span class="metric-name">
-									<span>{{ metricCatalog[rule.expression.metricCode]?.metricName || rule.expression.metricCode }}</span>
-									<small>{{ rule.expression.metricCode }}</small>
 									<MetricExpressionEditor v-model="rule.expression" :target-type="targetType" />
-									<el-button
-										link
-										@click="rules.push({ ...copyAnalysis(rule), expression: { ...copyAnalysis(rule.expression), id: crypto.randomUUID() } })"
-										>复制排序键</el-button
-									>
+									<el-button link @click="copyRule(rule)">复制排序键</el-button>
 								</span>
 								<el-select v-model="rule.sortDirection" size="small" class="direction">
 									<el-option label="从高到低" value="DESC" />
@@ -88,27 +81,16 @@
 						</div>
 						<el-button class="add-rule" @click="metricDialogVisible = true">+ 添加排行指标</el-button>
 					</section>
-					<div class="ranking-filters">
-						<el-select v-model="groupOperator" style="width: 150px"
-							><el-option value="AND" label="条件组全部满足" /><el-option value="OR" label="条件组任一满足"
-						/></el-select>
-						<el-button v-if="rules.length" @click="filterGroups.push({ conditions: [newTemporalCondition(rules[0].expression.metricCode)] })"
-							>增加排行前置条件组</el-button
-						>
-						<el-select v-model="detailLevel" style="width: 180px"
-							><el-option value="SUMMARY" label="结果与摘要证据" /><el-option value="FULL" label="保存完整窗口序列"
-						/></el-select>
-						<section v-for="(group, groupIndex) in filterGroups" :key="groupIndex" class="config-section">
-							<div v-for="(condition, index) in group.conditions" :key="condition.id">
-								<MetricConditionEditor v-model="group.conditions[index]" :target-type="targetType" />
-								<el-select v-if="index < group.conditions.length - 1" v-model="condition.nextOperator" style="width: 120px"
-									><el-option value="AND" label="并且" /><el-option value="OR" label="或者"
-								/></el-select>
-								<el-button link type="danger" @click="removeFilter(groupIndex, index)">删除条件</el-button>
-							</div>
-							<el-button v-if="rules.length" link @click="appendFilter(groupIndex)">增加条件</el-button>
-						</section>
-					</div>
+					<section class="config-section">
+						<div class="section-title">排行规则 · 参加排行的条件</div>
+						<MetricConditionGroups
+							v-model="filterGroups"
+							v-model:group-operator="groupOperator"
+							:target-type="targetType"
+							optional
+							@metrics="rememberMetrics"
+						/>
+					</section>
 				</div>
 				<div class="actions">
 					<el-button type="primary" :loading="loading" @click="execute">生成排行</el-button>
@@ -143,23 +125,34 @@
 					>
 						<el-table-column type="selection" :reserve-selection="true" width="48" />
 						<el-table-column prop="rank" label="排名" width="72" />
-						<el-table-column prop="targetCode" label="代码" min-width="120" />
-						<el-table-column prop="targetName" label="名称" min-width="120" />
+						<el-table-column label="标的" min-width="170"
+							><template #default="{ row }"
+								>{{ row.targetName }} <small>{{ row.targetCode }}</small></template
+							></el-table-column
+						>
 						<el-table-column
 							v-for="rule in resultRules"
 							:key="rule.expression.id"
 							:label="`${expressionText(rule.expression)} ${rule.sortDirection === 'DESC' ? '↓' : '↑'}`"
 							min-width="130"
 						>
-							<template #default="{ row }">{{
-								display(
-									row.expressionValues[rule.expression.id],
-									row.analysis?.expressionValues?.[rule.expression.id]?.outputUnit || resultCatalog[rule.expression.metricCode]?.unit
-								)
-							}}</template>
+							<template #default="{ row }"
+								>{{
+									display(
+										row.expressionValues[rule.expression.id],
+										row.analysis?.expressionValues?.[rule.expression.id]?.outputUnit,
+										row.analysis?.expressionValues?.[rule.expression.id]
+									)
+								}}<small class="data-time"
+									>{{
+										row.analysis?.expressionValues?.[rule.expression.id]?.actualDataTime ||
+										row.analysis?.expressionValues?.[rule.expression.id]?.periodKey
+									}}{{ row.analysis?.expressionValues?.[rule.expression.id]?.partial ? '（本期未完成）' : '' }}</small
+								></template
+							>
 						</el-table-column>
 						<el-table-column label="证据" width="90"
-							><template #default="{ row }"><AnalysisEvidence :analysis="row.analysis" /></template
+							><template #default="{ row }"><AnalysisEvidence :analysis="row.analysis" :metrics="resultCatalog" /></template
 						></el-table-column>
 					</el-table>
 				</div>
@@ -204,8 +197,9 @@
 
 <script setup lang="ts">
 import MetricExpressionEditor from '/@/components/common/MetricExpressionEditor.vue';
-import MetricConditionEditor from '/@/components/common/MetricConditionEditor.vue';
-import { rawExpression, newTemporalCondition, expressionText, type TemporalCondition } from '/@/types/metricAnalysis';
+import MetricConditionGroups from '/@/components/common/MetricConditionGroups.vue';
+import { formatMetricValue } from '/@/types/metricUnits';
+import { rawExpression, expressionText, type TemporalCondition } from '/@/types/metricAnalysis';
 import AnalysisEvidence from '/@/components/common/AnalysisEvidence.vue';
 import AnalysisExecutionControls from '/@/components/common/AnalysisExecutionControls.vue';
 import { analysisKey, copyAnalysis, useAnalysisExecution } from '../../../utils/useAnalysisExecution';
@@ -232,7 +226,6 @@ const scopeOptions = ref<TargetScopeOptions>({
 	publisher: [],
 });
 const asOfTime = ref<string | null>(null);
-const endPeriod = ref<string | null>(null);
 const rules = ref<RankingRule[]>([]);
 const metricCatalog = ref<Record<string, SelectableMetric>>({});
 const topN = ref(50);
@@ -260,7 +253,6 @@ const snapshotLoading = ref(false);
 const snapshotResultId = ref<string>();
 const filterGroups = ref<{ conditions: TemporalCondition[] }[]>([]);
 const groupOperator = ref<'AND' | 'OR'>('AND');
-const detailLevel = ref<'SUMMARY' | 'FULL'>('SUMMARY');
 const resultRules = computed(() => committed.value?.request.rankingRules || []);
 const resultCatalog = computed(() => committed.value?.displayMetadata?.metrics || {});
 
@@ -310,6 +302,14 @@ function selectMetrics(codes: string[], metrics: SelectableMetric[]) {
 	});
 }
 
+function rememberMetrics(metrics: SelectableMetric[]) {
+	metrics.forEach((metric) => {
+		metricCatalog.value[metric.metricCode] = metric;
+	});
+}
+function copyRule(rule: RankingRule) {
+	rules.value.push({ ...copyAnalysis(rule), expression: { ...copyAnalysis(rule.expression), id: crypto.randomUUID() } });
+}
 function removeRule(code: string) {
 	rules.value = rules.value.filter((rule) => rule.expression.id !== code);
 }
@@ -322,25 +322,10 @@ function dropRule(index: number) {
 	dragIndex.value = -1;
 }
 
-/** 增加条件前补上前一项连接符；末项不携带 nextOperator。 */
-function appendFilter(groupIndex: number) {
-	const conditions = filterGroups.value[groupIndex].conditions;
-	if (conditions.length) conditions[conditions.length - 1].nextOperator = 'AND';
-	conditions.push(newTemporalCondition(rules.value[0].expression.metricCode));
-}
-/** 删除空条件组，并清除新末项不再需要的连接符。 */
-function removeFilter(groupIndex: number, index: number) {
-	const conditions = filterGroups.value[groupIndex].conditions;
-	conditions.splice(index, 1);
-	if (!conditions.length) filterGroups.value.splice(groupIndex, 1);
-	else conditions[conditions.length - 1].nextOperator = undefined;
-}
 /** 固定 V2 定义并规范组内连接符，列表顺序即多键排序优先级。 */
 function request(): RankingQueryRequest {
 	return {
 		schemaVersion: 2,
-		detailLevel: detailLevel.value,
-		endPeriod: endPeriod.value,
 		conditionGroups: filterGroups.value.map((group) => ({
 			conditions: group.conditions.map((c, i) => ({ ...c, nextOperator: i < group.conditions.length - 1 ? c.nextOperator || 'AND' : undefined })),
 		})),
@@ -363,7 +348,6 @@ async function execute() {
 	const candidate = request();
 	if (!candidate) return;
 	const fixed = copyAnalysis(candidate);
-	const frozenCatalog = copyAnalysis(metricCatalog.value);
 	const token = lifecycle.begin();
 	resultRequestVersion++;
 	loading.value = true;
@@ -451,16 +435,13 @@ async function goCompare() {
 	}
 }
 
-function display(value: unknown, unit?: string) {
-	if (value === null || value === undefined || value === '') return '--';
-	return `${value}${unit || ''}`;
+function display(value: unknown, unit?: string, detail?: any) {
+	return formatMetricValue(value, unit, detail);
 }
 
 function hydrate(params: RankingQueryRequest) {
 	targetType.value = params.targetType;
 	asOfTime.value = params.asOfTime;
-	endPeriod.value = params.endPeriod || null;
-	detailLevel.value = params.detailLevel || 'SUMMARY';
 	timePicker.value?.restore(params.asOfTime);
 	scope.value = copyAnalysis(params.targetScope);
 	rules.value = copyAnalysis(params.rankingRules);
@@ -528,332 +509,336 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped lang="scss">
+.data-time {
+	display: block;
+	color: var(--el-text-color-secondary);
+}
 .analysis-page {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-    min-height: 0;
-    min-width: 0;
-    box-sizing: border-box;
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	min-height: 0;
+	min-width: 0;
+	box-sizing: border-box;
 }
 
 .page-heading {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    flex-shrink: 0;
-    margin-bottom: 18px;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 16px;
+	flex-shrink: 0;
+	margin-bottom: 18px;
 }
 
 .page-heading > div:first-child {
-    min-width: 0;
+	min-width: 0;
 }
 
 .page-heading h2 {
-    margin: 0 0 6px;
-    font-size: 20px;
+	margin: 0 0 6px;
+	font-size: 20px;
 }
 
 .page-heading p {
-    margin: 0;
-    color: var(--el-text-color-secondary);
-    font-size: 13px;
+	margin: 0;
+	color: var(--el-text-color-secondary);
+	font-size: 13px;
 }
 
 .ranking-layout {
-    display: grid;
-    grid-template-columns: minmax(320px, 360px) minmax(0, 1fr);
-    gap: 20px;
-    flex: 1;
-    align-items: stretch;
-    min-height: 420px;
+	display: grid;
+	grid-template-columns: minmax(320px, 360px) minmax(0, 1fr);
+	gap: 20px;
+	flex: 1;
+	align-items: stretch;
+	min-height: 420px;
 }
 
 .config-card,
 .result-card {
-    min-width: 0;
-    min-height: 0;
-    border: 1px solid var(--el-border-color);
-    border-radius: 8px;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
+	min-width: 0;
+	min-height: 0;
+	border: 1px solid var(--el-border-color);
+	border-radius: 8px;
+	overflow: hidden;
+	display: flex;
+	flex-direction: column;
 }
 
 .config-card :deep(.el-card__header),
 .result-card :deep(.el-card__header) {
-    flex-shrink: 0;
-    padding: 14px 16px;
-    border-bottom: 1px solid var(--el-border-color-lighter);
-    background: var(--el-fill-color-lighter);
+	flex-shrink: 0;
+	padding: 14px 16px;
+	border-bottom: 1px solid var(--el-border-color-lighter);
+	background: var(--el-fill-color-lighter);
 }
 
 .config-card :deep(.el-card__body),
 .result-card :deep(.el-card__body) {
-    padding: 16px;
-    flex: 1;
-    min-height: 0;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    box-sizing: border-box;
+	padding: 16px;
+	flex: 1;
+	min-height: 0;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	box-sizing: border-box;
 }
 
 .configuration-content {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
 }
 
 .config-section {
-    flex-shrink: 0;
-    min-width: 0;
-    padding: 12px;
-    border: 1px solid var(--el-border-color-lighter);
-    border-radius: 6px;
-    background: var(--el-bg-color);
+	flex-shrink: 0;
+	min-width: 0;
+	padding: 12px;
+	border: 1px solid var(--el-border-color-lighter);
+	border-radius: 6px;
+	background: var(--el-bg-color);
 }
 
 .section-title {
-    margin-bottom: 10px;
-    font-weight: 600;
+	margin-bottom: 10px;
+	font-weight: 600;
 }
 
 .type-section {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	flex-wrap: wrap;
 }
 
 .type-section .section-title {
-    margin: 0;
-    flex-shrink: 0;
+	margin: 0;
+	flex-shrink: 0;
 }
 
 .scope-time-section {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    align-items: start;
-    gap: 10px;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+	align-items: start;
+	gap: 10px;
 }
 
 .scope-field,
 .as-of-time-section {
-    min-width: 0;
+	min-width: 0;
 }
 
 .scope-field .section-title,
 .as-of-time-section .section-title {
-    margin-bottom: 8px;
+	margin-bottom: 8px;
 }
 
 .scope-time-section .scope-row {
-    min-height: var(--el-component-size, 32px);
-    gap: 4px;
+	min-height: var(--el-component-size, 32px);
+	gap: 4px;
 }
 
 .as-of-time-section :deep(.el-date-editor),
 .as-of-time-section :deep(.el-input) {
-    width: 100%;
-    min-width: 0;
+	width: 100%;
+	min-width: 0;
 }
 
 .scope-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    cursor: pointer;
-    overflow-wrap: anywhere;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	cursor: pointer;
+	overflow-wrap: anywhere;
 }
 
 .scope-row > :first-child {
-    min-width: 0;
+	min-width: 0;
 }
 
 .scope-row > :last-child {
-    flex-shrink: 0;
+	flex-shrink: 0;
 }
 
 .scope-row:hover {
-    border-color: var(--el-color-primary-light-5);
-    background: var(--el-color-primary-light-9);
+	border-color: var(--el-color-primary-light-5);
+	background: var(--el-color-primary-light-9);
 }
 
 .topn {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
 }
 
 .topn .section-title {
-    margin: 0;
+	margin: 0;
 }
 
 .topn :deep(.el-select) {
-    width: 112px;
+	width: 112px;
 }
 
 .rules-list {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    max-height: 300px;
-    overflow-y: auto;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	max-height: 300px;
+	overflow-y: auto;
 }
 
 .rule-row {
-    flex-shrink: 0;
-    display: grid;
-    grid-template-columns: 20px 14px minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 8px 6px;
-    padding: 10px;
-    border: 1px solid var(--el-border-color);
-    border-radius: 6px;
-    background: var(--el-fill-color-extra-light);
+	flex-shrink: 0;
+	display: grid;
+	grid-template-columns: 20px 14px minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 8px 6px;
+	padding: 10px;
+	border: 1px solid var(--el-border-color);
+	border-radius: 6px;
+	background: var(--el-fill-color-extra-light);
 }
 
 .priority {
-    grid-column: 1;
-    grid-row: 1;
-    color: var(--el-color-primary);
-    font-weight: 600;
-    text-align: center;
+	grid-column: 1;
+	grid-row: 1;
+	color: var(--el-color-primary);
+	font-weight: 600;
+	text-align: center;
 }
 
 .drag {
-    grid-column: 2;
-    grid-row: 1;
-    color: var(--el-text-color-secondary);
-    cursor: grab;
+	grid-column: 2;
+	grid-row: 1;
+	color: var(--el-text-color-secondary);
+	cursor: grab;
 }
 
 .metric-name {
-    grid-column: 3;
-    grid-row: 1;
-    display: flex;
-    flex-direction: row;
-    align-items: baseline;
-    gap: 6px;
-    min-width: 0;
-    overflow-wrap: anywhere;
+	grid-column: 3;
+	grid-row: 1;
+	display: flex;
+	flex-direction: row;
+	align-items: baseline;
+	gap: 6px;
+	min-width: 0;
+	overflow-wrap: anywhere;
 }
 
 .metric-name small {
-    color: var(--el-text-color-secondary);
+	color: var(--el-text-color-secondary);
 }
 
 .rule-row > :deep(.el-button) {
-    grid-column: 4;
-    grid-row: 1;
-    margin: 0;
+	grid-column: 4;
+	grid-row: 1;
+	margin: 0;
 }
 
 .direction {
-    grid-column: 3 / 5;
-    grid-row: 2;
-    width: 100%;
-    min-width: 0;
+	grid-column: 3 / 5;
+	grid-row: 2;
+	width: 100%;
+	min-width: 0;
 }
 
 .empty-hint {
-    color: var(--el-text-color-secondary);
-    font-size: 13px;
+	color: var(--el-text-color-secondary);
+	font-size: 13px;
 }
 
 .add-rule {
-    width: 100%;
-    margin-top: 12px;
+	width: 100%;
+	margin-top: 12px;
 }
 
 .actions {
-    flex-shrink: 0;
-    margin-top: 16px;
-    padding-top: 16px;
-    border-top: 1px solid var(--el-border-color-lighter);
+	flex-shrink: 0;
+	margin-top: 16px;
+	padding-top: 16px;
+	border-top: 1px solid var(--el-border-color-lighter);
 }
 
 .actions :deep(.el-button) {
-    width: 100%;
+	width: 100%;
 }
 
 .result-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	flex-wrap: wrap;
 }
 
 .result-header > span:last-child {
-    display: flex;
-    gap: 8px;
-    flex-wrap: wrap;
+	display: flex;
+	gap: 8px;
+	flex-wrap: wrap;
 }
 
 .result-header > span:last-child :deep(.el-button + .el-button) {
-    margin-left: 0;
+	margin-left: 0;
 }
 
 .result-header em {
-    margin-left: 10px;
-    color: var(--el-color-primary);
-    font-style: normal;
-    font-size: 14px;
+	margin-left: 10px;
+	color: var(--el-color-primary);
+	font-style: normal;
+	font-size: 14px;
 }
 
 .result-content {
-    flex: 1;
-    min-height: 0;
-    min-width: 0;
-    overflow: hidden;
+	flex: 1;
+	min-height: 0;
+	min-width: 0;
+	overflow: hidden;
 }
 
 .result-pagination {
-    flex-shrink: 0;
-    margin-top: 16px;
-    justify-content: flex-end;
-    flex-wrap: wrap;
-    gap: 6px;
+	flex-shrink: 0;
+	margin-top: 16px;
+	justify-content: flex-end;
+	flex-wrap: wrap;
+	gap: 6px;
 }
 
 @media (max-width: 1024px) {
-    .analysis-page {
-        height: auto;
-    }
+	.analysis-page {
+		height: auto;
+	}
 
-    .ranking-layout {
-        grid-template-columns: minmax(0, 1fr);
-        flex: none;
-        min-height: 0;
-    }
+	.ranking-layout {
+		grid-template-columns: minmax(0, 1fr);
+		flex: none;
+		min-height: 0;
+	}
 
-    .configuration-content {
-        max-height: 65vh;
-    }
+	.configuration-content {
+		max-height: 65vh;
+	}
 
-    .result-content {
-        flex: none;
-        height: 480px;
-    }
+	.result-content {
+		flex: none;
+		height: 480px;
+	}
 }
 
 @media (max-width: 640px) {
-    .ranking-layout {
-        gap: 14px;
-    }
+	.ranking-layout {
+		gap: 14px;
+	}
 
-    .config-card :deep(.el-card__body),
-    .result-card :deep(.el-card__body) {
-        padding: 12px;
-    }
+	.config-card :deep(.el-card__body),
+	.result-card :deep(.el-card__body) {
+		padding: 12px;
+	}
 }
 </style>

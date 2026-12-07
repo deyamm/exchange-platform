@@ -54,14 +54,18 @@ def source_allowed(binding):
         raise ValueError("unsupported Dataset storageType")
 
 
-def history_sql(binding, codes, as_of, max_rows, end_period=None):
+def history_sql(binding, codes, as_of, max_rows):
     """Visible-time predicate is INSIDE version and per-target row selection."""
     location = table(binding.schema_name, binding.table_name)
     target = identifier(binding.target_code_column)
     temporal = binding.temporal.model_dump(by_alias=True, exclude_none=True)
     period = identifier(temporal.get("periodColumn", binding.data_time_column))
-    available = identifier(temporal.get("availableTimeColumn", binding.data_time_column))
-    version = identifier(temporal["versionColumn"]) if temporal.get("versionColumn") else None
+    available = identifier(
+        temporal.get("availableTimeColumn", binding.data_time_column)
+    )
+    version = (
+        identifier(temporal["versionColumn"]) if temporal.get("versionColumn") else None
+    )
     params = {f"target_{i}": code for i, code in enumerate(codes)}
     params.update(as_of=as_of, max_rows=max_rows + 1, input_cap=MAX_INPUT_POINTS + 1)
     placeholders = ",".join(":" + name for name in params if name.startswith("target_"))
@@ -76,11 +80,9 @@ def history_sql(binding, codes, as_of, max_rows, end_period=None):
             if (as_of.hour, as_of.minute) >= (17, 30)
             else as_of.date() - timedelta(days=1)
         )
-    if end_period:
-        visibility += f" AND {period} <= :end_period"
-        params["end_period"] = day(end_period)
     metric_columns = ", ".join(
-        identifier(m.physical_column) + f" AS metric_{i}" for i, m in enumerate(binding.metrics)
+        identifier(m.physical_column) + f" AS metric_{i}"
+        for i, m in enumerate(binding.metrics)
     )
     # Keep every visible revision of each selected period. Never cut through a period's versions.
     sql = f"""SELECT * FROM (
@@ -94,13 +96,13 @@ def history_sql(binding, codes, as_of, max_rows, end_period=None):
     return sql, params
 
 
-def needs_history(sources, expressions, groups, as_of, calendar, end_period):
+def needs_history(sources, expressions, groups, as_of, calendar):
     """Expand only when the intentional SQL cutoff can hide a required point.
 
     A gap inside the fetched range stays a gap; expanding cannot fill an absent
     calendar/report period. TRADE_BAR alone searches older valid bars.
     """
-    evaluator = Evaluator(sources, as_of, calendar, end_period)
+    evaluator = Evaluator(sources, as_of, calendar)
     requests = [(e, None) for e in expressions]
     for group in groups:
         for c in group["conditions"]:
@@ -114,18 +116,34 @@ def needs_history(sources, expressions, groups, as_of, calendar, end_period):
         spec = evaluator.period_spec(exp, observation)
         if spec.get("raw") and not observation:
             continue
-        axis = observation["window"] if observation else spec
+        axis = spec
         anchors = evaluator.anchors(
-            [exp], axis, observation["window"]["length"] if observation else 1
+            [exp],
+            axis,
+            (
+                observation["window"]["length"]
+                if observation
+                else exp.get("displayLength", 1)
+            ),
         )
         rows = evaluator.canonical[code]
         if not anchors or not rows:
             return True
         agg = exp["aggregation"]
-        count = 1 if agg["method"] == "NONE" else agg["window"]["length"] + (agg["method"] == "CGR")
+        count = (
+            1
+            if agg["method"] == "NONE"
+            else agg["window"]["length"] + (agg["method"] == "CGR")
+        )
         earliest = anchors[0]
         if spec["basis"] == "TRADE_BAR":
-            if sum(p <= earliest and r.get("value") is not None for p, r in rows.items()) < count:
+            if (
+                sum(
+                    p <= earliest and r.get("value") is not None
+                    for p, r in rows.items()
+                )
+                < count
+            ):
                 return True
         elif spec["unit"] == "TRADE_DAY":
             days = [p for p in evaluator.calendar if p <= earliest]
@@ -133,10 +151,12 @@ def needs_history(sources, expressions, groups, as_of, calendar, end_period):
                 return True
         else:
             for _ in range(count - 1):
-                earliest = previous_period(earliest, spec["unit"])
+                earliest = evaluator.previous(earliest, spec)
             # A calendar representative may be several days before the bucket end.
             if spec["basis"] == "CALENDAR":
-                earliest = previous_period(earliest, spec["unit"]) + timedelta(days=1)
+                earliest = evaluator.previous(earliest, spec) + timedelta(days=1)
+            if spec.get("valueMode") == "QUARTER" and spec.get("reportType") != "Q1":
+                earliest = previous_period(earliest, "QUARTER")
             if min(rows) > earliest:
                 return True
     return False
@@ -161,7 +181,9 @@ class MetricAnalysisService:
             raise ValueError("binding dependencies mismatch")
         # Serialize input validation/fetch/CPU through a bounded service worker budget.
         async with _WORKERS:
-            return await asyncio.wait_for(self._evaluate(query, expressions), timeout=60)
+            return await asyncio.wait_for(
+                self._evaluate(query, expressions), timeout=60
+            )
 
     # 按 Dataset 分别取数，再在内存中按标的汇集依赖，保持单 Dataset 查询边界。
     async def _evaluate(self, query, expressions):
@@ -173,8 +195,12 @@ class MetricAnalysisService:
             engine = get_engine_by_schema(binding.schema_name)
             for code in query.target_codes:
                 for metric in binding.metrics:
-                    caps = dict(binding.temporal.model_dump(by_alias=True, exclude_none=True),
-                                **metric.capabilities.model_dump(by_alias=True, exclude_none=True))
+                    caps = dict(
+                        binding.temporal.model_dump(by_alias=True, exclude_none=True),
+                        **metric.capabilities.model_dump(
+                            by_alias=True, exclude_none=True
+                        ),
+                    )
                     sources[code][metric.metric_code] = dict(
                         rows=[], capabilities=caps, outputUnit=metric.output_unit
                     )
@@ -183,10 +209,12 @@ class MetricAnalysisService:
             pending = list(query.target_codes)
             while pending:
                 sql, params = history_sql(
-                    binding, pending, query.effective_as_of_time, bound, query.end_period
+                    binding, pending, query.effective_as_of_time, bound
                 )
                 async with engine.connect() as connection:
-                    rows = (await connection.execute(text(sql), params)).mappings().all()
+                    rows = (
+                        (await connection.execute(text(sql), params)).mappings().all()
+                    )
                 count += len(rows) * len(binding.metrics)
                 if count > MAX_INPUT_POINTS:
                     raise ValueError("analysis input point limit exceeded")
@@ -216,12 +244,14 @@ class MetricAnalysisService:
                     for code in pending
                     if code in more
                     and needs_history(
-                        {m.metric_code: sources[code][m.metric_code] for m in binding.metrics},
+                        {
+                            m.metric_code: sources[code][m.metric_code]
+                            for m in binding.metrics
+                        },
                         expressions,
                         query.condition_groups,
                         query.effective_as_of_time,
                         calendar,
-                        query.end_period,
                     )
                 ]
                 if pending and bound == MAX_ROWS_PER_TARGET:
@@ -236,8 +266,19 @@ class MetricAnalysisService:
             response_count = 0
             for code in query.target_codes:
                 evaluator = Evaluator(
-                    sources[code], query.effective_as_of_time, calendar, query.end_period,
-                    min(row.cal_date for row in query.calendar.rows) if query.calendar else None
+                    sources[code],
+                    query.effective_as_of_time,
+                    calendar,
+                    (
+                        min(row.cal_date for row in query.calendar.rows)
+                        if query.calendar
+                        else None
+                    ),
+                    (
+                        max(row.cal_date for row in query.calendar.rows)
+                        if query.calendar
+                        else None
+                    ),
                 )
                 result = evaluator.evaluate(
                     query.expressions,
@@ -246,11 +287,27 @@ class MetricAnalysisService:
                     query.detail_level,
                 )
                 result.update(targetType=query.target_type, targetCode=code)
-                if query.detail_level == "FULL":
-                    response_count += sum(len(s["points"]) for s in result["inputSeries"].values())
-                    response_count += sum(len(p) for p in result["observationPoints"].values())
-                    if response_count > MAX_RESPONSE_POINTS:
-                        raise ValueError("FULL response point limit exceeded")
+                if query.detail_level in {"FULL", "AUTO"}:
+                    response_count += sum(
+                        len(s["points"]) for s in result["inputSeries"].values()
+                    )
+                    response_count += sum(
+                        len(p) for p in result["observationPoints"].values()
+                    )
+                    response_count += sum(
+                        len(v.get("displayPoints", []))
+                        for v in result["expressionValues"].values()
+                    )
+                    limit = (
+                        MAX_INPUT_POINTS
+                        if query.detail_level == "AUTO"
+                        else MAX_RESPONSE_POINTS
+                    )
+                    if response_count > limit:
+                        raise ValueError(
+                            query.detail_level
+                            + " analysis detail point limit exceeded; reduce scope or periods"
+                        )
                 targets.append(result)
             return dict(
                 schemaVersion=2,
@@ -268,4 +325,7 @@ class MetricAnalysisService:
         """校验统一主数据快照逐日覆盖、前一交易日链，再提取开市日。"""
         from app.service.analytics.trade_calendar_service import validate_calendar
 
-        return validate_calendar(query.calendar.rows, query.effective_as_of_time.date())
+        through = max(row.cal_date for row in query.calendar.rows)
+        if through < query.effective_as_of_time.date():
+            raise ValueError("MARKET_TRADE_CAL coverage is incomplete or stale")
+        return validate_calendar(query.calendar.rows, through)

@@ -1,3 +1,4 @@
+<!-- 一个完整的指标条件编辑器，包含表达式组件，用于编辑指标的表达式-->
 <template>
 	<div class="temporal-condition">
 		<MetricExpressionEditor
@@ -5,7 +6,7 @@
 			:target-type="targetType"
 			:metric-locked="lockLeftMetric"
 			@capabilities="(v) => (leftCapabilities = v)"
-			@update:model-value="(v) => update({ left: v })"
+			@update:model-value="changeLeft"
 		/>
 		<div class="comparison">
 			<el-select :model-value="modelValue.operator" style="width: 120px" @change="changeOperator">
@@ -26,58 +27,39 @@
 					:placeholder="['IN', 'NOT_IN'].includes(modelValue.operator) ? '逗号分隔多个值' : '十进制数值/文本'"
 					@update:model-value="changeConstant"
 				/>
+				<span v-if="modelValue.right?.kind === 'CONSTANT'">{{ constantUnit }}</span>
 				<MetricExpressionEditor
-					v-else-if="modelValue.right?.kind === 'METRIC'"
+					v-if="modelValue.right?.kind === 'METRIC'"
 					:model-value="modelValue.right.expression"
+					:report-type-locked="modelValue.left.financial?.reportType"
 					:target-type="targetType"
 					@update:model-value="(v) => update({ right: { kind: 'METRIC', expression: v } })"
 				/>
 			</template>
 		</div>
 		<div class="comparison">
-			<el-checkbox :disabled="!observationUnits.length" :model-value="!!modelValue.observation" @change="toggleObservation"
-				>连续观察，全部满足</el-checkbox
-			>
+			<el-checkbox :disabled="!observationUnits.length" :model-value="!!modelValue.observation" @change="toggleObservation">时间跨度</el-checkbox>
 			<template v-if="modelValue.observation">
-				<el-input-number
+				<span>最近</span
+				><el-input-number
 					:model-value="modelValue.observation.window.length"
 					:min="1"
 					:max="10000"
 					:precision="0"
 					style="width: 110px"
-					@update:model-value="(v) => setObservation({ length: v || 1 })"
+					@update:model-value="(v: number | null) => setObservation({ length: v || 1 })"
 				/>
-				<el-select :model-value="modelValue.observation.window.unit" style="width: 100px" @change="(v) => setObservation({ unit: v })"
-					><el-option v-for="unit in observationUnits" :key="unit" :value="unit" :label="units[unit]"
-				/></el-select>
-				<el-select :model-value="modelValue.observation.window.basis" style="width: 135px" @change="(v) => setObservation({ basis: v })"
-					><el-option v-for="basis in observationBases" :key="basis" :value="basis" :label="basis === 'REPORT_PERIOD' ? '财报周期' : '自然/交易周期'"
-				/></el-select>
+				<span>{{ units[modelValue.observation.window.unit] }}，每期都要满足</span>
 			</template>
 		</div>
-		<small>{{ conditionText(modelValue) }}</small>
-		<small
-			v-if="
-				leftCapabilities.semanticType === 'PERCENT' ||
-				modelValue.left.aggregation.method === 'CGR' ||
-				modelValue.left.aggregation.geometricMode === 'GROWTH_FACTOR'
-			"
-			>增长率结果按比率比较：20% 输入 0.20</small
-		>
 	</div>
 </template>
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
+import { shiftDecimal, scaleExponent } from '/@/types/metricUnits';
 import MetricExpressionEditor from './MetricExpressionEditor.vue';
 import type { TargetType } from '/@/types/targetScope';
-import {
-	conditionText,
-	rawExpression,
-	type TemporalCondition,
-	type MetricWindow,
-	type TemporalCapabilities,
-	capabilityBases,
-} from '/@/types/metricAnalysis';
+import { rawExpression, type TemporalCondition, type MetricWindow, type TemporalCapabilities } from '/@/types/metricAnalysis';
 const props = defineProps<{
 	modelValue: TemporalCondition;
 	targetType?: TargetType;
@@ -96,15 +78,13 @@ const operators = {
 	IS_NULL: '为空',
 	IS_NOT_NULL: '非空',
 };
-const units = { TRADE_DAY: '交易日', WEEK: '周', MONTH: '月', QUARTER: '季度', HALF_YEAR: '半年', YEAR: '年' };
+const units = { DAY: '日', TRADE_DAY: '交易日', WEEK: '周', MONTH: '月', QUARTER: '季度', HALF_YEAR: '半年', YEAR: '年' };
 const leftCapabilities = ref<TemporalCapabilities>({});
 // 连续观察不能采用跳过缺失值的有效日线依据，只提供可连续定位的周期。
-const observationUnits = computed(() =>
-	(leftCapabilities.value.periods || []).filter((period) => period.bases.some((basis) => basis !== 'TRADE_BAR')).map((period) => period.unit)
-);
-const observationBases = computed(() =>
-	capabilityBases(leftCapabilities.value, props.modelValue.observation?.window.unit || observationUnits.value[0], true)
-);
+const observationUnits = computed(() => (leftCapabilities.value.periods || []).map((period) => period.unit));
+watch(leftCapabilities, (caps) => {
+	if (caps.dataType && !caps.periods?.length && props.modelValue.observation) update({ observation: undefined });
+});
 const availableOperators = computed(() =>
 	Object.fromEntries(
 		Object.entries(operators).filter(
@@ -116,13 +96,55 @@ const availableOperators = computed(() =>
 	)
 );
 const nullOperator = computed(() => ['IS_NULL', 'IS_NOT_NULL'].includes(props.modelValue.operator));
+const constantUnit = computed(() => (modelOutputRatio() ? '%' : leftCapabilities.value.displayUnit || leftCapabilities.value.outputUnit || ''));
+function modelOutputRatio() {
+	return props.modelValue.left.aggregation.method === 'CGR' || props.modelValue.left.aggregation.geometricMode === 'GROWTH_FACTOR';
+}
+const constantExponent = computed(() =>
+	modelOutputRatio() || leftCapabilities.value.semanticType === 'PERCENT' ? -2 : scaleExponent(leftCapabilities.value.displayScale || '1')
+);
+function displayConstant(value: unknown) {
+	return leftCapabilities.value.dataType === 'NUMBER' ? shiftDecimal(value, -constantExponent.value) : String(value ?? '');
+}
 const constantText = computed(() =>
 	props.modelValue.right?.kind === 'CONSTANT'
 		? Array.isArray(props.modelValue.right.value)
-			? props.modelValue.right.value.join(',')
-			: String(props.modelValue.right.value ?? '')
+			? props.modelValue.right.value.map(displayConstant).join(',')
+			: displayConstant(props.modelValue.right.value)
 		: ''
 );
+/** 左侧单位或周期改变后同步右侧报告及观察窗口，并清除不再适用的常量。 */
+function changeLeft(left: TemporalCondition['left']) {
+	const previous = props.modelValue.left;
+	const changedMetric =
+		left.metricCode !== previous.metricCode ||
+		(left.aggregation.method === 'CGR') !== (previous.aggregation.method === 'CGR') ||
+		(left.aggregation.geometricMode === 'GROWTH_FACTOR') !== (previous.aggregation.geometricMode === 'GROWTH_FACTOR');
+	let right = nullOperator.value ? undefined : changedMetric ? { kind: 'CONSTANT' as const, value: '' } : props.modelValue.right;
+	if (right?.kind === 'METRIC' && left.financial)
+		right = {
+			...right,
+			expression: {
+				...right.expression,
+				financial: { reportType: left.financial.reportType, valueMode: right.expression.financial?.valueMode || 'REPORTED' },
+			},
+		};
+	const spec = left.aggregation.window || left.samplePeriod;
+	const observation =
+		props.modelValue.observation && spec
+			? {
+					mode: 'ALL' as const,
+					window: {
+						length: props.modelValue.observation.window.length,
+						unit: spec.unit,
+						basis: spec.basis === 'TRADE_BAR' ? ('CALENDAR' as const) : spec.basis,
+					},
+			  }
+			: undefined;
+	update({ left, right, observation });
+}
+
+/** 条件始终作为一个完整对象回传，避免父页面维护额外的编辑状态。 */
 function update(patch: Partial<TemporalCondition>) {
 	emit('update:modelValue', { ...props.modelValue, ...patch });
 }
@@ -135,7 +157,19 @@ function changeOperator(operator: TemporalCondition['operator']) {
 }
 /** 切换右操作数类型时重建结构，避免常量与指标表达式参数混用。 */
 function changeKind(kind: 'CONSTANT' | 'METRIC') {
-	update({ right: kind === 'METRIC' ? { kind, expression: rawExpression(props.modelValue.left.metricCode) } : { kind, value: '' } });
+	update({
+		right:
+			kind === 'METRIC'
+				? {
+						kind,
+						expression: {
+							...rawExpression(props.modelValue.left.metricCode),
+							samplePeriod: props.modelValue.left.samplePeriod,
+							financial: props.modelValue.left.financial,
+						},
+				  }
+				: { kind, value: '' },
+	});
 }
 /** 十进制输入保持文本；集合输入只做拆分与去空，不转换为 JS Number。 */
 function changeConstant(text: string) {
@@ -145,8 +179,10 @@ function changeConstant(text: string) {
 			value: ['IN', 'NOT_IN'].includes(props.modelValue.operator)
 				? text
 						.split(',')
-						.map((v) => v.trim())
+						.map((v) => (leftCapabilities.value.dataType === 'NUMBER' ? shiftDecimal(v.trim(), constantExponent.value) : v.trim()))
 						.filter(Boolean)
+				: leftCapabilities.value.dataType === 'NUMBER'
+				? shiftDecimal(text, constantExponent.value)
 				: text,
 		},
 	});
@@ -167,11 +203,9 @@ function toggleObservation(enabled: boolean) {
 			: undefined,
 	});
 }
-/** 观察单位变化时同步校正周期依据。 */
+/** 时间跨度只允许修改长度，单位始终继承左侧表达式。 */
 function setObservation(patch: Partial<MetricWindow>) {
 	const window = { ...props.modelValue.observation!.window, ...patch };
-	const valid = capabilityBases(leftCapabilities.value, window.unit, true);
-	if (!valid.includes(window.basis)) window.basis = valid[0];
 	update({ observation: { mode: 'ALL', window } });
 }
 </script>

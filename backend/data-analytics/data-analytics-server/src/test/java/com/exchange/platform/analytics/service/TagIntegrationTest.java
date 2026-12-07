@@ -101,8 +101,8 @@ class TagIntegrationTest {
     void configure(boolean notice) {
         var rule = db.rules.selectForUpdate(1L);
         rules.saveOrUpdateAlertRule(new AlertRuleSaveRequest("R", "规则", RuleType.METRIC, "M",
-                MetricAnalysisService.readCondition(rule.getConditionJson()),
-                CommonStatus.ENABLED, null, notice, List.of("T"), rule.getConfigVersion()));
+                MetricAnalysisService.readCondition(rule.getConditionJson()), CommonStatus.ENABLED, null, notice,
+                List.of("T"), rule.getConfigVersion()));
     }
 
     /**
@@ -369,14 +369,14 @@ class TagIntegrationTest {
         var item = item("A");
         writer.commit(item, value(20));
         var values = mock(MetricValueQueryService.class);
-        when(values.evaluate(any(), anyList(), anyList(), anyList(), anyString(), any(), any(), any(), any()))
+        when(values.evaluate(any(), anyList(), anyList(), anyList(), anyString(), any(), any(), any()))
                 .thenReturn(Map.of("A", value(20)));
         var evaluator = new AlertMessageServiceImpl(db.rules, db.messages, db.targets, db.metrics, values, writer);
         evaluator.setTagWriter(leases);
         assertEquals(0, evaluator.evaluateEnabledRules());
         assertEquals("ACTIVE", state("RULE"));
         due();
-        when(values.evaluate(any(), anyList(), anyList(), anyList(), anyString(), any(), any(), any(), any()))
+        when(values.evaluate(any(), anyList(), anyList(), anyList(), anyString(), any(), any(), any()))
                 .thenThrow(new IllegalStateException("fixture failure"));
         evaluator.evaluateEnabledRules();
         assertEquals("PENDING", state("RULE"));
@@ -387,15 +387,18 @@ class TagIntegrationTest {
      */
     @Test
     void threeAnnualGrowthRatesMustEachExceedTwentyAndMissingYearIsUnknown() throws Exception {
-        var caps = Map.<String, Object>of("dataType", "NUMBER", "semanticType", "PERCENT",
-                "methods", List.of("NONE"), "periods", List.of(Map.of("unit", "YEAR", "bases", List.of("REPORT_PERIOD"))),
-                "defaultPeriod", Map.of("unit", "YEAR", "basis", "REPORT_PERIOD"), "availableTimeColumn", "ann_date");
+        var caps = Map.<String, Object>of("dataType", "NUMBER", "semanticType", "PERCENT", "methods", List.of("NONE"),
+                "periods", List.of(Map.of("unit", "YEAR", "bases", List.of("REPORT_PERIOD"))), "defaultPeriod",
+                Map.of("unit", "YEAR", "basis", "REPORT_PERIOD"), "availableTimeColumn", "ann_date");
         var dataset = new com.exchange.platform.collection.api.response.execution.MetricDatasetExecutionView();
         dataset.setDatasetStatus(com.exchange.platform.collection.api.enums.DatasetStatus.ENABLED);
         dataset.setFieldTypes(Map.of("value", "DECIMAL"));
         var temporal = new com.exchange.platform.collection.api.response.execution.DatasetTemporalMetadataView();
-        temporal.setCategory("FINANCIAL"); temporal.setUnit("YEAR"); temporal.setInterval(1);
-        temporal.setTimeField("report"); temporal.setAvailableTimeField("ann");
+        temporal.setCategory("FINANCIAL");
+        temporal.setUnit("YEAR");
+        temporal.setInterval(1);
+        temporal.setTimeField("report");
+        temporal.setAvailableTimeField("ann");
         dataset.setTemporalMetadata(temporal);
         when(metadata.getDatasetsForMetricExecution(List.of("D"))).thenReturn(Map.of("D", dataset));
         var condition = new MetricConditionRequest("growth3y", TemporalTestSupport.raw("M"), "GT",
@@ -427,8 +430,8 @@ class TagIntegrationTest {
         return TemporalTestSupport.evaluate(Map.of("sources",
                 Map.of("A", Map.of("M", Map.of("rows", points, "outputUnit", "%", "capabilities", caps))),
                 "expressions", List.of(), "groups",
-                List.of(Map.of("conditions", List.of(MetricAnalysisService.map(condition)))),
-                "groupOperator", "AND", "targetType", "STOCK")).get("A");
+                List.of(Map.of("conditions", List.of(MetricAnalysisService.map(condition)))), "groupOperator", "AND",
+                "targetType", "STOCK")).get("A");
     }
 
     /**
@@ -439,9 +442,8 @@ class TagIntegrationTest {
         configure(false);
         writer.commit(claimed("A"), value(20));
         var original = rules.getAlertRule("R");
-        rules.saveOrUpdateAlertRule(
-                new AlertRuleSaveRequest("R2", "另一条规则", RuleType.METRIC, "M", original.getCondition(),
-                        CommonStatus.ENABLED, null, false, List.of("T"), null));
+        rules.saveOrUpdateAlertRule(new AlertRuleSaveRequest("R2", "另一条规则", RuleType.METRIC, "M",
+                original.getCondition(), CommonStatus.ENABLED, null, false, List.of("T"), null));
         var rule = db.rules.selectByCodeForUpdate("R2");
         var binding = rules.addTarget("R2", new AlertRuleTargetSaveRequest(MarketAssetType.STOCK, "A"));
         var next = new WorkItem(rule.getId(), rule.getConfigVersion(), binding.id(), "STOCK", "A", "M",

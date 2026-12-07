@@ -35,18 +35,15 @@ class ScreeningConditionTest {
     private final MarketTargetService targets = mock(MarketTargetService.class);
     private final AppResultMapper results = mock(AppResultMapper.class);
     private final AnalysisStoreFixture stores = new AnalysisStoreFixture(fixture.objectMapper, results);
-    private final ScreeningServiceImpl screening = new ScreeningServiceImpl(
-            metrics, targets, fixture.cache, stores.executions, stores.snapshots);
-    private final TargetScopeRequest scope = new TargetScopeRequest(
-            MarketAssetType.STOCK, "ALL", List.of(), null, null);
+    private final ScreeningServiceImpl screening = new ScreeningServiceImpl(metrics, targets, fixture.cache,
+            stores.executions, stores.snapshots);
+    private final TargetScopeRequest scope = new TargetScopeRequest(MarketAssetType.STOCK, "ALL", List.of(), null,
+            null);
 
     @Test
     void andPrecedesOrForEveryTruthAssignmentAndBothGroupOperators() {
-        List<List<String>> connectors = List.of(
-                List.of("OR", "AND", "OR", "AND"),
-                List.of("AND", "OR", "AND", "OR"),
-                List.of("AND", "AND", "AND", "AND"),
-                List.of("OR", "OR", "OR", "OR"));
+        List<List<String>> connectors = List.of(List.of("OR", "AND", "OR", "AND"), List.of("AND", "OR", "AND", "OR"),
+                List.of("AND", "AND", "AND", "AND"), List.of("OR", "OR", "OR", "OR"));
         // Explicit boolean expressions provide an independent precedence oracle.
         List<IntPredicate> expectedExpressions = List.of(
                 bits -> bit(bits, 0) || bit(bits, 1) && bit(bits, 2) || bit(bits, 3) && bit(bits, 4),
@@ -55,15 +52,15 @@ class ScreeningConditionTest {
                 bits -> bit(bits, 0) || bit(bits, 1) || bit(bits, 2) || bit(bits, 3) || bit(bits, 4));
         universe(IntStream.range(0, 128).mapToObj(bits -> {
             Map<String, Object> values = new LinkedHashMap<>();
-            IntStream.range(0, 7).filter(index -> bit(bits, index))
-                    .forEach(index -> values.put("M" + index, 1));
+            IntStream.range(0, 7).filter(index -> bit(bits, index)).forEach(index -> values.put("M" + index, 1));
             return values;
         }).toList());
 
         for (int scenario = 0; scenario < connectors.size(); scenario++) {
             List<MetricConditionRequest> conditions = new ArrayList<>();
             for (int index = 0; index < 5; index++) {
-                conditions.add(TemporalTestSupport.condition("M" + index, "IS_NOT_NULL", null, index < 4 ? connectors.get(scenario).get(index) : null));
+                conditions.add(TemporalTestSupport.condition("M" + index, "IS_NOT_NULL", null,
+                        index < 4 ? connectors.get(scenario).get(index) : null));
             }
             var groups = List.of(new MetricConditionGroupRequest(conditions),
                     group(TemporalTestSupport.condition("M5", "IS_NOT_NULL", null, "OR"),
@@ -84,10 +81,9 @@ class ScreeningConditionTest {
 
     @Test
     void duplicateBoundsQueryOneMetricAndPreserveTheOriginalRequestInSnapshots() {
-        universe(List.of(Map.of("PE", 9), Map.of("PE", 10), Map.of("PE", 15),
-                Map.of("PE", 20), Map.of("PE", 21), Map.of()));
-        var request = request(List.of(group(
-                TemporalTestSupport.condition("PE", "GTE", 10, "AND"),
+        universe(List.of(Map.of("PE", 9), Map.of("PE", 10), Map.of("PE", 15), Map.of("PE", 20), Map.of("PE", 21),
+                Map.of()));
+        var request = request(List.of(group(TemporalTestSupport.condition("PE", "GTE", 10, "AND"),
                 TemporalTestSupport.condition("PE", "LTE", 20, null))), "AND");
         var actual = screening.execute(request);
         assertEquals(List.of("1", "2", "3"), actual.getRows().stream().map(row -> row.getTargetCode()).toList());
@@ -109,9 +105,12 @@ class ScreeningConditionTest {
     @Test
     void mixedExpressionsAreEvaluatedWithoutConvertingToHundredsOfGroups() {
         universe(List.of(Map.of("M", 1)));
-        List<MetricConditionRequest> conditions = IntStream.range(0, 18).mapToObj(index ->
-                new MetricConditionRequest("c"+index,TemporalTestSupport.raw("M"),"IS_NOT_NULL",null,null,index == 17 ? null : index % 2 == 0 ? "AND" : "OR")).toList();
-        assertEquals(1, screening.execute(request(List.of(new MetricConditionGroupRequest(conditions)), "AND")).getTotal());
+        List<MetricConditionRequest> conditions = IntStream.range(0, 18)
+                .mapToObj(index -> new MetricConditionRequest("c" + index, TemporalTestSupport.raw("M"), "IS_NOT_NULL",
+                        null, null, index == 17 ? null : index % 2 == 0 ? "AND" : "OR"))
+                .toList();
+        assertEquals(1,
+                screening.execute(request(List.of(new MetricConditionGroupRequest(conditions)), "AND")).getTotal());
         var query = ArgumentCaptor.forClass(MetricQueryRequest.class);
         verify(metrics).queryMetricValues(query.capture());
         assertEquals(List.of("M"), query.getValue().metricCodes());
@@ -149,8 +148,7 @@ class ScreeningConditionTest {
         assertInvalid(List.of(new MetricConditionGroupRequest(null)), "AND");
         assertInvalid(List.of(new MetricConditionGroupRequest(List.of())), "AND");
         assertInvalid(List.of(new MetricConditionGroupRequest(Arrays.asList((MetricConditionRequest) null))), "AND");
-        for (MetricConditionRequest condition : List.of(
-                TemporalTestSupport.condition(" ", "IS_NULL", null, null),
+        for (MetricConditionRequest condition : List.of(TemporalTestSupport.condition(" ", "IS_NULL", null, null),
                 TemporalTestSupport.condition("A", "BETWEEN", List.of(1, 2), null),
                 TemporalTestSupport.condition("A", "GT", "text", null),
                 TemporalTestSupport.condition("A", "EQ", null, null),
@@ -163,9 +161,9 @@ class ScreeningConditionTest {
     }
 
     private void universe(List<Map<String, Object>> values) {
-        when(targets.resolveScope(any(), any())).thenReturn(IntStream.range(0, values.size())
-                .mapToObj(index -> new MarketTargetService.TargetRef(MarketAssetType.STOCK,
-                        String.valueOf(index), "标的" + index)).toList());
+        when(targets.resolveScope(any(), any())).thenReturn(IntStream.range(0, values.size()).mapToObj(
+                index -> new MarketTargetService.TargetRef(MarketAssetType.STOCK, String.valueOf(index), "标的" + index))
+                .toList());
         TemporalTestSupport.bridge(metrics);
         when(metrics.queryMetricValues(any())).thenAnswer(call -> {
             MetricQueryRequest query = call.getArgument(0);
@@ -190,17 +188,19 @@ class ScreeningConditionTest {
     }
 
     private void assertInvalid(List<MetricConditionGroupRequest> groups, String outer) {
-        assertEquals(40001, assertThrows(BusinessException.class,
-                () -> screening.execute(request(groups, outer))).getCode());
+        assertEquals(40001,
+                assertThrows(BusinessException.class, () -> screening.execute(request(groups, outer))).getCode());
     }
 
     private ScreeningQueryRequest request(List<MetricConditionGroupRequest> groups, String outer) {
-        return new ScreeningQueryRequest(MarketAssetType.STOCK, scope, null, groups, outer, null, null, 2, "SUMMARY", null);
+        return new ScreeningQueryRequest(MarketAssetType.STOCK, scope, null, groups, outer, null, null, 2);
     }
 
     private static MetricConditionGroupRequest group(MetricConditionRequest... conditions) {
         return new MetricConditionGroupRequest(Arrays.asList(conditions));
     }
 
-    private static boolean bit(int bits, int index) { return (bits & (1 << index)) != 0; }
+    private static boolean bit(int bits, int index) {
+        return (bits & (1 << index)) != 0;
+    }
 }

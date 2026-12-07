@@ -67,9 +67,9 @@ public class AlertMessageServiceImpl implements AlertMessageService {
                 .toList();
         if (codes.isEmpty())
             return 0;
-        Map<String, AppMetric> metrics = metricMapper.selectList(new LambdaQueryWrapper<AppMetric>()
-                .in(AppMetric::getMetricCode, codes))
-                .stream().collect(Collectors.toMap(AppMetric::getMetricCode, metric -> metric));
+        Map<String, AppMetric> metrics = metricMapper
+                .selectList(new LambdaQueryWrapper<AppMetric>().in(AppMetric::getMetricCode, codes)).stream()
+                .collect(Collectors.toMap(AppMetric::getMetricCode, metric -> metric));
         List<WorkItem> batch = new ArrayList<>();
         int generated = 0;
         for (AlertRule rule : rules) {
@@ -102,8 +102,7 @@ public class AlertMessageServiceImpl implements AlertMessageService {
     }
 
     /**
-     * 按规则和配置版本分组共享一次条件计算；标签任务需要完整证据。
-     * 单个绑定或标签租约准备失败不会阻止其他绑定和既有提醒输出。
+     * 按规则和配置版本分组共享一次条件计算；标签任务需要完整证据。 单个绑定或标签租约准备失败不会阻止其他绑定和既有提醒输出。
      */
     private int evaluateBatch(List<WorkItem> batch) {
         Map<String, List<WorkItem>> groups = batch.stream().collect(Collectors.groupingBy(
@@ -129,8 +128,7 @@ public class AlertMessageServiceImpl implements AlertMessageService {
                         MetricConditionRequest.class);
                 var values = metricValueQueryService.evaluate(MarketAssetType.fromCode(first.targetType()),
                         items.stream().map(WorkItem::targetCode).distinct().toList(), List.of(),
-                        List.of(new MetricConditionGroupRequest(List.of(condition))), "AND", null, 2,
-                        items.stream().anyMatch(item -> item.tagTicket() != null) ? "FULL" : "SUMMARY", null);
+                        List.of(new MetricConditionGroupRequest(List.of(condition))), "AND", null, 2, "AUTO");
                 for (var item : items) {
                     var value = values.get(item.targetCode());
                     if (value == null || !item.targetType().equals(value.get("targetType"))
@@ -163,10 +161,11 @@ public class AlertMessageServiceImpl implements AlertMessageService {
     public List<AlertMessageView> listRecent(String targetType, String targetCode, int limit) {
         log.info("[Service] listRecent targetType={}, targetCode={}, limit={}", targetType, targetCode, limit);
         int safeLimit = Math.max(1, Math.min(limit, 50));
-        return messageMapper.selectList(new LambdaQueryWrapper<AlertMessage>()
-                .eq(StringUtils.hasText(targetType), AlertMessage::getTargetType, targetType)
-                .eq(StringUtils.hasText(targetCode), AlertMessage::getTargetCode, targetCode)
-                .orderByDesc(AlertMessage::getTriggeredAt).last("LIMIT " + safeLimit))
+        return messageMapper
+                .selectList(new LambdaQueryWrapper<AlertMessage>()
+                        .eq(StringUtils.hasText(targetType), AlertMessage::getTargetType, targetType)
+                        .eq(StringUtils.hasText(targetCode), AlertMessage::getTargetCode, targetCode)
+                        .orderByDesc(AlertMessage::getTriggeredAt).last("LIMIT " + safeLimit))
                 .stream().map(this::toView).toList();
     }
 

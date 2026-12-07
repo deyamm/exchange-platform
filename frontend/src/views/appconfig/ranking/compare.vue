@@ -39,49 +39,26 @@
 					</div>
 				</section>
 				<section class="config-section as-of-time-section">
-					<div class="section-title">截至时间</div>
-					<el-date-picker v-model="endPeriod" type="date" value-format="YYYY-MM-DD" placeholder="可选：固定结束周期" clearable />
+					<div class="section-title">数据时间</div>
 					<AsOfTimePicker ref="timePicker" :disabled="snapshotLoading" v-model="asOfTime" label="" />
 				</section>
 				<section class="config-section">
-					<div class="section-title">对比指标</div>
-					<div class="metric-tags">
-						<el-tag v-for="metric in selectedMetrics" :key="metric.metricCode" closable @close="removeMetric(metric.metricCode)">{{
-							metric.metricName
-						}}</el-tag>
-						<el-button link type="primary" @click="metricDialogVisible = true">修改指标</el-button>
+					<div class="section-title">指标项目</div>
+					<div v-for="(row, index) in comparisonRows" :key="row.rowId" class="config-section">
+						<MetricExpressionEditor
+							v-if="row.expression"
+							v-model="row.expression"
+							:target-type="targetType"
+							@capabilities="(value) => (itemCapabilities[row.rowId] = value)"
+						/>
+						<div v-if="itemCapabilities[row.rowId]?.periods?.length" class="display-periods">
+							<span>展示最近</span><el-input-number v-model="row.expression.displayLength" :min="1" :max="100" :precision="0" style="width: 110px" />
+							<span>{{ periodLabels[(row.expression.aggregation.window || row.expression.samplePeriod)?.unit || 'YEAR'] }}</span>
+						</div>
+						<el-button link type="danger" @click="removeItem(index)">删除项目</el-button>
 					</div>
+					<el-button type="primary" link @click="metricDialogVisible = true">添加指标项目</el-button>
 				</section>
-				<div v-for="(row, index) in comparisonRows" :key="row.rowId" style="margin: 12px 0">
-					<MetricExpressionEditor v-if="row.rowType === 'VALUE' && row.expression" v-model="row.expression" :target-type="targetType" />
-					<MetricConditionEditor v-else-if="row.condition" v-model="row.condition" :target-type="targetType" />
-					<el-button
-						link
-						@click="
-							comparisonRows.push({
-								rowId: crypto.randomUUID(),
-								rowType: 'VALUE',
-								expression: rawExpression(row.expression?.metricCode || row.condition!.left.metricCode),
-							})
-						"
-						>增加数值行</el-button
-					>
-					<el-button
-						link
-						@click="
-							comparisonRows.push({
-								rowId: crypto.randomUUID(),
-								rowType: 'CONDITION',
-								condition: newTemporalCondition(row.expression?.metricCode || row.condition!.left.metricCode),
-							})
-						"
-						>增加判断行</el-button
-					>
-					<el-button link type="danger" @click="comparisonRows.splice(index, 1)">删除行</el-button>
-				</div>
-				<el-select v-model="detailLevel" style="width: 180px"
-					><el-option value="SUMMARY" label="结果与摘要证据" /><el-option value="FULL" label="保存完整窗口序列"
-				/></el-select>
 				<div class="actions">
 					<el-button type="primary" :loading="loading" @click="execute">生成对比</el-button>
 				</div>
@@ -100,15 +77,20 @@
 							>{{ row.metricName }} <small>{{ row.metricCode }}</small>
 						</template>
 					</el-table-column>
-					<el-table-column v-for="target in result.targets" :key="target.targetCode" :label="target.targetName || target.targetCode" min-width="140">
+					<el-table-column prop="periodKey" label="观察期" min-width="120" />
+					<el-table-column
+						v-for="target in result.targets"
+						:key="target.targetCode"
+						:label="`${target.targetName || target.targetCode}（${target.targetCode}）`"
+						min-width="140"
+					>
 						<template #default="{ row }"
-							>{{
-								row.rowType === 'CONDITION'
-									? { TRUE: '满足', FALSE: '不满足', UNKNOWN: '数据不足或不可计算' }[row.values[target.targetCode]]
-									: display(row.values[target.targetCode], row.unit)
-							}}
-							<AnalysisEvidence :analysis="row.analysis?.[target.targetCode]"
-						/></template>
+							>{{ display(row.values[target.targetCode], row.unit, row.details?.[target.targetCode]) }}
+							<small class="data-time"
+								>{{ row.dataTimes?.[target.targetCode] }}{{ row.details?.[target.targetCode]?.partial ? '（本期未完成）' : '' }}</small
+							>
+							<AnalysisEvidence :analysis="row.analysis?.[target.targetCode]" :metrics="resultCatalog" />
+						</template>
 					</el-table-column>
 				</el-table>
 			</el-card>
@@ -117,8 +99,8 @@
 			:key="targetType"
 			:open="metricDialogVisible && !snapshotLoading"
 			:target-type="targetType"
-			selection-mode="MULTIPLE"
-			:selected-metric-codes="selectedMetrics.map((metric) => metric.metricCode)"
+			selection-mode="SINGLE"
+			:selected-metric-codes="[]"
 			@confirm="selectMetrics"
 			@cancel="metricDialogVisible = false"
 		/>
@@ -134,8 +116,8 @@ import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import AsOfTimePicker from '/@/components/common/AsOfTimePicker.vue';
 import MetricExpressionEditor from '/@/components/common/MetricExpressionEditor.vue';
-import MetricConditionEditor from '/@/components/common/MetricConditionEditor.vue';
-import { rawExpression, newTemporalCondition } from '/@/types/metricAnalysis';
+import { rawExpression, periodLabels, type TemporalCapabilities } from '/@/types/metricAnalysis';
+import { formatMetricValue } from '/@/types/metricUnits';
 import type { ComparisonRow } from '/@/types/comparison';
 import MetricSelector from '/@/components/common/MetricSelector.vue';
 import TargetSearchBox from '/@/components/common/TargetSearchBox.vue';
@@ -151,8 +133,6 @@ const targetType = ref<TargetType>((route.query.targetType as TargetType) || 'ST
 const targets = ref<ComparisonTarget[]>([]);
 const searchTarget = ref<TargetRef | null>(null);
 const asOfTime = ref<string | null>(null);
-const endPeriod = ref<string | null>(null);
-const selectedMetrics = ref<SelectableMetric[]>([]);
 const metricCatalog = ref<Record<string, SelectableMetric>>({});
 let metricOptionsRequest = 0;
 const metricDialogVisible = ref(false);
@@ -191,8 +171,7 @@ onMounted(() => {
 });
 
 const comparisonRows = ref<ComparisonRow[]>([]);
-const detailLevel = ref<'SUMMARY' | 'FULL'>('SUMMARY');
-const metricCodes = computed(() => selectedMetrics.value.map((metric) => metric.metricCode));
+const itemCapabilities = ref<Record<string, TemporalCapabilities>>({});
 
 async function loadMetrics() {
 	const type = targetType.value;
@@ -208,7 +187,7 @@ async function loadMetrics() {
 
 function resetTargets() {
 	targets.value = [];
-	selectedMetrics.value = [];
+	itemCapabilities.value = {};
 	comparisonRows.value = [];
 	metricDialogVisible.value = false;
 	metricCatalog.value = {};
@@ -230,37 +209,29 @@ function removeTarget(code: string) {
 	targets.value = targets.value.filter((target) => target.targetCode !== code);
 }
 
-/** 按基础指标保留现有取值/条件行，仅为新增指标创建默认取值行。 */
+/** 每次选择新增一个独立项目，同一指标可配置不同窗口。 */
 function selectMetrics(codes: string[], metrics: SelectableMetric[]) {
 	metricDialogVisible.value = false;
 	metrics.forEach((metric) => {
 		metricCatalog.value[metric.metricCode] = metric;
 	});
-	const kept = comparisonRows.value.filter((row) => codes.includes(row.expression?.metricCode || row.condition?.left.metricCode || ''));
-	const existing = new Set(kept.map((row) => row.expression?.metricCode || row.condition?.left.metricCode));
-	comparisonRows.value = [
-		...kept,
-		...codes
-			.filter((code) => !existing.has(code))
-			.map((code) => ({ rowId: crypto.randomUUID(), rowType: 'VALUE' as const, expression: rawExpression(code) })),
-	];
-	selectedMetrics.value = codes.map((code) => metricCatalog.value[code] || { metricCode: code, metricName: code + '（不可用）', metricCategory: '' });
+	if (!codes[0]) return;
+	comparisonRows.value.push({ rowId: crypto.randomUUID(), expression: { ...rawExpression(codes[0]), displayLength: 1 } });
 }
 
-function removeMetric(code: string) {
-	selectedMetrics.value = selectedMetrics.value.filter((metric) => metric.metricCode !== code);
-	comparisonRows.value = comparisonRows.value.filter((row) => (row.expression?.metricCode || row.condition?.left.metricCode) !== code);
+/** 删除唯一的项目状态及其能力缓存，总入口始终可见。 */
+function removeItem(index: number) {
+	delete itemCapabilities.value[comparisonRows.value[index].rowId];
+	comparisonRows.value.splice(index, 1);
 }
 
-/** 复制对比行定义，固定本次执行的表达式、条件与证据级别。 */
+/** 复制对比行定义，固定本次执行的表达式及展示长度。 */
 function request(): ComparisonQueryRequest {
 	return {
 		targetType: targetType.value,
 		targetCodes: targets.value.map((target) => target.targetCode),
 		rows: copyAnalysis(comparisonRows.value),
 		schemaVersion: 2,
-		detailLevel: detailLevel.value,
-		endPeriod: endPeriod.value,
 		asOfTime: asOfTime.value,
 	};
 }
@@ -273,7 +244,6 @@ async function execute() {
 	const candidate = request();
 	if (!candidate) return;
 	const fixed = copyAnalysis(candidate);
-	const frozenCatalog = copyAnalysis(metricCatalog.value);
 	const token = lifecycle.begin();
 
 	loading.value = true;
@@ -316,25 +286,20 @@ async function save() {
 	}
 }
 
-function display(value: unknown, unit?: string) {
-	if (value === null || value === undefined || value === '') return '--';
-	return `${value}${unit || ''}`;
+/** 格式化本次执行的单位，避免使用后来修改的指标配置。 */
+function display(value: unknown, unit?: string, detail?: Record<string, any>) {
+	return formatMetricValue(value, unit, detail);
 }
 
 function hydrate(params: ComparisonQueryRequest) {
 	targetType.value = params.targetType;
 	asOfTime.value = params.asOfTime;
-	endPeriod.value = params.endPeriod || null;
-	detailLevel.value = params.detailLevel || 'SUMMARY';
 	timePicker.value?.restore(params.asOfTime);
 	const names = new Map(result.value.targets.map((item) => [item.targetCode, item.targetName]));
 	targets.value = params.targetCodes.map((code) => ({ targetCode: code, targetName: names.get(code) || code }));
 	metricCatalog.value = copyAnalysis(committed.value?.displayMetadata.metrics || {});
 	comparisonRows.value = copyAnalysis(params.rows);
-	detailLevel.value = params.detailLevel;
-	selectedMetrics.value = [...new Set(params.rows.map((row) => row.expression?.metricCode || row.condition!.left.metricCode))].map(
-		(code) => metricCatalog.value[code] || { metricCode: code, metricName: code + '（未记录/不可用）', metricCategory: '' }
-	);
+
 	searchTarget.value = null;
 	metricDialogVisible.value = false;
 }
@@ -409,167 +374,174 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped lang="scss">
+.display-periods {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-top: 10px;
+}
+.data-time {
+	display: block;
+	color: var(--el-text-color-secondary);
+}
 .analysis-page {
-    min-width: 0;
+	min-width: 0;
 }
 
 .page-heading,
 .result-header,
 .type-section {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
 }
 
 .page-heading {
-    margin-bottom: 18px;
-    gap: 16px;
+	margin-bottom: 18px;
+	gap: 16px;
 }
 
 .page-heading > div:first-child {
-    min-width: 0;
+	min-width: 0;
 }
 
 .page-heading h2 {
-    margin: 0 0 6px;
-    font-size: 20px;
+	margin: 0 0 6px;
+	font-size: 20px;
 }
 
 .page-heading p {
-    margin: 0;
-    color: var(--el-text-color-secondary);
-    font-size: 13px;
+	margin: 0;
+	color: var(--el-text-color-secondary);
+	font-size: 13px;
 }
 
 .comparison-layout {
-    display: grid;
-    grid-template-columns: minmax(320px, 360px) minmax(0, 1fr);
-    gap: 20px;
-    align-items: start;
+	display: grid;
+	grid-template-columns: minmax(320px, 360px) minmax(0, 1fr);
+	gap: 20px;
+	align-items: start;
 }
 
 .config-card,
 .result-card {
-    min-width: 0;
-    border: 1px solid var(--el-border-color);
-    border-radius: 8px;
-    overflow: hidden;
+	min-width: 0;
+	border: 1px solid var(--el-border-color);
+	border-radius: 8px;
+	overflow: hidden;
 }
 
 .config-card :deep(.el-card__header),
 .result-card :deep(.el-card__header) {
-    padding: 14px 16px;
-    border-bottom: 1px solid var(--el-border-color-lighter);
-    background: var(--el-fill-color-lighter);
+	padding: 14px 16px;
+	border-bottom: 1px solid var(--el-border-color-lighter);
+	background: var(--el-fill-color-lighter);
 }
 
 .config-card :deep(.el-card__body),
 .result-card :deep(.el-card__body) {
-    padding: 16px;
+	padding: 16px;
 }
 
 .config-section {
-    min-width: 0;
-    margin-bottom: 12px;
-    padding: 14px;
-    border: 1px solid var(--el-border-color-lighter);
-    border-radius: 6px;
-    background: var(--el-bg-color);
+	min-width: 0;
+	margin-bottom: 12px;
+	padding: 14px;
+	border: 1px solid var(--el-border-color-lighter);
+	border-radius: 6px;
+	background: var(--el-bg-color);
 }
 
 .config-section:last-of-type {
-    margin-bottom: 0;
+	margin-bottom: 0;
 }
 
 .section-title {
-    margin-bottom: 10px;
-    font-weight: 600;
+	margin-bottom: 10px;
+	font-weight: 600;
 }
 
 .type-section {
-    flex-wrap: wrap;
+	flex-wrap: wrap;
 }
 
 .type-section .section-title {
-    margin: 0;
-    flex-shrink: 0;
+	margin: 0;
+	flex-shrink: 0;
 }
 
-.search-row,
-.metric-tags {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 8px;
-    min-width: 0;
+.search-row {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+	min-width: 0;
 }
 
 .search-row > :first-child {
-    flex: 0 0 100%;
-    width: 100%;
-    min-width: 0;
+	flex: 0 0 100%;
+	width: 100%;
+	min-width: 0;
 }
 
 .search-row :deep(.stock-search-box),
 .as-of-time-section :deep(.el-date-editor),
 .as-of-time-section :deep(.el-input) {
-    width: 100%;
-    min-width: 0;
+	width: 100%;
+	min-width: 0;
 }
 
-.search-row :deep(.el-tag),
-.metric-tags :deep(.el-tag) {
-    max-width: 100%;
-    height: auto;
-    min-height: 24px;
-    white-space: normal;
+.search-row :deep(.el-tag) {
+	max-width: 100%;
+	height: auto;
+	min-height: 24px;
+	white-space: normal;
 }
 
-.search-row :deep(.el-tag__content),
-.metric-tags :deep(.el-tag__content) {
-    min-width: 0;
-    overflow-wrap: anywhere;
+.search-row :deep(.el-tag__content) {
+	min-width: 0;
+	overflow-wrap: anywhere;
 }
 
 .actions {
-    margin-top: 16px;
-    padding-top: 16px;
-    border-top: 1px solid var(--el-border-color-lighter);
-    text-align: right;
+	margin-top: 16px;
+	padding-top: 16px;
+	border-top: 1px solid var(--el-border-color-lighter);
+	text-align: right;
 }
 
 .actions :deep(.el-button) {
-    width: 100%;
+	width: 100%;
 }
 
 .result-header {
-    flex-wrap: wrap;
+	flex-wrap: wrap;
 }
 
 .result-table {
-    width: 100%;
+	width: 100%;
 }
 
 small {
-    color: var(--el-text-color-secondary);
+	color: var(--el-text-color-secondary);
 }
 
 @media (max-width: 1024px) {
-    .comparison-layout {
-        grid-template-columns: minmax(0, 1fr);
-    }
+	.comparison-layout {
+		grid-template-columns: minmax(0, 1fr);
+	}
 }
 
 @media (max-width: 640px) {
-    .comparison-layout {
-        gap: 14px;
-    }
+	.comparison-layout {
+		gap: 14px;
+	}
 
-    .config-card :deep(.el-card__body),
-    .result-card :deep(.el-card__body),
-    .config-section {
-        padding: 12px;
-    }
+	.config-card :deep(.el-card__body),
+	.result-card :deep(.el-card__body),
+	.config-section {
+		padding: 12px;
+	}
 }
 </style>

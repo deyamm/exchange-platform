@@ -2,6 +2,7 @@ from .basic_data.stock_basic_data_task import register_stock_basic_data_task
 from .basic_data.index_basic_data_task import register_index_basic_data_task
 from .basic_data.index_constituent_data_task import register_index_constituent_data_task
 from .basic_data.index_industry_level import register_index_industry_level_task
+from .basic_data.trade_calendar_task import register_trade_cal_task
 from .exchange_data.reference_data.stock_daily_indicator_init_task import register_stock_daily_indicator_init_task
 from .exchange_data.reference_data.stock_daily_moneyflow_init_task import register_stock_daily_moneyflow_init_task
 from .exchange_data.reference_data.stock_daily_indicator_data_task import register_stock_daily_indicator_data_task
@@ -33,6 +34,7 @@ def register_all_tasks():
     register_index_basic_data_task()
     register_index_industry_level_task()
     register_index_constituent_data_task()
+    register_trade_cal_task()
     register_stock_daily_indicator_init_task()
     register_stock_daily_moneyflow_init_task()
     register_stock_daily_indicator_data_task()

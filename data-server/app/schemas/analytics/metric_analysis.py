@@ -8,13 +8,15 @@ from pydantic.alias_generators import to_camel
 
 # 内部协议统一使用 camelCase，拒绝未声明字段以免计划被静默解释为另一含义。
 class InternalModel(BaseModel):
-    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
+    model_config = ConfigDict(
+        alias_generator=to_camel, populate_by_name=True, extra="forbid"
+    )
 
 
 class PeriodOption(InternalModel):
     """服务端解析的合法时间轴。"""
 
-    unit: Literal["TRADE_DAY", "WEEK", "MONTH", "QUARTER", "HALF_YEAR", "YEAR"]
+    unit: Literal["DAY", "TRADE_DAY", "WEEK", "MONTH", "QUARTER", "HALF_YEAR", "YEAR"]
     bases: List[Literal["CALENDAR", "REPORT_PERIOD", "TRADE_BAR"]]
 
 
@@ -28,13 +30,23 @@ class DefaultPeriod(InternalModel):
 class MetricCapabilities(InternalModel):
     """类型策略的只读结果，不接受字段覆盖或尺度配置。"""
 
+    metric_name: Optional[str] = None
     data_type: Literal["NUMBER", "DATE", "DATETIME", "TEXT", "BOOLEAN"]
-    semantic_type: Optional[Literal["NUMBER", "PERCENT", "PRICE", "AMOUNT", "QUANTITY"]] = None
+    semantic_type: Optional[
+        Literal["NUMBER", "PERCENT", "PRICE", "AMOUNT", "QUANTITY"]
+    ] = None
     methods: List[Literal["NONE", "AVG", "SUM", "MIN", "MAX", "GEO_AVG", "CGR"]]
     geometric_modes: List[Literal["VALUE", "GROWTH_FACTOR"]]
     periods: List[PeriodOption]
     default_period: Optional[DefaultPeriod] = None
     output_unit: str
+    input_scale: str = "1"
+    display_unit: str = ""
+    display_scale: str = "1"
+    financial: bool = False
+    report_types: List[Literal["Q1", "H1", "Q3", "ANNUAL"]] = Field(
+        default_factory=list
+    )
 
 
 class TemporalMetadata(InternalModel):
@@ -112,6 +124,5 @@ class MetricAnalysisQuery(InternalModel):
     expressions: List[Dict[str, Any]] = Field(default_factory=list, max_length=200)
     condition_groups: List[Dict[str, Any]] = Field(default_factory=list, max_length=100)
     group_operator: Literal["AND", "OR"] = "AND"
-    detail_level: Literal["SUMMARY", "FULL"] = "SUMMARY"
+    detail_level: Literal["SUMMARY", "FULL", "AUTO"] = "AUTO"
     calendar: Optional[AnalysisCalendar] = None
-    end_period: Optional[str] = None

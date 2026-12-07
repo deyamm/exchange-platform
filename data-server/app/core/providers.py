@@ -250,6 +250,10 @@ class TuShareProviderAsync:
     async def sw_daily(self, ts_code: str = '', trade_date: str = '', start_date: str = '', end_date: str = '') -> pd.DataFrame:
         """申万行业日线行情数据"""
         return settings.TU_PRO.sw_daily(ts_code=ts_code, trade_date=trade_date, start_date=start_date, end_date=end_date)
+
+    async def trade_cal(self, exchange: str = 'SSE', start_date: str = '', end_date: str = '', is_open: str = '') -> pd.DataFrame:
+        """获取交易日历数据"""
+        return settings.TU_PRO.trade_cal(exchange=exchange, start_date=start_date, end_date=end_date, is_open=is_open)
     
 
 ts_provider = TuShareProviderAsync()

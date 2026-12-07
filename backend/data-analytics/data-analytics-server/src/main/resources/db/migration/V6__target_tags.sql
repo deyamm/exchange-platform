@@ -74,7 +74,7 @@ CREATE TABLE IF NOT EXISTS target_tag_source (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- 当前有效状态的统一读模型；来源行保留历史，查询时再校验关联、版本和新鲜度。
-CREATE VIEW target_tag_effective AS
+CREATE OR REPLACE VIEW target_tag_effective AS
 SELECT
     s.id AS source_id,
     s.tag_id,
