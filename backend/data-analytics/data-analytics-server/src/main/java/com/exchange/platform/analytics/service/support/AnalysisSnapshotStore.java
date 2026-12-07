@@ -43,7 +43,7 @@ public class AnalysisSnapshotStore {
                 (type.name() + ":" + queryId + ":" + codec.write(view)).getBytes(StandardCharsets.UTF_8))).substring(0, 32); }
         catch (java.security.NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
         if (find(type, id) != null) return id;
-        var now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now();
         Map<String, Object> snapshot = new LinkedHashMap<>();
         snapshot.put("schemaVersion", 2);
         snapshot.put("resultId", id);
@@ -76,10 +76,10 @@ public class AnalysisSnapshotStore {
     public <T> T read(ResultType type, String id, Class<T> snapshotType) {
         if (id == null || id.isBlank()) 
             throw new BusinessException(40001, "结果标识不能为空");
-        var row = find(type, id.trim());
+        AppResult row = find(type, id.trim());
         if (row == null) 
             throw new BusinessException(40001, "结果快照不存在：" + id);
-        var data = codec.readMap(row.getResultSummaryJson());
+        Map<String, Object> data = codec.readMap(row.getResultSummaryJson());
         data.put("resultId", row.getResultId());
         data.put("savedAt", row.getCreatedAt());
 
@@ -98,7 +98,7 @@ public class AnalysisSnapshotStore {
         return results.selectRecentAnalysis(type).stream().sorted(Comparator
                 .comparing(AppResult::getExecutedAt, Comparator.nullsLast(Comparator.reverseOrder()))
                 .thenComparing(AppResult::getId, Comparator.nullsLast(Comparator.reverseOrder()))).map(row -> {
-            var summary = codec.readMap(row.getResultSummaryJson());
+            Map<String, Object> summary = codec.readMap(row.getResultSummaryJson());
             summary.put("resultId", row.getResultId()); summary.put("savedAt", row.getCreatedAt());
             return summary;
         }).toList();

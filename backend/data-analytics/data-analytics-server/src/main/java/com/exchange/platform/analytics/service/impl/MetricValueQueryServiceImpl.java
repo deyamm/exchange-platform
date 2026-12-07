@@ -27,6 +27,7 @@ import com.exchange.platform.analytics.service.support.MetricAnalysisService;
 import com.exchange.platform.common.core.enums.MarketAssetType;
 import com.exchange.platform.common.core.exception.BusinessException;
 import com.exchange.platform.data.client.DataServiceClient;
+import com.exchange.platform.collection.api.response.execution.MetricDatasetExecutionView;
 
 /**
  * 负责 AppMetric 到 Dataset 的受控解析和按 Dataset 聚合；不直接访问物理数据表， 也不会执行跨 Dataset JOIN。
@@ -56,11 +57,11 @@ public class MetricValueQueryServiceImpl implements MetricValueQueryService {
                 .selectOne(new LambdaQueryWrapper<AppMetric>().eq(AppMetric::getMetricCode, metricCode));
         if (metric == null || metric.getStatus() != CommonStatus.ENABLED)
             throw new BusinessException(40001, "指标不可用");
-        var binding = datasetMetadataClient.getDatasetsForMetricExecution(List.of(metric.getDatasetCode()))
+        MetricDatasetExecutionView binding = datasetMetadataClient.getDatasetsForMetricExecution(List.of(metric.getDatasetCode()))
                 .get(metric.getDatasetCode());
         if (binding == null)
             throw new BusinessException(40001, "指标来源不可用");
-        var capabilities = com.exchange.platform.analytics.service.support.MetricCapabilityResolver.resolve(metric,
+        Map<String, Object> capabilities = com.exchange.platform.analytics.service.support.MetricCapabilityResolver.resolve(metric,
                 binding);
         if (binding.getTemporalMetadata() != null && "MARKET".equals(binding.getTemporalMetadata().getCategory())
                 && "DAY".equals(binding.getTemporalMetadata().getUnit())
@@ -86,15 +87,15 @@ public class MetricValueQueryServiceImpl implements MetricValueQueryService {
     @Transactional(readOnly = true)
     public List<MetricValueView> queryMetricValues(MetricQueryRequest request) {
         // 普通指标查询也走共享计算路径，保持截至时间及版本可见性语义一致。
-        var expressions = normalizeCodes(request.metricCodes(), "指标编码").stream()
+        List<MetricExpressionRequest> expressions = normalizeCodes(request.metricCodes(), "指标编码").stream()
                 .map(code -> MetricAnalysisService.raw(code, code)).toList();
-        var results = evaluate(request.targetType(), normalizeCodes(request.targetCodes(), "标的编码"), expressions,
+        Map<String, Map<String, Object>> results = evaluate(request.targetType(), normalizeCodes(request.targetCodes(), "标的编码"), expressions,
                 List.of(), "AND", request.asOfTime(), 2, "SUMMARY");
-        var values = new ArrayList<MetricValueView>();
+        ArrayList<MetricValueView> values = new ArrayList<MetricValueView>();
         results.forEach((target, result) -> expressions.forEach(exp -> {
-            var value = MetricAnalysisService
+            Map<String, Object> value = MetricAnalysisService
                     .map(MetricAnalysisService.map(result.get("expressionValues")).get(exp.id()));
-            var view = new MetricValueView();
+            MetricValueView view = new MetricValueView();
             view.setTargetType(request.targetType().getValue());
             view.setTargetCode(target);
             view.setMetricCode(exp.metricCode());

@@ -108,9 +108,9 @@ public class AlertMessageServiceImpl implements AlertMessageService {
         Map<String, List<WorkItem>> groups = batch.stream().collect(Collectors.groupingBy(
                 item -> item.ruleId() + ":" + item.configVersion(), LinkedHashMap::new, Collectors.toList()));
         int generated = 0;
-        for (var originalItems : groups.values()) {
-            var items = new ArrayList<WorkItem>();
-            for (var item : originalItems) {
+        for (List<AlertEvaluationWriter.WorkItem> originalItems : groups.values()) {
+            ArrayList<AlertEvaluationWriter.WorkItem> items = new ArrayList<WorkItem>();
+            for (AlertEvaluationWriter.WorkItem item : originalItems) {
                 try {
                     items.add(tags == null ? item : item.withTagTicket(tags.claim(item)));
                 } catch (RuntimeException ex) {
@@ -122,15 +122,15 @@ public class AlertMessageServiceImpl implements AlertMessageService {
             if (items.isEmpty())
                 continue;
             // 同一规则版本共享一次取数和条件计算，有标签凭证时请求完整证据。
-            var first = items.get(0);
+            AlertEvaluationWriter.WorkItem first = items.get(0);
             try {
-                var condition = new com.fasterxml.jackson.databind.ObjectMapper().readValue(first.conditionJson(),
+                MetricConditionRequest condition = new com.fasterxml.jackson.databind.ObjectMapper().readValue(first.conditionJson(),
                         MetricConditionRequest.class);
-                var values = metricValueQueryService.evaluate(MarketAssetType.fromCode(first.targetType()),
+                Map<String, Map<String, Object>> values = metricValueQueryService.evaluate(MarketAssetType.fromCode(first.targetType()),
                         items.stream().map(WorkItem::targetCode).distinct().toList(), List.of(),
                         List.of(new MetricConditionGroupRequest(List.of(condition))), "AND", null, 2, "AUTO");
-                for (var item : items) {
-                    var value = values.get(item.targetCode());
+                for (AlertEvaluationWriter.WorkItem item : items) {
+                    Map<String, Object> value = values.get(item.targetCode());
                     if (value == null || !item.targetType().equals(value.get("targetType"))
                             || !item.targetCode().equals(value.get("targetCode")))
                         continue;
@@ -142,7 +142,7 @@ public class AlertMessageServiceImpl implements AlertMessageService {
                 }
             } catch (Exception ex) {
                 if (tags != null)
-                    for (var item : items) {
+                    for (AlertEvaluationWriter.WorkItem item : items) {
                         try {
                             tags.failed(item);
                         } catch (RuntimeException ignored) {

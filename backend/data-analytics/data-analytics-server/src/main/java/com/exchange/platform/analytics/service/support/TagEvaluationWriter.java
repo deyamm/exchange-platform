@@ -11,6 +11,7 @@ import com.exchange.platform.analytics.entity.*;
 import com.exchange.platform.analytics.mapper.*;
 import com.exchange.platform.analytics.service.TagService;
 import com.exchange.platform.analytics.service.support.AlertEvaluationWriter.WorkItem;
+import com.exchange.platform.analytics.api.request.MetricConditionRequest;
 
 /**
  * 自动标签来源的租约与结果写入组件。
@@ -68,21 +69,21 @@ public class TagEvaluationWriter {
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
     public Ticket claim(WorkItem item) {
-        var rule = rules.selectForUpdate(item.ruleId());
+        AlertRule rule = rules.selectForUpdate(item.ruleId());
         if (!validRule(rule, item))
             return null;
-        var link = associations
+        TagRuleBinding link = associations
                 .selectOne(new LambdaQueryWrapper<TagRuleBinding>().eq(TagRuleBinding::getRuleId, item.ruleId()));
         if (link == null)
             return null;
-        var tag = tags.lock(link.getTagId());
+        TagDefinition tag = tags.lock(link.getTagId());
         if (tag == null || !"ENABLED".equals(tag.getStatus()) || !tag.getTargetType().equals(item.targetType()))
             return null;
-        var target = targets.selectForUpdate(item.bindingId());
+        AlertRuleTarget target = targets.selectForUpdate(item.bindingId());
         if (!validTarget(target, item))
             return null;
-        var now = LocalDateTime.now();
-        var source = sources.selectOne(
+        LocalDateTime now = LocalDateTime.now();
+        TargetTagSource source = sources.selectOne(
                 TagService.identity(tag.getId(), item.targetType(), item.targetCode(), "RULE:" + item.ruleId()));
         if (source == null) {
             source = new TargetTagSource().setTagId(tag.getId()).setTargetType(item.targetType())
@@ -129,38 +130,38 @@ public class TagEvaluationWriter {
      * 未知结果进入待确认，保留最近确定结论；过期或被替换的租约不能覆盖新结果。
      */
     public void commit(WorkItem item, Map<String, Object> result, TagDefinition tag) {
-        var ticket = item.tagTicket();
+        TagEvaluationWriter.Ticket ticket = item.tagTicket();
         if (ticket == null || tag == null || !"ENABLED".equals(tag.getStatus())
                 || !Objects.equals(tag.getActivationVersion(), ticket.activationVersion()))
             return;
-        var link = associations.selectById(ticket.associationId());
+        TagRuleBinding link = associations.selectById(ticket.associationId());
         if (link == null || !Objects.equals(link.getRuleId(), item.ruleId())
                 || !Objects.equals(link.getTagId(), tag.getId()))
             return;
         // 先核对关联仍存在，再锁来源检查执行世代、令牌和期限，拒绝过期回写。
-        var source = sources.lock(ticket.sourceId());
-        var now = LocalDateTime.now();
+        TargetTagSource source = sources.lock(ticket.sourceId());
+        LocalDateTime now = LocalDateTime.now();
         if (source == null || !Objects.equals(source.getRuleConfigVersion(), item.configVersion())
                 || !Objects.equals(source.getRuleTargetBindingId(), item.bindingId())
                 || !Objects.equals(source.getEvaluationRevision(), ticket.revision())
                 || !Objects.equals(source.getLeaseToken(), ticket.token())
                 || source.getLeaseUntil() == null || !source.getLeaseUntil().isAfter(now))
             return;
-        var truth = Objects.toString(result.get("groupTruth"), "UNKNOWN");
+        String truth = Objects.toString(result.get("groupTruth"), "UNKNOWN");
         if (!Set.of("TRUE", "FALSE", "UNKNOWN").contains(truth))
             return;
-        var evidence = source.getEvidenceJson() == null
+        Map<String, Object> evidence = source.getEvidenceJson() == null
                 ? new LinkedHashMap<String, Object>()
                 : MetricAnalysisService.map(com.alibaba.fastjson.JSON.parseObject(source.getEvidenceJson()));
         // 保存当次条件与结果快照；最近尝试可以是未知，最近确定结论单独保留。
-        var attempt = new LinkedHashMap<String, Object>();
+        LinkedHashMap<String, Object> attempt = new LinkedHashMap<String, Object>();
         attempt.put("analysis", result);
         attempt.put("condition", MetricAnalysisService.readCondition(item.conditionJson()));
         attempt.put("configVersion", item.configVersion());
         attempt.put("evaluatedAt", now.toString());
         evidence.put("latestAttempt", attempt);
-        var condition = MetricAnalysisService.readCondition(item.conditionJson());
-        var proof = MetricAnalysisService
+        MetricConditionRequest condition = MetricAnalysisService.readCondition(item.conditionJson());
+        Map<String, Object> proof = MetricAnalysisService
                 .map(MetricAnalysisService.map(result.get("conditionResults")).get(condition.id()));
         if (!truth.equals(proof.get("truth")))
             return;
@@ -191,13 +192,13 @@ public class TagEvaluationWriter {
     public void failed(WorkItem item) {
         if (item.tagTicket() == null)
             return;
-        var rule = rules.selectForUpdate(item.ruleId());
+        AlertRule rule = rules.selectForUpdate(item.ruleId());
         if (!validRule(rule, item))
             return;
-        var tag = lockTag(item.tagTicket());
+        TagDefinition tag = lockTag(item.tagTicket());
         if (!validTarget(targets.selectForUpdate(item.bindingId()), item))
             return;
-        var condition = MetricAnalysisService.readCondition(item.conditionJson());
+        MetricConditionRequest condition = MetricAnalysisService.readCondition(item.conditionJson());
         commit(item,
                 Map.of("groupTruth", "UNKNOWN", "conditionResults", Map.of(condition.id(), Map.of("truth", "UNKNOWN")),
                         "failureReason", "EVALUATION_FAILED"),

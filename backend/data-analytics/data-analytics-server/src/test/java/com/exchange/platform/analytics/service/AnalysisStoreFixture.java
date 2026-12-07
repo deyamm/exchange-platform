@@ -23,7 +23,7 @@ final class AnalysisStoreFixture {
             AppResult row = call.getArgument(0); resultRows.put(row.getResultId(), row); return 1;
         });
         when(results.selectOne(any())).thenAnswer(call -> {
-            var values = values(call.getArgument(0));
+            Collection<Object> values = values(call.getArgument(0));
             return resultRows.values().stream().filter(row -> values.contains(row.getResultId()) && values.contains(row.getResultType())).findFirst().orElse(null);
         });
         when(metricMapper.selectList(any())).thenReturn(List.of(new AppMetric().setMetricCode("M").setMetricName("历史指标").setUnit("元").setTargetType("STOCK")));

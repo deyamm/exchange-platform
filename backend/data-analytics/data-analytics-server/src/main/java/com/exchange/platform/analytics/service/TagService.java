@@ -45,7 +45,7 @@ public class TagService {
      * 按不可变的业务编码取得标签定义，不存在时返回业务错误。
      */
     public TagDefinition get(String code) {
-        var tag = tags.selectOne(new LambdaQueryWrapper<TagDefinition>().eq(TagDefinition::getTagCode, code));
+        TagDefinition tag = tags.selectOne(new LambdaQueryWrapper<TagDefinition>().eq(TagDefinition::getTagCode, code));
         if (tag == null)
             throw error("标签不存在");
         return tag;
@@ -69,9 +69,9 @@ public class TagService {
         validateStatus(request.status());
         if (request.tagName() == null || request.tagName().isBlank())
             throw error("标签名称不能为空");
-        var found = tags
+        TagDefinition found = tags
                 .selectOne(new LambdaQueryWrapper<TagDefinition>().eq(TagDefinition::getTagCode, request.tagCode()));
-        var tag = found == null
+        TagDefinition tag = found == null
                 ? new TagDefinition().setTagCode(request.tagCode()).setActivationVersion(1L)
                         .setCreatedBy(actor).setCreatedAt(LocalDateTime.now())
                 : tags.lock(found.getId());
@@ -104,7 +104,7 @@ public class TagService {
     @Transactional(rollbackFor = Exception.class)
     public TagDefinition status(String code, CommonStatus status, String actor) {
         validateStatus(status);
-        var tag = tags.lock(get(code).getId());
+        TagDefinition tag = tags.lock(get(code).getId());
         if (!status.name().equals(tag.getStatus())) {
             if (status == CommonStatus.ENABLED)
                 tag.setActivationVersion(tag.getActivationVersion() + 1);
@@ -119,7 +119,7 @@ public class TagService {
      */
     @Transactional(rollbackFor = Exception.class)
     public void delete(String code) {
-        var tag = tags.lock(get(code).getId());
+        TagDefinition tag = tags.lock(get(code).getId());
         if (bindings.selectCount(new LambdaQueryWrapper<TagRuleBinding>().eq(TagRuleBinding::getTagId, tag.getId())) > 0
                 || sources.selectCount(
                         new LambdaQueryWrapper<TargetTagSource>().eq(TargetTagSource::getTagId, tag.getId())) > 0)
@@ -133,30 +133,30 @@ public class TagService {
      */
     @Transactional(rollbackFor = Exception.class)
     public Map<String, Integer> manual(String code, ManualTagRequest request, String actor) {
-        var tag = tags.lock(get(code).getId());
+        TagDefinition tag = tags.lock(get(code).getId());
         if (!"ENABLED".equals(tag.getStatus()))
             throw error("标签已停用");
         if (request.targets() == null || request.targets().isEmpty() || request.targets().size() > 200)
             throw error("请选择1至200个标的");
         // 先统一去重和校验整批标的，任一标的无效时不进入写入循环。
-        var selected = new LinkedHashSet<String>();
-        for (var ref : request.targets()) {
+        LinkedHashSet<String> selected = new LinkedHashSet<String>();
+        for (ManualTagRequest.Target ref : request.targets()) {
             if (ref == null || ref.targetType() == null || !ref.targetType().getValue().equals(tag.getTargetType())
                     || ref.targetCode() == null || ref.targetCode().isBlank())
                 throw error("标的类型不匹配或编码为空");
             selected.add(ref.targetCode().trim());
         }
-        var resolved = market.findByCodes(MarketAssetType.fromCode(tag.getTargetType()), selected);
-        var names = new HashMap<String, String>();
+        List<MarketTargetService.TargetRef> resolved = market.findByCodes(MarketAssetType.fromCode(tag.getTargetType()), selected);
+        HashMap<String, String> names = new HashMap<String, String>();
         resolved.forEach(ref -> names.put(ref.targetCode(), ref.targetName()));
-        var missing = selected.stream().filter(value -> !names.containsKey(value)).toList();
+        List<String> missing = selected.stream().filter(value -> !names.containsKey(value)).toList();
         if (!missing.isEmpty())
             throw error("标的不存在或尚未发布：" + String.join(",", missing));
         // 同一标签和标的只维护一条共享手工来源，重复打标更新内容而不覆盖创建人。
         int added = 0;
-        var now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now();
         for (String target : selected) {
-            var source = sources.selectOne(identity(tag.getId(), tag.getTargetType(), target, "MANUAL"));
+            TargetTagSource source = sources.selectOne(identity(tag.getId(), tag.getTargetType(), target, "MANUAL"));
             if (source == null) {
                 added++;
                 source = new TargetTagSource().setTagId(tag.getId()).setTargetType(tag.getTargetType())
@@ -180,7 +180,7 @@ public class TagService {
     @Transactional(rollbackFor = Exception.class)
     public void removeManual(String code, MarketAssetType type, String target, String actor) {
         requireType(type);
-        var tag = tags.lock(get(code).getId());
+        TagDefinition tag = tags.lock(get(code).getId());
         sources.update(null, new LambdaUpdateWrapper<TargetTagSource>().eq(TargetTagSource::getTagId, tag.getId())
                 .eq(TargetTagSource::getTargetType, type.getValue()).eq(TargetTagSource::getTargetCode, target)
                 .eq(TargetTagSource::getSourceKey, "MANUAL").set(TargetTagSource::getState, "INACTIVE")
@@ -197,8 +197,8 @@ public class TagService {
         if (id == null && (q.getTargetType() == null || q.getTargetCode() == null || q.getTargetCode().isBlank()))
             throw error("查询标的标签必须提供标的类型和编码");
         int n = page(q), s = size(q);
-        var records = queries.targets(id, q, (long) (n - 1) * s, s);
-        for (var record : records) {
+        List<Map<String, Object>> records = queries.targets(id, q, (long) (n - 1) * s, s);
+        for (Map<String, Object> record : records) {
             String types = Objects.toString(record.get("sourceTypes"), "");
             record.put("sourceTypes", types.isEmpty() ? List.of() : Arrays.asList(types.split(",")));
         }
@@ -211,7 +211,7 @@ public class TagService {
     public PageResult<Map<String, Object>> sources(String code, MarketAssetType type, String target, int page,
             int size) {
         requireType(type);
-        var tag = get(code);
+        TagDefinition tag = get(code);
         int n = Math.max(1, page), s = Math.max(1, Math.min(200, size));
         return new PageResult<>(n, s, queries.countSources(tag.getId(), type.getValue(), target),
                 queries.sources(tag.getId(), type.getValue(), target, (long) (n - 1) * s, s));
@@ -221,8 +221,8 @@ public class TagService {
      * 核对来源所属标签后返回保存的证据快照，不按当前指标值重算历史依据。
      */
     public Map<String, Object> evidence(String code, Long id) {
-        var tag = get(code);
-        var source = sources.selectById(id);
+        TagDefinition tag = get(code);
+        TargetTagSource source = sources.selectById(id);
         if (source == null || !tag.getId().equals(source.getTagId()))
             throw error("来源不存在");
         return MetricAnalysisService.map(source.getEvidenceJson() == null
@@ -234,7 +234,7 @@ public class TagService {
      * 分页查询当前关联的规则，供标签管理页面复用规则编辑入口。
      */
     public PageResult<Map<String, Object>> rules(String code, int page, int size) {
-        var tag = get(code);
+        TagDefinition tag = get(code);
         int n = Math.max(1, page), s = Math.max(1, Math.min(200, size));
         return new PageResult<>(n, s,
                 bindings.selectCount(
@@ -254,7 +254,7 @@ public class TagService {
      * codes 为 null 表示旧客户端未提交该字段，保留原关联；空列表表示显式撤销输出。
      */
     public void configure(AlertRule rule, List<String> codes, String targetType, boolean reset) {
-        var current = bindings
+        TagRuleBinding current = bindings
                 .selectOne(new LambdaQueryWrapper<TagRuleBinding>().eq(TagRuleBinding::getRuleId, rule.getId()));
         // 省略输出字段表示兼容保留；显式提交空列表才会解除原关联。
         if (codes != null) {
@@ -294,7 +294,7 @@ public class TagService {
      * 按内部 ID 校验标签仍然存在，用于校验保留关联的适用类型。
      */
     private TagDefinition getById(Long id) {
-        var t = tags.selectById(id);
+        TagDefinition t = tags.selectById(id);
         if (t == null)
             throw error("标签不存在");
         return t;
@@ -305,7 +305,7 @@ public class TagService {
      * 调用方负责持有规则锁，并将版本变化与来源失效放在同一事务中。
      */
     public void invalidate(Long ruleId, Long targetBindingId, String reason) {
-        var update = new LambdaUpdateWrapper<TargetTagSource>().eq(TargetTagSource::getRuleId, ruleId);
+        LambdaUpdateWrapper<TargetTagSource> update = new LambdaUpdateWrapper<TargetTagSource>().eq(TargetTagSource::getRuleId, ruleId);
         if (targetBindingId != null)
             update.eq(TargetTagSource::getRuleTargetBindingId, targetBindingId);
         sources.update(null,
@@ -328,7 +328,7 @@ public class TagService {
      */
     @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> refresh(String code) {
-        var rule = rules.selectByCodeForUpdate(code);
+        AlertRule rule = rules.selectByCodeForUpdate(code);
         if (rule == null || codes(rule.getId()).isEmpty() || rule.getStatus() != CommonStatus.ENABLED)
             throw error("规则未启用或没有标签输出");
         // 只标记空闲或已过期来源，正在计算的来源继续持有原租约，不并发抢算。

@@ -10,6 +10,7 @@ import com.exchange.platform.analytics.api.support.MetricUnitPolicy;
 import com.exchange.platform.analytics.entity.AppMetric;
 import com.exchange.platform.collection.api.response.execution.MetricDatasetExecutionView;
 import com.exchange.platform.common.core.exception.BusinessException;
+import com.exchange.platform.collection.api.response.execution.DatasetTemporalMetadataView;
 
 /** 将数据集时间事实和指标粗语义解析为只读能力与受控执行元数据。 */
 public final class MetricCapabilityResolver {
@@ -51,8 +52,8 @@ public final class MetricCapabilityResolver {
         if (financial)
             result.put("methods",
                     ((List<?>) result.get("methods")).stream().filter(m -> !"GEO_AVG".equals(m)).toList());
-        var periods = new ArrayList<Map<String, Object>>();
-        var temporal = source.getTemporalMetadata();
+        ArrayList<Map<String, Object>> periods = new ArrayList<Map<String, Object>>();
+        DatasetTemporalMetadataView temporal = source.getTemporalMetadata();
         if (temporal != null && temporal.getTimeField() != null && Integer.valueOf(1).equals(temporal.getInterval())) {
             String unit = temporal.getUnit();
             if ("FINANCIAL".equals(temporal.getCategory())) {
@@ -80,7 +81,7 @@ public final class MetricCapabilityResolver {
         }
         result.put("periods", periods);
         if (!periods.isEmpty()) {
-            var first = periods.get(0);
+            Map<String, Object> first = periods.get(0);
             result.put("defaultPeriod",
                     Map.of("unit", first.get("unit"), "basis", ((List<?>) first.get("bases")).get(0)));
         }
@@ -89,7 +90,7 @@ public final class MetricCapabilityResolver {
 
     /** 执行阶段才把逻辑字段解析为物理列，页面不能提交表列名。 */
     public static Map<String, Object> temporal(MetricDatasetExecutionView source) {
-        var metadata = source.getTemporalMetadata();
+        DatasetTemporalMetadataView metadata = source.getTemporalMetadata();
         if (metadata == null || metadata.getTimeField() == null) {
             throw new BusinessException(40001, "数据集尚未配置可执行时间来源：" + source.getDatasetCode());
         }

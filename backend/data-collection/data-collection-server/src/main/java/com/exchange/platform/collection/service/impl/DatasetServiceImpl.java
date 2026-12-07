@@ -283,8 +283,8 @@ public class DatasetServiceImpl implements DatasetService, DatasetExecutionServi
     private void validateTemporalUpdate(Dataset dataset, List<DatasetMetadataUpdateRequest.Item> items) {
         Map<String, String> state = new LinkedHashMap<>(
                 loadBusinessMetadata(List.of(dataset)).getOrDefault(dataset.getId(), Map.of()));
-        var seen = new HashSet<String>();
-        for (var item : items) {
+        HashSet<String> seen = new HashSet<String>();
+        for (DatasetMetadataUpdateRequest.Item item : items) {
             if (item == null || item.metadataGroup() == null || item.metadataKey() == null) {
                 throw new BusinessException(40006, "元数据分组和编码不能为空");
             }
@@ -306,7 +306,7 @@ public class DatasetServiceImpl implements DatasetService, DatasetExecutionServi
                 throw new BusinessException(40006, "行情数据集必须设置日线粒度和数据时间字段");
             }
             validateGranularity(granularity, true);
-            var grain = JSON.parseObject(granularity);
+            com.alibaba.fastjson.JSONObject grain = JSON.parseObject(granularity);
             if (!"DAY".equals(grain.getString("unit")) || grain.getIntValue("interval") != 1) {
                 throw new BusinessException(40006, "行情数据集当前仅支持间隔为1的日线");
             }
@@ -314,7 +314,7 @@ public class DatasetServiceImpl implements DatasetService, DatasetExecutionServi
         }
         List<String> financialKeys = List.of("financial_available_time_field", "financial_revision_field");
         if (!"FINANCIAL".equals(category)) {
-            for (var item : items) {
+            for (DatasetMetadataUpdateRequest.Item item : items) {
                 if (BUSINESS.equalsIgnoreCase(item.metadataGroup()) && financialKeys.contains(item.metadataKey())
                         && StringUtils.hasText(item.metadataValue())) {
                     throw new BusinessException(40006, "非财务数据集不能设置财务时间属性");
@@ -331,7 +331,7 @@ public class DatasetServiceImpl implements DatasetService, DatasetExecutionServi
             throw new BusinessException(40006, "财务数据集必须设置数据粒度、报告期和公告时间字段");
         }
         validateGranularity(granularity, true);
-        var grain = JSON.parseObject(granularity);
+        com.alibaba.fastjson.JSONObject grain = JSON.parseObject(granularity);
         if (!List.of("QUARTER", "HALF_YEAR", "YEAR").contains(grain.getString("unit"))
                 || grain.getIntValue("interval") != 1) {
             throw new BusinessException(40006, "财务数据粒度仅支持间隔为1的季度、半年和年度");
@@ -345,10 +345,10 @@ public class DatasetServiceImpl implements DatasetService, DatasetExecutionServi
 
     /** 修订以整数版本或时间排序，不能使用任意文本字段。 */
     private void validateRevisionField(Dataset dataset, String code) {
-        var version = dataTypeVersionMapper.selectOne(new LambdaQueryWrapper<DataTypeVersion>()
+        DataTypeVersion version = dataTypeVersionMapper.selectOne(new LambdaQueryWrapper<DataTypeVersion>()
                 .eq(DataTypeVersion::getDataTypeCode, dataset.getDataTypeCode())
                 .eq(DataTypeVersion::getVersion, dataset.getDataTypeVersionNo()).last("LIMIT 1"));
-        var fields = version == null ? List.<DataTypeFieldView>of()
+        List<DataTypeFieldView> fields = version == null ? List.<DataTypeFieldView>of()
                 : JSON.parseArray(version.getFieldSchemaContent(), DataTypeFieldView.class);
         String type = fields.stream().filter(field -> code.equals(field.getFieldCode()))
                 .map(DataTypeFieldView::getFieldType).findFirst().orElse("").toUpperCase();
@@ -383,7 +383,7 @@ public class DatasetServiceImpl implements DatasetService, DatasetExecutionServi
         }
 
         Map<String, DataTypeVersion> versions = loadCurrentDataTypeVersions(datasets);
-        var metadata = loadBusinessMetadata(datasets);
+        Map<Long, Map<String, String>> metadata = loadBusinessMetadata(datasets);
         return datasets.stream().map(dataset -> toMetricDatasetConfigView(dataset, versions, metadata))
                 .collect(Collectors.toList());
     }
@@ -493,7 +493,7 @@ public class DatasetServiceImpl implements DatasetService, DatasetExecutionServi
 
     /** 批量读取业务元数据，避免按指标或字段重复查询。 */
     private Map<Long, Map<String, String>> loadBusinessMetadata(List<Dataset> datasets) {
-        var ids = datasets.stream().map(Dataset::getId).filter(Objects::nonNull).distinct().toList();
+        List<Long> ids = datasets.stream().map(Dataset::getId).filter(Objects::nonNull).distinct().toList();
         Map<Long, Map<String, String>> result = new LinkedHashMap<>();
         if (!ids.isEmpty()) {
             metadataMapper
@@ -507,12 +507,12 @@ public class DatasetServiceImpl implements DatasetService, DatasetExecutionServi
 
     /** 公开结构化来源时间事实；公告日期的可见性由字段类型派生。 */
     private DatasetTemporalMetadataView temporalMetadata(Map<String, String> metadata) {
-        var temporal = new DatasetTemporalMetadataView();
+        DatasetTemporalMetadataView temporal = new DatasetTemporalMetadataView();
         temporal.setCategory(metadata.getOrDefault("dataset_category", "GENERAL"));
         temporal.setTimeField(metadata.get("data_time_field"));
         String grain = metadata.get("data_granularity");
         if (StringUtils.hasText(grain)) {
-            var config = JSON.parseObject(grain);
+            com.alibaba.fastjson.JSONObject config = JSON.parseObject(grain);
             temporal.setUnit(config.getString("unit"));
             temporal.setInterval(config.getInteger("interval"));
         }

@@ -11,6 +11,7 @@ import com.exchange.platform.analytics.api.request.PublishedMasterDataQueryReque
 import com.exchange.platform.analytics.service.MasterDataService;
 import com.exchange.platform.analytics.utils.masterdata.MasterDataValidator;
 import com.exchange.platform.common.core.exception.BusinessException;
+import com.exchange.platform.common.core.page.PageResult;
 
 /** 通过统一主数据查询读取公共日历，向计算端传递已校验的日期快照。 */
 public final class MasterDataCalendarReader {
@@ -24,11 +25,11 @@ public final class MasterDataCalendarReader {
         List<Map<String, Object>> rows = new ArrayList<>();
         boolean complete = false;
         for (int page = 1; page <= MAX_DAYS / 200 + 1 && !complete; page++) {
-            var response = service.queryPublished(new PublishedMasterDataQueryRequest(MasterDataType.MARKET_TRADE_CAL,null, Map.of(), Map.of(), List.of(), "cal_date", true, page, 200));
+            PageResult<Map<String, Object>> response = service.queryPublished(new PublishedMasterDataQueryRequest(MasterDataType.MARKET_TRADE_CAL,null, Map.of(), Map.of(), List.of(), "cal_date", true, page, 200));
             if (response == null || response.records() == null || response.records().isEmpty()) {
                 break;
             }
-            for (var row : response.records()) {
+            for (Map<String, Object> row : response.records()) {
                 LocalDate date = LocalDate.parse(row.get("cal_date").toString());
                 if (date.isAfter(asOf)) {
                     complete = true;

@@ -30,6 +30,10 @@ import com.exchange.platform.collection.api.enums.DatasetStatus;
 import com.exchange.platform.common.core.enums.MarketAssetType;
 import com.exchange.platform.common.core.exception.BusinessException;
 import com.exchange.platform.common.core.page.PageResult;
+import com.exchange.platform.collection.api.response.execution.MetricDatasetConfigView;
+import com.exchange.platform.collection.api.response.execution.MetricDatasetExecutionView;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * 共享指标规则管理服务，统一维护条件、版本、候选标的及提醒和标签输出。
@@ -75,7 +79,7 @@ public class AlertRuleServiceImpl extends ServiceImpl<AlertRuleMapper, AlertRule
         }
         int pageNo = pageNo(query.getPageNo()), size = pageSize(query.getPageSize());
         long total = baseMapper.countDefinitions(query);
-        var entities = baseMapper.selectDefinitions(query, (long) (pageNo - 1) * size, size);
+        List<AlertRule> entities = baseMapper.selectDefinitions(query, (long) (pageNo - 1) * size, size);
         List<AlertRuleView> records = entities.stream().map(AlertRuleConverter::toAlertRuleView).toList();
         decorate(entities, records);
         return new PageResult<>(pageNo, size, total, records);
@@ -85,12 +89,12 @@ public class AlertRuleServiceImpl extends ServiceImpl<AlertRuleMapper, AlertRule
     @Override
     @Transactional(readOnly = true)
     public AlertRuleView getAlertRule(String ruleCode) {
-        var query = new AlertRuleQueryRequest();
+        AlertRuleQueryRequest query = new AlertRuleQueryRequest();
         query.setRuleCode(ruleCode);
-        var records = baseMapper.selectDefinitions(query, 0, 1);
+        List<AlertRule> records = baseMapper.selectDefinitions(query, 0, 1);
         if (records.isEmpty())
             throw missingRule();
-        var view = AlertRuleConverter.toAlertRuleView(records.get(0));
+        AlertRuleView view = AlertRuleConverter.toAlertRuleView(records.get(0));
         decorate(records, List.of(view));
         return view;
     }
@@ -111,14 +115,14 @@ public class AlertRuleServiceImpl extends ServiceImpl<AlertRuleMapper, AlertRule
         } catch (RuntimeException ex) {
             throw new BusinessException(40001, "提醒条件必须为V2结构");
         }
-        var dependencies = MetricAnalysisService.dependencies(List.of(),
+        List<String> dependencies = MetricAnalysisService.dependencies(List.of(),
                 List.of(new MetricConditionGroupRequest(List.of(condition))));
         String conditionJson = MetricAnalysisService.json(MetricAnalysisService.conditionDefinition(condition));
         if (!Objects.equals(request.metricCode(), condition.left().metricCode()))
             throw new BusinessException(40001, "主指标必须与条件左指标一致");
         AppMetric metric = null;
         // 条件左右两侧均可能引用指标；按编码排序加锁，避免不同规则出现锁序倒置。
-        var lockedDependencies = new java.util.LinkedHashMap<String, AppMetric>();
+        LinkedHashMap<String, AppMetric> lockedDependencies = new java.util.LinkedHashMap<String, AppMetric>();
         for (String dependency : dependencies.stream().sorted().toList()) {
             AppMetric locked = lockMetric(dependency);
             validateNumericMetric(locked);
@@ -134,7 +138,7 @@ public class AlertRuleServiceImpl extends ServiceImpl<AlertRuleMapper, AlertRule
                 throw new BusinessException(40001, "提醒依赖类型不一致");
         }
         // 保存时验证两侧表达式的时间能力，避免不可执行的聚合/观察定义进入规则。
-        for (var expression : java.util.stream.Stream.concat(
+        for (Map<String, Object> expression : java.util.stream.Stream.concat(
                 java.util.stream.Stream.of(MetricAnalysisService.map(condition.left())),
                 condition.right() != null && "METRIC".equals(condition.right().get("kind"))
                         ? java.util.stream.Stream.of(MetricAnalysisService.map(condition.right().get("expression")))
@@ -144,8 +148,8 @@ public class AlertRuleServiceImpl extends ServiceImpl<AlertRuleMapper, AlertRule
                     && "NONE".equals(MetricAnalysisService.map(expression.get("aggregation")).get("method"))
                     && !expression.containsKey("samplePeriod"))
                 continue;
-            var dependency = lockedDependencies.get(expression.get("metricCode"));
-            var source = metadata.getDatasetsForMetricExecution(List.of(dependency.getDatasetCode()))
+            AppMetric dependency = lockedDependencies.get(expression.get("metricCode"));
+            MetricDatasetExecutionView source = metadata.getDatasetsForMetricExecution(List.of(dependency.getDatasetCode()))
                     .get(dependency.getDatasetCode());
             if (source == null || source.getDatasetStatus() != DatasetStatus.ENABLED)
                 throw new BusinessException(40001, "指标时间能力不可用");
@@ -195,7 +199,7 @@ public class AlertRuleServiceImpl extends ServiceImpl<AlertRuleMapper, AlertRule
         boolean notification = request.notificationEnabled() == null
                 ? !Boolean.FALSE.equals(entity.getNotificationEnabled())
                 : request.notificationEnabled();
-        var tagCodes = request.tagCodes() == null
+        List<String> tagCodes = request.tagCodes() == null
                 ? (tags == null ? List.<String>of() : tags.codes(entity.getId()))
                 : request.tagCodes();
         if (!notification && tagCodes.isEmpty())
@@ -253,7 +257,7 @@ public class AlertRuleServiceImpl extends ServiceImpl<AlertRuleMapper, AlertRule
         if (rule == null)
             throw missingRule();
         int no = pageNo(pageNo), size = pageSize(pageSize);
-        var page = targetMapper.selectPage(new Page<AlertRuleTarget>(no, size),
+        Page<AlertRuleTarget> page = targetMapper.selectPage(new Page<AlertRuleTarget>(no, size),
                 new LambdaQueryWrapper<AlertRuleTarget>().eq(AlertRuleTarget::getRuleId, rule.getId())
                         .orderByAsc(AlertRuleTarget::getId));
         return new PageResult<>(no, size, page.getTotal(), page.getRecords().stream()
@@ -283,8 +287,8 @@ public class AlertRuleServiceImpl extends ServiceImpl<AlertRuleMapper, AlertRule
         AlertRuleTarget existing = targetMapper.selectOne(identity(rule.getId(), request.targetType(), code));
         if (existing != null)
             return targetView(existing, targetCount(rule.getId()));
-        var refs = marketTargets.findByCodes(request.targetType(), List.of(code));
-        var target = refs.stream()
+        List<MarketTargetService.TargetRef> refs = marketTargets.findByCodes(request.targetType(), List.of(code));
+        MarketTargetService.TargetRef target = refs.stream()
                 .filter(ref -> code.equals(ref.targetCode()) && request.targetType() == ref.targetType())
                 .findFirst().orElseThrow(() -> new BusinessException(40001, "标的不存在或尚未发布"));
         AlertRuleTarget binding = new AlertRuleTarget().setRuleId(rule.getId())
@@ -329,7 +333,7 @@ public class AlertRuleServiceImpl extends ServiceImpl<AlertRuleMapper, AlertRule
     private void validateNumericMetric(AppMetric metric) {
         if (!StringUtils.hasText(metric.getDatasetCode()) || !StringUtils.hasText(metric.getFieldCode()))
             throw new BusinessException(40001, "指标来源配置不完整");
-        var dataset = metadata.getDatasetsForMetricConfiguration(List.of(metric.getDatasetCode()))
+        MetricDatasetConfigView dataset = metadata.getDatasetsForMetricConfiguration(List.of(metric.getDatasetCode()))
                 .get(metric.getDatasetCode());
         if (dataset == null || dataset.getDatasetStatus() != DatasetStatus.ENABLED
                 || dataset.getAssetType() == null || !dataset.getAssetType().getValue().equals(metric.getTargetType())
@@ -356,7 +360,7 @@ public class AlertRuleServiceImpl extends ServiceImpl<AlertRuleMapper, AlertRule
                     .setMetricCategory(metric.getMetricCategory()).setUnit(metric.getUnit())
                     .setMetricAvailable(metric.getStatus() == CommonStatus.ENABLED
                             && Set.of("STOCK", "INDEX").contains(Objects.toString(metric.getTargetType(), "")));
-        var view = AlertRuleConverter.toAlertRuleView(rule);
+        AlertRuleView view = AlertRuleConverter.toAlertRuleView(rule);
         decorate(List.of(rule), List.of(view));
         return view;
     }
@@ -367,10 +371,10 @@ public class AlertRuleServiceImpl extends ServiceImpl<AlertRuleMapper, AlertRule
     private void decorate(List<AlertRule> entities, List<AlertRuleView> views) {
         if (tags == null || entities.isEmpty())
             return;
-        var outputs = tags.outputs(entities.stream().map(AlertRule::getId).toList());
+        List<Map<String, Object>> outputs = tags.outputs(entities.stream().map(AlertRule::getId).toList());
         for (int i = 0; i < entities.size(); i++) {
             final Long id = entities.get(i).getId();
-            var matches = outputs.stream().filter(o -> o.get("ruleId") instanceof Number n && n.longValue() == id)
+            List<Map<String, Object>> matches = outputs.stream().filter(o -> o.get("ruleId") instanceof Number n && n.longValue() == id)
                     .toList();
             views.get(i).setOutputTags(matches);
             views.get(i).setActiveTagTargetCount(

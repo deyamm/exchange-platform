@@ -13,11 +13,13 @@ import com.exchange.platform.collection.api.enums.DatasetStatus;
 import com.exchange.platform.collection.api.response.execution.MetricDatasetConfigView;
 import com.exchange.platform.collection.api.response.dataType.DataTypeFieldView;
 import com.exchange.platform.common.core.enums.MarketAssetType;
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
 
 class AlertRuleTestFixture {
     static {
-        var config = new com.baomidou.mybatisplus.core.MybatisConfiguration();
-        var assistant = new org.apache.ibatis.builder.MapperBuilderAssistant(config, "alert-rule-tests");
+        MybatisConfiguration config = new com.baomidou.mybatisplus.core.MybatisConfiguration();
+        MapperBuilderAssistant assistant = new org.apache.ibatis.builder.MapperBuilderAssistant(config, "alert-rule-tests");
         com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(assistant, AlertRuleRuntime.class);
         com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(assistant, AlertRule.class);
         com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(assistant, AlertRuleTarget.class);
@@ -46,8 +48,8 @@ class AlertRuleTestFixture {
         return new AlertRuleTarget().setId(id).setRuleId(1L).setTargetType(type).setTargetCode(code).setTargetNameSnapshot("名称" + code);
     }
     static void metadata(CollectionDatasetMetadataClient client) {
-        var field = new DataTypeFieldView(); field.setFieldCode("value"); field.setFieldType("DECIMAL");
-        var dataset = new MetricDatasetConfigView(); dataset.setDatasetCode("D"); dataset.setDatasetStatus(DatasetStatus.ENABLED);
+        DataTypeFieldView field = new DataTypeFieldView(); field.setFieldCode("value"); field.setFieldType("DECIMAL");
+        MetricDatasetConfigView dataset = new MetricDatasetConfigView(); dataset.setDatasetCode("D"); dataset.setDatasetStatus(DatasetStatus.ENABLED);
         dataset.setAssetType(MarketAssetType.STOCK); dataset.setFields(List.of(field));
         when(client.getDatasetsForMetricConfiguration(List.of("D"))).thenReturn(Map.of("D", dataset));
     }

@@ -12,6 +12,8 @@ import com.exchange.platform.analytics.mapper.*;
 import com.exchange.platform.analytics.service.impl.AlertMessageServiceImpl;
 import com.exchange.platform.analytics.service.support.AlertEvaluationWriter;
 import com.exchange.platform.analytics.service.support.AlertEvaluationWriter.WorkItem;
+import com.exchange.platform.analytics.api.request.MetricConditionRequest;
+import com.exchange.platform.analytics.service.support.TagEvaluationWriter;
 
 /**
  * 提醒调度回归场景，重点验证绑定隔离、批处理及标签准备失败时的提醒兜底。
@@ -19,9 +21,9 @@ import com.exchange.platform.analytics.service.support.AlertEvaluationWriter.Wor
 class AlertMessageServiceTest {
     static Map<String, Object> value(String type, String code, int value, int day) {
         try {
-            var condition = com.exchange.platform.analytics.service.support.MetricAnalysisService
+            MetricConditionRequest condition = com.exchange.platform.analytics.service.support.MetricAnalysisService
                     .readCondition(AlertRuleTestFixture.rule().getConditionJson());
-            var result = TemporalTestSupport.evaluate(Map.of("sources",
+            Map<String, Object> result = TemporalTestSupport.evaluate(Map.of("sources",
                     Map.of(code, Map.of("M", Map.of("rows",
                             List.of(Map.of("periodKey", "2026-12-" + String.format("%02d", day), "value", value)),
                             "outputUnit", "%", "capabilities",
@@ -39,13 +41,13 @@ class AlertMessageServiceTest {
 
     @Test
     void bindingsHaveIndependentWatermarksAndFalseToTrueTransitions() {
-        var f = new AlertRuleTestFixture();
-        var messages = mock(AlertMessageMapper.class);
+        AlertRuleTestFixture f = new AlertRuleTestFixture();
+        AlertMessageMapper messages = mock(AlertMessageMapper.class);
         when(f.rules.selectForUpdate(1L)).thenReturn(f.rule());
         when(f.metrics.selectByMetricCodeForUpdate("M")).thenReturn(f.metric());
         when(f.targets.selectForUpdate(11L)).thenReturn(f.target(11, "STOCK", "A"));
         when(f.targets.selectForUpdate(12L)).thenReturn(f.target(12, "STOCK", "B"));
-        var state = new HashMap<Long, AlertRuleRuntime>();
+        HashMap<Long, AlertRuleRuntime> state = new HashMap<Long, AlertRuleRuntime>();
         when(f.runtimes.selectForUpdate(anyLong())).thenAnswer(call -> state.get(call.getArgument(0)));
         doAnswer(call -> {
             AlertRuleRuntime rt = call.getArgument(0);
@@ -53,9 +55,9 @@ class AlertMessageServiceTest {
             state.put(rt.getBindingId(), rt);
             return 1;
         }).when(f.runtimes).insert(any());
-        var writer = new AlertEvaluationWriter(f.rules, f.targets, f.runtimes, messages, f.metrics);
-        var a = new WorkItem(1L, 1L, 11L, "STOCK", "A", "M", AlertRuleTestFixture.rule().getConditionJson());
-        var b = new WorkItem(1L, 1L, 12L, "STOCK", "B", "M", AlertRuleTestFixture.rule().getConditionJson());
+        AlertEvaluationWriter writer = new AlertEvaluationWriter(f.rules, f.targets, f.runtimes, messages, f.metrics);
+        AlertEvaluationWriter.WorkItem a = new WorkItem(1L, 1L, 11L, "STOCK", "A", "M", AlertRuleTestFixture.rule().getConditionJson());
+        AlertEvaluationWriter.WorkItem b = new WorkItem(1L, 1L, 12L, "STOCK", "B", "M", AlertRuleTestFixture.rule().getConditionJson());
         assertEquals(1, writer.commit(a, value("STOCK", "A", 20, 2)));
         assertEquals(0, writer.commit(a, value("STOCK", "A", 20, 2))); // 同时间不重复。
         assertEquals(0, writer.commit(b, value("STOCK", "B", 5, 1)));
@@ -68,10 +70,10 @@ class AlertMessageServiceTest {
 
     @Test
     void removedDisabledOrEditedWorkCannotCreateRuntimeOrMessages() {
-        var f = new AlertRuleTestFixture();
-        var messages = mock(AlertMessageMapper.class);
-        var writer = new AlertEvaluationWriter(f.rules, f.targets, f.runtimes, messages, f.metrics);
-        var item = new WorkItem(1L, 1L, 11L, "STOCK", "A", "M", AlertRuleTestFixture.rule().getConditionJson());
+        AlertRuleTestFixture f = new AlertRuleTestFixture();
+        AlertMessageMapper messages = mock(AlertMessageMapper.class);
+        AlertEvaluationWriter writer = new AlertEvaluationWriter(f.rules, f.targets, f.runtimes, messages, f.metrics);
+        AlertEvaluationWriter.WorkItem item = new WorkItem(1L, 1L, 11L, "STOCK", "A", "M", AlertRuleTestFixture.rule().getConditionJson());
         when(f.metrics.selectByMetricCodeForUpdate("M")).thenReturn(f.metric());
         when(f.rules.selectForUpdate(1L)).thenReturn(null);
         assertEquals(0, writer.commit(item, value("STOCK", "A", 20, 1)));
@@ -88,15 +90,15 @@ class AlertMessageServiceTest {
 
     @Test
     void sameCodeAcrossTypesNeverSharesMetricValuesAndZeroBindingsDoNotFetch() {
-        var rules = mock(AlertRuleMapper.class);
-        var targets = mock(AlertRuleTargetMapper.class);
-        var metrics = mock(MetricMapper.class);
-        var values = mock(MetricValueQueryService.class);
-        var writer = mock(AlertEvaluationWriter.class);
+        AlertRuleMapper rules = mock(AlertRuleMapper.class);
+        AlertRuleTargetMapper targets = mock(AlertRuleTargetMapper.class);
+        MetricMapper metrics = mock(MetricMapper.class);
+        MetricValueQueryService values = mock(MetricValueQueryService.class);
+        AlertEvaluationWriter writer = mock(AlertEvaluationWriter.class);
         when(rules.selectList(any())).thenReturn(List.of(AlertRuleTestFixture.rule()));
         when(metrics.selectList(any())).thenReturn(List.of(AlertRuleTestFixture.metric()));
         when(targets.selectBatch(anyLong(), anyLong(), anyInt())).thenReturn(List.of());
-        var service = new AlertMessageServiceImpl(rules, mock(AlertMessageMapper.class), targets, metrics, values,
+        AlertMessageServiceImpl service = new AlertMessageServiceImpl(rules, mock(AlertMessageMapper.class), targets, metrics, values,
                 writer);
         assertEquals(0, service.evaluateEnabledRules());
         verifyNoInteractions(values);
@@ -114,12 +116,12 @@ class AlertMessageServiceTest {
 
     @Test
     void batchingIsBoundedAndWriterFailureDoesNotPreventOtherBindings() {
-        var f = new AlertRuleTestFixture();
-        var values = mock(MetricValueQueryService.class);
-        var writer = mock(AlertEvaluationWriter.class);
+        AlertRuleTestFixture f = new AlertRuleTestFixture();
+        MetricValueQueryService values = mock(MetricValueQueryService.class);
+        AlertEvaluationWriter writer = mock(AlertEvaluationWriter.class);
         when(f.rules.selectList(any())).thenReturn(List.of(f.rule()));
         when(f.metrics.selectList(any())).thenReturn(List.of(f.metric()));
-        var bindings = java.util.stream.LongStream.rangeClosed(1, 205).mapToObj(id -> f.target(id, "STOCK", "T" + id))
+        List<AlertRuleTarget> bindings = java.util.stream.LongStream.rangeClosed(1, 205).mapToObj(id -> f.target(id, "STOCK", "T" + id))
                 .toList();
         when(f.targets.selectBatch(1L, 0L, 200)).thenReturn(bindings.subList(0, 200));
         when(f.targets.selectBatch(1L, 200L, 200)).thenReturn(bindings.subList(200, 205));
@@ -127,7 +129,7 @@ class AlertMessageServiceTest {
                 .thenAnswer(call -> {
                     List<String> codes = call.getArgument(1);
                     assertTrue(codes.size() <= 200);
-                    var result = new LinkedHashMap<String, Map<String, Object>>();
+                    LinkedHashMap<String, Map<String, Object>> result = new LinkedHashMap<String, Map<String, Object>>();
                     // This test isolates batching/transaction failure; truth evaluation has
                     // separate real-engine tests.
                     codes.forEach(code -> result.put(code, Map.of("targetType", "STOCK", "targetCode", code)));
@@ -138,7 +140,7 @@ class AlertMessageServiceTest {
                 throw new IllegalStateException("expected isolated failure");
             return 1;
         });
-        var service = new AlertMessageServiceImpl(f.rules, mock(AlertMessageMapper.class), f.targets, f.metrics, values,
+        AlertMessageServiceImpl service = new AlertMessageServiceImpl(f.rules, mock(AlertMessageMapper.class), f.targets, f.metrics, values,
                 writer);
         assertEquals(204, service.evaluateEnabledRules());
         verify(values, times(2)).evaluate(any(), anyList(), anyList(), anyList(), anyString(), any(), any(), any());
@@ -150,10 +152,10 @@ class AlertMessageServiceTest {
      */
     @Test
     void tagPreparationFailureDoesNotSuppressNotifications() {
-        var f = new AlertRuleTestFixture();
-        var values = mock(MetricValueQueryService.class);
-        var writer = mock(AlertEvaluationWriter.class);
-        var tags = mock(com.exchange.platform.analytics.service.support.TagEvaluationWriter.class);
+        AlertRuleTestFixture f = new AlertRuleTestFixture();
+        MetricValueQueryService values = mock(MetricValueQueryService.class);
+        AlertEvaluationWriter writer = mock(AlertEvaluationWriter.class);
+        TagEvaluationWriter tags = mock(com.exchange.platform.analytics.service.support.TagEvaluationWriter.class);
         when(f.rules.selectList(any())).thenReturn(List.of(f.rule()));
         when(f.metrics.selectList(any())).thenReturn(List.of(f.metric()));
         when(f.targets.selectBatch(anyLong(), anyLong(), anyInt())).thenReturn(List.of(f.target(11, "STOCK", "A")));
@@ -161,7 +163,7 @@ class AlertMessageServiceTest {
         when(values.evaluate(any(), anyList(), anyList(), anyList(), anyString(), any(), any(), any()))
                 .thenReturn(Map.of("A", value("STOCK", "A", 20, 1)));
         when(writer.commit(any(), any())).thenReturn(1);
-        var service = new AlertMessageServiceImpl(f.rules, mock(AlertMessageMapper.class), f.targets, f.metrics, values,
+        AlertMessageServiceImpl service = new AlertMessageServiceImpl(f.rules, mock(AlertMessageMapper.class), f.targets, f.metrics, values,
                 writer);
         service.setTagWriter(tags);
         assertEquals(1, service.evaluateEnabledRules());

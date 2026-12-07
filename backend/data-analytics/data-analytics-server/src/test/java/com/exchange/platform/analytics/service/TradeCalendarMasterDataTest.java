@@ -23,6 +23,9 @@ import com.exchange.platform.analytics.utils.masterdata.MasterDataValidator;
 import com.exchange.platform.analytics.utils.masterdata.MasterDataValueConverter;
 import com.exchange.platform.common.core.exception.BusinessException;
 import com.exchange.platform.common.core.page.PageResult;
+import com.exchange.platform.analytics.api.registry.MasterDataTypeDefinition;
+import com.exchange.platform.analytics.api.request.PublishedMasterDataQueryRequest;
+import com.exchange.platform.analytics.service.impl.MasterDataServiceImpl;
 
 /** 验证注册、三所合并发布和统一查询快照，不创建任何采集配置。 */
 class TradeCalendarMasterDataTest {
@@ -31,7 +34,7 @@ class TradeCalendarMasterDataTest {
     /** 源日期支持 Tushare 紧凑格式，注册表仅含三个业务字段。 */
     @Test
     void calendarHasExactlyThreeFieldsAndDateBusinessKey() {
-        var definition = registry.require(MasterDataType.MARKET_TRADE_CAL);
+        MasterDataTypeDefinition definition = registry.require(MasterDataType.MARKET_TRADE_CAL);
         assertEquals(List.of("cal_date", "is_open", "pretrade_date"),
                 definition.fields().stream().map(field -> field.fieldCode()).toList());
         assertEquals(List.of("cal_date"), definition.businessKeyFields());
@@ -43,13 +46,13 @@ class TradeCalendarMasterDataTest {
     /** 相同日期重复三次合并，不同开市状态拒绝整个发布。 */
     @Test
     void publicationMergesIdenticalRowsAndRejectsConflicts() {
-        var reader = mock(DatasetRowReader.class);
-        var store = mock(MasterDataStore.class);
-        var executor = new MasterDataPublishExecutor(mock(MdSyncBatchMapper.class), reader, registry, store);
-        var plan = new PublishPlan(null, null, MasterDataType.MARKET_TRADE_CAL, "D",
+        DatasetRowReader reader = mock(DatasetRowReader.class);
+        MasterDataStore store = mock(MasterDataStore.class);
+        MasterDataPublishExecutor executor = new MasterDataPublishExecutor(mock(MdSyncBatchMapper.class), reader, registry, store);
+        PublishPlan plan = new PublishPlan(null, null, MasterDataType.MARKET_TRADE_CAL, "D",
                 List.of("cal_date", "is_open", "pretrade_date"), List.of());
-        var batch = new MdSyncBatch().setMasterDataType(MasterDataType.MARKET_TRADE_CAL).setDatasetCode("D");
-        var source = Map.<String, Object>of("cal_date", "20261001", "is_open", "0", "pretrade_date", "20260930");
+        MdSyncBatch batch = new MdSyncBatch().setMasterDataType(MasterDataType.MARKET_TRADE_CAL).setDatasetCode("D");
+        Map<String, Object> source = Map.<String, Object>of("cal_date", "20261001", "is_open", "0", "pretrade_date", "20260930");
         when(reader.readAll(any())).thenReturn(List.of(source, source, source));
         executor.execute(batch, plan);
         verify(store, times(1)).upsert(any(), any());
@@ -61,15 +64,15 @@ class TradeCalendarMasterDataTest {
     /** 日历缺口和前一交易日链必须在发布及消费两端均被拒绝。 */
     @Test
     void unifiedQuerySnapshotRequiresCompleteCalendar() {
-        var service = mock(MasterDataService.class);
-        var rows = List.of(row("2026-09-30", 1, "2026-09-29"), row("2026-10-01", 0, "2026-09-30"));
+        MasterDataService service = mock(MasterDataService.class);
+        List<Map<String, Object>> rows = List.of(row("2026-09-30", 1, "2026-09-29"), row("2026-10-01", 0, "2026-09-30"));
         when(service.queryPublished(any())).thenAnswer(call -> {
-            var query = (com.exchange.platform.analytics.api.request.PublishedMasterDataQueryRequest) call.getArgument(0);
+            PublishedMasterDataQueryRequest query = (com.exchange.platform.analytics.api.request.PublishedMasterDataQueryRequest) call.getArgument(0);
             assertEquals(MasterDataType.MARKET_TRADE_CAL, query.typeCode());
             assertEquals("cal_date", query.orderBy());
             return new PageResult<>(1, 200, 2, rows);
         });
-        var snapshot = MasterDataCalendarReader.read(service, LocalDate.of(2026, 10, 1));
+        Map<String, Object> snapshot = MasterDataCalendarReader.read(service, LocalDate.of(2026, 10, 1));
         assertEquals("MARKET_TRADE_CAL", snapshot.get("typeCode"));
         assertEquals(2, ((List<?>) snapshot.get("rows")).size());
         doReturn(new PageResult<>(1, 200, 0, List.of())).when(service).queryPublished(any());
@@ -84,20 +87,20 @@ class TradeCalendarMasterDataTest {
     @Test
     @org.junit.jupiter.api.condition.EnabledIfSystemProperty(named = "analytics.alert.mysql.integration", matches = "true")
     void publishedCalendarRoundTripsThroughUnifiedStoreAndQuery() throws Exception {
-        try (var database = new AlertRuleMySqlFixture()) {
-            var store = new MasterDataStore(database.jdbc);
-            var reader = mock(DatasetRowReader.class);
-            var batches = mock(MdSyncBatchMapper.class);
-            var batch = new MdSyncBatch().setMasterDataType(MasterDataType.MARKET_TRADE_CAL).setDatasetCode("CAL");
-            var plan = new PublishPlan(null, null, MasterDataType.MARKET_TRADE_CAL, "CAL",
+        try (AlertRuleMySqlFixture database = new AlertRuleMySqlFixture()) {
+            MasterDataStore store = new MasterDataStore(database.jdbc);
+            DatasetRowReader reader = mock(DatasetRowReader.class);
+            MdSyncBatchMapper batches = mock(MdSyncBatchMapper.class);
+            MdSyncBatch batch = new MdSyncBatch().setMasterDataType(MasterDataType.MARKET_TRADE_CAL).setDatasetCode("CAL");
+            PublishPlan plan = new PublishPlan(null, null, MasterDataType.MARKET_TRADE_CAL, "CAL",
                     List.of("cal_date", "is_open", "pretrade_date"), List.of());
-            var holiday = row("2026-10-01", 0, "2026-09-30");
+            Map<String, Object> holiday = row("2026-10-01", 0, "2026-09-30");
             when(reader.readAll(any())).thenReturn(List.of(row("2026-09-30", 1, "2026-09-29"), holiday, holiday, holiday));
             new MasterDataPublishExecutor(batches, reader, registry, store).execute(batch, plan);
             when(batches.selectList(any())).thenReturn(List.of(batch));
-            var service = new com.exchange.platform.analytics.service.impl.MasterDataServiceImpl(batches, null,
+            MasterDataServiceImpl service = new com.exchange.platform.analytics.service.impl.MasterDataServiceImpl(batches, null,
                     registry, store, null);
-            var result = service.queryPublished(new com.exchange.platform.analytics.api.request.PublishedMasterDataQueryRequest(
+            PageResult<Map<String, Object>> result = service.queryPublished(new com.exchange.platform.analytics.api.request.PublishedMasterDataQueryRequest(
                     MasterDataType.MARKET_TRADE_CAL, null, Map.of("cal_date", "2026-10-01"), Map.of(),
                     List.of(), "cal_date", true, 1, 200));
             assertEquals(1, result.total());

@@ -37,6 +37,7 @@ import com.exchange.platform.analytics.service.support.AnalysisResultCache;
 import com.exchange.platform.analytics.service.support.MarketTargetService.TargetRef;
 import com.exchange.platform.common.core.enums.MarketAssetType;
 import com.exchange.platform.common.core.exception.BusinessException;
+import com.exchange.platform.analytics.api.response.AnalysisExecutionContextView;
 
 /**
  * 条件筛选计算层。
@@ -81,15 +82,15 @@ public class ScreeningServiceImpl implements ScreeningService {
         List<String> metricCodes = collectMetricCodes(request.conditionGroups());
 
         // 筛选只消费统一分析返回的三态结论，并把同次计算证据保存在结果中。
-        var analysis = metricValueQueryService.evaluate(request.targetType(), new ArrayList<>(targets.keySet()),
+        Map<String, Map<String, Object>> analysis = metricValueQueryService.evaluate(request.targetType(), new ArrayList<>(targets.keySet()),
                 List.of(), request.conditionGroups(), request.groupOperator(), request.asOfTime(),
                 request.schemaVersion(), "AUTO");
         List<ScreeningResultRowView> rows = new ArrayList<>();
-        for (var entry : targets.entrySet()) {
-            var evaluated = analysis.get(entry.getKey());
+        for (Map.Entry<String, MarketTargetService.TargetRef> entry : targets.entrySet()) {
+            Map<String, Object> evaluated = analysis.get(entry.getKey());
             // 数据不足或计算无效产生 UNKNOWN，不作为筛选命中。
             if (evaluated != null && "TRUE".equals(evaluated.get("groupTruth"))) {
-                var row = new ScreeningResultRowView();
+                ScreeningResultRowView row = new ScreeningResultRowView();
                 row.setTargetCode(entry.getKey());
                 row.setTargetName(entry.getValue().targetName());
                 row.setExpressionValues(MetricAnalysisService.values(evaluated));
@@ -98,7 +99,7 @@ public class ScreeningServiceImpl implements ScreeningService {
             }
         }
         // 保留原始命中顺序，所有排序视图都引用同一份指标值，取消排序时可恢复。
-        var execution = executions.create(request, new ArrayList<>(targets.keySet()), metricCodes);
+        AnalysisExecutionContextView execution = executions.create(request, new ArrayList<>(targets.keySet()), metricCodes);
         AnalysisExecutionContextFactory.attachEvaluation(execution, analysis);
         String queryId = execution.getExecutionId();
         resultCache.store(ResultType.FILTERING, queryId, execution.getExecutedAt(), request, rows, execution);
@@ -114,7 +115,7 @@ public class ScreeningServiceImpl implements ScreeningService {
     public ScreeningResultView getResultPage(String queryId, int pageNo, int pageSize, String sortMetricCode,
             String sortDirection) {
         AnalysisResultCache.validatePage(pageNo, pageSize);
-        var cached = resultCache.orderedPage(ResultType.FILTERING, queryId, pageNo, pageSize,
+        AnalysisResultCache.CachedResult<ScreeningQueryRequest, ScreeningResultRowView> cached = resultCache.orderedPage(ResultType.FILTERING, queryId, pageNo, pageSize,
                 ScreeningQueryRequest.class, ScreeningResultRowView.class,
                 request -> rowOrder(resolveSort(request, sortMetricCode, sortDirection)));
         ScreeningResultView result = new ScreeningResultView();
@@ -137,13 +138,13 @@ public class ScreeningServiceImpl implements ScreeningService {
 
     @Override
     public ScreeningSnapshotView saveResult(ScreeningResultSaveRequest save) {
-        var cached = resultCache.all(ResultType.FILTERING, save.queryId(), ScreeningQueryRequest.class,
+        AnalysisResultCache.CachedResult<ScreeningQueryRequest, ScreeningResultRowView> cached = resultCache.all(ResultType.FILTERING, save.queryId(), ScreeningQueryRequest.class,
                 ScreeningResultRowView.class);
-        var view = snapshots.normalizeView(save.viewState());
+        Map<String, Object> view = snapshots.normalizeView(save.viewState());
         String metric = save.sortMetricCode() != null ? save.sortMetricCode() : (String) view.get("sortMetricCode");
         String direction = save.sortDirection() != null ? save.sortDirection() : (String) view.get("sortDirection");
-        var effective = resolveSort(cached.request(), metric, direction);
-        var order = rowOrder(effective);
+        ScreeningQueryRequest effective = resolveSort(cached.request(), metric, direction);
+        AnalysisResultCache.RowOrder<ScreeningResultRowView> order = rowOrder(effective);
         view.remove("sortMetricCode");
         view.remove("sortDirection");
         if (StringUtils.hasText(effective.sortMetricCode())) {
@@ -151,25 +152,25 @@ public class ScreeningServiceImpl implements ScreeningService {
             view.put("sortDirection",
                     StringUtils.hasText(effective.sortDirection()) ? effective.sortDirection() : "ASC");
         }
-        var rows = new ArrayList<>(cached.rows());
+        ArrayList<ScreeningResultRowView> rows = new ArrayList<>(cached.rows());
         if (order != null)
             rows.sort(order.comparator());
-        var result = new ScreeningResultView();
+        ScreeningResultView result = new ScreeningResultView();
         result.setRows(rows);
         result.setTotal(rows.size());
-        var id = snapshots.save(ResultType.FILTERING, save.queryId(), cached.request(), result, cached.execution(),
+        String id = snapshots.save(ResultType.FILTERING, save.queryId(), cached.request(), result, cached.execution(),
                 view, cached.request().asOfTime());
         return getSavedResult(id, 1, (Integer) view.get("pageSize"));
     }
 
     @Override
     public ScreeningSnapshotView getSavedResult(String resultId) {
-        var snapshot = snapshots.read(ResultType.FILTERING, resultId, ScreeningSnapshotView.class);
-        var view = snapshot.getViewState();
-        var effective = resolveSort(snapshot.getRequest(),
+        ScreeningSnapshotView snapshot = snapshots.read(ResultType.FILTERING, resultId, ScreeningSnapshotView.class);
+        Map<String, Object> view = snapshot.getViewState();
+        ScreeningQueryRequest effective = resolveSort(snapshot.getRequest(),
                 view == null ? null : (String) view.getOrDefault("sortMetricCode", ""),
                 view == null ? null : (String) view.getOrDefault("sortDirection", ""));
-        var order = rowOrder(effective);
+        AnalysisResultCache.RowOrder<ScreeningResultRowView> order = rowOrder(effective);
         if (order != null)
             snapshot.getResult().getRows().sort(order.comparator());
         return snapshot;
@@ -178,7 +179,7 @@ public class ScreeningServiceImpl implements ScreeningService {
     @Override
     public ScreeningSnapshotView getSavedResult(String resultId, int pageNo, int pageSize) {
         AnalysisResultCache.validatePage(pageNo, pageSize);
-        var snapshot = getSavedResult(resultId);
+        ScreeningSnapshotView snapshot = getSavedResult(resultId);
         snapshot.getResult().setTotal(snapshot.getResult().getRows().size());
         snapshot.getResult().setRows(AnalysisResultCache.slice(snapshot.getResult().getRows(), pageNo, pageSize));
         snapshot.getResult().setPageNo(pageNo);

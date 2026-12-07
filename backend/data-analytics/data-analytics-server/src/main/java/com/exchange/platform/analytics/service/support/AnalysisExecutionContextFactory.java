@@ -12,6 +12,8 @@ import com.exchange.platform.analytics.api.request.TargetScopeRequest;
 import com.exchange.platform.analytics.entity.AppMetric;
 import com.exchange.platform.analytics.mapper.MetricMapper;
 import com.exchange.platform.common.core.enums.MarketAssetType;
+import com.exchange.platform.analytics.api.response.TargetScopeOptionsView;
+import com.exchange.platform.collection.api.response.execution.MetricDatasetConfigView;
 
 /** Builds immutable metadata for the temporary result cache; execution never writes to the database. */
 @Component
@@ -32,28 +34,28 @@ public class AnalysisExecutionContextFactory {
             Map<String, Map<String, Object>> results) {
         if (results.isEmpty())
             return;
-        var first = results.values().iterator().next();
+        Map<String, Object> first = results.values().iterator().next();
         context.setExecutionId(Objects.toString(first.get("executionId"), context.getExecutionId()));
-        var metadata = new LinkedHashMap<>(context.getDisplayMetadata());
+        LinkedHashMap<String, Object> metadata = new LinkedHashMap<>(context.getDisplayMetadata());
         for (String key : List.of("planHash", "calculationVersion", "effectiveAsOfTime", "evidence"))
             if (first.get(key) != null)
                 metadata.put(key, first.get(key));
         context.setDisplayMetadata(metadata);
     }
     public AnalysisExecutionContextView create(Object request, List<String> resolvedCodes, List<String> metricCodes) {
-        var params = codec.map(request);
+        Map<String, Object> params = codec.map(request);
         Map<String, Object> metadata = new LinkedHashMap<>();
         Map<String, Object> definitions = new LinkedHashMap<>();
         if (!metricCodes.isEmpty()) {
-            var metricDefinitions = metrics.selectList(new LambdaQueryWrapper<AppMetric>().in(AppMetric::getMetricCode, metricCodes));
-            var bindings = datasets.getDatasetsForMetricConfiguration(metricDefinitions.stream().map(AppMetric::getDatasetCode)
+            List<AppMetric> metricDefinitions = metrics.selectList(new LambdaQueryWrapper<AppMetric>().in(AppMetric::getMetricCode, metricCodes));
+            Map<String, MetricDatasetConfigView> bindings = datasets.getDatasetsForMetricConfiguration(metricDefinitions.stream().map(AppMetric::getDatasetCode)
                     .filter(Objects::nonNull).distinct().toList());
             for (AppMetric metric : metricDefinitions) {
                 Map<String, Object> definition = new LinkedHashMap<>();
                 definition.put("metricCode", metric.getMetricCode()); definition.put("metricName", metric.getMetricName());
                 definition.put("semanticType", metric.getSemanticType());
                 definition.put("unit", metric.getUnit()); definition.put("targetType", metric.getTargetType());
-                var binding = bindings.get(metric.getDatasetCode());
+                MetricDatasetConfigView binding = bindings.get(metric.getDatasetCode());
                 if (binding != null && binding.getFields() != null) binding.getFields().stream()
                         .filter(field -> Objects.equals(field.getFieldCode(), metric.getFieldCode())).findFirst()
                         .ifPresent(field -> definition.put("valueType", field.getFieldType()));
@@ -66,13 +68,13 @@ public class AnalysisExecutionContextFactory {
         metadata.put("targetType", params.get("targetType"));
         metadata.put("targetScope", params.get("targetScope"));
         if (params.get("targetScope") != null) {
-            var scope = codec.read(codec.write(params.get("targetScope")), TargetScopeRequest.class);
+            TargetScopeRequest scope = codec.read(codec.write(params.get("targetScope")), TargetScopeRequest.class);
             if (!"ALL".equals(scope.scopeType())) {
-                var options = targets.getScopeOptions(scope.targetType());
+                TargetScopeOptionsView options = targets.getScopeOptions(scope.targetType());
                 if (options != null) {
                     Map<String, Object> selected = new LinkedHashMap<>();
-                    var values = scope.scopeValues() == null ? List.<String>of() : scope.scopeValues();
-                    var lists = Map.of(
+                    List<String> values = scope.scopeValues() == null ? List.<String>of() : scope.scopeValues();
+                    Map<String, List<TargetScopeOptionView>> lists = Map.of(
                         "board", options.getBoard() == null ? List.<TargetScopeOptionView>of() : options.getBoard(),
                         "watchGroup", options.getWatchGroup() == null ? List.<TargetScopeOptionView>of() : options.getWatchGroup(),
                         "indexType", options.getIndexType() == null ? List.<TargetScopeOptionView>of() : options.getIndexType(),
@@ -91,7 +93,7 @@ public class AnalysisExecutionContextFactory {
                 default -> "发布方";
             });
         }
-        var context = new AnalysisExecutionContextView();
+        AnalysisExecutionContextView context = new AnalysisExecutionContextView();
         context.setSchemaVersion(2);
         context.setExecutionId(UUID.randomUUID().toString().replace("-", ""));
         context.setExecutedAt(LocalDateTime.now().truncatedTo(ChronoUnit.MILLIS));

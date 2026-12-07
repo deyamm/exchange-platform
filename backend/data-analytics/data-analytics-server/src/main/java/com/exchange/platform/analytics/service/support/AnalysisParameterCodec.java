@@ -9,6 +9,8 @@ import com.fasterxml.jackson.databind.node.DecimalNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.module.SimpleModule;
+import java.util.ArrayList;
 
 /** Snapshot JSON codec, including exact decimal values stored in MySQL JSON. */
 @Component
@@ -21,7 +23,7 @@ public class AnalysisParameterCodec {
         this.json = json.copy().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
                 .disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
         // MySQL binary JSON stores fractional numbers as doubles. Tagged decimal strings preserve exact source values.
-        var decimals = new com.fasterxml.jackson.databind.module.SimpleModule();
+        SimpleModule decimals = new com.fasterxml.jackson.databind.module.SimpleModule();
         decimals.addSerializer(java.math.BigDecimal.class, new com.fasterxml.jackson.databind.JsonSerializer<java.math.BigDecimal>() {
             @Override public void serialize(java.math.BigDecimal value, com.fasterxml.jackson.core.JsonGenerator out,
                     com.fasterxml.jackson.databind.SerializerProvider provider) throws java.io.IOException {
@@ -66,13 +68,13 @@ public class AnalysisParameterCodec {
             if (node.size() == 1 && node.has("__analysis_decimal_v2__")) {
                 return new DecimalNode(new java.math.BigDecimal(node.get("__analysis_decimal_v2__").asText()));
             }
-            var object = (ObjectNode) node;
-            var names = new java.util.ArrayList<String>(); 
+            ObjectNode object = (ObjectNode) node;
+            ArrayList<String> names = new java.util.ArrayList<String>();
             object.fieldNames().forEachRemaining(names::add);
             for (String name : names) 
                 object.set(name, restoreNode(object.get(name)));
         } else if (node.isArray()) {
-            var array = (ArrayNode) node;
+            ArrayNode array = (ArrayNode) node;
             for (int i = 0; i < array.size(); i++) 
                 array.set(i, restoreNode(array.get(i)));
         }

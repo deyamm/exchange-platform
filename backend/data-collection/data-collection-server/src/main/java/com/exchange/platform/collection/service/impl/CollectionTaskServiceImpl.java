@@ -49,6 +49,7 @@ import com.exchange.platform.collection.mapper.tasks.TaskTemplateMapper;
 import com.exchange.platform.collection.mapper.tasks.TaskTemplateVersionMapper;
 import com.exchange.platform.collection.service.CollectionTaskService;
 import com.exchange.platform.collection.service.DataSourceService;
+import com.exchange.platform.collection.entity.datasource.DataSourceConfig;
 
 @Service
 public class CollectionTaskServiceImpl extends ServiceImpl<TaskTemplateMapper, TaskTemplate> implements CollectionTaskService {
@@ -426,7 +427,7 @@ public class CollectionTaskServiceImpl extends ServiceImpl<TaskTemplateMapper, T
 
         String schemaName = request.physicalSchemaName();
         if (StringUtils.hasText(request.dataSourceCode())) {
-            var dataSource = dataSourceService.requireDataSource(request.dataSourceCode());
+            DataSourceConfig dataSource = dataSourceService.requireDataSource(request.dataSourceCode());
             if (StringUtils.hasText(dataSource.getDatabaseName())) {
                 schemaName = dataSource.getDatabaseName();
             }
@@ -496,7 +497,7 @@ public class CollectionTaskServiceImpl extends ServiceImpl<TaskTemplateMapper, T
 
         // 确认时需要校验数据源信息是否存在
         String schemaName = request.physicalSchemaName();
-        var dataSource = dataSourceService.requireDataSource(request.dataSourceCode());
+        DataSourceConfig dataSource = dataSourceService.requireDataSource(request.dataSourceCode());
         if (StringUtils.hasText(dataSource.getDatabaseName())) {
             schemaName = dataSource.getDatabaseName();
         }

@@ -19,6 +19,9 @@ import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
 import com.baomidou.mybatisplus.extension.plugins.inner.PaginationInnerInterceptor;
 import org.mybatis.spring.SqlSessionTemplate;
 import com.exchange.platform.analytics.mapper.*;
+import java.util.stream.Stream;
+import org.apache.ibatis.session.SqlSessionFactory;
+import org.flywaydb.core.api.configuration.FluentConfiguration;
 
 /** 仅创建临时 MySQL 实例，绝不连接项目配置中的数据库。需要本机 mysqld。 */
 final class AlertRuleMySqlFixture implements AutoCloseable {
@@ -41,7 +44,7 @@ final class AlertRuleMySqlFixture implements AutoCloseable {
         if (!initialize.waitFor(30, TimeUnit.SECONDS) || initialize.exitValue() != 0)
             throw new IllegalStateException("MySQL 初始化失败：" + directory.resolve("initialize.log"));
         int port;
-        try (var socket = new ServerSocket(0)) { port = socket.getLocalPort(); }
+        try (ServerSocket socket = new ServerSocket(0)) { port = socket.getLocalPort(); }
         baseUrl = "jdbc:mysql://127.0.0.1:" + port + "/";
         process = new ProcessBuilder("mysqld", "--no-defaults", "--datadir=" + data, "--port=" + port, "--bind-address=127.0.0.1",
                 "--mysqlx=0", "--socket=" + directory.resolve("mysql.sock"), "--pid-file=" + directory.resolve("mysql.pid"),
@@ -64,14 +67,14 @@ final class AlertRuleMySqlFixture implements AutoCloseable {
         jdbc.update("INSERT INTO alert_rule_target (id,rule_id,target_type,target_code) VALUES (1,1,'STOCK','A')");
         jdbc.update("INSERT INTO alert_rule_runtime (rule_id,binding_id,config_version,last_evaluated_data_time,condition_true) VALUES (1,1,1,'2026-12-01 00:00:00',1)");
         jdbc.update("INSERT INTO alert_message (rule_id,target_type,target_code,metric_code,operator,evidence_json,evaluation_key,message_title,message_content,data_time,triggered_at) VALUES (1,'STOCK','A','M','GT','{}','seed','示例消息','窗口证据','2026-12-01 00:00:00','2026-12-01 00:00:00')");
-        var configuration = new MybatisConfiguration(); configuration.setMapUnderscoreToCamelCase(true);
+        MybatisConfiguration configuration = new MybatisConfiguration(); configuration.setMapUnderscoreToCamelCase(true);
         configuration.setDefaultEnumTypeHandler(com.baomidou.mybatisplus.core.handlers.MybatisEnumTypeHandler.class);
-        var interceptor = new MybatisPlusInterceptor(); interceptor.addInnerInterceptor(new PaginationInnerInterceptor(DbType.MYSQL));
+        MybatisPlusInterceptor interceptor = new MybatisPlusInterceptor(); interceptor.addInnerInterceptor(new PaginationInnerInterceptor(DbType.MYSQL));
         configuration.addInterceptor(interceptor);
-        var bean = new MybatisSqlSessionFactoryBean(); bean.setDataSource(dataSource); bean.setConfiguration(configuration);
-        var factory = bean.getObject();
+        MybatisSqlSessionFactoryBean bean = new MybatisSqlSessionFactoryBean(); bean.setDataSource(dataSource); bean.setConfiguration(configuration);
+        SqlSessionFactory factory = bean.getObject();
         for (Class<?> mapper : new Class<?>[] { AlertRuleMapper.class, AlertRuleTargetMapper.class, AlertRuleRuntimeMapper.class, AlertMessageMapper.class, MetricMapper.class }) factory.getConfiguration().addMapper(mapper);
-        var sessions = new SqlSessionTemplate(factory);
+        SqlSessionTemplate sessions = new SqlSessionTemplate(factory);
         rules = sessions.getMapper(AlertRuleMapper.class); targets = sessions.getMapper(AlertRuleTargetMapper.class);
         runtimes = sessions.getMapper(AlertRuleRuntimeMapper.class); messages = sessions.getMapper(AlertMessageMapper.class); metrics = sessions.getMapper(MetricMapper.class);
         } catch (Exception failure) { close(); throw failure; }
@@ -79,12 +82,12 @@ final class AlertRuleMySqlFixture implements AutoCloseable {
     DriverManagerDataSource source(String database) { return new DriverManagerDataSource(url(database), "root", ""); }
     String url(String database) { return baseUrl + database + "?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&connectTimeout=500&socketTimeout=10000"; }
     void migrate(String database, String target) {
-        var config = Flyway.configure().dataSource(source(database)).locations("classpath:db/migration");
+        FluentConfiguration config = Flyway.configure().dataSource(source(database)).locations("classpath:db/migration");
         if (target != null) config.target(target);
         config.load().migrate();
     }
     @SuppressWarnings("unchecked") <T> T transactional(T object) {
-        var proxy = new ProxyFactory(object); proxy.setProxyTargetClass(true);
+        ProxyFactory proxy = new ProxyFactory(object); proxy.setProxyTargetClass(true);
         proxy.addAdvice(new TransactionInterceptor(new DataSourceTransactionManager(dataSource), new AnnotationTransactionAttributeSource()));
         return (T)proxy.getProxy();
     }
@@ -93,6 +96,6 @@ final class AlertRuleMySqlFixture implements AutoCloseable {
     }
     @Override public void close() throws Exception {
         process.destroy(); if (!process.waitFor(10, TimeUnit.SECONDS)) process.destroyForcibly().waitFor();
-        try (var files = Files.walk(directory)) { for (Path file : files.sorted(Comparator.reverseOrder()).toList()) Files.delete(file); }
+        try (Stream<Path> files = Files.walk(directory)) { for (Path file : files.sorted(Comparator.reverseOrder()).toList()) Files.delete(file); }
     }
 }

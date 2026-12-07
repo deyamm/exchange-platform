@@ -20,6 +20,7 @@ import com.exchange.platform.analytics.service.masterdata.MasterDataTypeRegistry
 import com.exchange.platform.common.core.page.PageResult;
 import com.exchange.platform.common.core.result.ApiResponse;
 import com.exchange.platform.common.server.support.RequestIdHolder;
+import com.exchange.platform.analytics.api.registry.MasterDataTypeDefinition;
 
 @Tag(name = "分析MasterData")
 @RestController
@@ -52,7 +53,7 @@ public class MasterDataController {
     public ApiResponse<MasterDataTypeView> registryDetail(@PathVariable MasterDataType typeCode,
             HttpServletRequest request) {
         log.info("[Controller] Fetching master data registry detail for type: {}", typeCode);
-        var item = registry.get(typeCode);
+        MasterDataTypeDefinition item = registry.get(typeCode);
         return ApiResponse.success(new MasterDataTypeView(item.typeCode(), item.displayName(), item.domain(),
                 item.category(), item.fields()), requestId(request));
     }

@@ -28,6 +28,9 @@ import com.exchange.platform.analytics.service.impl.ScreeningServiceImpl;
 import com.exchange.platform.analytics.service.support.MarketTargetService;
 import com.exchange.platform.common.core.enums.MarketAssetType;
 import com.exchange.platform.common.core.exception.BusinessException;
+import com.exchange.platform.analytics.api.response.ScreeningResultView;
+import com.exchange.platform.analytics.api.response.ScreeningSnapshotView;
+import com.fasterxml.jackson.databind.JsonNode;
 
 class ScreeningConditionTest {
     private final ResultCacheFixture fixture = new ResultCacheFixture();
@@ -62,7 +65,7 @@ class ScreeningConditionTest {
                 conditions.add(TemporalTestSupport.condition("M" + index, "IS_NOT_NULL", null,
                         index < 4 ? connectors.get(scenario).get(index) : null));
             }
-            var groups = List.of(new MetricConditionGroupRequest(conditions),
+            List<MetricConditionGroupRequest> groups = List.of(new MetricConditionGroupRequest(conditions),
                     group(TemporalTestSupport.condition("M5", "IS_NOT_NULL", null, "OR"),
                             TemporalTestSupport.condition("M6", "IS_NOT_NULL", null, null)));
             IntPredicate first = expectedExpressions.get(scenario);
@@ -71,7 +74,7 @@ class ScreeningConditionTest {
                     boolean second = bit(bits, 5) || bit(bits, 6);
                     return "AND".equals(outer) ? first.test(bits) && second : first.test(bits) || second;
                 }).mapToObj(String::valueOf).toList();
-                var actual = screening.execute(request(groups, outer), 1, 200);
+                ScreeningResultView actual = screening.execute(request(groups, outer), 1, 200);
                 assertEquals(expected, actual.getRows().stream().map(row -> row.getTargetCode()).toList(),
                         "scenario=" + scenario + ", outer=" + outer);
                 assertEquals(expected.size(), actual.getTotal());
@@ -83,20 +86,20 @@ class ScreeningConditionTest {
     void duplicateBoundsQueryOneMetricAndPreserveTheOriginalRequestInSnapshots() {
         universe(List.of(Map.of("PE", 9), Map.of("PE", 10), Map.of("PE", 15), Map.of("PE", 20), Map.of("PE", 21),
                 Map.of()));
-        var request = request(List.of(group(TemporalTestSupport.condition("PE", "GTE", 10, "AND"),
+        ScreeningQueryRequest request = request(List.of(group(TemporalTestSupport.condition("PE", "GTE", 10, "AND"),
                 TemporalTestSupport.condition("PE", "LTE", 20, null))), "AND");
-        var actual = screening.execute(request);
+        ScreeningResultView actual = screening.execute(request);
         assertEquals(List.of("1", "2", "3"), actual.getRows().stream().map(row -> row.getTargetCode()).toList());
-        var query = ArgumentCaptor.forClass(MetricQueryRequest.class);
+        ArgumentCaptor<MetricQueryRequest> query = ArgumentCaptor.forClass(MetricQueryRequest.class);
         verify(metrics).queryMetricValues(query.capture());
         assertEquals(List.of("PE"), query.getValue().metricCodes());
 
-        var json = fixture.objectMapper.valueToTree(request);
+        JsonNode json = fixture.objectMapper.valueToTree(request);
         assertFalse(json.at("/conditionGroups/0").has("operator"));
         assertEquals("AND", json.at("/conditionGroups/0/conditions/0/nextOperator").asText());
         clearInvocations(metrics, targets);
-        var saved = screening.saveResult(new ScreeningResultSaveRequest(actual.getQueryId()));
-        var entity = ArgumentCaptor.forClass(AppResult.class);
+        ScreeningSnapshotView saved = screening.saveResult(new ScreeningResultSaveRequest(actual.getQueryId()));
+        ArgumentCaptor<AppResult> entity = ArgumentCaptor.forClass(AppResult.class);
         verify(results).insert(entity.capture());
         assertEquals(request, screening.getSavedResult(saved.getResultId()).getRequest());
         verifyNoInteractions(metrics, targets);
@@ -111,7 +114,7 @@ class ScreeningConditionTest {
                 .toList();
         assertEquals(1,
                 screening.execute(request(List.of(new MetricConditionGroupRequest(conditions)), "AND")).getTotal());
-        var query = ArgumentCaptor.forClass(MetricQueryRequest.class);
+        ArgumentCaptor<MetricQueryRequest> query = ArgumentCaptor.forClass(MetricQueryRequest.class);
         verify(metrics).queryMetricValues(query.capture());
         assertEquals(List.of("M"), query.getValue().metricCodes());
     }

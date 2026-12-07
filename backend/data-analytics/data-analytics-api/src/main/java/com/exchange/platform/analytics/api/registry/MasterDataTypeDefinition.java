@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 
 import com.exchange.platform.analytics.api.enums.MasterDataType;
+import java.util.HashSet;
 
 /**
  * 用于主数据类型注册表的定义。
@@ -36,7 +37,7 @@ public record MasterDataTypeDefinition(
         businessKeyFields = businessKeyFields == null ? List.of() : List.copyOf(businessKeyFields);
         validationRules = validationRules == null ? List.of() : List.copyOf(validationRules);
         List<MdFieldDefinition> definedFields = fields;
-        var codes = new java.util.HashSet<String>();
+        HashSet<String> codes = new java.util.HashSet<String>();
         fields.forEach(field -> {
             if (field == null || field.fieldCode() == null || !codes.add(field.fieldCode())) {
                 throw new IllegalArgumentException("主数据字段编码重复或为空");

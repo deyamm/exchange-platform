@@ -29,6 +29,7 @@ import com.exchange.platform.analytics.mapper.WatchTargetMapper;
 import com.exchange.platform.analytics.service.MasterDataService;
 import com.exchange.platform.common.core.enums.MarketAssetType;
 import com.exchange.platform.common.core.exception.BusinessException;
+import com.exchange.platform.common.core.page.PageResult;
 
 /** 市场业务的标的查询与范围解析；主数据统一经 queryPublished 读取。 */
 @Service
@@ -140,7 +141,7 @@ public class MarketTargetService {
             Map<String, List<Object>> inFilters) {
         List<Map<String, Object>> result = new ArrayList<>();
         for (int pageNo = 1; ; pageNo++) {
-            var page = masterDataService.queryPublished(new PublishedMasterDataQueryRequest(type, null,
+            PageResult<Map<String, Object>> page = masterDataService.queryPublished(new PublishedMasterDataQueryRequest(type, null,
                 equalsFilters, inFilters, List.of(), "assetCode", true, pageNo, PAGE_SIZE));
             result.addAll(page.records());
             if (result.size() >= page.total()) 

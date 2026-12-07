@@ -28,7 +28,7 @@ public record MetricExpressionRequest(@NotBlank String id, @NotBlank String metr
     /** 递归排序映射键，防止 JSON 字段顺序影响自动生成的表达式身份。 */
     private static Object canonical(Object value) {
         if (value instanceof Map<?, ?> map) {
-            var sorted = new TreeMap<String, Object>();
+            TreeMap<String, Object> sorted = new TreeMap<String, Object>();
             map.forEach((k, v) -> sorted.put(k.toString(), canonical(v)));
             return sorted;
         }

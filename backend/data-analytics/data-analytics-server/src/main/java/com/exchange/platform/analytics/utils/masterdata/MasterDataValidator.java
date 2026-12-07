@@ -56,14 +56,14 @@ public class MasterDataValidator {
 
     /** 校验公共日历自然日连续、开市标识及前一交易日链，禁止补造工作日。 */
     public static void validateCalendar(List<Map<String, Object>> rows) {
-        var ordered = rows.stream().sorted(java.util.Comparator.comparing(row -> (LocalDate) row.get("cal_date")))
+        List<Map<String, Object>> ordered = rows.stream().sorted(java.util.Comparator.comparing(row -> (LocalDate) row.get("cal_date")))
                 .toList();
         if (ordered.isEmpty()) {
             throw new IllegalArgumentException("交易日历不能为空");
         }
         LocalDate previousDate = null;
         LocalDate lastOpen = null;
-        for (var row : ordered) {
+        for (Map<String, Object> row : ordered) {
             LocalDate current = (LocalDate) row.get("cal_date");
             LocalDate previousTrade = (LocalDate) row.get("pretrade_date");
             Object open = row.get("is_open");

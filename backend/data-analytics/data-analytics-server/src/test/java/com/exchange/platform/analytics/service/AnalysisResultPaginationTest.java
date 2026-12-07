@@ -26,6 +26,7 @@ import com.exchange.platform.analytics.service.support.AnalysisResultCache;
 import com.exchange.platform.analytics.service.support.MarketTargetService;
 import com.exchange.platform.common.core.enums.MarketAssetType;
 import com.exchange.platform.common.core.exception.BusinessException;
+import java.util.ArrayList;
 
 class AnalysisResultPaginationTest {
     private final ResultCacheFixture fixture = new ResultCacheFixture();
@@ -60,36 +61,36 @@ class AnalysisResultPaginationTest {
 
     @Test
     void filteringPagesTheSortedCompleteMatchSetWithoutRequeryingMetrics() {
-        var first = screening.execute(filter(5), 1, 20);
+        ScreeningResultView first = screening.execute(filter(5), 1, 20);
         assertEquals(60, first.getTotal());
         assertEquals(20, first.getRows().size());
         assertEquals(code(64), first.getRows().get(0).getTargetCode());
         clearInvocations(metrics, targets, fixture.hashes);
-        var second = screening.getResultPage(first.getQueryId(), 2, 20);
+        ScreeningResultView second = screening.getResultPage(first.getQueryId(), 2, 20);
         assertEquals(code(44), second.getRows().get(0).getTargetCode());
         assertEquals(60, second.getTotal());
         assertEquals(2, second.getPageNo());
         verifyNoInteractions(metrics, targets);
         verify(fixture.hashes).multiGet(anyString(),
                 eq(IntStream.range(20, 40).mapToObj(i -> "row:" + (59 - i)).toList()));
-        var resized = screening.getResultPage(first.getQueryId(), 2, 50);
+        ScreeningResultView resized = screening.getResultPage(first.getQueryId(), 2, 50);
         assertEquals(10, resized.getRows().size());
         assertTrue(screening.getResultPage(first.getQueryId(), Integer.MAX_VALUE, 200).getRows().isEmpty());
     }
 
     @Test
     void filteringChangesSortOnTheSameCacheAndReusesItsIndexWithoutRequerying() {
-        var first = screening.execute(filter(5), 1, 20);
+        ScreeningResultView first = screening.execute(filter(5), 1, 20);
         String id = first.getQueryId();
-        var executedAt = fixture.cache
+        LocalDateTime executedAt = fixture.cache
                 .all(ResultType.FILTERING, id, ScreeningQueryRequest.class, ScreeningResultRowView.class).executedAt();
         clearInvocations(metrics, targets, fixture.redis, fixture.hashes);
-        var ascending = screening.getResultPage(id, 1, 20, "M", "ASC");
+        ScreeningResultView ascending = screening.getResultPage(id, 1, 20, "M", "ASC");
         assertEquals(id, ascending.getQueryId());
         assertEquals(code(5), ascending.getRows().get(0).getTargetCode());
         assertEquals(60, ascending.getTotal());
         clearInvocations(fixture.hashes);
-        var second = screening.getResultPage(id, 2, 20, "M", "ASC");
+        ScreeningResultView second = screening.getResultPage(id, 2, 20, "M", "ASC");
         assertEquals(code(25), second.getRows().get(0).getTargetCode());
         verify(fixture.hashes).multiGet(anyString(), eq(IntStream.range(20, 40).mapToObj(i -> "row:" + i).toList()));
         verify(fixture.hashes, times(1)).multiGet(anyString(), anyList());
@@ -104,7 +105,7 @@ class AnalysisResultPaginationTest {
 
     @Test
     void filteringSortRejectsUnknownMetricsInvalidDirectionsAndExpiredCaches() {
-        var first = screening.execute(filter(5), 1, 20);
+        ScreeningResultView first = screening.execute(filter(5), 1, 20);
         clearInvocations(metrics, targets);
         assertEquals(40001, assertThrows(BusinessException.class,
                 () -> screening.getResultPage(first.getQueryId(), 1, 20, "unknown", "ASC")).getCode());
@@ -122,14 +123,14 @@ class AnalysisResultPaginationTest {
 
     @Test
     void filteringSortSwitchesMetricsAndKeepsMissingValuesLastAndTiesStable() {
-        var request = new ScreeningQueryRequest(MarketAssetType.STOCK, scope, asOf,
+        ScreeningQueryRequest request = new ScreeningQueryRequest(MarketAssetType.STOCK, scope, asOf,
                 List.of(new MetricConditionGroupRequest(
                         List.of(TemporalTestSupport.condition("M", "IS_NOT_NULL", null, "AND"),
                                 TemporalTestSupport.condition("N", "IS_NOT_NULL", null, null)))),
                 "AND", null, null, 2);
-        var rows = new java.util.ArrayList<ScreeningResultRowView>();
+        ArrayList<ScreeningResultRowView> rows = new java.util.ArrayList<ScreeningResultRowView>();
         for (int i : new int[] { 3, 2, 0, 1 }) {
-            var row = new ScreeningResultRowView();
+            ScreeningResultRowView row = new ScreeningResultRowView();
             row.setTargetCode(code(i));
             Map<String, Object> values = new java.util.HashMap<>();
             values.put("M", i == 0 ? null : new BigDecimal(i < 3 ? "10.000000000000000001" : "2"));
@@ -151,14 +152,14 @@ class AnalysisResultPaginationTest {
 
     @Test
     void filteringSnapshotUsesTheCurrentSortAndOriginalValuesAndExecutionTime() {
-        var first = screening.execute(filter(5), 1, 20);
-        var original = fixture.cache.all(ResultType.FILTERING, first.getQueryId(), ScreeningQueryRequest.class,
+        ScreeningResultView first = screening.execute(filter(5), 1, 20);
+        AnalysisResultCache.CachedResult<ScreeningQueryRequest, ScreeningResultRowView> original = fixture.cache.all(ResultType.FILTERING, first.getQueryId(), ScreeningQueryRequest.class,
                 ScreeningResultRowView.class);
         clearInvocations(metrics, targets);
-        var saved = screening.saveResult(new ScreeningResultSaveRequest(first.getQueryId(), "M", "ASC"));
-        var entity = ArgumentCaptor.forClass(AppResult.class);
+        ScreeningSnapshotView saved = screening.saveResult(new ScreeningResultSaveRequest(first.getQueryId(), "M", "ASC"));
+        ArgumentCaptor<AppResult> entity = ArgumentCaptor.forClass(AppResult.class);
         verify(results).insert(entity.capture());
-        var full = screening.getSavedResult(saved.getResultId());
+        ScreeningSnapshotView full = screening.getSavedResult(saved.getResultId());
         assertEquals(original.executedAt(), full.getExecutedAt());
         assertEquals("DESC", full.getRequest().sortDirection());
         assertEquals("ASC", full.getViewState().get("sortDirection"));
@@ -172,11 +173,11 @@ class AnalysisResultPaginationTest {
 
     @Test
     void rankingTotalIsTopNAndRanksAreGlobalAcrossPages() {
-        var first = ranking.execute(rank(25), 1, 20);
+        RankingResultView first = ranking.execute(rank(25), 1, 20);
         assertEquals(25, first.getTotal());
         assertEquals(20, first.getRows().size());
         assertEquals(1, first.getRows().get(0).getRank());
-        var last = ranking.getResultPage(first.getQueryId(), 2, 20);
+        RankingResultView last = ranking.getResultPage(first.getQueryId(), 2, 20);
         assertEquals(5, last.getRows().size());
         assertEquals(21, last.getRows().get(0).getRank());
         assertEquals(code(44), last.getRows().get(0).getTargetCode());
@@ -187,14 +188,14 @@ class AnalysisResultPaginationTest {
 
     @Test
     void filteringSnapshotSavesEveryCachedRowAndTheOriginalExecutedRequest() {
-        var request = filter(5);
-        var first = screening.execute(request, 1, 20);
+        ScreeningQueryRequest request = filter(5);
+        ScreeningResultView first = screening.execute(request, 1, 20);
         clearInvocations(metrics, targets);
-        var saved = screening.saveResult(new ScreeningResultSaveRequest(first.getQueryId()));
+        ScreeningSnapshotView saved = screening.saveResult(new ScreeningResultSaveRequest(first.getQueryId()));
         assertEquals(20, saved.getResult().getRows().size());
-        var entity = ArgumentCaptor.forClass(AppResult.class);
+        ArgumentCaptor<AppResult> entity = ArgumentCaptor.forClass(AppResult.class);
         verify(results).insert(entity.capture());
-        var full = screening.getSavedResult(saved.getResultId());
+        ScreeningSnapshotView full = screening.getSavedResult(saved.getResultId());
         assertEquals(request, full.getRequest());
         assertEquals(asOf, entity.getValue().getSourceDataTime());
         assertEquals(60, full.getResult().getRows().size());
@@ -202,36 +203,36 @@ class AnalysisResultPaginationTest {
         assertNull(full.getResult().getQueryId());
         assertEquals(first.getQueryId(), full.getExecution().getExecutionId());
         fixture.data.clear();
-        var historicalPage = screening.getSavedResult(saved.getResultId(), 3, 20);
+        ScreeningSnapshotView historicalPage = screening.getSavedResult(saved.getResultId(), 3, 20);
         assertEquals(code(24), historicalPage.getResult().getRows().get(0).getTargetCode());
         verifyNoInteractions(metrics, targets);
     }
 
     @Test
     void rankingSnapshotContainsTheCompleteTopNWithOriginalRulesAndValues() {
-        var request = rank(25);
-        var first = ranking.execute(request, 1, 20);
+        RankingQueryRequest request = rank(25);
+        RankingResultView first = ranking.execute(request, 1, 20);
         clearInvocations(metrics, targets);
-        var saved = ranking.saveResult(new RankingResultSaveRequest(first.getQueryId()));
-        var entity = ArgumentCaptor.forClass(AppResult.class);
+        RankingSnapshotView saved = ranking.saveResult(new RankingResultSaveRequest(first.getQueryId()));
+        ArgumentCaptor<AppResult> entity = ArgumentCaptor.forClass(AppResult.class);
         verify(results).insert(entity.capture());
-        var full = ranking.getSavedResult(saved.getResultId());
+        RankingSnapshotView full = ranking.getSavedResult(saved.getResultId());
         assertEquals(request, full.getRequest());
         assertEquals(25, full.getResult().getRows().size());
         assertEquals(25, full.getResult().getRows().get(24).getRank());
-        var second = ranking.getSavedResult(saved.getResultId(), 2, 20);
+        RankingSnapshotView second = ranking.getSavedResult(saved.getResultId(), 2, 20);
         assertEquals(5, second.getResult().getRows().size());
         verifyNoInteractions(metrics, targets);
     }
 
     @Test
     void emptyCacheResultsRemainReadableAndEveryResultHasAnExplicitTtl() {
-        var empty = screening.execute(filter(100), 1, 20);
+        ScreeningResultView empty = screening.execute(filter(100), 1, 20);
         assertEquals(0, empty.getTotal());
         assertTrue(empty.getRows().isEmpty());
         assertTrue(screening.getResultPage(empty.getQueryId(), 2, 20).getRows().isEmpty());
         verify(fixture.redis).expire(anyString(), eq(Duration.ofMinutes(30)));
-        var saved = screening.saveResult(new ScreeningResultSaveRequest(empty.getQueryId()));
+        ScreeningSnapshotView saved = screening.saveResult(new ScreeningResultSaveRequest(empty.getQueryId()));
         assertTrue(saved.getResult().getRows().isEmpty());
     }
 
@@ -240,7 +241,7 @@ class AnalysisResultPaginationTest {
         assertThrows(BusinessException.class, () -> ranking.execute(rank(25), 0, 20));
         assertThrows(BusinessException.class, () -> screening.execute(filter(0), 1, 201));
         verifyNoInteractions(metrics);
-        var first = ranking.execute(rank(25), 1, 20);
+        RankingResultView first = ranking.execute(rank(25), 1, 20);
         assertThrows(BusinessException.class, () -> screening.getResultPage(first.getQueryId(), 1, 20));
         assertThrows(BusinessException.class, () -> ranking.getResultPage("invalid", 1, 20));
         fixture.data.clear();
@@ -253,7 +254,7 @@ class AnalysisResultPaginationTest {
 
     @Test
     void expiryBetweenMetadataAndRowsCannotReturnAnIncompletePage() {
-        var first = ranking.execute(rank(25), 1, 20);
+        RankingResultView first = ranking.execute(rank(25), 1, 20);
         fixture.data.values().forEach(fields -> fields.remove("row:20"));
         assertEquals(41001,
                 assertThrows(BusinessException.class, () -> ranking.getResultPage(first.getQueryId(), 2, 20))

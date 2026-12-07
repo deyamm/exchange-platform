@@ -33,6 +33,11 @@ import com.exchange.platform.common.core.enums.MarketAssetType;
 import com.exchange.platform.common.core.exception.BusinessException;
 import com.exchange.platform.common.core.page.PageResult;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.exchange.platform.analytics.api.response.ComparisonResultView;
+import com.exchange.platform.analytics.api.response.RankingResultView;
+import com.exchange.platform.analytics.api.response.ScreeningResultView;
+import com.exchange.platform.analytics.api.response.TargetScopeOptionsView;
+import com.fasterxml.jackson.databind.JsonNode;
 
 class MarketTargetServiceTest {
     private final MasterDataService masterData = mock(MasterDataService.class);
@@ -63,7 +68,7 @@ class MarketTargetServiceTest {
 
     @Test
     void allReadsBeyondTwoThousandAndAdaptsBusinessFields() {
-        var targets = market.resolveScope(MarketAssetType.STOCK, all(MarketAssetType.STOCK));
+        List<MarketTargetService.TargetRef> targets = market.resolveScope(MarketAssetType.STOCK, all(MarketAssetType.STOCK));
         assertEquals(2105, targets.size());
         assertEquals(new MarketTargetService.TargetRef(MarketAssetType.STOCK, "2104", "名称2104"), targets.get(2104));
         assertEquals(11, queries.size());
@@ -72,7 +77,7 @@ class MarketTargetServiceTest {
 
     @Test
     void findByCodesBatchesAndNeverDefaultsUnsupportedAssetsToStock() {
-        var codes = IntStream.range(0, 2105).mapToObj(Integer::toString).toList();
+        List<String> codes = IntStream.range(0, 2105).mapToObj(Integer::toString).toList();
         assertEquals(2105, market.findByCodes(MarketAssetType.INDEX, codes).size());
         assertEquals(11, queries.size());
         assertTrue(queries.stream().allMatch(q -> q.inFilters().get("assetCode").size() <= 200
@@ -84,25 +89,25 @@ class MarketTargetServiceTest {
 
     @Test
     void boardOptionsReadEveryPublishedSwIndexAndExposePublisher() throws Exception {
-        var options = market.getScopeOptions(MarketAssetType.STOCK);
+        TargetScopeOptionsView options = market.getScopeOptions(MarketAssetType.STOCK);
         assertEquals(2105, options.getBoard().size());
         assertTrue(options.getBoard().stream().allMatch(o -> "SW".equals(o.getPublisherCode()) && o.getLevel() == 1));
         assertTrue(queries.stream().allMatch(q -> q.typeCode() == MasterDataType.MARKET_ASSET_INDEX
                 && q.equalsFilters().equals(Map.of("publisherCode", "SW"))));
         assertTrue(options.getPublisher().isEmpty());
-        var indexOptions = market.getScopeOptions(MarketAssetType.INDEX);
+        TargetScopeOptionsView indexOptions = market.getScopeOptions(MarketAssetType.INDEX);
         assertFalse(indexOptions.getPublisher().isEmpty());
-        var json = new ObjectMapper().valueToTree(indexOptions);
+        JsonNode json = new ObjectMapper().valueToTree(indexOptions);
         assertTrue(json.has("publisher"));
         assertFalse(json.has("market"));
     }
 
     @Test
     void boardResolutionIsDeferredAndOnlySwLevelOneIsAccepted() {
-        var scope = new TargetScopeRequest(MarketAssetType.STOCK, "BOARD", List.of("801010.SI"), "SW", 1);
+        TargetScopeRequest scope = new TargetScopeRequest(MarketAssetType.STOCK, "BOARD", List.of("801010.SI"), "SW", 1);
         assertTrue(market.resolveScope(MarketAssetType.STOCK, scope).isEmpty());
         verify(masterData, never()).queryPublished(any());
-        for (var invalid : List.of(new TargetScopeRequest(MarketAssetType.STOCK, "BOARD", List.of("A"), "SW", 2),
+        for (TargetScopeRequest invalid : List.of(new TargetScopeRequest(MarketAssetType.STOCK, "BOARD", List.of("A"), "SW", 2),
                 new TargetScopeRequest(MarketAssetType.STOCK, "BOARD", List.of("A"), "EM", 1))) {
             assertThrows(BusinessException.class, () -> market.validateScope(MarketAssetType.STOCK, invalid));
         }
@@ -145,17 +150,17 @@ class MarketTargetServiceTest {
                 return value;
             }).toList();
         });
-        var results = mock(AppResultMapper.class);
-        var fixture = new ResultCacheFixture();
-        var stores = new AnalysisStoreFixture(fixture.objectMapper, results);
-        var ranking = new RankingServiceImpl(metrics, market, fixture.cache, stores.executions, stores.snapshots)
+        AppResultMapper results = mock(AppResultMapper.class);
+        ResultCacheFixture fixture = new ResultCacheFixture();
+        AnalysisStoreFixture stores = new AnalysisStoreFixture(fixture.objectMapper, results);
+        RankingResultView ranking = new RankingServiceImpl(metrics, market, fixture.cache, stores.executions, stores.snapshots)
                 .execute(new RankingQueryRequest(MarketAssetType.STOCK, all(MarketAssetType.STOCK), null,
                         List.of(new RankingRuleRequest(TemporalTestSupport.raw("M"), "DESC", 1)), 1, List.of(), "AND",
                         2));
         assertEquals(1, ranking.getTotal());
         assertEquals("2104", ranking.getRows().get(0).getTargetCode());
         assertEquals("名称2104", ranking.getRows().get(0).getTargetName());
-        var screening = new ScreeningServiceImpl(metrics, market, fixture.cache, stores.executions, stores.snapshots)
+        ScreeningResultView screening = new ScreeningServiceImpl(metrics, market, fixture.cache, stores.executions, stores.snapshots)
                 .execute(new ScreeningQueryRequest(MarketAssetType.STOCK, all(MarketAssetType.STOCK), null,
                         List.of(new MetricConditionGroupRequest(
                                 List.of(TemporalTestSupport.condition("M", "GTE", 2104, null)))),
@@ -166,7 +171,7 @@ class MarketTargetServiceTest {
         AppMetric metric = new AppMetric();
         metric.setMetricCode("M");
         when(catalog.selectList(any())).thenReturn(List.of(metric));
-        var comparison = new ComparisonServiceImpl(metrics, market, stores.executions, stores.snapshots, fixture.cache)
+        ComparisonResultView comparison = new ComparisonServiceImpl(metrics, market, stores.executions, stores.snapshots, fixture.cache)
                 .execute(new ComparisonQueryRequest(MarketAssetType.STOCK, List.of("2104", "0000"),
                         TemporalTestSupport.rows(List.of("M")), null, 2));
         assertEquals("名称2104", comparison.getTargets().get(0).getTargetName());
@@ -175,11 +180,11 @@ class MarketTargetServiceTest {
 
     @Test
     void unpublishedMasterDataFailsThroughTheGenericQueryGate() {
-        var batches = mock(MdSyncBatchMapper.class);
+        MdSyncBatchMapper batches = mock(MdSyncBatchMapper.class);
         when(batches.selectList(any())).thenReturn(List.of());
-        var store = mock(MasterDataStore.class);
-        var generic = new MasterDataServiceImpl(batches, null, new MasterDataTypeRegistry(), store, null);
-        var service = new MarketTargetService(generic, groups, watches);
+        MasterDataStore store = mock(MasterDataStore.class);
+        MasterDataServiceImpl generic = new MasterDataServiceImpl(batches, null, new MasterDataTypeRegistry(), store, null);
+        MarketTargetService service = new MarketTargetService(generic, groups, watches);
         assertThrows(BusinessException.class,
                 () -> service.resolveScope(MarketAssetType.STOCK, all(MarketAssetType.STOCK)));
         assertThrows(BusinessException.class, () -> service.findByCodes(MarketAssetType.INDEX, List.of("A")));

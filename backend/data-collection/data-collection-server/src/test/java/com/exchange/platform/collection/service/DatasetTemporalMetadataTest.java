@@ -29,6 +29,7 @@ import com.exchange.platform.collection.mapper.tasks.StorageColumnMappingMapper;
 import com.exchange.platform.collection.mapper.tasks.StorageMappingMapper;
 import com.exchange.platform.collection.service.impl.DatasetServiceImpl;
 import com.exchange.platform.common.core.exception.BusinessException;
+import com.exchange.platform.collection.api.response.execution.MetricDatasetExecutionView;
 
 /** 通过真实服务保存和读取元数据，验证财务配置和执行绑定一致。 */
 class DatasetTemporalMetadataTest {
@@ -45,7 +46,7 @@ class DatasetTemporalMetadataTest {
     /** 数据库组件使用内存桩；时间事实仍由服务从保存结果解析。 */
     @BeforeEach
     void prepare() {
-        var dataset = new Dataset().setId(1L).setDatasetCode("D").setAssetType("STOCK")
+        Dataset dataset = new Dataset().setId(1L).setDatasetCode("D").setAssetType("STOCK")
                 .setDatasetStatus(DatasetStatus.ENABLED).setDataTypeCode("F").setDataTypeVersionNo(1)
                 .setStorageMappingCode("MAP");
         when(datasets.selectOne(any())).thenReturn(dataset);
@@ -55,7 +56,7 @@ class DatasetTemporalMetadataTest {
             stored.add(call.getArgument(0));
             return 1;
         });
-        var version = new DataTypeVersion().setDataTypeCode("F").setVersion(1).setFieldSchemaContent("""
+        DataTypeVersion version = new DataTypeVersion().setDataTypeCode("F").setVersion(1).setFieldSchemaContent("""
                 [{"fieldCode":"report","fieldType":"DATE"},{"fieldCode":"ann","fieldType":"DATETIME"},
                  {"fieldCode":"revision","fieldType":"INTEGER"},{"fieldCode":"value","fieldType":"DECIMAL"},
                  {"fieldCode":"full_symbol","fieldType":"STRING"}]
@@ -77,7 +78,7 @@ class DatasetTemporalMetadataTest {
         save(List.of(item("financial_available_time_field", "ann"), item("financial_revision_field", "revision"),
                 item("data_time_field", "report"), item("data_granularity", "{\"unit\":\"QUARTER\",\"interval\":1}"),
                 item("dataset_category", "FINANCIAL")));
-        var binding = service.getDatasetsForMetricExecution(new MetricDatasetQueryRequest(List.of("D"))).get(0);
+        MetricDatasetExecutionView binding = service.getDatasetsForMetricExecution(new MetricDatasetQueryRequest(List.of("D"))).get(0);
         assertEquals("FINANCIAL", binding.getTemporalMetadata().getCategory());
         assertEquals("ann", binding.getTemporalMetadata().getAvailableTimeField());
         assertEquals("QUARTER", binding.getTemporalMetadata().getUnit());

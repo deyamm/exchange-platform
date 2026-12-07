@@ -33,6 +33,9 @@ import com.exchange.platform.analytics.service.support.AnalysisResultCache;
 import com.exchange.platform.analytics.service.support.MarketTargetService.TargetRef;
 import com.exchange.platform.common.core.enums.MarketAssetType;
 import com.exchange.platform.common.core.exception.BusinessException;
+import com.exchange.platform.analytics.api.request.MetricConditionGroupRequest;
+import com.exchange.platform.analytics.api.request.MetricExpressionRequest;
+import com.exchange.platform.analytics.api.response.AnalysisExecutionContextView;
 
 /** 多字段排序：缺失值始终最后，最后以 targetCode ASC 稳定兜底。 */
 @Service
@@ -64,23 +67,23 @@ public class RankingServiceImpl implements RankingService {
                 .stream().collect(Collectors.toMap(TargetRef::targetCode, target -> target, (first, ignored) -> first,
                         LinkedHashMap::new));
         List<RankingRuleRequest> rules = orderedRules(request.rankingRules());
-        var expressions = rules.stream().map(r -> r.expression()).toList();
-        var groups = request.conditionGroups() == null
+        List<MetricExpressionRequest> expressions = rules.stream().map(r -> r.expression()).toList();
+        List<MetricConditionGroupRequest> groups = request.conditionGroups() == null
                 ? List.<com.exchange.platform.analytics.api.request.MetricConditionGroupRequest>of()
                 : request.conditionGroups();
         List<String> metrics = MetricAnalysisService.dependencies(expressions, groups);
         // 前置条件和排序表达式在同一执行计划中求值，保证窗口与数据版本一致。
-        var analysis = targets.isEmpty() ? Map.<String, Map<String, Object>>of()
+        Map<String, Map<String, Object>> analysis = targets.isEmpty() ? Map.<String, Map<String, Object>>of()
                 : metricValueQueryService.evaluate(request.targetType(), new ArrayList<>(targets.keySet()), expressions,
                         groups, request.groupOperator(), request.asOfTime(), request.schemaVersion(), "AUTO");
         List<RankingResultRowView> rows = new ArrayList<>();
-        for (var entry : targets.entrySet()) {
-            var code = entry.getKey();
-            var target = entry.getValue();
-            var result = analysis.get(code);
+        for (Map.Entry<String, MarketTargetService.TargetRef> entry : targets.entrySet()) {
+            String code = entry.getKey();
+            MarketTargetService.TargetRef target = entry.getValue();
+            Map<String, Object> result = analysis.get(code);
             // 只有条件被确定证明为 TRUE 的标的进入排序，UNKNOWN 不视为命中。
             if (result != null && "TRUE".equals(result.get("groupTruth"))) {
-                var row = new RankingResultRowView();
+                RankingResultRowView row = new RankingResultRowView();
                 row.setTargetCode(code);
                 row.setTargetName(target.targetName());
                 row.setExpressionValues(MetricAnalysisService.values(result));
@@ -104,7 +107,7 @@ public class RankingServiceImpl implements RankingService {
             rows = new ArrayList<>(rows.subList(0, topN));
         for (int i = 0; i < rows.size(); i++)
             rows.get(i).setRank(i + 1L);
-        var execution = executions.create(request, new ArrayList<>(targets.keySet()), metrics);
+        AnalysisExecutionContextView execution = executions.create(request, new ArrayList<>(targets.keySet()), metrics);
         AnalysisExecutionContextFactory.attachEvaluation(execution, analysis);
         String queryId = execution.getExecutionId();
         resultCache.store(ResultType.RANKING, queryId, execution.getExecutedAt(), request, rows, execution);
@@ -114,7 +117,7 @@ public class RankingServiceImpl implements RankingService {
     @Override
     public RankingResultView getResultPage(String queryId, int pageNo, int pageSize) {
         AnalysisResultCache.validatePage(pageNo, pageSize);
-        var cached = resultCache.page(ResultType.RANKING, queryId, pageNo, pageSize, RankingQueryRequest.class,
+        AnalysisResultCache.CachedResult<RankingQueryRequest, RankingResultRowView> cached = resultCache.page(ResultType.RANKING, queryId, pageNo, pageSize, RankingQueryRequest.class,
                 RankingResultRowView.class);
         RankingResultView result = new RankingResultView();
         result.setQueryId(queryId);
@@ -128,14 +131,14 @@ public class RankingServiceImpl implements RankingService {
 
     @Override
     public RankingSnapshotView saveResult(RankingResultSaveRequest save) {
-        var cached = resultCache.all(ResultType.RANKING, save.queryId(), RankingQueryRequest.class,
+        AnalysisResultCache.CachedResult<RankingQueryRequest, RankingResultRowView> cached = resultCache.all(ResultType.RANKING, save.queryId(), RankingQueryRequest.class,
                 RankingResultRowView.class);
-        var view = snapshots.normalizeView(save.viewState());
-        var rows = cached.rows();
-        var result = new RankingResultView();
+        Map<String, Object> view = snapshots.normalizeView(save.viewState());
+        List<RankingResultRowView> rows = cached.rows();
+        RankingResultView result = new RankingResultView();
         result.setRows(rows);
         result.setTotal(rows.size());
-        var id = snapshots.save(ResultType.RANKING, save.queryId(), cached.request(), result, cached.execution(), view,
+        String id = snapshots.save(ResultType.RANKING, save.queryId(), cached.request(), result, cached.execution(), view,
                 cached.request().asOfTime());
         return getSavedResult(id, 1, (Integer) view.get("pageSize"));
     }
@@ -148,7 +151,7 @@ public class RankingServiceImpl implements RankingService {
     @Override
     public RankingSnapshotView getSavedResult(String resultId, int pageNo, int pageSize) {
         AnalysisResultCache.validatePage(pageNo, pageSize);
-        var snapshot = getSavedResult(resultId);
+        RankingSnapshotView snapshot = getSavedResult(resultId);
         snapshot.getResult().setTotal(snapshot.getResult().getRows().size());
         snapshot.getResult().setRows(AnalysisResultCache.slice(snapshot.getResult().getRows(), pageNo, pageSize));
         snapshot.getResult().setPageNo(pageNo);

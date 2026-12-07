@@ -6,6 +6,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.exchange.platform.analytics.api.request.*;
 import com.exchange.platform.analytics.service.support.MetricAnalysisService;
+import com.exchange.platform.analytics.api.response.MetricValueView;
+import com.exchange.platform.common.core.enums.MarketAssetType;
+import java.io.OutputStream;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
@@ -35,19 +38,19 @@ final class TemporalTestSupport {
     static void bridge(MetricValueQueryService service) {
         when(service.evaluate(any(), anyList(), anyList(), anyList(), anyString(), any(), any(), any()))
                 .thenAnswer(call -> {
-                    var type = (com.exchange.platform.common.core.enums.MarketAssetType) call.getArgument(0);
+                    MarketAssetType type = (com.exchange.platform.common.core.enums.MarketAssetType) call.getArgument(0);
                     List<String> targets = call.getArgument(1);
                     List<MetricExpressionRequest> expressions = call.getArgument(2);
                     List<MetricConditionGroupRequest> groups = call.getArgument(3);
-                    var codes = MetricAnalysisService.dependencies(expressions, groups);
-                    var raw = service
+                    List<String> codes = MetricAnalysisService.dependencies(expressions, groups);
+                    List<MetricValueView> raw = service
                             .queryMetricValues(new MetricQueryRequest(type, targets, codes, call.getArgument(5)));
-                    var sources = new LinkedHashMap<String, Object>();
+                    LinkedHashMap<String, Object> sources = new LinkedHashMap<String, Object>();
                     for (String target : targets) {
-                        var data = new LinkedHashMap<String, Object>();
+                        LinkedHashMap<String, Object> data = new LinkedHashMap<String, Object>();
                         for (String code : codes) {
-                            var points = new ArrayList<Map<String, Object>>();
-                            for (var row : raw)
+                            ArrayList<Map<String, Object>> points = new ArrayList<Map<String, Object>>();
+                            for (MetricValueView row : raw)
                                 if (target.equals(row.getTargetCode()) && code.equals(row.getMetricCode())) {
                                     points.add(Map.of("periodKey",
                                             row.getDataTime() == null ? "2026-01-01"
@@ -76,10 +79,10 @@ final class TemporalTestSupport {
         String script = "import json,sys\nfrom app.service.analytics.expression_evaluator import Evaluator,VERSION,digest\nq=json.load(sys.stdin)\nif 'plan' in q:\n p=q['plan']; assert p['planHash']==digest({k:v for k,v in p.items() if k not in {'planHash','targetCodes'}})\nr={}\nfor code,sources in q['sources'].items():\n x=Evaluator(sources,'2030-01-01').evaluate(q['expressions'],q['groups'],q['groupOperator'])\n x.update(targetCode=code,targetType=q['targetType'],calculationVersion=VERSION)\n r[code]=x\njson.dump(r,sys.stdout)\n";
         Process process = new ProcessBuilder(System.getProperty("analytics.python", "python3"), "-c", script)
                 .directory(root.resolve("data-server").toFile()).redirectError(ProcessBuilder.Redirect.INHERIT).start();
-        try (var out = process.getOutputStream()) {
+        try (OutputStream out = process.getOutputStream()) {
             JSON.writeValue(out, input);
         }
-        var result = JSON.readValue(process.getInputStream(), new TypeReference<Map<String, Map<String, Object>>>() {
+        Map<String, Map<String, Object>> result = JSON.readValue(process.getInputStream(), new TypeReference<Map<String, Map<String, Object>>>() {
         });
         if (process.waitFor() != 0)
             throw new AssertionError("Python fixture evaluation failed");

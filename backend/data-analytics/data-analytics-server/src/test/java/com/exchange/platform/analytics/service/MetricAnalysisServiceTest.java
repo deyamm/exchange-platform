@@ -15,6 +15,7 @@ import com.exchange.platform.collection.api.response.execution.MetricDatasetExec
 import com.exchange.platform.common.core.enums.MarketAssetType;
 import com.exchange.platform.common.core.exception.BusinessException;
 import com.exchange.platform.data.client.DataServiceClient;
+import com.exchange.platform.collection.api.response.execution.DatasetTemporalMetadataView;
 
 class MetricAnalysisServiceTest {
     final MetricMapper metrics = mock(MetricMapper.class);
@@ -29,7 +30,7 @@ class MetricAnalysisServiceTest {
         when(metrics.selectList(any())).thenReturn(List.of(new AppMetric().setMetricCode("CLOSE").setMetricName("收盘价")
                 .setDatasetCode("D").setFieldCode("C").setSemanticType("PRICE").setTargetType("STOCK")
                 .setStatus(CommonStatus.ENABLED).setUnit("CNY")));
-        var b = new MetricDatasetExecutionView();
+        MetricDatasetExecutionView b = new MetricDatasetExecutionView();
         b.setDatasetCode("D");
         b.setDatasetStatus(DatasetStatus.ENABLED);
         b.setAssetType(MarketAssetType.STOCK);
@@ -41,7 +42,7 @@ class MetricAnalysisServiceTest {
         b.setDataTimeColumn("trade_date");
         b.setFields(Map.of("C", "close", "time", "trade_date"));
         b.setFieldTypes(Map.of("C", "DECIMAL", "time", "DATE"));
-        var temporal = new com.exchange.platform.collection.api.response.execution.DatasetTemporalMetadataView();
+        DatasetTemporalMetadataView temporal = new com.exchange.platform.collection.api.response.execution.DatasetTemporalMetadataView();
         temporal.setCategory("GENERAL");
         temporal.setUnit("DAY");
         temporal.setInterval(1);
@@ -51,7 +52,7 @@ class MetricAnalysisServiceTest {
         when(client.evaluateMetricAnalysis(any())).thenAnswer(call -> {
             Map<String, Object> plan = call.getArgument(0);
             captured.add(new LinkedHashMap<>(plan));
-            var sources = new LinkedHashMap<String, Object>();
+            LinkedHashMap<String, Object> sources = new LinkedHashMap<String, Object>();
             for (Object code : (List<?>) plan.get("targetCodes"))
                 sources.put(code.toString(), Map.of("CLOSE",
                         Map.of("rows", List.of(Map.of("periodKey", "2026-12-01", "value", "123.123456789012345678")),
@@ -59,7 +60,7 @@ class MetricAnalysisServiceTest {
                                 Map.of("dataType", "NUMBER", "semanticType", "PRICE", "methods", List.of("NONE"),
                                         "geometricModes", List.of("VALUE"), "periods", List.of()),
                                 "outputUnit", "PRICE")));
-            var result = TemporalTestSupport.evaluate(Map.of("sources", sources, "expressions", plan.get("expressions"),
+            Map<String, Map<String, Object>> result = TemporalTestSupport.evaluate(Map.of("sources", sources, "expressions", plan.get("expressions"),
                     "groups", plan.get("conditionGroups"), "groupOperator", plan.get("groupOperator"), "targetType",
                     "STOCK", "plan", plan));
             return new LinkedHashMap<>(Map.of("schemaVersion", 2, "executionId", plan.get("executionId"), "planHash",
@@ -75,7 +76,7 @@ class MetricAnalysisServiceTest {
 
     @Test
     void batchesShareOneCutoffAndIdentityAndPythonVerifiesExpressionSemanticKey() {
-        var result = run(java.util.stream.IntStream.range(0, 201).mapToObj(i -> "T" + i).toList());
+        Map<String, Map<String, Object>> result = run(java.util.stream.IntStream.range(0, 201).mapToObj(i -> "T" + i).toList());
         assertEquals(201, result.size());
         assertEquals(2, captured.size());
         assertEquals(captured.get(0).get("effectiveAsOfTime"), captured.get(1).get("effectiveAsOfTime"));
@@ -103,13 +104,13 @@ class MetricAnalysisServiceTest {
 
     @Test
     void coarsePolicyAndRightDependenciesAreCollected() {
-        var policy = com.exchange.platform.analytics.api.support.MetricAggregationPolicy.methods("NUMBER", "AMOUNT");
+        List<String> policy = com.exchange.platform.analytics.api.support.MetricAggregationPolicy.methods("NUMBER", "AMOUNT");
         assertTrue(policy.containsAll(List.of("SUM", "AVG", "CGR")));
         assertFalse(com.exchange.platform.analytics.api.support.MetricAggregationPolicy.methods("NUMBER", "PERCENT")
                 .contains("CGR"));
         assertEquals(List.of("NONE"),
                 com.exchange.platform.analytics.api.support.MetricAggregationPolicy.methods("TEXT", null));
-        var c = new MetricConditionRequest("compare", TemporalTestSupport.raw("CLOSE"), "GT",
+        MetricConditionRequest c = new MetricConditionRequest("compare", TemporalTestSupport.raw("CLOSE"), "GT",
                 Map.of("kind", "METRIC", "expression", TemporalTestSupport.raw("OTHER")), null, null);
         assertEquals(List.of("CLOSE", "OTHER"),
                 MetricAnalysisService.dependencies(List.of(), List.of(new MetricConditionGroupRequest(List.of(c)))));
@@ -117,8 +118,8 @@ class MetricAnalysisServiceTest {
 
     @Test
     void conditionJsonRetainsFullRecordAndNumericConstantIdentity() {
-        var c = TemporalTestSupport.condition("CLOSE", "GT", new java.math.BigDecimal("10.00"), null);
-        var roundTrip = MetricAnalysisService
+        MetricConditionRequest c = TemporalTestSupport.condition("CLOSE", "GT", new java.math.BigDecimal("10.00"), null);
+        MetricConditionRequest roundTrip = MetricAnalysisService
                 .readCondition(MetricAnalysisService.json(MetricAnalysisService.conditionDefinition(c)));
         assertEquals(MetricAnalysisService.conditionDefinition(c),
                 MetricAnalysisService.conditionDefinition(roundTrip));
@@ -127,9 +128,9 @@ class MetricAnalysisServiceTest {
 
     @Test
     void omittedExpressionIdsAreStableAndTemporalCapabilitiesFailClosed() {
-        var a = new MetricExpressionRequest(null, "CLOSE", null, Map.of("method", "NONE"));
+        MetricExpressionRequest a = new MetricExpressionRequest(null, "CLOSE", null, Map.of("method", "NONE"));
         assertEquals(a.id(), new MetricExpressionRequest(null, "CLOSE", null, Map.of("method", "NONE")).id());
-        var avg = new MetricExpressionRequest(null, "CLOSE", null,
+        MetricExpressionRequest avg = new MetricExpressionRequest(null, "CLOSE", null,
                 Map.of("method", "AVG", "window", Map.of("length", 3, "unit", "YEAR", "basis", "REPORT_PERIOD")));
         assertNotEquals(a.id(), avg.id());
         assertThrows(BusinessException.class,

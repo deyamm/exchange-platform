@@ -15,6 +15,9 @@ import com.exchange.platform.analytics.api.enums.CommonStatus;
 import com.exchange.platform.analytics.api.enums.RuleType;
 import com.exchange.platform.analytics.entity.*;
 import com.exchange.platform.analytics.mapper.*;
+import com.exchange.platform.analytics.api.request.MetricConditionRequest;
+import java.util.LinkedHashMap;
+import java.util.List;
 
 /**
  * 按依赖指标、规则、标签、标的绑定和运行状态顺序加锁，独立提交单个候选结果。
@@ -79,8 +82,8 @@ public class AlertEvaluationWriter {
         String truth = Objects.toString(result.get("groupTruth"), "UNKNOWN");
         if (!Set.of("TRUE", "FALSE", "UNKNOWN").contains(truth))
             return 0;
-        var condition = MetricAnalysisService.readCondition(item.conditionJson());
-        var dependencies = MetricAnalysisService.dependencies(java.util.List.of(),
+        MetricConditionRequest condition = MetricAnalysisService.readCondition(item.conditionJson());
+        List<String> dependencies = MetricAnalysisService.dependencies(java.util.List.of(),
                 java.util.List.of(new com.exchange.platform.analytics.api.request.MetricConditionGroupRequest(
                         java.util.List.of(condition))));
         AppMetric metric = null;
@@ -101,7 +104,7 @@ public class AlertEvaluationWriter {
                 || !MetricAnalysisService.conditionDefinition(condition).equals(MetricAnalysisService
                         .conditionDefinition(MetricAnalysisService.readCondition(rule.getConditionJson()))))
             return 0;
-        var tag = tags == null ? null : tags.lockTag(item.tagTicket());
+        TagDefinition tag = tags == null ? null : tags.lockTag(item.tagTicket());
         AlertRuleTarget target = targets.selectForUpdate(item.bindingId());
         if (target == null || !Objects.equals(target.getRuleId(), item.ruleId())
                 || !Objects.equals(target.getTargetType(), item.targetType())
@@ -113,7 +116,7 @@ public class AlertEvaluationWriter {
             tags.commit(item, result, tag);
         if ("UNKNOWN".equals(truth))
             return 0;
-        var proof = MetricAnalysisService
+        Map<String, Object> proof = MetricAnalysisService
                 .map(MetricAnalysisService.map(result.get("conditionResults")).get(condition.id()));
         if (!truth.equals(proof.get("truth")))
             return 0;
@@ -141,11 +144,11 @@ public class AlertEvaluationWriter {
             return 0;
         String name = StringUtils.hasText(target.getTargetNameSnapshot()) ? target.getTargetNameSnapshot()
                 : item.targetCode();
-        var last = MetricAnalysisService.map(proof.get("lastPoint"));
-        var left = MetricAnalysisService.map(last.get("leftValue"));
-        var right = MetricAnalysisService.map(last.get("rightValue"));
+        Map<String, Object> last = MetricAnalysisService.map(proof.get("lastPoint"));
+        Map<String, Object> left = MetricAnalysisService.map(last.get("leftValue"));
+        Map<String, Object> right = MetricAnalysisService.map(last.get("rightValue"));
         // 保存计算证据和条件快照，使历史消息不受后续规则编辑影响。
-        var evidence = new java.util.LinkedHashMap<String, Object>(result);
+        LinkedHashMap<String, Object> evidence = new java.util.LinkedHashMap<String, Object>(result);
         evidence.put("conditionSnapshot", MetricAnalysisService.map(condition));
         // 绑定、配置版本、窗口末期和输入指纹共同组成消息幂等键。
         String key = MetricAnalysisService.hash(java.util.List.of(item.ruleId(), item.bindingId(), item.configVersion(),

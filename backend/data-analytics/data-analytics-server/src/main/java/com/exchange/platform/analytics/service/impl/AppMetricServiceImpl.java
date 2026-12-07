@@ -29,6 +29,8 @@ import com.exchange.platform.collection.api.response.execution.MetricDatasetConf
 import com.exchange.platform.common.core.exception.BusinessException;
 import com.exchange.platform.common.core.page.PageResult;
 import com.exchange.platform.common.core.enums.MarketAssetType;
+import com.exchange.platform.analytics.api.request.MetricConditionRequest;
+import com.exchange.platform.collection.api.response.dataType.DataTypeFieldView;
 
 @Service
 public class AppMetricServiceImpl extends ServiceImpl<MetricMapper, AppMetric> implements AppMetricService {
@@ -153,7 +155,7 @@ public class AppMetricServiceImpl extends ServiceImpl<MetricMapper, AppMetric> i
                     if (metricCode.equals(rule.getMetricCode()))
                         return true;
                     try {
-                        var condition = new com.fasterxml.jackson.databind.ObjectMapper().readValue(
+                        MetricConditionRequest condition = new com.fasterxml.jackson.databind.ObjectMapper().readValue(
                                 rule.getConditionJson(),
                                 com.exchange.platform.analytics.api.request.MetricConditionRequest.class);
                         return com.exchange.platform.analytics.service.support.MetricAnalysisService.dependencies(
@@ -192,7 +194,7 @@ public class AppMetricServiceImpl extends ServiceImpl<MetricMapper, AppMetric> i
         if (!request.targetType().name().equals(dataset.getAssetType().name())) {
             throw new BusinessException(40001, "指标标的类型与来源数据集标的类型不一致");
         }
-        var field = dataset.getFields() == null ? null
+        DataTypeFieldView field = dataset.getFields() == null ? null
                 : dataset.getFields().stream().filter(item -> request.fieldCode().equals(item.getFieldCode()))
                         .findFirst().orElse(null);
         if (field != null) {

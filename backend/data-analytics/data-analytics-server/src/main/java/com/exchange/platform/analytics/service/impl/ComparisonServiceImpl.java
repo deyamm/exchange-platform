@@ -34,6 +34,9 @@ import com.exchange.platform.analytics.service.support.MarketTargetService;
 import com.exchange.platform.analytics.service.support.MarketTargetService.TargetRef;
 import com.exchange.platform.common.core.enums.MarketAssetType;
 import com.exchange.platform.common.core.exception.BusinessException;
+import com.exchange.platform.analytics.api.response.AnalysisExecutionContextView;
+import java.util.HashSet;
+import java.util.TreeSet;
 
 /** 明确标的集合的横向矩阵；指标为行、标的为列，不计算优劣或综合评分。 */
 @Service
@@ -61,10 +64,10 @@ public class ComparisonServiceImpl implements ComparisonService {
         log.info("[Service] execute request={}", request);
         validate(request);
         List<String> targets = normalize(request.targetCodes());
-        var expressions = request.rows().stream().map(ComparisonRowRequest::expression).toList();
-        var groups = List.<MetricConditionGroupRequest>of();
-        var metrics = MetricAnalysisService.dependencies(expressions, groups);
-        var evaluated = metricValueQueryService.evaluate(request.targetType(), targets, expressions, groups, "AND",
+        List<MetricExpressionRequest> expressions = request.rows().stream().map(ComparisonRowRequest::expression).toList();
+        List<MetricConditionGroupRequest> groups = List.<MetricConditionGroupRequest>of();
+        List<String> metrics = MetricAnalysisService.dependencies(expressions, groups);
+        Map<String, Map<String, Object>> evaluated = metricValueQueryService.evaluate(request.targetType(), targets, expressions, groups, "AND",
                 request.asOfTime(), request.schemaVersion(), "AUTO");
         ComparisonResultView result = new ComparisonResultView();
         result.setTargetType(request.targetType());
@@ -72,15 +75,15 @@ public class ComparisonServiceImpl implements ComparisonService {
                 .collect(Collectors.toMap(TargetRef::targetCode, TargetRef::targetName, (left, right) -> left));
         result.setTargets(targets.stream()
                 .map(code -> new ComparisonTargetView(code, targetNames.getOrDefault(code, code))).toList());
-        var execution = executions.create(request, targets, metrics);
+        AnalysisExecutionContextView execution = executions.create(request, targets, metrics);
         AnalysisExecutionContextFactory.attachEvaluation(execution, evaluated);
         result.setQueryId(execution.getExecutionId());
         result.setExecution(execution);
-        var catalog = MetricAnalysisService.map(execution.getDisplayMetadata().get("metrics"));
-        var output = new ArrayList<ComparisonMetricRowView>();
+        Map<String, Object> catalog = MetricAnalysisService.map(execution.getDisplayMetadata().get("metrics"));
+        ArrayList<ComparisonMetricRowView> output = new ArrayList<ComparisonMetricRowView>();
         // 项目按请求顺序排列，每个项目再按观察期从新到旧展开。
-        for (var definition : request.rows()) {
-            var periods = new java.util.TreeSet<String>();
+        for (ComparisonRowRequest definition : request.rows()) {
+            TreeSet<String> periods = new java.util.TreeSet<String>();
             evaluated.values().forEach(analysis -> displayPoints(analysis, definition.expression().id())
                     .forEach(point -> periods.add(Objects.toString(point.get("periodKey"), ""))));
             for (String period : periods.descendingSet()) {
@@ -95,35 +98,35 @@ public class ComparisonServiceImpl implements ComparisonService {
 
     /** 一个项目只读取统一计算返回的多期结果，不把输入窗口冒充多期结果。 */
     private List<Map<String, Object>> displayPoints(Map<String, Object> analysis, String expressionId) {
-        var value = MetricAnalysisService
+        Map<String, Object> value = MetricAnalysisService
                 .map(MetricAnalysisService.map(analysis.get("expressionValues")).get(expressionId));
-        var points = MetricAnalysisService.list(value.get("displayPoints"));
+        List<Map<String, Object>> points = MetricAnalysisService.list(value.get("displayPoints"));
         return points.isEmpty() ? List.of(value) : points;
     }
 
     /** 固定单元格的值、数据日期和明细，使展开与保存沿用同次执行。 */
     private ComparisonMetricRowView matrixRow(ComparisonRowRequest definition, String period, List<String> targets,
             Map<String, Map<String, Object>> evaluated, Map<String, Object> catalog) {
-        var expression = definition.expression();
-        var row = new ComparisonMetricRowView();
+        MetricExpressionRequest expression = definition.expression();
+        ComparisonMetricRowView row = new ComparisonMetricRowView();
         row.setRowId(definition.rowId() + ":" + period);
         row.setMetricCode(expression.metricCode());
         row.setMetricName(projectName(expression, catalog));
         row.setPeriodKey(period);
-        var values = new LinkedHashMap<String, Object>();
-        var evidence = new LinkedHashMap<String, Object>();
-        var details = new LinkedHashMap<String, Object>();
-        var times = new LinkedHashMap<String, String>();
+        LinkedHashMap<String, Object> values = new LinkedHashMap<String, Object>();
+        LinkedHashMap<String, Object> evidence = new LinkedHashMap<String, Object>();
+        LinkedHashMap<String, Object> details = new LinkedHashMap<String, Object>();
+        LinkedHashMap<String, String> times = new LinkedHashMap<String, String>();
         for (String target : targets) {
-            var analysis = evaluated.get(target);
-            var point = displayPoints(analysis, expression.id()).stream()
+            Map<String, Object> analysis = evaluated.get(target);
+            Map<String, Object> point = displayPoints(analysis, expression.id()).stream()
                     .filter(value -> period.equals(Objects.toString(value.get("periodKey"), ""))).findFirst()
                     .orElse(Map.of());
             values.put(target, point.get("value"));
             details.put(target, point);
             times.put(target, Objects.toString(point.get("actualDataTime"), ""));
             row.setUnit(Objects.toString(point.get("outputUnit"), ""));
-            var cellEvidence = new LinkedHashMap<>(analysis);
+            LinkedHashMap<String, Object> cellEvidence = new LinkedHashMap<>(analysis);
             cellEvidence.put("expressionValues", Map.of(expression.id(), point));
             cellEvidence.put("conditionResults", Map.of());
             evidence.put(target, cellEvidence);
@@ -140,7 +143,7 @@ public class ComparisonServiceImpl implements ComparisonService {
         String name = Objects.toString(
                 MetricAnalysisService.map(catalog.get(expression.metricCode())).get("metricName"),
                 expression.metricCode());
-        var financial = expression.financial();
+        Map<String, String> financial = expression.financial();
         if (financial != null) {
             String report = switch (financial.get("reportType")) {
             case "Q1" -> "一季报";
@@ -153,8 +156,8 @@ public class ComparisonServiceImpl implements ComparisonService {
         String method = Objects.toString(expression.aggregation().get("method"));
         String label = Map.of("NONE", "直接取值", "AVG", "平均", "SUM", "合计", "MIN", "最小", "MAX", "最大", "CGR",
                 financial == null ? "复合增长" : "年均复合增长", "GEO_AVG", "几何均值").get(method);
-        var window = MetricAnalysisService.map(expression.aggregation().get("window"));
-        var units = Map.of("DAY", "日", "TRADE_DAY", "交易日", "WEEK", "周", "MONTH", "月", "QUARTER", "季度", "HALF_YEAR",
+        Map<String, Object> window = MetricAnalysisService.map(expression.aggregation().get("window"));
+        Map<String, String> units = Map.of("DAY", "日", "TRADE_DAY", "交易日", "WEEK", "周", "MONTH", "月", "QUARTER", "季度", "HALF_YEAR",
                 "半年", "YEAR", "年");
         return name + "｜" + label
                 + (window.isEmpty() ? "" : "（" + window.get("length") + units.get(window.get("unit")) + "）");
@@ -163,10 +166,10 @@ public class ComparisonServiceImpl implements ComparisonService {
     /** 保存的是缓存中的完整矩阵与执行元数据。 */
     @Override
     public ComparisonSnapshotView saveResult(ComparisonResultSaveRequest save) {
-        var cached = resultCache.all(ResultType.COMPARISON, save.queryId(), ComparisonQueryRequest.class,
+        AnalysisResultCache.CachedResult<ComparisonQueryRequest, ComparisonResultView> cached = resultCache.all(ResultType.COMPARISON, save.queryId(), ComparisonQueryRequest.class,
                 ComparisonResultView.class);
-        var result = cached.rows().get(0);
-        var id = snapshots.save(ResultType.COMPARISON, save.queryId(), cached.request(), result, cached.execution(),
+        ComparisonResultView result = cached.rows().get(0);
+        String id = snapshots.save(ResultType.COMPARISON, save.queryId(), cached.request(), result, cached.execution(),
                 Map.of(), cached.request().asOfTime());
         return getSavedResult(id);
     }
@@ -185,8 +188,8 @@ public class ComparisonServiceImpl implements ComparisonService {
         if (normalize(request.targetCodes()).size() < 2 || request.rows().isEmpty()) {
             throw new BusinessException(40001, "至少需要两个对比标的和一个指标项目");
         }
-        var rowIds = new java.util.HashSet<String>();
-        for (var row : request.rows()) {
+        HashSet<String> rowIds = new java.util.HashSet<String>();
+        for (ComparisonRowRequest row : request.rows()) {
             if (row == null || !StringUtils.hasText(row.rowId()) || !rowIds.add(row.rowId())) {
                 throw new BusinessException(40001, "对比项目ID必须非空且唯一");
             }
