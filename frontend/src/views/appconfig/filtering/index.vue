@@ -1,152 +1,179 @@
 <template>
-	<div class="screening-page layout-pd">
-		<div class="page-heading">
-			<div>
-				<h2>条件筛选</h2>
-				<p>按截至时间取得每个指标的最新有效值，再由服务端统一执行条件表达式。</p>
-			</div>
-			<AnalysisExecutionControls
-				result-type="FILTERING"
-				:busy="busy"
-				:saving="saving"
-				:modified="isDraftModified"
-				:failure="failure"
-				:context="committed"
-				:saved-at="savedAt"
-				:result-count="result.total"
-				@load="loadSnapshot"
-			/>
-		</div>
-		<div class="screening-layout">
-			<el-card class="configuration-card" shadow="never" :inert="snapshotLoading || undefined">
-				<template #header>
-					<span>筛选配置</span>
-				</template>
-				<section class="configuration-section target-type-section">
-					<div class="section-title">标的类型</div>
-					<el-radio-group :disabled="snapshotLoading" v-model="targetType" @change="changeTargetType">
-						<el-radio-button label="STOCK">股票</el-radio-button>
-						<el-radio-button label="INDEX">指数</el-radio-button>
-					</el-radio-group>
-				</section>
-				<section class="configuration-section scope-time-section">
-					<div class="scope-field">
-						<div class="section-title">标的范围</div>
-						<div class="scope-section" @click="scopeDialogVisible = true">
-							<TargetScopeSummary :scope="scope" :options="scopeOptions" />
-							<el-button link type="primary">修改范围</el-button>
-						</div>
-					</div>
-					<div class="as-of-time-section">
-						<div class="section-title">数据时间</div>
-						<AsOfTimePicker ref="timePicker" :disabled="snapshotLoading" v-model="asOfTime" label="" />
-					</div>
-				</section>
-				<section class="configuration-section">
-					<div class="section-title">筛选条件</div>
-					<MetricConditionGroups
-						v-model="conditionGroups"
-						v-model:group-operator="groupOperator"
-						:target-type="targetType"
-						@metrics="rememberMetrics"
-					/>
-				</section>
-				<div class="configuration-footer">
-					<el-button type="primary" :loading="loading" @click="executeScreening">执行筛选</el-button>
-				</div>
-			</el-card>
-			<el-card class="result-card" shadow="never">
-				<template #header>
-					<div class="result-header">
-						<span>
-							筛选结果
-							<em v-if="hasExecuted">命中 {{ result.total }} 个标的</em>
-						</span>
-						<span>
-							<el-button :disabled="!hasExecuted || loading || busy || saving" :loading="saving" @click="saveResultSnapshot">保存结果</el-button>
-							<el-button type="primary" :disabled="!hasExecuted || loading || busy || saving || !selectedTargetCodes.length" @click="goCompare"
-								>进入对比</el-button
-							>
-						</span>
-					</div>
-				</template>
-				<el-alert v-if="!hasExecuted" title="设置范围与条件后执行筛选" type="info" :closable="false" show-icon />
-				<el-table
-					v-else
-					:key="committed?.executionId || snapshotResultId"
-					ref="resultTable"
-					v-loading="loading"
-					:data="result.rows"
-					:default-sort="defaultSort"
-					row-key="targetCode"
-					border
-					stripe
-					class="result-table"
-					@sort-change="handleSortChange"
-					@selection-change="selectedTargetCodes = $event.map((row: any) => row.targetCode)"
-				>
-					<el-table-column type="selection" :reserve-selection="true" width="48" />
-					<el-table-column label="标的" min-width="170"
-						><template #default="{ row }"
-							>{{ row.targetName }} <small>{{ row.targetCode }}</small></template
-						></el-table-column
-					>
-					<el-table-column
-						v-for="metricCode in resultMetricCodes"
-						:key="metricCode"
-						:prop="`expressionValues.${metricCode}`"
-						:label="metricColumnLabel(metricCode)"
-						min-width="130"
-						:sortable="result.queryId ? 'custom' : false"
-					>
-						<template #default="{ row }">
-							{{
-								displayMetricValue(
-									row.expressionValues[metricCode],
-									row.analysis?.expressionValues?.[metricCode]?.outputUnit,
-									row.analysis?.expressionValues?.[metricCode]
-								)
-							}}
-							<small class="data-time"
-								>{{ row.analysis?.expressionValues?.[metricCode]?.actualDataTime || row.analysis?.expressionValues?.[metricCode]?.periodKey
-								}}{{ row.analysis?.expressionValues?.[metricCode]?.partial ? '（本期未完成）' : '' }}</small
-							>
-						</template>
-					</el-table-column>
-					<el-table-column label="证据" width="90"
-						><template #default="{ row }"><AnalysisEvidence :analysis="row.analysis" :metrics="resultCatalog" /></template
-					></el-table-column>
-				</el-table>
-				<el-pagination
-					v-if="hasExecuted"
-					:current-page="result.pageNo || 1"
-					:page-size="pageSize"
-					:total="result.total"
-					:page-sizes="[20, 50, 100, 200]"
-					:disabled="loading"
-					background
-					layout="total, sizes, prev, pager, next, jumper"
-					class="result-pagination"
-					@current-change="loadResultPage($event)"
-					@size-change="loadResultPage(1, $event)"
-				/>
-			</el-card>
-		</div>
-		<TargetScopeSelector
-			:open="scopeDialogVisible && !snapshotLoading"
-			:target-type="targetType"
-			:value="scope"
-			:board-options="scopeOptions.board"
-			:watch-group-options="scopeOptions.watchGroup"
-			:index-type-options="scopeOptions.indexType"
-			:index-publisher-options="scopeOptions.publisher"
-			@confirm="confirmScope"
-			@cancel="scopeDialogVisible = false"
-		/>
-	</div>
+    <div class="screening-page layout-pd">
+        <AnalysisWorkspace config-title="筛选配置" :disabled="snapshotLoading">
+            <!-- 页面标题及执行记录入口 -->
+            <template #header>
+                <div class="page-heading">
+                    <div>
+                        <h2>条件筛选</h2>
+                        <p>按截至时间取得每个指标的最新有效值，再由服务端统一执行条件表达式。</p>
+                    </div>
+                    <AnalysisExecutionControls
+                        result-type="FILTERING"
+                        :busy="busy"
+                        :saving="saving"
+                        :modified="isDraftModified"
+                        :failure="failure"
+                        :context="committed"
+                        :saved-at="savedAt"
+                        :result-count="result.total"
+                        @load="loadSnapshot"
+                    />
+                </div>
+            </template>
+            <!-- 基础配置：沿用原有标的、范围及时间控件 -->
+            <template #basic>
+                <section class="configuration-section target-type-section">
+                    <div class="section-title">标的类型</div>
+                    <el-radio-group :disabled="snapshotLoading" v-model="targetType" @change="changeTargetType">
+                        <el-radio-button label="STOCK">股票</el-radio-button>
+                        <el-radio-button label="INDEX">指数</el-radio-button>
+                    </el-radio-group>
+                </section>
+                <section class="configuration-section scope-time-section">
+                    <div class="scope-field">
+                        <div class="section-title">标的范围</div>
+                        <div class="scope-section" @click="scopeDialogVisible = true">
+                            <TargetScopeSummary :scope="scope" :options="scopeOptions" />
+                            <el-button link type="primary">修改范围</el-button>
+                        </div>
+                    </div>
+                    <div class="as-of-time-section">
+                        <div class="section-title">数据时间</div>
+                        <AsOfTimePicker ref="timePicker" :disabled="snapshotLoading" v-model="asOfTime" label="" />
+                    </div>
+                </section>
+            </template>
+            <!-- 业务配置区：仅调整展示结构，不改变配置数据 -->
+            <template #configuration>
+                <MetricConditionGroups
+                    v-model="conditionGroups"
+                    v-model:group-operator="groupOperator"
+                    :target-type="targetType"
+                    @metrics="rememberMetrics"
+                />
+            </template>
+            <!-- 收起配置时显示的摘要 -->
+            <template #summary>
+                {{ conditionGroups.length }} 个条件组 · {{ conditionGroups.reduce((n, g) => n + g.conditions.length, 0) }} 项条件 · 组间 {{ groupOperator }}
+            </template>
+            <!-- 执行操作：沿用原有事件及加载状态 -->
+            <template #actions>
+                <div class="configuration-footer">
+                    <el-button type="primary" :loading="loading" @click="executeScreening">执行筛选</el-button>
+                </div>
+            </template>
+            <!-- 结果标题及原有保存、联动操作 -->
+            <template #result-header>
+                <div class="result-header">
+                    <span>
+                        筛选结果
+                        <em v-if="hasExecuted">命中 {{ result.total }} 个标的</em>
+                    </span>
+                    <span>
+                        <el-button
+                            :disabled="!hasExecuted || loading || busy || saving"
+                            :loading="saving"
+                            @click="saveResultSnapshot"
+                        >
+                            保存结果
+                        </el-button>
+                        <el-button
+                            type="primary"
+                            :disabled="!hasExecuted || loading || busy || saving || !selectedTargetCodes.length"
+                            @click="goCompare"
+                        >
+                            进入对比
+                        </el-button>
+                    </span>
+                </div>
+            </template>
+            <!-- 结果展示：沿用原有数据、格式化及事件绑定 -->
+            <template #result>
+                <el-empty v-if="!hasExecuted" :image-size="76" description="设置范围与条件后执行筛选" />
+                <el-table
+                    v-else
+                    :key="committed?.executionId || snapshotResultId"
+                    ref="resultTable"
+                    v-loading="loading"
+                    :data="result.rows"
+                    :default-sort="defaultSort"
+                    row-key="targetCode"
+                    stripe
+                    class="result-table"
+                    @sort-change="handleSortChange"
+                    @selection-change="selectedTargetCodes = $event.map((row: any) => row.targetCode)"
+                >
+                    <el-table-column type="selection" :reserve-selection="true" width="48" fixed="left" />
+                    <el-table-column label="标的" min-width="170" fixed="left">
+                        <template #default="{ row }">
+                            {{ row.targetName }}
+                            <small>{{ row.targetCode }}</small>
+                        </template>
+                    </el-table-column>
+                    <el-table-column
+                        v-for="metricCode in resultMetricCodes"
+                        :key="metricCode"
+                        :prop="`expressionValues.${metricCode}`"
+                        :label="metricColumnLabel(metricCode)"
+                        min-width="130"
+                        align="right"
+                        :sortable="result.queryId ? 'custom' : false"
+                    >
+                        <template #default="{ row }">
+                            {{
+                            displayMetricValue(
+                            row.expressionValues[metricCode],
+                            row.analysis?.expressionValues?.[metricCode]?.outputUnit,
+                            row.analysis?.expressionValues?.[metricCode]
+                            )
+                            }}
+                            <small class="data-time">
+                                {{ row.analysis?.expressionValues?.[metricCode]?.actualDataTime || row.analysis?.expressionValues?.[metricCode]?.periodKey
+                                }}{{ row.analysis?.expressionValues?.[metricCode]?.partial ? '（本期未完成）' : '' }}
+                            </small>
+                        </template>
+                    </el-table-column>
+                    <el-table-column label="证据" width="90">
+                        <template #default="{ row }">
+                            <AnalysisEvidence :analysis="row.analysis" :metrics="resultCatalog" />
+                        </template>
+                    </el-table-column>
+                </el-table>
+            </template>
+            <!-- 分页：继续使用原有结果查询逻辑 -->
+            <template #result-footer>
+                <el-pagination
+                    v-if="hasExecuted"
+                    :current-page="result.pageNo || 1"
+                    :page-size="pageSize"
+                    :total="result.total"
+                    :page-sizes="[20, 50, 100, 200]"
+                    :disabled="loading"
+                    background
+                    layout="total, sizes, prev, pager, next, jumper"
+                    class="result-pagination"
+                    @current-change="loadResultPage($event)"
+                    @size-change="loadResultPage(1, $event)"
+                />
+            </template>
+        </AnalysisWorkspace>
+        <TargetScopeSelector
+            :open="scopeDialogVisible && !snapshotLoading"
+            :target-type="targetType"
+            :value="scope"
+            :board-options="scopeOptions.board"
+            :watch-group-options="scopeOptions.watchGroup"
+            :index-type-options="scopeOptions.indexType"
+            :index-publisher-options="scopeOptions.publisher"
+            @confirm="confirmScope"
+            @cancel="scopeDialogVisible = false"
+        />
+    </div>
 </template>
 
 <script setup lang="ts" name="pagesFiltering">
+import AnalysisWorkspace from '/@/components/common/AnalysisWorkspace.vue';
 import AnalysisEvidence from '/@/components/common/AnalysisEvidence.vue';
 import AnalysisExecutionControls from '/@/components/common/AnalysisExecutionControls.vue';
 import { analysisKey, copyAnalysis, useAnalysisExecution } from '../../../utils/useAnalysisExecution';
@@ -162,11 +189,11 @@ import TargetScopeSelector from '/@/components/common/TargetScopeSelector.vue';
 import TargetScopeSummary from '/@/components/common/TargetScopeSummary.vue';
 import type { SelectableMetric } from '/@/api/commonSelectorApi';
 import {
-	queryScreeningResult,
-	queryScreeningResultPage,
-	queryScreeningScopeOptions,
-	saveScreeningResult,
-	getScreeningResultSnapshot,
+    queryScreeningResult,
+    queryScreeningResultPage,
+    queryScreeningScopeOptions,
+    saveScreeningResult,
+    getScreeningResultSnapshot,
 } from '/@/api/screeningApi';
 import { emptyTargetScope, type TargetScope, type TargetScopeOptions, type TargetType } from '/@/types/targetScope';
 import type { LogicOperator, MetricConditionGroup, ScreeningQueryRequest, ScreeningResult, SortDirection } from '/@/types/screening';
@@ -175,20 +202,22 @@ const targetType = ref<TargetType>('STOCK');
 let scopeOptionsRequest = 0;
 const scope = ref<TargetScope>(emptyTargetScope(targetType.value));
 const scopeOptions = ref<TargetScopeOptions>({
-	board: [],
-	watchGroup: [],
-	indexType: [],
-	publisher: [],
+    board: [],
+    watchGroup: [],
+    indexType: [],
+    publisher: [],
 });
 const asOfTime = ref<string | null>(null);
 const conditionGroups = ref<{ id?: string; conditions: import('/@/types/metricAnalysis').TemporalCondition[] }[]>([
-	{ id: crypto.randomUUID(), conditions: [] },
+    { id: crypto.randomUUID(), conditions: [] },
 ]);
 const groupOperator = ref<LogicOperator>('AND');
+
+/** 按指标编码维护元数据索引，供结果标签及证据展示使用。 */
 function rememberMetrics(metrics: SelectableMetric[]) {
-	metrics.forEach((metric) => {
-		metricCatalog.value[metric.metricCode] = metric;
-	});
+    metrics.forEach((metric) => {
+        metricCatalog.value[metric.metricCode] = metric;
+    });
 }
 
 const metricCatalog = ref<Record<string, SelectableMetric>>({});
@@ -200,8 +229,8 @@ const scopeDialogVisible = ref(false);
 const sortMetricCode = ref<string>();
 const sortDirection = ref<SortDirection>();
 const defaultSort = computed(() => ({
-	prop: sortMetricCode.value ? `expressionValues.${sortMetricCode.value}` : undefined,
-	order: sortDirection.value === 'ASC' ? 'ascending' : sortDirection.value === 'DESC' ? 'descending' : null,
+    prop: sortMetricCode.value ? `expressionValues.${sortMetricCode.value}` : undefined,
+    order: sortDirection.value === 'ASC' ? 'ascending' : sortDirection.value === 'DESC' ? 'descending' : null,
 }));
 const selectedTargetCodes = ref<string[]>([]);
 const pageSize = ref(20);
@@ -209,9 +238,9 @@ const timePicker = ref<InstanceType<typeof AsOfTimePicker>>();
 const lifecycle = useAnalysisExecution(() => toRequest(true));
 const { committed, saving, failure, busy, isDraftModified: parametersModified } = lifecycle;
 const isDraftModified = computed(
-	() =>
-		parametersModified.value ||
-		(!!committed.value && !!timePicker.value && timePicker.value.mode !== (committed.value.request.asOfTime ? 'SPECIFIED' : 'LATEST'))
+    () =>
+        parametersModified.value ||
+        (!!committed.value && !!timePicker.value && timePicker.value.mode !== (committed.value.request.asOfTime ? 'SPECIFIED' : 'LATEST'))
 );
 const savedAt = ref<string>();
 const snapshotLoading = ref(false);
@@ -224,503 +253,318 @@ let appliedSortDirection: SortDirection | undefined;
 
 // 结果列按表达式实例 ID 去重，保留左右两侧及同指标不同窗口的独立结果。
 const resultMetricCodes = computed(() => [
-	...new Set(
-		committed.value?.request.conditionGroups.flatMap((group) =>
-			group.conditions.flatMap((item) => [item.left.id, ...(item.right?.kind === 'METRIC' ? [item.right.expression.id] : [])])
-		) || []
-	),
+    ...new Set(
+        committed.value?.request.conditionGroups.flatMap((group) =>
+            group.conditions.flatMap((item) => [item.left.id, ...(item.right?.kind === 'METRIC' ? [item.right.expression.id] : [])])
+        ) || []
+    ),
 ]);
 onMounted(loadScopeOptions);
 
+/** 加载当前标的类型的范围选项；通过请求序号避免旧响应覆盖新选择。 */
 async function loadScopeOptions() {
-	const type = targetType.value;
-	const request = ++scopeOptionsRequest;
-	const options = await queryScreeningScopeOptions(type);
-	if (request === scopeOptionsRequest && type === targetType.value) scopeOptions.value = options;
+    const type = targetType.value;
+    const request = ++scopeOptionsRequest;
+    const options = await queryScreeningScopeOptions(type);
+    if (request === scopeOptionsRequest && type === targetType.value) scopeOptions.value = options;
 }
 
+/** 切换标的类型时重置与类型相关的配置，再加载对应范围选项。 */
 async function changeTargetType() {
-	// Type changes reset only the next request draft.
-	scope.value = emptyTargetScope(targetType.value);
-	scopeOptions.value = {
-		board: [],
-		watchGroup: [],
-		indexType: [],
-		publisher: [],
-	};
-	conditionGroups.value = [{ id: crypto.randomUUID(), conditions: [] }];
-	metricCatalog.value = {};
-	await loadScopeOptions().catch(() => {});
+    // Type changes reset only the next request draft.
+    scope.value = emptyTargetScope(targetType.value);
+    scopeOptions.value = {
+        board: [],
+        watchGroup: [],
+        indexType: [],
+        publisher: [],
+    };
+    conditionGroups.value = [{ id: crypto.randomUUID(), conditions: [] }];
+    metricCatalog.value = {};
+    await loadScopeOptions().catch(() => { });
 }
 
+/** 接收范围选择器确认结果，并关闭选择器。 */
 function confirmScope(nextScope: TargetScope) {
-	scope.value = nextScope;
-	scopeDialogVisible.value = false;
+    scope.value = nextScope;
+    scopeDialogVisible.value = false;
 }
 
+/** 根据本次执行的指标元数据生成结果列标题。 */
 function metricColumnLabel(metricCode: string) {
-	const exp = committed.value?.request.conditionGroups
-		.flatMap((g) => g.conditions.flatMap((c) => [c.left, ...(c.right?.kind === 'METRIC' ? [c.right.expression] : [])]))
-		.find((e) => e.id === metricCode);
-	const metric = exp ? resultCatalog.value[exp.metricCode] : undefined;
-	const sortLabel = sortMetricCode.value === metricCode && sortDirection.value ? ` (${sortDirection.value})` : '';
+    const exp = committed.value?.request.conditionGroups
+        .flatMap((g) => g.conditions.flatMap((c) => [c.left, ...(c.right?.kind === 'METRIC' ? [c.right.expression] : [])]))
+        .find((e) => e.id === metricCode);
+    const metric = exp ? resultCatalog.value[exp.metricCode] : undefined;
+    const sortLabel = sortMetricCode.value === metricCode && sortDirection.value ? ` (${sortDirection.value})` : '';
 
-	return `${
-		exp ? expressionText(exp).replace(exp.metricCode, metric?.metricName || exp.metricCode) : metric?.metricName || `${metricCode}（未记录）`
-	}${(exp ? outputUnit(exp, metric?.unit) : metric?.unit) ? ` (${exp ? outputUnit(exp, metric?.unit) : metric?.unit})` : ''}${sortLabel}`;
+    return `${exp ? expressionText(exp).replace(exp.metricCode, metric?.metricName || exp.metricCode) : metric?.metricName || `${metricCode}（未记录）`
+        }${(exp ? outputUnit(exp, metric?.unit) : metric?.unit) ? ` (${exp ? outputUnit(exp, metric?.unit) : metric?.unit})` : ''}${sortLabel}`;
 }
 
 /** 固定 V2 条件结构，并规范末项连接符及本次执行的窗口/证据选项。 */
 function toRequest(quiet = false): ScreeningQueryRequest | undefined {
-	if (!conditionGroups.value.length || !conditionGroups.value.every((group) => group.conditions.length)) {
-		if (!quiet) ElMessage.warning('每个条件组至少需要一个指标条件');
-		return undefined;
-	}
+    if (!conditionGroups.value.length || !conditionGroups.value.every((group) => group.conditions.length)) {
+        if (!quiet) ElMessage.warning('每个条件组至少需要一个指标条件');
+        return undefined;
+    }
 
-	try {
-		const groups: MetricConditionGroup[] = conditionGroups.value.map((group) => ({
-			conditions: group.conditions.map((condition, index) => ({
-				...copyAnalysis(condition),
-				nextOperator: index < group.conditions.length - 1 ? condition.nextOperator || 'AND' : undefined,
-			})),
-		}));
+    try {
+        const groups: MetricConditionGroup[] = conditionGroups.value.map((group) => ({
+            conditions: group.conditions.map((condition, index) => ({
+                ...copyAnalysis(condition),
+                nextOperator: index < group.conditions.length - 1 ? condition.nextOperator || 'AND' : undefined,
+            })),
+        }));
 
-		return {
-			schemaVersion: 2,
-			targetType: targetType.value,
-			targetScope: scope.value,
-			asOfTime: asOfTime.value,
-			conditionGroups: groups,
-			groupOperator: groupOperator.value,
-		};
-	} catch (error) {
-		if (!quiet) ElMessage.warning(error instanceof Error ? error.message : '筛选条件不完整');
-		return undefined;
-	}
+        return {
+            schemaVersion: 2,
+            targetType: targetType.value,
+            targetScope: scope.value,
+            asOfTime: asOfTime.value,
+            conditionGroups: groups,
+            groupOperator: groupOperator.value,
+        };
+    } catch (error) {
+        if (!quiet) ElMessage.warning(error instanceof Error ? error.message : '筛选条件不完整');
+        return undefined;
+    }
 }
 
+/** 校验配置并固定本次执行参数；仅接收当前执行标识对应的响应。 */
 async function executeScreening() {
-	if (snapshotLoading.value) return;
+    if (snapshotLoading.value) return;
 
-	if (timePicker.value && !timePicker.value.validate()) return;
-	const candidate = toRequest();
-	if (!candidate) return;
-	const fixed = copyAnalysis(candidate);
-	const token = lifecycle.begin();
-	resultRequestVersion++;
-	loading.value = true;
-	try {
-		const response = await queryScreeningResult(fixed, 1, pageSize.value);
-		if (!lifecycle.current(token)) return;
-		lifecycle.commit(token, response.execution);
-		result.value = copyAnalysis(response);
-		hasExecuted.value = true;
-		snapshotResultId.value = undefined;
-		savedAt.value = undefined;
-		selectedTargetCodes.value = [];
-		appliedSortMetricCode = fixed.sortMetricCode;
-		appliedSortDirection = fixed.sortDirection;
-		sortMetricCode.value = fixed.sortMetricCode;
-		sortDirection.value = fixed.sortDirection;
-	} catch (error) {
-		lifecycle.finish(token, error);
-	} finally {
-		if (lifecycle.current(token)) {
-			loading.value = false;
-			lifecycle.finish(token);
-		}
-	}
+    if (timePicker.value && !timePicker.value.validate()) return;
+    const candidate = toRequest();
+    if (!candidate) return;
+    const fixed = copyAnalysis(candidate);
+    const token = lifecycle.begin();
+    resultRequestVersion++;
+    loading.value = true;
+    try {
+        const response = await queryScreeningResult(fixed, 1, pageSize.value);
+        if (!lifecycle.current(token)) return;
+        lifecycle.commit(token, response.execution);
+        result.value = copyAnalysis(response);
+        hasExecuted.value = true;
+        snapshotResultId.value = undefined;
+        savedAt.value = undefined;
+        selectedTargetCodes.value = [];
+        appliedSortMetricCode = fixed.sortMetricCode;
+        appliedSortDirection = fixed.sortDirection;
+        sortMetricCode.value = fixed.sortMetricCode;
+        sortDirection.value = fixed.sortDirection;
+    } catch (error) {
+        lifecycle.finish(token, error);
+    } finally {
+        if (lifecycle.current(token)) {
+            loading.value = false;
+            lifecycle.finish(token);
+        }
+    }
 }
 
+/** 使用当前执行记录或历史快照分页，不重新执行分析；忽略过期响应。 */
 async function loadResultPage(pageNo: number, nextPageSize = pageSize.value) {
-	const queryId = result.value.queryId;
-	if ((!queryId && !snapshotResultId.value) || !hasExecuted.value || busy.value || saving.value) return;
-	const requestedMetricCode = sortMetricCode.value;
-	const requestedDirection = sortDirection.value;
-	const version = ++resultRequestVersion;
-	loading.value = true;
-	try {
-		const response = queryId
-			? await queryScreeningResultPage(queryId, pageNo, nextPageSize, requestedMetricCode || '', requestedDirection || '')
-			: (await getScreeningResultSnapshot(snapshotResultId.value!, pageNo, nextPageSize)).result;
-		if (version !== resultRequestVersion || busy.value) return;
-		result.value = { ...response, execution: result.value.execution };
-		appliedSortMetricCode = requestedMetricCode;
-		appliedSortDirection = requestedDirection;
-		pageSize.value = nextPageSize;
-	} catch (error: any) {
-		if (version === resultRequestVersion) {
-			sortMetricCode.value = appliedSortMetricCode;
-			sortDirection.value = appliedSortDirection;
-			if (error?.code === 41001) {
-				failure.value = '执行记录已过期或不存在，当前保留已加载结果，请重新执行';
-			} else if (appliedSortMetricCode && appliedSortDirection) {
-				resultTable.value?.sort(`expressionValues.${appliedSortMetricCode}`, appliedSortDirection === 'ASC' ? 'ascending' : 'descending');
-			} else {
-				resultTable.value?.clearSort();
-			}
-		}
-	} finally {
-		if (version === resultRequestVersion) loading.value = false;
-	}
+    const queryId = result.value.queryId;
+    if ((!queryId && !snapshotResultId.value) || !hasExecuted.value || busy.value || saving.value) return;
+    const requestedMetricCode = sortMetricCode.value;
+    const requestedDirection = sortDirection.value;
+    const version = ++resultRequestVersion;
+    loading.value = true;
+    try {
+        const response = queryId
+            ? await queryScreeningResultPage(queryId, pageNo, nextPageSize, requestedMetricCode || '', requestedDirection || '')
+            : (await getScreeningResultSnapshot(snapshotResultId.value!, pageNo, nextPageSize)).result;
+        if (version !== resultRequestVersion || busy.value) return;
+        result.value = { ...response, execution: result.value.execution };
+        appliedSortMetricCode = requestedMetricCode;
+        appliedSortDirection = requestedDirection;
+        pageSize.value = nextPageSize;
+    } catch (error: any) {
+        if (version === resultRequestVersion) {
+            sortMetricCode.value = appliedSortMetricCode;
+            sortDirection.value = appliedSortDirection;
+            if (error?.code === 41001) {
+                failure.value = '执行记录已过期或不存在，当前保留已加载结果，请重新执行';
+            } else if (appliedSortMetricCode && appliedSortDirection) {
+                resultTable.value?.sort(`expressionValues.${appliedSortMetricCode}`, appliedSortDirection === 'ASC' ? 'ascending' : 'descending');
+            } else {
+                resultTable.value?.clearSort();
+            }
+        }
+    } finally {
+        if (version === resultRequestVersion) loading.value = false;
+    }
 }
 
+/** 同步表头排序状态，并通过原有分页请求更新结果。 */
 function handleSortChange({ prop, order }: { prop?: string; order?: 'ascending' | 'descending' | null }) {
-	const metricCode = prop?.startsWith('expressionValues.') ? prop.slice('expressionValues.'.length) : undefined;
+    const metricCode = prop?.startsWith('expressionValues.') ? prop.slice('expressionValues.'.length) : undefined;
 
-	if (!metricCode || busy.value || saving.value || !result.value.queryId) return;
+    if (!metricCode || busy.value || saving.value || !result.value.queryId) return;
 
-	const nextMetricCode = order ? metricCode : undefined;
-	const nextDirection = order === 'ascending' ? 'ASC' : order === 'descending' ? 'DESC' : undefined;
-	// 初始表头和失败恢复也会触发 sort-change；相同状态无需再次请求。
-	if (nextMetricCode === sortMetricCode.value && nextDirection === sortDirection.value) return;
-	sortMetricCode.value = nextMetricCode;
-	sortDirection.value = nextDirection;
+    const nextMetricCode = order ? metricCode : undefined;
+    const nextDirection = order === 'ascending' ? 'ASC' : order === 'descending' ? 'DESC' : undefined;
+    // 初始表头和失败恢复也会触发 sort-change；相同状态无需再次请求。
+    if (nextMetricCode === sortMetricCode.value && nextDirection === sortDirection.value) return;
+    sortMetricCode.value = nextMetricCode;
+    sortDirection.value = nextDirection;
 
-	// 在同一 queryId 的完整缓存上排序，回到第一页，不重新取数或筛选。
-	return loadResultPage(1);
+    // 在同一 queryId 的完整缓存上排序，回到第一页，不重新取数或筛选。
+    return loadResultPage(1);
 }
 
 function displayMetricValue(value: unknown, unit?: string, detail?: any) {
-	return formatMetricValue(value, unit, detail);
+    return formatMetricValue(value, unit, detail);
 }
 
+/** 保存当前执行记录及视图状态；已有快照时沿用原有处理方式。 */
 async function saveResultSnapshot() {
-	if (!hasExecuted.value || busy.value || loading.value || saving.value) return;
-	const queryId = result.value.queryId;
-	if (!queryId) {
-		if (snapshotResultId.value) ElMessage.success(`已保存快照 ${snapshotResultId.value}`);
-		return;
-	}
-	const token = lifecycle.identity();
-	const view = {
-		pageSize: pageSize.value,
-		sortMetricCode: appliedSortMetricCode || '',
-		sortDirection: (appliedSortDirection as SortDirection) || '',
-	};
-	saving.value = true;
-	try {
-		const snapshot = await saveScreeningResult({ queryId, viewState: view });
-		if (lifecycle.current(token)) {
-			savedAt.value = snapshot.savedAt;
-			ElMessage.success(`已保存结果 ${snapshot.resultId}`);
-		}
-	} finally {
-		saving.value = false;
-	}
+    if (!hasExecuted.value || busy.value || loading.value || saving.value) return;
+    const queryId = result.value.queryId;
+    if (!queryId) {
+        if (snapshotResultId.value) ElMessage.success(`已保存快照 ${snapshotResultId.value}`);
+        return;
+    }
+    const token = lifecycle.identity();
+    const view = {
+        pageSize: pageSize.value,
+        sortMetricCode: appliedSortMetricCode || '',
+        sortDirection: (appliedSortDirection as SortDirection) || '',
+    };
+    saving.value = true;
+    try {
+        const snapshot = await saveScreeningResult({ queryId, viewState: view });
+        if (lifecycle.current(token)) {
+            savedAt.value = snapshot.savedAt;
+            ElMessage.success(`已保存结果 ${snapshot.resultId}`);
+        }
+    } finally {
+        saving.value = false;
+    }
 }
 
+/** 保存或复用结果快照，将选中标的及来源信息传递给对比页。 */
 async function goCompare() {
-	if (!hasExecuted.value || !committed.value || busy.value || loading.value || saving.value || !selectedTargetCodes.value.length) return;
-	const id = result.value.queryId;
-	const token = lifecycle.identity();
-	const type = committed.value.request.targetType;
-	const codes = [...selectedTargetCodes.value];
-	const view = {
-		pageSize: pageSize.value,
-		sortMetricCode: appliedSortMetricCode || '',
-		sortDirection: (appliedSortDirection as SortDirection) || '',
-	};
-	saving.value = true;
-	try {
-		const snapshot = id ? await saveScreeningResult({ queryId: id, viewState: view }) : { resultId: snapshotResultId.value };
-		if (!lifecycle.current(token) || !snapshot.resultId) return;
-		router.push({
-			path: '/appConfig/comparing',
-			query: {
-				sourceType: 'FILTER_RESULT',
-				sourceId: snapshot.resultId,
-				selectedTargetCodes: codes.join(','),
-				targetType: type,
-			},
-		});
-	} finally {
-		saving.value = false;
-	}
+    if (!hasExecuted.value || !committed.value || busy.value || loading.value || saving.value || !selectedTargetCodes.value.length) return;
+    const id = result.value.queryId;
+    const token = lifecycle.identity();
+    const type = committed.value.request.targetType;
+    const codes = [...selectedTargetCodes.value];
+    const view = {
+        pageSize: pageSize.value,
+        sortMetricCode: appliedSortMetricCode || '',
+        sortDirection: (appliedSortDirection as SortDirection) || '',
+    };
+    saving.value = true;
+    try {
+        const snapshot = id ? await saveScreeningResult({ queryId: id, viewState: view }) : { resultId: snapshotResultId.value };
+        if (!lifecycle.current(token) || !snapshot.resultId) return;
+        router.push({
+            path: '/appConfig/comparing',
+            query: {
+                sourceType: 'FILTER_RESULT',
+                sourceId: snapshot.resultId,
+                selectedTargetCodes: codes.join(','),
+                targetType: type,
+            },
+        });
+    } finally {
+        saving.value = false;
+    }
 }
 
+/** 将已保存请求恢复为页面配置，沿用原有数据复制及控件恢复逻辑。 */
 function hydrate(params: ScreeningQueryRequest) {
-	targetType.value = params.targetType;
-	asOfTime.value = params.asOfTime;
-	timePicker.value?.restore(params.asOfTime);
-	scope.value = copyAnalysis(params.targetScope);
-	groupOperator.value = params.groupOperator;
-	conditionGroups.value = params.conditionGroups.map((group) => ({ id: crypto.randomUUID(), conditions: copyAnalysis(group.conditions) }));
-	metricCatalog.value = copyAnalysis(committed.value?.displayMetadata.metrics || {});
-	if (committed.value?.displayMetadata.scopeOptions) scopeOptions.value = copyAnalysis(committed.value.displayMetadata.scopeOptions);
-	scopeDialogVisible.value = false;
-	void loadScopeOptions().catch(() => {});
+    targetType.value = params.targetType;
+    asOfTime.value = params.asOfTime;
+    timePicker.value?.restore(params.asOfTime);
+    scope.value = copyAnalysis(params.targetScope);
+    groupOperator.value = params.groupOperator;
+    conditionGroups.value = params.conditionGroups.map((group) => ({ id: crypto.randomUUID(), conditions: copyAnalysis(group.conditions) }));
+    metricCatalog.value = copyAnalysis(committed.value?.displayMetadata.metrics || {});
+    if (committed.value?.displayMetadata.scopeOptions) scopeOptions.value = copyAnalysis(committed.value.displayMetadata.scopeOptions);
+    scopeDialogVisible.value = false;
+    void loadScopeOptions().catch(() => { });
 }
+
+/** 加载并校验历史快照，恢复执行上下文、结果及配置；过期响应不提交。 */
 async function loadSnapshot(id: string) {
-	if (!id || saving.value) return;
-	const token = lifecycle.begin();
-	resultRequestVersion++;
-	snapshotLoading.value = true;
-	loading.value = true;
-	try {
-		let snapshot = await getScreeningResultSnapshot(id);
-		if (snapshot.viewState?.pageSize && snapshot.viewState.pageSize !== snapshot.result.pageSize)
-			snapshot = await getScreeningResultSnapshot(id, 1, snapshot.viewState.pageSize);
-		if (!lifecycle.current(token)) return;
-		if (
-			!snapshot.request ||
-			!snapshot.result ||
-			!['STOCK', 'INDEX'].includes(snapshot.request.targetType) ||
-			!Array.isArray(snapshot.request.conditionGroups) ||
-			!Array.isArray(snapshot.result.rows)
-		)
-			throw new Error('快照内容不完整');
-		if (snapshot.execution && analysisKey(snapshot.execution.request) !== analysisKey(snapshot.request)) throw new Error('快照参数不一致');
-		const context = snapshot.execution;
-		if (!context || context.schemaVersion !== 2) throw new Error('仅支持 V2 执行快照');
-		lifecycle.commit(token, { ...context, sourceResultId: id });
-		result.value = copyAnalysis(snapshot.result);
-		result.value.queryId = undefined;
-		snapshotResultId.value = id;
-		savedAt.value = snapshot.savedAt;
-		hasExecuted.value = true;
-		pageSize.value = snapshot.viewState?.pageSize || snapshot.result.pageSize || 20;
-		sortMetricCode.value = snapshot.viewState ? snapshot.viewState.sortMetricCode || undefined : snapshot.request.sortMetricCode || undefined;
-		sortDirection.value = snapshot.viewState ? snapshot.viewState.sortDirection || undefined : snapshot.request.sortDirection || undefined;
-		appliedSortMetricCode = sortMetricCode.value;
-		appliedSortDirection = sortDirection.value;
-		selectedTargetCodes.value = [];
-		hydrate(copyAnalysis(snapshot.request));
-	} catch (error) {
-		lifecycle.finish(token, error);
-	} finally {
-		if (lifecycle.current(token)) {
-			snapshotLoading.value = false;
-			loading.value = false;
-			lifecycle.finish(token);
-		}
-	}
+    if (!id || saving.value) return;
+    const token = lifecycle.begin();
+    resultRequestVersion++;
+    snapshotLoading.value = true;
+    loading.value = true;
+    try {
+        let snapshot = await getScreeningResultSnapshot(id);
+        if (snapshot.viewState?.pageSize && snapshot.viewState.pageSize !== snapshot.result.pageSize)
+            snapshot = await getScreeningResultSnapshot(id, 1, snapshot.viewState.pageSize);
+        if (!lifecycle.current(token)) return;
+        if (
+            !snapshot.request ||
+            !snapshot.result ||
+            !['STOCK', 'INDEX'].includes(snapshot.request.targetType) ||
+            !Array.isArray(snapshot.request.conditionGroups) ||
+            !Array.isArray(snapshot.result.rows)
+        )
+            throw new Error('快照内容不完整');
+        if (snapshot.execution && analysisKey(snapshot.execution.request) !== analysisKey(snapshot.request)) throw new Error('快照参数不一致');
+        const context = snapshot.execution;
+        if (!context || context.schemaVersion !== 2) throw new Error('仅支持 V2 执行快照');
+        lifecycle.commit(token, { ...context, sourceResultId: id });
+        result.value = copyAnalysis(snapshot.result);
+        result.value.queryId = undefined;
+        snapshotResultId.value = id;
+        savedAt.value = snapshot.savedAt;
+        hasExecuted.value = true;
+        pageSize.value = snapshot.viewState?.pageSize || snapshot.result.pageSize || 20;
+        sortMetricCode.value = snapshot.viewState ? snapshot.viewState.sortMetricCode || undefined : snapshot.request.sortMetricCode || undefined;
+        sortDirection.value = snapshot.viewState ? snapshot.viewState.sortDirection || undefined : snapshot.request.sortDirection || undefined;
+        appliedSortMetricCode = sortMetricCode.value;
+        appliedSortDirection = sortDirection.value;
+        selectedTargetCodes.value = [];
+        hydrate(copyAnalysis(snapshot.request));
+    } catch (error) {
+        lifecycle.finish(token, error);
+    } finally {
+        if (lifecycle.current(token)) {
+            snapshotLoading.value = false;
+            loading.value = false;
+            lifecycle.finish(token);
+        }
+    }
 }
 onDeactivated(() => {
-	lifecycle.cancel();
-	resultRequestVersion++;
-	snapshotLoading.value = false;
-	loading.value = false;
+    lifecycle.cancel();
+    resultRequestVersion++;
+    snapshotLoading.value = false;
+    loading.value = false;
 });
 onBeforeUnmount(() => {
-	lifecycle.cancel();
-	resultRequestVersion++;
+    lifecycle.cancel();
+    resultRequestVersion++;
 });
 </script>
 
-<style scoped lang="scss">
-.result-pagination {
-	margin-top: 16px;
-	justify-content: flex-end;
-}
-
-.screening-page {
-	min-width: 0;
-}
-
-.page-heading,
-.result-header {
-	display: flex;
-	align-items: center;
-}
-
-.page-heading {
-	justify-content: space-between;
-	gap: 16px;
-	margin-bottom: 18px;
-}
-
-.page-heading > div:first-child {
-	min-width: 0;
-}
-
-.page-heading h2 {
-	margin: 0 0 6px;
-	font-size: 20px;
-}
-
-.page-heading p {
-	margin: 0;
-	color: var(--el-text-color-secondary);
-	font-size: 13px;
-}
-
-/* 页面主体：左侧筛选配置保持紧凑，右侧结果区域占据主要空间 */
-.screening-layout {
-	display: grid;
-	grid-template-columns: minmax(320px, 360px) minmax(0, 1fr);
-	gap: 20px;
-	align-items: start;
-}
-
-.configuration-card,
-.result-card {
-	min-width: 0;
-	border: 1px solid var(--el-border-color);
-	border-radius: 8px;
-	overflow: hidden;
-}
-
-.configuration-card :deep(.el-card__header),
-.result-card :deep(.el-card__header) {
-	padding: 14px 16px;
-	border-bottom: 1px solid var(--el-border-color-lighter);
-	background: var(--el-fill-color-lighter);
-}
-
-.configuration-card :deep(.el-card__body),
-.result-card :deep(.el-card__body) {
-	padding: 16px;
-}
-
-/* 左侧各配置区域独立成块，增强组件之间的边界和留白 */
-.configuration-section {
-	margin-bottom: 12px;
-	padding: 14px;
-	border: 1px solid var(--el-border-color-lighter);
-	border-radius: 6px;
-	background: var(--el-bg-color);
-}
-
-.configuration-section:last-of-type {
-	margin-bottom: 0;
-}
-
-.target-type-section {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 12px;
-	flex-wrap: wrap;
-}
-
-.target-type-section .section-title {
-	margin: 0;
-	flex-shrink: 0;
-}
-
-.scope-time-section {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-	align-items: start;
-	gap: 10px;
-}
-
-.scope-field {
-	min-width: 0;
-}
-
-.scope-time-section .scope-section {
-	min-width: 0;
-	min-height: var(--el-component-size, 32px);
-	flex-wrap: nowrap;
-	gap: 4px;
-}
-
-.scope-time-section .scope-section :deep(.el-button) {
-	flex-shrink: 0;
-}
-
-.scope-time-section .scope-section > :first-child {
-	min-width: 0;
-	overflow-wrap: anywhere;
-}
-
-.as-of-time-section {
-	min-width: 0;
-}
-
-.scope-field .section-title,
-.as-of-time-section .section-title {
-	margin-bottom: 8px;
-}
-
-.as-of-time-section :deep(.el-date-editor),
-.as-of-time-section :deep(.el-input) {
-	width: 100%;
-	min-width: 0;
-}
-
+<style scoped>
 .scope-section {
-	display: flex;
-	justify-content: space-between;
-	align-items: center;
-	gap: 12px;
-	cursor: pointer;
-	transition: border-color 0.2s ease, background-color 0.2s ease;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    cursor: pointer;
+    min-width: 0;
 }
 
-.scope-section:hover {
-	border-color: var(--el-color-primary-light-5);
-	background: var(--el-color-primary-light-9);
-}
-
-.section-title {
-	margin-bottom: 12px;
-	font-weight: 600;
-}
-
-.result-header {
-	justify-content: space-between;
+.scope-section > :first-child {
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 .configuration-footer {
-	margin-top: 16px;
-	padding-top: 16px;
-	border-top: 1px solid var(--el-border-color-lighter);
-	text-align: right;
-}
-
-.result-header {
-	gap: 12px;
-	flex-wrap: wrap;
-}
-
-.result-header > span:last-child {
-	display: flex;
-	gap: 8px;
-	flex-wrap: wrap;
-}
-
-.result-header > span:last-child :deep(.el-button + .el-button) {
-	margin-left: 0;
-}
-
-.result-header em {
-	margin-left: 10px;
-	color: var(--el-color-primary);
-	font-style: normal;
-	font-size: 14px;
-}
-
-.result-table {
-	width: 100%;
-	margin-top: 14px;
-}
-
-@media (max-width: 1024px) {
-	.screening-layout {
-		grid-template-columns: 1fr;
-	}
-}
-
-@media (max-width: 640px) {
-	.page-heading {
-		gap: 12px;
-	}
-
-	.screening-layout {
-		grid-template-columns: minmax(0, 1fr);
-		gap: 14px;
-	}
-
-	.configuration-card :deep(.el-card__body),
-	.result-card :deep(.el-card__body) {
-		padding: 12px;
-	}
-
-	.configuration-section {
-		padding: 12px;
-	}
+    display: flex;
+    justify-content: flex-end;
 }
 </style>

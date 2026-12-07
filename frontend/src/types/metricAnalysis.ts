@@ -88,7 +88,7 @@ export function expressionText(expression?: MetricExpression): string {
 			: ''
 	} · ${
 		{
-			NONE: '直接取值',
+			NONE: '原始值',
 			AVG: '平均',
 			SUM: '合计',
 			MIN: '最小',

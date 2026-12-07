@@ -1,0 +1,250 @@
+.aw {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+    color: var(--el-text-color-primary);
+}
+
+.aw-heading .page-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin: 0;
+}
+
+.aw-heading h2 {
+    font-size: 22px;
+    margin: 0 0 4px;
+    font-weight: 600;
+}
+
+.aw-heading p {
+    margin: 0;
+    color: var(--el-text-color-secondary);
+    font-size: 13px;
+}
+
+.aw-panel {
+    min-width: 0;
+    border: 1px solid var(--el-border-color-lighter);
+    border-radius: 8px;
+    background: var(--el-bg-color);
+    overflow: hidden;
+}
+
+.aw-panel-header,.aw-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px;
+}
+
+.aw-panel-header {
+    border-bottom: 1px solid var(--el-border-color-lighter);
+    font-size: 15px;
+}
+
+.aw-tools {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.aw-actions {
+    justify-content: flex-end;
+    border-top: 1px solid var(--el-border-color-lighter);
+}
+
+.aw-basic {
+    display: flex;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 16px;
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--el-border-color-lighter);
+}
+
+.aw-basic > section {
+    flex: 1 1 160px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.aw-basic .scope-time-section {
+    flex: 2 1 380px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit,minmax(min(100%,180px),1fr));
+    gap: 12px;
+}
+
+.aw-basic .section-title,.aw .section-title {
+    font-size: 13px;
+    font-weight: 600;
+    margin: 0 0 8px;
+}
+
+.aw-basic .el-date-editor,.aw-basic .el-input {
+    max-width: 100%;
+}
+
+.aw-content {
+    min-height: 0;
+    min-width: 0;
+    overflow: auto;
+    padding: 12px 16px;
+    box-sizing: border-box;
+}
+
+.aw-summary {
+    padding: 10px 16px;
+    color: var(--el-text-color-secondary);
+    font-size: 13px;
+}
+
+.aw-resize {
+    display: flex;
+    justify-content: center;
+    padding: 4px 12px;
+    background: var(--el-fill-color-lighter);
+}
+
+.aw-resize label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--el-text-color-secondary);
+}
+
+.aw-resize input {
+    width: 140px;
+    accent-color: var(--el-color-primary);
+}
+
+.aw-maximized {
+    position: fixed;
+    inset: 12px;
+    z-index: 1000;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 0 0 100vmax rgba(0,0,0,.28);
+}
+
+.aw-maximized .aw-config {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.aw-maximized .aw-content {
+    flex: 1;
+}
+
+.aw-result-body {
+    padding: 12px 16px;
+    min-width: 0;
+    overflow: auto;
+    font-variant-numeric: tabular-nums;
+}
+
+.aw-result-body .el-table {
+    width: 100%;
+}
+
+.aw-result-body small {
+    display: block;
+    color: var(--el-text-color-secondary);
+    font-size: 11px;
+    line-height: 1.5;
+}
+
+.aw-result-footer {
+    padding: 0 16px 12px;
+    overflow: auto;
+}
+
+.aw-result-footer .el-pagination {
+    justify-content: flex-end;
+    flex-wrap: wrap;
+}
+
+.aw .result-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    flex-wrap: wrap;
+}
+
+.aw .result-header em {
+    font-size: 12px;
+    color: var(--el-text-color-secondary);
+    font-style: normal;
+    margin-left: 8px;
+}
+
+.aw-list-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 0;
+    min-height: 52px;
+    border-bottom: 1px solid var(--el-border-color-lighter);
+}
+
+.aw-list-row > .expression-editor {
+    flex: 1;
+    min-width: 0;
+}
+
+.aw-split {
+    display: grid;
+    grid-template-columns: minmax(170px,220px) minmax(0,1fr);
+    gap: 16px;
+    height: 100%;
+    min-height: 0;
+}
+
+.aw-split > * {
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+}
+
+.aw-target-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--el-border-color-lighter);
+}
+
+.aw-target-row small {
+    display: block;
+    color: var(--el-text-color-secondary);
+}
+
+@media (max-width:680px) {
+    .aw-split {
+        grid-template-columns: 1fr;
+        height: auto;
+    }
+    .aw-split > * {
+        overflow: visible;
+    }
+    .aw-content {
+        padding: 10px;
+    }
+    .aw-panel-header,.aw-actions {
+        padding: 10px;
+    }
+}

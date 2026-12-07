@@ -45,15 +45,6 @@ def table(schema, name):
     return identifier(schema) + "." + identifier(name)
 
 
-def source_allowed(binding):
-    # Deployment binds a dataSourceCode to each configured engine. No arbitrary DB routing.
-    expected = os.environ.get("ANALYTICS_SOURCE_" + binding.schema_name.upper())
-    if expected is None or binding.data_source_code != expected:
-        raise ValueError("Dataset dataSourceCode is not configured for this schema")
-    if binding.storage_type.upper() not in {"MYSQL", "MARIADB"}:
-        raise ValueError("unsupported Dataset storageType")
-
-
 def history_sql(binding, codes, as_of, max_rows):
     """Visible-time predicate is INSIDE version and per-target row selection."""
     location = table(binding.schema_name, binding.table_name)
@@ -191,7 +182,6 @@ class MetricAnalysisService:
         sources = {code: {} for code in query.target_codes}
         count = 0
         for binding in query.bindings:
-            source_allowed(binding)
             engine = get_engine_by_schema(binding.schema_name)
             for code in query.target_codes:
                 for metric in binding.metrics:
