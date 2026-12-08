@@ -16,6 +16,8 @@ from decimal import (
 from hashlib import sha256
 import json
 
+from app.utils.datetime_utils import to_date
+
 VERSION = "temporal-v4-report-series"
 UNITS = {"DAY", "TRADE_DAY", "WEEK", "MONTH", "QUARTER", "HALF_YEAR", "YEAR"}
 METHODS = {"NONE", "AVG", "SUM", "MIN", "MAX", "GEO_AVG", "CGR"}
@@ -72,25 +74,14 @@ def normalized(value):
         return format(number(value).quantize(QUANTUM), "f")
 
 
-def day(value):
-    if isinstance(value, datetime):
-        return value.date()
-    if isinstance(value, date):
-        return value
-    value = str(value)
-    if len(value) == 8 and value.isdigit():
-        return datetime.strptime(value, "%Y%m%d").date()
-    return date.fromisoformat(value[:10])
-
-
 # 仅记录公告日期时，从次日零点起可见；其余时间均按上海本地时间解释。
 def visible_time(value, date_only=False):
     if date_only:
-        return datetime.combine(day(value) + timedelta(days=1), time.min)
+        return datetime.combine(to_date(value) + timedelta(days=1), time.min)
     if isinstance(value, datetime):
         return value
     if isinstance(value, date) or len(str(value)) in (8, 10):
-        return datetime.combine(day(value), time.min)
+        return datetime.combine(to_date(value), time.min)
     result = datetime.fromisoformat(str(value))
     if result.tzinfo is not None:
         raise ValueError("use local Asia/Shanghai time consistently")
@@ -405,7 +396,7 @@ def raw_value(value, data_type):
         return None, "MISSING"
     try:
         if data_type == "DATE":
-            return day(value).isoformat(), "VALID"
+            return to_date(value).isoformat(), "VALID"
         if data_type == "DATETIME":
             return visible_time(value).isoformat(), "VALID"
         if data_type == "BOOLEAN":
@@ -436,9 +427,9 @@ class Evaluator:
         self, sources, as_of, calendar=None, calendar_start=None, calendar_end=None
     ):
         self.as_of = visible_time(as_of)
-        self.calendar_start = day(calendar_start) if calendar_start else None
-        self.calendar_end = day(calendar_end) if calendar_end else None
-        self.calendar = sorted(set(day(d) for d in calendar or []))
+        self.calendar_start = to_date(calendar_start) if calendar_start else None
+        self.calendar_end = to_date(calendar_end) if calendar_end else None
+        self.calendar = sorted(set(to_date(d) for d in calendar or []))
         self.sources = sources
         self.canonical = {}
         self.used = {}
@@ -451,7 +442,7 @@ class Evaluator:
             caps = source.get("capabilities", {})
             rows = {}
             for raw in source["rows"]:
-                period = day(raw["periodKey"])
+                period = to_date(raw["periodKey"])
                 available = visible_time(
                     raw.get("sourceTime", raw["periodKey"]),
                     caps.get("availableDateOnly", False)

@@ -3,6 +3,7 @@ from pathlib import Path
 from pydantic import PrivateAttr
 import tushare as ts
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from pydantic_settings import BaseSettings
 
@@ -41,7 +42,7 @@ class Settings(BaseSettings):
 
     _tu_pro: Any = PrivateAttr()
 
-    TIMEZONE: str = "Asia/Shanghai"
+    TIMEZONE: ZoneInfo = ZoneInfo("Asia/Shanghai")
     # Spring Boot callback endpoint base URL (used to POST final results)
     # 分析服务的统一主数据查询地址。
     ANALYTICS_BASE_URL: str = "http://localhost:8081"

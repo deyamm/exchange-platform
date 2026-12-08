@@ -1,8 +1,7 @@
 """Bounded single-Dataset readers plus the one numerical evaluation path."""
 
-from datetime import datetime, timedelta
+from datetime import timedelta
 import asyncio
-import os
 import re
 from sqlalchemy import text
 from starlette.concurrency import run_in_threadpool
@@ -11,7 +10,6 @@ from app.schemas.analytics.metric_analysis import MetricAnalysisQuery
 from app.service.analytics.expression_evaluator import (
     Evaluator,
     VERSION,
-    day,
     validate_definition,
     previous_period,
 )
@@ -313,7 +311,7 @@ class MetricAnalysisService:
 
     def _calendar(self, query):
         """校验统一主数据快照逐日覆盖、前一交易日链，再提取开市日。"""
-        from app.service.analytics.trade_calendar_service import validate_calendar
+        from app.utils.datetime_utils import validate_calendar
 
         through = max(row.cal_date for row in query.calendar.rows)
         if through < query.effective_as_of_time.date():
