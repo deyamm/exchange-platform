@@ -158,7 +158,7 @@ public class AnalysisResultCache {
     }
 
     private String key(ResultType type, String queryId) {
-        if (queryId == null || !queryId.matches("[a-f0-9]{32}"))
+        if (queryId == null || !queryId.matches("[a-f0-9-]{32,36}"))
             throw new BusinessException(40001, "查询结果标识无效，请重新执行");
         return "analytics:results:" + type.name() + ":" + queryId;
     }

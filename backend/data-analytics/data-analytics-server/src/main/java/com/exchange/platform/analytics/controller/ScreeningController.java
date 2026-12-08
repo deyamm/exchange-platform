@@ -53,8 +53,7 @@ public class ScreeningController {
     public ApiResponse<ScreeningResultView> query(@Valid @RequestBody ScreeningQueryRequest body,
             @RequestParam(defaultValue = "1") int pageNo, @RequestParam(defaultValue = "20") int pageSize,
             HttpServletRequest request) {
-        log.info("[Controller] query: targetType={}, targetScope={}, conditions={}", body.targetType(),
-                body.targetScope(), body.conditionGroups());
+        log.info("[Controller] query: body={}", body);
         return ApiResponse.success(screeningService.execute(body, pageNo, pageSize), RequestIdHolder.getRequestId(request));
     }
 

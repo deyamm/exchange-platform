@@ -88,6 +88,8 @@ public class ScreeningServiceImpl implements ScreeningService {
         List<ScreeningResultRowView> rows = new ArrayList<>();
         for (Map.Entry<String, MarketTargetService.TargetRef> entry : targets.entrySet()) {
             Map<String, Object> evaluated = analysis.get(entry.getKey());
+            System.out.println("=======================");
+            System.out.println(evaluated);
             // 数据不足或计算无效产生 UNKNOWN，不作为筛选命中。
             if (evaluated != null && "TRUE".equals(evaluated.get("groupTruth"))) {
                 ScreeningResultRowView row = new ScreeningResultRowView();

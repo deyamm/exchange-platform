@@ -41,6 +41,7 @@ backend/**/test/**/*
 !backend/data-analytics/data-analytics-server/src/test/java/com/exchange/platform/analytics/service/AnalysisResultPaginationTest.java
 !backend/data-analytics/data-analytics-server/src/test/java/com/exchange/platform/analytics/service/AnalysisResultCacheIntegrationTest.java
 !backend/data-analytics/data-analytics-server/src/test/java/com/exchange/platform/analytics/service/MarketTargetServiceTest.java
+!backend/data-analytics/data-analytics-server/src/test/java/com/exchange/platform/analytics/service/MetricAnalysisCalendarTest.java
 !backend/data-analytics/data-analytics-server/src/test/java/com/exchange/platform/analytics/service/AlertRuleTestFixture.java
 !backend/data-analytics/data-analytics-server/src/test/java/com/exchange/platform/analytics/service/AlertRuleServiceTest.java
 !backend/data-analytics/data-analytics-server/src/test/java/com/exchange/platform/analytics/service/AlertRuleTargetServiceTest.java

@@ -208,8 +208,13 @@ const scopeOptions = ref<TargetScopeOptions>({
     publisher: [],
 });
 const asOfTime = ref<string | null>(null);
-const conditionGroups = ref<{ id?: string; conditions: import('/@/types/metricAnalysis').TemporalCondition[] }[]>([
-    { id: crypto.randomUUID(), conditions: [] },
+const conditionGroups = ref<{ 
+    id?: string; 
+    conditions: import('/@/types/metricAnalysis').TemporalCondition[] 
+}[]>([{ 
+        id: crypto.randomUUID(), 
+        conditions: [] 
+    },
 ]);
 const groupOperator = ref<LogicOperator>('AND');
 
@@ -326,7 +331,8 @@ function toRequest(quiet = false): ScreeningQueryRequest | undefined {
             groupOperator: groupOperator.value,
         };
     } catch (error) {
-        if (!quiet) ElMessage.warning(error instanceof Error ? error.message : '筛选条件不完整');
+        if (!quiet) 
+            ElMessage.warning(error instanceof Error ? error.message : '筛选条件不完整');
         return undefined;
     }
 }
@@ -335,7 +341,8 @@ function toRequest(quiet = false): ScreeningQueryRequest | undefined {
 async function executeScreening() {
     if (snapshotLoading.value) return;
 
-    if (timePicker.value && !timePicker.value.validate()) return;
+    if (timePicker.value && !timePicker.value.validate()) 
+        return;
     const candidate = toRequest();
     if (!candidate) return;
     const fixed = copyAnalysis(candidate);

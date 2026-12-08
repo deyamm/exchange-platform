@@ -291,7 +291,7 @@ def aggregate(values, aggregation, periods_per_year=None):
                 if any(n <= 0 for n in factors):
                     return None, "INVALID_GEOMETRIC_DOMAIN"
                 # 在对数域求几何均值；增长率先转为增长因子，计算后再减 1。
-                result = (sum(n.ln() for n in factors) / len(factors)).exp() - (
+                result = (sum((n.ln() for n in factors), Decimal(0)) / len(factors)).exp() - (
                     1 if growth else 0
                 )
             elif method == "CGR":

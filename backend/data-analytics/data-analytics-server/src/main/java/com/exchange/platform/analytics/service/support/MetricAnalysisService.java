@@ -2,15 +2,20 @@ package com.exchange.platform.analytics.service.support;
 
 import java.time.LocalDateTime;
 import java.util.*;
+
 import java.security.MessageDigest;
 import java.nio.charset.StandardCharsets;
 import com.fasterxml.jackson.databind.*;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.exchange.platform.analytics.api.enums.CommonStatus;
+import com.exchange.platform.analytics.api.enums.MasterDataType;
 import com.exchange.platform.analytics.api.request.*;
 import com.exchange.platform.analytics.client.CollectionDatasetMetadataClient;
 import com.exchange.platform.analytics.entity.AppMetric;
 import com.exchange.platform.analytics.mapper.MetricMapper;
+import com.exchange.platform.analytics.service.MasterDataService;
+import com.exchange.platform.analytics.utils.masterdata.MasterDataValidator;
+import com.exchange.platform.common.core.page.PageResult;
 import com.exchange.platform.collection.api.enums.DatasetStatus;
 import com.exchange.platform.common.core.enums.MarketAssetType;
 import com.exchange.platform.common.core.exception.BusinessException;
@@ -34,10 +39,10 @@ public final class MetricAnalysisService {
     private final MetricMapper metrics;
     private final CollectionDatasetMetadataClient datasets;
     private final DataServiceClient client;
-    private final com.exchange.platform.analytics.service.MasterDataService masterData;
+    private final MasterDataService masterData;
 
     public MetricAnalysisService(MetricMapper metrics, CollectionDatasetMetadataClient datasets,
-            DataServiceClient client, com.exchange.platform.analytics.service.MasterDataService masterData) {
+            DataServiceClient client, MasterDataService masterData) {
         this.metrics = metrics;
         this.datasets = datasets;
         this.client = client;
@@ -334,7 +339,7 @@ public final class MetricAnalysisService {
                 .getDatasetsForMetricExecution(definitions.stream().map(AppMetric::getDatasetCode).distinct().toList());
         // 4.
         ArrayList<Map<String, Object>> compiled = new ArrayList<Map<String, Object>>();
-        boolean calendarRequired = false;
+        HashMap<String, Map<String, Object>> marketMetrics = new HashMap<>();
         HashMap<String, String> expressionTypes = new HashMap<String, String>();
         for (MetricDatasetExecutionView b : bindings.values()) {
             if (b.getDatasetStatus() != DatasetStatus.ENABLED || b.getAssetType() != type || b.getFields() == null)
@@ -356,14 +361,8 @@ public final class MetricAnalysisService {
                     if (column == null)
                         fail("指标字段不存在：" + m.getMetricCode());
                     Map<String, Object> effective = MetricCapabilityResolver.resolve(m, b);
-                    if (Boolean.TRUE.equals(caps.get("dailyClose"))) {
-                        calendarRequired |= allExpressions.stream()
-                                .anyMatch(exp -> m.getMetricCode().equals(exp.get("metricCode"))
-                                        && (!map(map(exp.get("aggregation")).get("window")).isEmpty()
-                                                || exp.containsKey("samplePeriod")))
-                                || groups.stream().anyMatch(group -> group.conditions().stream()
-                                        .anyMatch(condition -> condition.observation() != null));
-                    }
+                    if (Boolean.TRUE.equals(caps.get("dailyClose")))
+                        marketMetrics.put(m.getMetricCode(), effective);
                     for (Map<String, Object> exp : allExpressions)
                         if (m.getMetricCode().equals(exp.get("metricCode"))) {
                             assertCapabilities(exp, effective);
@@ -405,29 +404,28 @@ public final class MetricAnalysisService {
         plan.put("conditionGroups", groups.stream().map(MetricAnalysisService::compiledGroup).toList());
         plan.put("groupOperator", groupOperator);
         plan.put("detailLevel", detailLevel == null ? "AUTO" : detailLevel);
-        if (calendarRequired) {
-            LocalDate date = LocalDateTime.parse(plan.get("effectiveAsOfTime").toString()).toLocalDate();
-            LocalDate through = date;
-            for (Map<String, Object> exp : allExpressions) {
-                Map<String, Object> period = map(map(exp.get("aggregation")).get("window"));
-                if (period.isEmpty())
-                    period = map(exp.get("samplePeriod"));
-                String unit = Objects.toString(period.get("unit"), "");
-                LocalDate end = switch (unit) {
-                case "WEEK" -> date.plusDays(7 - date.getDayOfWeek().getValue());
-                case "MONTH" -> date.withDayOfMonth(date.lengthOfMonth());
-                case "QUARTER" -> java.time.LocalDate.of(date.getYear(), ((date.getMonthValue() - 1) / 3 + 1) * 3, 1)
-                        .with(java.time.temporal.TemporalAdjusters.lastDayOfMonth());
-                case "HALF_YEAR" -> java.time.LocalDate.of(date.getYear(), date.getMonthValue() <= 6 ? 6 : 12, 1)
-                        .with(java.time.temporal.TemporalAdjusters.lastDayOfMonth());
-                case "YEAR" -> java.time.LocalDate.of(date.getYear(), 12, 31);
-                default -> date;
-                };
-                if (!exp.containsKey("financial") && end.isAfter(through))
-                    through = end;
+        CalendarWindow calendar = new CalendarWindow(LocalDateTime.parse(plan.get("effectiveAsOfTime").toString()));
+        for (Map<String, Object> expression : allExpressions)
+            if (marketMetrics.containsKey(expression.get("metricCode")))
+                calendar.include(expression, null, false);
+        for (MetricConditionGroupRequest group : groups)
+            for (MetricConditionRequest condition : group.conditions()) {
+                if (condition.observation() == null)
+                    continue;
+                Map<String, Object> left = map(condition.left());
+                // Python 由左操作数决定观察轴是否包含当前未完成周期，两侧共用该轴。
+                boolean partial = "PRICE".equals(map(marketMetrics.get(left.get("metricCode"))).get("semanticType"))
+                        && !Set.of("NONE", "CGR").contains(map(left.get("aggregation")).get("method"));
+                if (marketMetrics.containsKey(left.get("metricCode")))
+                    calendar.include(left, condition.observation(), partial);
+                if (condition.right() != null && "METRIC".equals(condition.right().get("kind"))) {
+                    Map<String, Object> right = map(condition.right().get("expression"));
+                    if (marketMetrics.containsKey(right.get("metricCode")))
+                        calendar.include(right, condition.observation(), partial);
+                }
             }
-            plan.put("calendar", MasterDataCalendarReader.read(masterData, through));
-        }
+        if (!calendar.rows.isEmpty())
+            plan.put("calendar", calendar.snapshot());
         // targetCodes 在摘要之后按批写入，使不同标的批次共享同一计划身份。
         plan.put("planHash", hash(plan));
         LinkedHashMap<String, Map<String, Object>> results = new LinkedHashMap<String, Map<String, Object>>();
@@ -497,6 +495,153 @@ public final class MetricAnalysisService {
                 fail("Python分析缺少标的结果");
         }
         return results;
+    }
+
+    /** 仅为行情的时间计算准备日历，直接复用通用主数据查询，不改变计算端协议。 */
+    private final class CalendarWindow {
+        private static final int MAX_DAYS = 25000;
+        private final LocalDateTime asOf;
+        private final TreeMap<LocalDate, Map<String, Object>> rows = new TreeMap<>();
+
+        private CalendarWindow(LocalDateTime asOf) {
+            this.asOf = asOf;
+        }
+
+        private void include(Map<String, Object> expression, Map<String, Object> observation, boolean partial) {
+            Map<String, Object> aggregation = map(expression.get("aggregation"));
+            Map<String, Object> period = map(expression.get("samplePeriod"));
+            if (period.isEmpty())
+                period = map(aggregation.get("window"));
+            if (period.isEmpty() && observation != null)
+                period = map(observation.get("window"));
+            if (period.isEmpty())
+                return; // 最新行情原值不需要交易日历。
+            String unit = period.get("unit").toString();
+            int anchors = observation == null ? ((Number) expression.getOrDefault("displayLength", 1)).intValue()
+                    : ((Number) map(observation.get("window")).get("length")).intValue();
+            String method = aggregation.get("method").toString();
+            int inputs = "NONE".equals(method) ? 1
+                    : ((Number) map(aggregation.get("window")).get("length")).intValue() + ("CGR".equals(method) ? 1 : 0);
+            LocalDate today = asOf.toLocalDate();
+            if ("TRADE_DAY".equals(unit)) {
+                // TRADE_BAR 的有效行情回溯仍由 Python 负责，日历只提供预期锚点。
+                int count = anchors + ("TRADE_BAR".equals(period.get("basis")) ? 0 : inputs - 1);
+                readDates(tradingStart(count), today);
+                if ("CGR".equals(method) && "ANNUALIZED".equals(aggregation.get("rateBasis")))
+                    readDates(LocalDate.of(today.getYear() - 1, 1, 1), LocalDate.of(today.getYear() - 1, 12, 31));
+            } else {
+                LocalDate current = periodStart(today, unit);
+                LocalDate through = shift(current, unit, 1).minusDays(1);
+                readDates(current, through);
+                List<LocalDate> open = rows.subMap(current, true, through, true).entrySet().stream()
+                        .filter(e -> Integer.valueOf(1).equals(e.getValue().get("is_open"))).map(Map.Entry::getKey).toList();
+                boolean complete = !open.isEmpty() && ready(open.get(open.size() - 1));
+                boolean started = open.stream().anyMatch(this::ready);
+                // 单独展示的价格聚合可能因当前周期无行情而回退，保留上一完成周期的预热范围。
+                LocalDate anchor = complete || observation != null && partial && started ? current : shift(current, unit, -1);
+                readDates(shift(anchor, unit, -(anchors + inputs - 2)), through);
+            }
+        }
+
+        private boolean ready(LocalDate date) {
+            return date.isBefore(asOf.toLocalDate()) || date.equals(asOf.toLocalDate())
+                    && !asOf.toLocalTime().isBefore(java.time.LocalTime.of(17, 30));
+        }
+
+        /** 用真实开市标识及前一交易日链确定第 N 个交易日，不按工作日或固定倍数估算。 */
+        private LocalDate tradingStart(int count) {
+            LocalDate today = asOf.toLocalDate();
+            readDates(today, today);
+            Map<String, Object> row = rows.get(today);
+            LocalDate end = Integer.valueOf(1).equals(row.get("is_open")) && ready(today) ? today
+                    : (LocalDate) row.get("pretrade_date");
+            LocalDate start = end.minusDays(count - 1L);
+            while (true) {
+                readDates(start, end);
+                List<LocalDate> open = rows.subMap(start, true, end, true).entrySet().stream()
+                        .filter(e -> Integer.valueOf(1).equals(e.getValue().get("is_open"))).map(Map.Entry::getKey).toList();
+                if (open.size() >= count)
+                    return open.get(open.size() - count);
+                int remaining = count - open.size();
+                // 尚缺 N 个开市日，至少还需 N 个自然日；跨长假直接使用前一交易日事实。
+                start = ((LocalDate) rows.get(start).get("pretrade_date")).minusDays(remaining - 1L);
+            }
+        }
+
+        /** 通用接口支持 IN 日期筛选，每次至多 200 天；请求内复用已读取日期。 */
+        private void readDates(LocalDate start, LocalDate end) {
+            LocalDate first = rows.isEmpty() || start.isBefore(rows.firstKey()) ? start : rows.firstKey();
+            LocalDate last = rows.isEmpty() || end.isAfter(rows.lastKey()) ? end : rows.lastKey();
+            if (java.time.temporal.ChronoUnit.DAYS.between(first, last) >= MAX_DAYS)
+                fail("公共交易日历超过读取上限");
+            ArrayList<Object> dates = new ArrayList<>();
+            for (LocalDate date = start; !date.isAfter(end); date = date.plusDays(1)) {
+                if (!rows.containsKey(date))
+                    dates.add(date.toString());
+                if (dates.size() == 200) {
+                    queryDates(dates);
+                    dates.clear();
+                }
+            }
+            if (!dates.isEmpty())
+                queryDates(dates);
+        }
+
+        private void queryDates(List<Object> dates) {
+            PageResult<Map<String, Object>> result = masterData.queryPublished(new PublishedMasterDataQueryRequest(
+                    MasterDataType.MARKET_TRADE_CAL, null, Map.of(), Map.of("cal_date", List.copyOf(dates)),
+                    List.of(), "cal_date", true, 1, dates.size()));
+            if (result == null || result.records() == null || result.records().size() != dates.size())
+                fail("MARKET_TRADE_CAL 未完整覆盖所需日期：" + dates.get(0) + " 至 " + dates.get(dates.size() - 1));
+            HashSet<String> seen = new HashSet<>();
+            for (Map<String, Object> source : result.records()) {
+                try {
+                    LocalDate date = LocalDate.parse(source.get("cal_date").toString());
+                    LocalDate previous = LocalDate.parse(source.get("pretrade_date").toString());
+                    int open = new BigDecimal(source.get("is_open").toString()).intValueExact();
+                    if (!dates.contains(date.toString()) || !seen.add(date.toString()) || !previous.isBefore(date)
+                            || open != 0 && open != 1)
+                        throw new IllegalArgumentException("日历日期、开市标识或前一交易日无效");
+                    rows.put(date, Map.of("cal_date", date, "is_open", open, "pretrade_date", previous));
+                } catch (RuntimeException ex) {
+                    fail("MARKET_TRADE_CAL 记录无效：" + ex.getMessage());
+                }
+            }
+        }
+
+        private Map<String, Object> snapshot() {
+            // Python 的既有校验要求连续自然日，合并多个窗口及年化区间后补齐中间日期。
+            readDates(rows.firstKey(), rows.lastKey());
+            try {
+                MasterDataValidator.validateCalendar(new ArrayList<>(rows.values()));
+            } catch (IllegalArgumentException ex) {
+                fail(ex.getMessage());
+            }
+            return Map.of("typeCode", MasterDataType.MARKET_TRADE_CAL.name(), "rows", rows.values().stream()
+                    .map(row -> Map.of("cal_date", row.get("cal_date").toString(), "is_open", row.get("is_open"),
+                            "pretrade_date", row.get("pretrade_date").toString())).toList());
+        }
+
+        private LocalDate periodStart(LocalDate date, String unit) {
+            return switch (unit) {
+            case "WEEK" -> date.minusDays(date.getDayOfWeek().getValue() - 1);
+            case "MONTH" -> date.withDayOfMonth(1);
+            case "QUARTER" -> LocalDate.of(date.getYear(), (date.getMonthValue() - 1) / 3 * 3 + 1, 1);
+            case "HALF_YEAR" -> LocalDate.of(date.getYear(), date.getMonthValue() <= 6 ? 1 : 7, 1);
+            case "YEAR" -> LocalDate.of(date.getYear(), 1, 1);
+            default -> throw new IllegalArgumentException("不支持的行情日历周期：" + unit);
+            };
+        }
+
+        private LocalDate shift(LocalDate date, String unit, int count) {
+            return "WEEK".equals(unit) ? date.plusWeeks(count) : date.plusMonths((long) count * switch (unit) {
+            case "MONTH" -> 1;
+            case "QUARTER" -> 3;
+            case "HALF_YEAR" -> 6;
+            case "YEAR" -> 12;
+            default -> throw new IllegalArgumentException("不支持的行情日历周期：" + unit);
+            });
+        }
     }
 
     /** 校验服务端类型策略和合法周期配对，不再按细分业务语义禁止聚合。 */

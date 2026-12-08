@@ -117,7 +117,7 @@ class MetricAnalysisQuery(InternalModel):
     execution_id: str
     plan_hash: str
     target_type: Literal["STOCK", "INDEX"]
-    target_codes: List[str] = Field(min_length=1, max_length=200)
+    target_codes: List[str]
     effective_as_of_time: datetime
     timezone: Literal["Asia/Shanghai"] = "Asia/Shanghai"
     bindings: List[AnalysisBinding] = Field(min_length=1, max_length=100)

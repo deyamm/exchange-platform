@@ -17,11 +17,9 @@ import com.exchange.platform.analytics.service.masterdata.DatasetRowReader;
 import com.exchange.platform.analytics.service.masterdata.MasterDataPublishExecutor;
 import com.exchange.platform.analytics.service.masterdata.MasterDataTypeRegistry;
 import com.exchange.platform.analytics.service.masterdata.PublishPlan;
-import com.exchange.platform.analytics.service.support.MasterDataCalendarReader;
 import com.exchange.platform.analytics.utils.masterdata.MasterDataStore;
 import com.exchange.platform.analytics.utils.masterdata.MasterDataValidator;
 import com.exchange.platform.analytics.utils.masterdata.MasterDataValueConverter;
-import com.exchange.platform.common.core.exception.BusinessException;
 import com.exchange.platform.common.core.page.PageResult;
 import com.exchange.platform.analytics.api.registry.MasterDataTypeDefinition;
 import com.exchange.platform.analytics.api.request.PublishedMasterDataQueryRequest;
@@ -61,22 +59,12 @@ class TradeCalendarMasterDataTest {
         assertThrows(IllegalArgumentException.class, () -> executor.execute(batch, plan));
     }
 
-    /** 日历缺口和前一交易日链必须在发布及消费两端均被拒绝。 */
+    /** 日历缺口和前一交易日链必须被公共校验器拒绝。 */
     @Test
-    void unifiedQuerySnapshotRequiresCompleteCalendar() {
-        MasterDataService service = mock(MasterDataService.class);
-        List<Map<String, Object>> rows = List.of(row("2026-09-30", 1, "2026-09-29"), row("2026-10-01", 0, "2026-09-30"));
-        when(service.queryPublished(any())).thenAnswer(call -> {
-            PublishedMasterDataQueryRequest query = (com.exchange.platform.analytics.api.request.PublishedMasterDataQueryRequest) call.getArgument(0);
-            assertEquals(MasterDataType.MARKET_TRADE_CAL, query.typeCode());
-            assertEquals("cal_date", query.orderBy());
-            return new PageResult<>(1, 200, 2, rows);
-        });
-        Map<String, Object> snapshot = MasterDataCalendarReader.read(service, LocalDate.of(2026, 10, 1));
-        assertEquals("MARKET_TRADE_CAL", snapshot.get("typeCode"));
-        assertEquals(2, ((List<?>) snapshot.get("rows")).size());
-        doReturn(new PageResult<>(1, 200, 0, List.of())).when(service).queryPublished(any());
-        assertThrows(BusinessException.class, () -> MasterDataCalendarReader.read(service, LocalDate.of(2026, 10, 1)));
+    void publishedCalendarRequiresCompleteDateAndTradeChains() {
+        MasterDataValidator.validateCalendar(List.of(
+                row("2026-09-30", 1, "2026-09-29"), row("2026-10-01", 0, "2026-09-30")));
+        assertThrows(IllegalArgumentException.class, () -> MasterDataValidator.validateCalendar(List.of()));
         assertThrows(IllegalArgumentException.class, () -> MasterDataValidator.validateCalendar(List.of(
                 row("2026-09-30", 1, "2026-09-29"), row("2026-10-02", 0, "2026-09-30"))));
         assertThrows(IllegalArgumentException.class, () -> MasterDataValidator.validateCalendar(List.of(
@@ -107,7 +95,10 @@ class TradeCalendarMasterDataTest {
             assertEquals(3, result.records().get(0).size());
             assertEquals("2026-09-30", result.records().get(0).get("pretrade_date").toString());
             assertEquals(0, ((Number) result.records().get(0).get("is_open")).intValue());
-            assertEquals(2, ((List<?>) MasterDataCalendarReader.read(service, LocalDate.of(2026, 10, 1)).get("rows")).size());
+            assertEquals(2, service.queryPublished(new PublishedMasterDataQueryRequest(
+                    MasterDataType.MARKET_TRADE_CAL, null, Map.of(),
+                    Map.of("cal_date", List.of("2026-09-30", "2026-10-01")), List.of(), "cal_date", true, 1, 200))
+                    .records().size());
         }
     }
 
