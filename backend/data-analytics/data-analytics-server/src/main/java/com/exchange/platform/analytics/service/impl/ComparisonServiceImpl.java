@@ -66,20 +66,20 @@ public class ComparisonServiceImpl implements ComparisonService {
         List<String> targets = normalize(request.targetCodes());
         List<MetricExpressionRequest> expressions = request.rows().stream().map(ComparisonRowRequest::expression).toList();
         List<MetricConditionGroupRequest> groups = List.<MetricConditionGroupRequest>of();
-        List<String> metrics = MetricAnalysisService.dependencies(expressions, groups);
-        Map<String, Map<String, Object>> evaluated = metricValueQueryService.evaluate(request.targetType(), targets, expressions, groups, "AND",
+        MetricAnalysisService.Evaluation evaluation = metricValueQueryService.evaluate(request.targetType(), targets, MetricAnalysisService.compileDefinition(expressions, groups), "AND",
                 request.asOfTime(), request.schemaVersion(), "AUTO");
+        Map<String, Map<String, Object>> evaluated = evaluation.targets();
         ComparisonResultView result = new ComparisonResultView();
         result.setTargetType(request.targetType());
         Map<String, String> targetNames = marketTargetService.findByCodes(request.targetType(), targets).stream()
                 .collect(Collectors.toMap(TargetRef::targetCode, TargetRef::targetName, (left, right) -> left));
         result.setTargets(targets.stream()
                 .map(code -> new ComparisonTargetView(code, targetNames.getOrDefault(code, code))).toList());
-        AnalysisExecutionContextView execution = executions.create(request, targets, metrics);
-        AnalysisExecutionContextFactory.attachEvaluation(execution, evaluated);
+        AnalysisExecutionContextView execution = executions.create(request, targets, evaluation);
         result.setQueryId(execution.getExecutionId());
         result.setExecution(execution);
         Map<String, Object> catalog = MetricAnalysisService.map(execution.getDisplayMetadata().get("metrics"));
+        Map<String, Object> metadata = MetricAnalysisService.map(evaluation.displayMetadata().get("metadata"));
         ArrayList<ComparisonMetricRowView> output = new ArrayList<ComparisonMetricRowView>();
         // 项目按请求顺序排列，每个项目再按观察期从新到旧展开。
         for (ComparisonRowRequest definition : request.rows()) {
@@ -87,7 +87,7 @@ public class ComparisonServiceImpl implements ComparisonService {
             evaluated.values().forEach(analysis -> displayPoints(analysis, definition.expression().id())
                     .forEach(point -> periods.add(Objects.toString(point.get("periodKey"), ""))));
             for (String period : periods.descendingSet()) {
-                output.add(matrixRow(definition, period, targets, evaluated, catalog));
+                output.add(matrixRow(definition, period, targets, evaluated, catalog, metadata));
             }
         }
         result.setRows(output);
@@ -106,7 +106,7 @@ public class ComparisonServiceImpl implements ComparisonService {
 
     /** 固定单元格的值、数据日期和明细，使展开与保存沿用同次执行。 */
     private ComparisonMetricRowView matrixRow(ComparisonRowRequest definition, String period, List<String> targets,
-            Map<String, Map<String, Object>> evaluated, Map<String, Object> catalog) {
+            Map<String, Map<String, Object>> evaluated, Map<String, Object> catalog, Map<String, Object> metadata) {
         MetricExpressionRequest expression = definition.expression();
         ComparisonMetricRowView row = new ComparisonMetricRowView();
         row.setRowId(definition.rowId() + ":" + period);
@@ -122,10 +122,13 @@ public class ComparisonServiceImpl implements ComparisonService {
             Map<String, Object> point = displayPoints(analysis, expression.id()).stream()
                     .filter(value -> period.equals(Objects.toString(value.get("periodKey"), ""))).findFirst()
                     .orElse(Map.of());
+            Map<String, Object> detail = new LinkedHashMap<>(MetricAnalysisService
+                    .map(MetricAnalysisService.map(metadata.get("expressions")).get(expression.id())));
+            detail.putAll(point);
             values.put(target, point.get("value"));
-            details.put(target, point);
+            details.put(target, detail);
             times.put(target, Objects.toString(point.get("actualDataTime"), ""));
-            row.setUnit(Objects.toString(point.get("outputUnit"), ""));
+            row.setUnit(Objects.toString(detail.get("outputUnit"), ""));
             LinkedHashMap<String, Object> cellEvidence = new LinkedHashMap<>(analysis);
             cellEvidence.put("expressionValues", Map.of(expression.id(), point));
             cellEvidence.put("conditionResults", Map.of());

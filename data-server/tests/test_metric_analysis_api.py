@@ -19,7 +19,12 @@ class HttpContractTest(unittest.TestCase):
                 'app.service.analytics.metric_analysis_service.get_engine_by_schema',return_value=engine), TestClient(app) as client:
             response = client.post('/api/v1/data-analytics/metric-analysis/evaluate', json=body)
             self.assertEqual(response.status_code,200,response.text)
-            self.assertEqual(response.json()['targets'][0]['expressionValues']['close']['value'],'100.123456789012345678')
+            body_result = response.json()
+            target = body_result['targets'][0]
+            value = target['expressionValues']['close']
+            self.assertEqual(value['value'], '100.123456789012345678')
+            self.assertNotIn('dataType', value)
+            self.assertNotIn('financial', body_result['metadata']['expressions']['close'])
             body['expressions'][0]['metricCode']='TAMPERED'
             invalid = client.post('/api/v1/data-analytics/metric-analysis/evaluate',json=body)
             self.assertEqual(invalid.status_code,422)

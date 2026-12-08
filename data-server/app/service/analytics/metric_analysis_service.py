@@ -10,7 +10,7 @@ from app.schemas.analytics.metric_analysis import MetricAnalysisQuery
 from app.service.analytics.expression_evaluator import (
     Evaluator,
     VERSION,
-    validate_definition,
+    compile_definition,
     previous_period,
 )
 
@@ -85,22 +85,15 @@ def history_sql(binding, codes, as_of, max_rows):
     return sql, params
 
 
-def needs_history(sources, expressions, groups, as_of, calendar):
+def needs_history(evaluator, requests):
     """Expand only when the intentional SQL cutoff can hide a required point.
 
     A gap inside the fetched range stays a gap; expanding cannot fill an absent
     calendar/report period. TRADE_BAR alone searches older valid bars.
     """
-    evaluator = Evaluator(sources, as_of, calendar)
-    requests = [(e, None) for e in expressions]
-    for group in groups:
-        for c in group["conditions"]:
-            requests.append((c["left"], c.get("observation")))
-            if (c.get("right") or {}).get("kind") == "METRIC":
-                requests.append((c["right"]["expression"], c.get("observation")))
     for exp, observation in requests:
         code = exp["metricCode"]
-        if code not in sources:
+        if code not in evaluator.sources:
             continue
         spec = evaluator.period_spec(exp, observation)
         if spec.get("raw") and not observation:
@@ -161,37 +154,45 @@ class MetricAnalysisService:
             not c.strip() for c in query.target_codes
         ):
             raise ValueError("targetCodes must be unique and nonblank")
-        expressions = validate_definition(
+        definition = compile_definition(
             query.expressions, query.condition_groups, query.group_operator
         )
-        dependencies = {e["metricCode"] for e in expressions}
+        dependencies = {e["metricCode"] for e in definition.expressions}
         supplied = [m.metric_code for b in query.bindings for m in b.metrics]
         if len(supplied) != len(set(supplied)) or set(supplied) != dependencies:
             raise ValueError("binding dependencies mismatch")
         # Serialize input validation/fetch/CPU through a bounded service worker budget.
         async with _WORKERS:
             return await asyncio.wait_for(
-                self._evaluate(query, expressions), timeout=60
+                self._evaluate(query, definition), timeout=60
             )
 
     # 按 Dataset 分别取数，再在内存中按标的汇集依赖，保持单 Dataset 查询边界。
-    async def _evaluate(self, query, expressions):
+    async def _evaluate(self, query, definition):
         calendar = self._calendar(query) if query.calendar else []
         sources = {code: {} for code in query.target_codes}
+        evaluators = {
+            code: Evaluator(
+                sources[code], query.effective_as_of_time, calendar,
+                min(row.cal_date for row in query.calendar.rows) if query.calendar else None,
+                max(row.cal_date for row in query.calendar.rows) if query.calendar else None,
+            )
+            for code in query.target_codes
+        }
         count = 0
         for binding in query.bindings:
             engine = get_engine_by_schema(binding.schema_name)
-            for code in query.target_codes:
-                for metric in binding.metrics:
-                    caps = dict(
-                        binding.temporal.model_dump(by_alias=True, exclude_none=True),
-                        **metric.capabilities.model_dump(
-                            by_alias=True, exclude_none=True
-                        ),
-                    )
+            for metric in binding.metrics:
+                caps = dict(
+                    binding.temporal.model_dump(by_alias=True, exclude_none=True),
+                    **metric.capabilities.model_dump(by_alias=True, exclude_none=True),
+                )
+                for code in query.target_codes:
                     sources[code][metric.metric_code] = dict(
                         rows=[], capabilities=caps, outputUnit=metric.output_unit
                     )
+            codes = {m.metric_code for m in binding.metrics}
+            requests = [(e, o) for e, o in definition.history_requests if e["metricCode"] in codes]
             # 从小窗口开始倍增；仅当 SQL 截断可能遮住所需历史点时继续扩展。
             bound = 16
             pending = list(query.target_codes)
@@ -227,19 +228,16 @@ class MetricAnalysisService:
                                 value=row[f"metric_{index}"],
                             )
                         )
+                for code in pending:
+                    evaluators[code].load_sources({
+                        m.metric_code: sources[code][m.metric_code] for m in binding.metrics
+                    })
                 pending = [
                     code
                     for code in pending
                     if code in more
                     and needs_history(
-                        {
-                            m.metric_code: sources[code][m.metric_code]
-                            for m in binding.metrics
-                        },
-                        expressions,
-                        query.condition_groups,
-                        query.effective_as_of_time,
-                        calendar,
+                        evaluators[code], requests,
                     )
                 ]
                 if pending and bound == MAX_ROWS_PER_TARGET:
@@ -250,31 +248,11 @@ class MetricAnalysisService:
 
         # CPU 计算移到线程池，避免窗口聚合占用异步事件循环。
         def calculate():
-            targets = []
+            targets, metadata = [], {}
             response_count = 0
             for code in query.target_codes:
-                evaluator = Evaluator(
-                    sources[code],
-                    query.effective_as_of_time,
-                    calendar,
-                    (
-                        min(row.cal_date for row in query.calendar.rows)
-                        if query.calendar
-                        else None
-                    ),
-                    (
-                        max(row.cal_date for row in query.calendar.rows)
-                        if query.calendar
-                        else None
-                    ),
-                )
-                result = evaluator.evaluate(
-                    query.expressions,
-                    query.condition_groups,
-                    query.group_operator,
-                    query.detail_level,
-                )
-                result.update(targetType=query.target_type, targetCode=code)
+                evaluator = evaluators[code]
+                result = evaluator.evaluate_compiled(definition, query.detail_level)
                 if query.detail_level in {"FULL", "AUTO"}:
                     response_count += sum(
                         len(s["points"]) for s in result["inputSeries"].values()
@@ -296,16 +274,26 @@ class MetricAnalysisService:
                             query.detail_level
                             + " analysis detail point limit exceeded; reduce scope or periods"
                         )
-                targets.append(result)
-            return dict(
-                schemaVersion=2,
-                executionId=query.execution_id,
-                planHash=query.plan_hash,
-                calculationVersion=VERSION,
-                targets=targets,
-                complete=True,
-                truncated=False,
-            )
+                # 同一批标的共享指标、表达式、条件及采样定义，只在批次顶层返回一次。
+                current = result.pop("metadata")
+                if not metadata:
+                    metadata = current
+                else:
+                    metadata["series"].update(current["series"])
+                result.pop("effectiveAsOfTime", None)
+                targets.append(dict(result, targetCode=code))
+            return {
+                "schemaVersion": 2,
+                "executionId": query.execution_id,
+                "planHash": query.plan_hash,
+                "calculationVersion": VERSION,
+                "targetType": query.target_type,
+                "effectiveAsOfTime": query.effective_as_of_time.isoformat(),
+                "complete": True,
+                "truncated": False,
+                "metadata": metadata,
+                "targets": targets,
+            }
 
         return await run_in_threadpool(calculate)
 

@@ -24,6 +24,7 @@ class MetricAnalysisServiceTest {
     final MetricAnalysisService planner = new MetricAnalysisService(metrics, datasets, client,
             mock(MasterDataService.class));
     final List<Map<String, Object>> captured = new ArrayList<>();
+    java.util.function.Consumer<Map<String, Object>> responseChange = response -> {};
 
     @BeforeEach
     void fixture() {
@@ -63,26 +64,98 @@ class MetricAnalysisServiceTest {
             Map<String, Map<String, Object>> result = TemporalTestSupport.evaluate(Map.of("sources", sources, "expressions", plan.get("expressions"),
                     "groups", plan.get("conditionGroups"), "groupOperator", plan.get("groupOperator"), "targetType",
                     "STOCK", "plan", plan));
-            return new LinkedHashMap<>(Map.of("schemaVersion", 2, "executionId", plan.get("executionId"), "planHash",
+            Map<String, Object> metadata = MetricAnalysisService.map(result.values().iterator().next().get("metadata"));
+            result.values().forEach(row -> { row.remove("metadata"); row.remove("effectiveAsOfTime"); row.remove("targetType"); });
+            Map<String, Object> response = new LinkedHashMap<>(Map.of("schemaVersion", 2, "executionId", plan.get("executionId"), "planHash",
                     plan.get("planHash"), "calculationVersion", MetricAnalysisService.VERSION, "complete", true,
                     "truncated", false, "targets", new ArrayList<>(result.values())));
+            response.put("metadata", metadata);
+            response.put("targetType", "STOCK");
+            response.put("effectiveAsOfTime", plan.get("effectiveAsOfTime"));
+            responseChange.accept(response);
+            return response;
         });
     }
 
     Map<String, Map<String, Object>> run(List<String> targets) {
         return planner.evaluate(MarketAssetType.STOCK, targets, List.of(MetricAnalysisService.raw("price", "CLOSE")),
-                List.of(), "AND", null, 2, "AUTO");
+                List.of(), "AND", null, 2, "AUTO").targets();
     }
 
     @Test
     void batchesShareOneCutoffAndIdentityAndPythonVerifiesExpressionSemanticKey() {
-        Map<String, Map<String, Object>> result = run(java.util.stream.IntStream.range(0, 201).mapToObj(i -> "T" + i).toList());
+        responseChange = response -> {
+            Map<String, Object> metadata = MetricAnalysisService.map(response.get("metadata"));
+            Map<String, Object> series = MetricAnalysisService.map(metadata.get("series"));
+            series.put("batch-" + captured.size(), Map.of("metricCode", "CLOSE"));
+            metadata.put("series", series);
+            response.put("metadata", metadata);
+        };
+        MetricAnalysisService.Evaluation evaluation = planner.evaluate(MarketAssetType.STOCK,
+                java.util.stream.IntStream.range(0, 201).mapToObj(i -> "T" + i).toList(),
+                List.of(MetricAnalysisService.raw("price", "CLOSE")), List.of(), "AND", null, 2, "AUTO");
+        Map<String, Map<String, Object>> result = evaluation.targets();
         assertEquals(201, result.size());
         assertEquals(2, captured.size());
         assertEquals(captured.get(0).get("effectiveAsOfTime"), captured.get(1).get("effectiveAsOfTime"));
         assertEquals(captured.get(0).get("planHash"), captured.get(1).get("planHash"));
         assertEquals("123.123456789012345678", MetricAnalysisService.values(result.get("T0")).get("price"));
         assertTrue(MetricAnalysisService.list(captured.get(0).get("expressions")).get(0).containsKey("expressionKey"));
+        assertTrue(result.values().stream().noneMatch(row -> row.containsKey("metadata")));
+        assertTrue(MetricAnalysisService.map(MetricAnalysisService.map(
+                evaluation.displayMetadata().get("metadata")).get("series")).keySet().containsAll(List.of("batch-1", "batch-2")));
+        assertEquals("NUMBER", MetricAnalysisService.map(MetricAnalysisService.map(
+                MetricAnalysisService.map(evaluation.displayMetadata().get("metadata")).get("expressions")).get("price")).get("dataType"));
+        verify(metrics, times(1)).selectList(any());
+        verify(datasets, times(1)).getDatasetsForMetricExecution(any());
+        verify(datasets, never()).getDatasetsForMetricConfiguration(any());
+    }
+
+    @Test
+    void emptyScopeRetainsCompiledDisplayDefinitionsWithoutPythonOrMetadataRequery() {
+        MetricAnalysisService.Evaluation evaluation = planner.evaluate(MarketAssetType.STOCK, List.of(),
+                List.of(MetricAnalysisService.raw("price", "CLOSE")), List.of(), "AND", null, 2, "AUTO");
+        assertTrue(evaluation.targets().isEmpty());
+        AnalysisExecutionContextFactory factory = new AnalysisExecutionContextFactory(
+                new AnalysisParameterCodec(new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules()),
+                mock(MarketTargetService.class));
+        var context = factory.create(Map.of("targetType", "STOCK"), List.of(), evaluation);
+        assertEquals(evaluation.executionId(), context.getExecutionId());
+        Map<String, Object> definition = MetricAnalysisService.map(
+                MetricAnalysisService.map(context.getDisplayMetadata().get("metrics")).get("CLOSE"));
+        assertEquals("收盘价", definition.get("metricName"));
+        assertEquals("DECIMAL", definition.get("valueType"));
+        verify(metrics, times(1)).selectList(any());
+        verify(datasets, times(1)).getDatasetsForMetricExecution(any());
+        verify(datasets, never()).getDatasetsForMetricConfiguration(any());
+        verifyNoInteractions(client);
+    }
+
+    @Test
+    void rejectsMissingMetadataAndDanglingObservationReferences() {
+        MetricConditionRequest condition = new MetricConditionRequest("c", MetricAnalysisService.raw("price", "CLOSE"),
+                "LT", Map.of("kind", "CONSTANT", "value", "130"), null, null);
+        for (String defect : List.of("index", "valueRef", "metadata", "targetType")) {
+            responseChange = response -> {
+                Map<String, Object> row = MetricAnalysisService.list(response.get("targets")).get(0);
+                switch (defect) {
+                case "index" -> {
+                    Map<String, Object> proof = MetricAnalysisService.map(MetricAnalysisService.map(row.get("conditionResults")).get("c"));
+                    proof.put("lastPointIndex", 99);
+                    row.put("conditionResults", Map.of("c", proof));
+                }
+                case "valueRef" -> {
+                    Map<String, Object> observations = MetricAnalysisService.map(row.get("observationPoints"));
+                    MetricAnalysisService.list(observations.get("c")).get(0).put("leftValueRef", "missing");
+                    row.put("observationPoints", observations);
+                }
+                case "metadata" -> response.put("metadata", Map.of("expressions", Map.of()));
+                case "targetType" -> response.put("targetType", "INDEX");
+                }
+            };
+            assertThrows(BusinessException.class, () -> planner.evaluate(MarketAssetType.STOCK, List.of("T0"),
+                    List.of(), List.of(new MetricConditionGroupRequest(List.of(condition))), "AND", null, 2, "SUMMARY"), defect);
+        }
     }
 
     @Test

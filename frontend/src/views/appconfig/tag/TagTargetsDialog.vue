@@ -113,7 +113,7 @@
                         {{ proof[key].configVersion }}
                     </h4>
                     <p>{{ conditionText(proof[key].condition) }} · {{ proof[key].evaluatedAt }}</p>
-                    <AnalysisEvidence :analysis="proof[key].analysis" />
+                    <AnalysisEvidence :analysis="proof[key].analysis" :metadata="proof[key].analysis?.metadata" />
                 </template>
             </div>
         </el-dialog>

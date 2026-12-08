@@ -35,6 +35,39 @@ function load(file, props = {}, exposed = '', events = [], capabilities = {}) {
 	return module.exports;
 }
 const plain = (x) => JSON.parse(JSON.stringify(x));
+test('analysis details read shared metadata, value references, inline observations and legacy snapshots', () => {
+	const props = { metadata: {
+			expressions: { e: { metricCode: 'M', outputUnit: 'CNY', displayUnit: '万元', displayScale: '10000' } },
+			metrics: { M: { metricName: '收盘价', outputUnit: 'CNY', displayUnit: '万元', displayScale: '10000' } },
+			series: { s: { metricCode: 'M', samplePeriod: { unit: 'DAY', basis: 'CALENDAR' } } },
+			conditions: { c: { leftExpressionId: 'e', rightConstant: { value: '50000', status: 'VALID' } } },
+		}, analysis: {
+		expressionValues: { e: { value: null, status: 'MISSING', validCount: 0 } },
+		conditionResults: { c: { truth: 'UNKNOWN', lastPointIndex: 1, failurePointIndex: 1 } },
+		observationPoints: { c: [
+			{ leftValue: { value: '0', status: 'VALID' }, truth: 'TRUE' },
+			{ leftValueRef: 'e', truth: 'UNKNOWN' },
+		] },
+		inputSeries: { s: { points: [{ value: '0', status: 'VALID' }] } },
+	} };
+	const detail = load('src/components/common/AnalysisEvidence.vue', props,
+		'module.exports={expressions,conditions,inputSeries,formatInput,metricName};');
+	assert.equal(detail.expressions.value[0].displayUnit, '万元');
+	assert.equal(detail.expressions.value[0].value, null);
+	assert.equal(detail.conditions.value[0].points[0].leftValue.value, '0');
+	assert.equal(detail.conditions.value[0].points[1].leftValue.value, null);
+	assert.equal(detail.conditions.value[0].points[1].rightValue.value, '50000');
+	assert.equal(detail.inputSeries.value[0].metricCode, 'M');
+	assert.equal(detail.formatInput('10000', 'M'), '1 万元');
+	assert.equal(detail.metricName('M'), '收盘价');
+	const legacy = load('src/components/common/AnalysisEvidence.vue', { analysis: {
+		expressionValues: { e: { value: false, metricCode: 'M', outputUnit: 'BOOLEAN' } },
+		conditionResults: { c: { truth: 'TRUE' } },
+		observationPoints: { c: [{ leftValue: { value: false }, rightValue: { value: false }, truth: 'TRUE' }] },
+	} }, 'module.exports={expressions,conditions};');
+	assert.equal(legacy.expressions.value[0].value, false);
+	assert.equal(legacy.conditions.value[0].points[0].rightValue.value, false);
+});
 test('shared expressions preserve decimal strings, all units, CGR/GEO parameters and independent clone IDs', () => {
 	const types = load('src/types/metricAnalysis.ts');
 	const c = types.newTemporalCondition('CLOSE');

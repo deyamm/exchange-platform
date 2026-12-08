@@ -176,8 +176,8 @@
                                 {{
                                 display(
                                 row.expressionValues[rule.expression.id],
-                                row.analysis?.expressionValues?.[rule.expression.id]?.outputUnit,
-                                row.analysis?.expressionValues?.[rule.expression.id]
+                                committed?.displayMetadata?.metadata?.expressions?.[rule.expression.id]?.outputUnit || row.analysis?.expressionValues?.[rule.expression.id]?.outputUnit,
+                                committed?.displayMetadata?.metadata?.expressions?.[rule.expression.id] || row.analysis?.expressionValues?.[rule.expression.id]
                                 )
                                 }}
                                 <small class="data-time">
@@ -190,7 +190,7 @@
                         </el-table-column>
                         <el-table-column label="证据" width="90">
                             <template #default="{ row }">
-                                <AnalysisEvidence :analysis="row.analysis" :metrics="resultCatalog" />
+                                <AnalysisEvidence :analysis="row.analysis" :metrics="resultCatalog" :metadata="committed?.displayMetadata?.metadata" />
                             </template>
                         </el-table-column>
                     </el-table>

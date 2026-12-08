@@ -19,6 +19,7 @@ import com.exchange.platform.analytics.mapper.*;
 import com.exchange.platform.analytics.service.AlertMessageService;
 import com.exchange.platform.analytics.service.MetricValueQueryService;
 import com.exchange.platform.analytics.service.support.AlertEvaluationWriter;
+import com.exchange.platform.analytics.service.support.MetricAnalysisService;
 import com.exchange.platform.analytics.service.support.AlertEvaluationWriter.WorkItem;
 import com.exchange.platform.common.core.enums.MarketAssetType;
 
@@ -126,16 +127,18 @@ public class AlertMessageServiceImpl implements AlertMessageService {
             try {
                 MetricConditionRequest condition = new com.fasterxml.jackson.databind.ObjectMapper().readValue(first.conditionJson(),
                         MetricConditionRequest.class);
-                Map<String, Map<String, Object>> values = metricValueQueryService.evaluate(MarketAssetType.fromCode(first.targetType()),
-                        items.stream().map(WorkItem::targetCode).distinct().toList(), List.of(),
-                        List.of(new MetricConditionGroupRequest(List.of(condition))), "AND", null, 2, "AUTO");
+                MetricAnalysisService.Evaluation evaluation = metricValueQueryService.evaluate(MarketAssetType.fromCode(first.targetType()),
+                        items.stream().map(WorkItem::targetCode).distinct().toList(),
+                        MetricAnalysisService.compileDefinition(List.of(), List.of(new MetricConditionGroupRequest(List.of(condition)))), "AND", null, 2, "AUTO");
                 for (AlertEvaluationWriter.WorkItem item : items) {
-                    Map<String, Object> value = values.get(item.targetCode());
+                    Map<String, Object> value = evaluation.targets().get(item.targetCode());
                     if (value == null || !item.targetType().equals(value.get("targetType"))
                             || !item.targetCode().equals(value.get("targetCode")))
                         continue;
                     try {
-                        generated += writer.commit(item, value);
+                        Map<String, Object> evidence = new java.util.LinkedHashMap<>(value);
+                        evidence.put("metadata", evaluation.displayMetadata().get("metadata"));
+                        generated += writer.commit(item, evidence);
                     } catch (RuntimeException ex) {
                         log.warn("提醒提交失败 ruleId={} bindingId={}", item.ruleId(), item.bindingId(), ex);
                     }

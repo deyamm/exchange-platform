@@ -36,15 +36,16 @@ final class TemporalTestSupport {
     }
 
     static void bridge(MetricValueQueryService service) {
-        when(service.evaluate(any(), anyList(), anyList(), anyList(), anyString(), any(), any(), any()))
+        when(service.evaluate(any(), anyList(), any(), anyString(), any(), any(), any()))
                 .thenAnswer(call -> {
                     MarketAssetType type = (com.exchange.platform.common.core.enums.MarketAssetType) call.getArgument(0);
                     List<String> targets = call.getArgument(1);
-                    List<MetricExpressionRequest> expressions = call.getArgument(2);
-                    List<MetricConditionGroupRequest> groups = call.getArgument(3);
+                    MetricAnalysisService.Definition definition = call.getArgument(2);
+                    List<MetricExpressionRequest> expressions = definition.requestedExpressions();
+                    List<MetricConditionGroupRequest> groups = definition.groups();
                     List<String> codes = MetricAnalysisService.dependencies(expressions, groups);
                     List<MetricValueView> raw = service
-                            .queryMetricValues(new MetricQueryRequest(type, targets, codes, call.getArgument(5)));
+                            .queryMetricValues(new MetricQueryRequest(type, targets, codes, call.getArgument(4)));
                     LinkedHashMap<String, Object> sources = new LinkedHashMap<String, Object>();
                     for (String target : targets) {
                         LinkedHashMap<String, Object> data = new LinkedHashMap<String, Object>();
@@ -65,11 +66,28 @@ final class TemporalTestSupport {
                         }
                         sources.put(target, data);
                     }
-                    return evaluate(Map.of("sources", sources, "expressions",
+                    return evaluation(evaluate(Map.of("sources", sources, "expressions",
                             expressions.stream().map(MetricAnalysisService::map).toList(), "groups",
                             groups.stream().map(MetricAnalysisService::map).toList(), "groupOperator",
-                            call.getArgument(4), "targetType", type.getValue()));
+                            call.getArgument(3), "targetType", type.getValue())));
                 });
+    }
+
+    static MetricAnalysisService.Evaluation evaluation(Map<String, Map<String, Object>> rows) {
+        Map<String, Map<String, Object>> targets = new LinkedHashMap<>();
+        Map<String, Object> metadata = new LinkedHashMap<>();
+        Map<String, Object> series = new LinkedHashMap<>();
+        for (Map.Entry<String, Map<String, Object>> entry : rows.entrySet()) {
+            Map<String, Object> row = new LinkedHashMap<>(entry.getValue());
+            targets.put(entry.getKey(), row);
+            Map<String, Object> current = MetricAnalysisService.map(row.remove("metadata"));
+            if (metadata.isEmpty()) metadata.putAll(current);
+            series.putAll(MetricAnalysisService.map(current.get("series")));
+        }
+        metadata.put("series", series);
+        return new MetricAnalysisService.Evaluation(targets,
+                Map.of("metrics", MetricAnalysisService.map(metadata.get("metrics")), "metadata", metadata),
+                UUID.randomUUID().toString());
     }
 
     static Map<String, Map<String, Object>> evaluate(Map<String, Object> input) throws Exception {

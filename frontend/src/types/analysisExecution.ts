@@ -10,7 +10,7 @@ export interface AnalysisExecutionContext<Q = any> {
 	executionId?: string;
 	request: Q;
 	executedAt?: string;
-	displayMetadata: { metrics?: Record<string, any>; targetType?: string; targetScope?: any; scopeName?: string; scopeOptions?: any };
+	displayMetadata: { metrics?: Record<string, any>; metadata?: Record<string, any>; targetType?: string; targetScope?: any; scopeName?: string; scopeOptions?: any };
 	resolvedScope?: { count?: number; targetCodes?: string[] };
 	trust?: 'VERIFIED';
 	sourceResultId?: string;

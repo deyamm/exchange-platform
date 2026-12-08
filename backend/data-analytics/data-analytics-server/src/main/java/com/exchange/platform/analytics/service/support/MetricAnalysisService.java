@@ -1,6 +1,7 @@
 package com.exchange.platform.analytics.service.support;
 
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 
 import java.security.MessageDigest;
@@ -95,14 +96,14 @@ public final class MetricAnalysisService {
     }
 
     /** 编译条件两侧表达式，并将常量转换为无浮点损失的传输形式。 */
-    private static Map<String, Object> compiledGroup(MetricConditionGroupRequest group) {
+    private static Map<String, Object> compiledGroup(MetricConditionGroupRequest group, Map<String, Map<String, Object>> registry) {
         return Map.of("conditions", group.conditions().stream().map(condition -> {
             Map<String, Object> result = map(condition);
-            result.put("left", compiledExpression(condition.left()));
+            result.put("left", registry.get(condition.left().id()));
             if (condition.right() != null) {
                 LinkedHashMap<String, Object> right = new LinkedHashMap<>(condition.right());
                 if ("METRIC".equals(right.get("kind")))
-                    right.put("expression", compiledExpression(right.get("expression")));
+                    right.put("expression", registry.get(map(right.get("expression")).get("id")));
                 else
                     right.put("value", decimalStrings(right.get("value")));
                 result.put("right", right);
@@ -154,12 +155,23 @@ public final class MetricAnalysisService {
     /** 校验条件结构并按首次出现顺序收集需要的指标，包含比较右侧的指标表达式。 */
     public static List<String> dependencies(List<MetricExpressionRequest> expressions,
             List<MetricConditionGroupRequest> groups) {
-        LinkedHashSet<String> result = new LinkedHashSet<String>();
-        for (MetricExpressionRequest exp : expressions) {
-            validateExpression(exp);
-            result.add(exp.metricCode());
-        }
-        HashSet<String> ids = new HashSet<String>();
+        return compileDefinition(expressions, groups).codes();
+    }
+
+    public record Definition(List<String> codes, List<Map<String, Object>> expressions,
+            Map<String, Map<String, Object>> registry, Set<String> conditionIds,
+            List<MetricExpressionRequest> requestedExpressions, List<MetricConditionGroupRequest> groups) {}
+
+    public static Definition compileDefinition(List<MetricExpressionRequest> expressions,
+            List<MetricConditionGroupRequest> groups) {
+        if (expressions == null)
+            fail("分析表达式无效");
+        groups = groups == null ? List.of() : groups;
+        LinkedHashSet<String> result = new LinkedHashSet<>();
+        ArrayList<Map<String, Object>> compiled = new ArrayList<>();
+        for (MetricExpressionRequest exp : expressions)
+            collectExpression(exp, result, compiled);
+        HashSet<String> ids = new HashSet<>();
         for (MetricConditionGroupRequest group : groups) {
             if (group == null || group.conditions() == null || group.conditions().isEmpty())
                 fail("条件组不能为空");
@@ -167,8 +179,7 @@ public final class MetricAnalysisService {
                 MetricConditionRequest c = group.conditions().get(i);
                 if (c == null || c.id() == null || c.id().isBlank() || !ids.add(c.id()))
                     fail("条件ID必须唯一");
-                validateExpression(c.left());
-                result.add(c.left().metricCode());
+                collectExpression(c.left(), result, compiled);
                 if (!Set.of("GT", "GTE", "LT", "LTE", "EQ", "NE", "IN", "NOT_IN", "IS_NULL", "IS_NOT_NULL")
                         .contains(Objects.toString(c.operator(), "")))
                     fail("条件操作符无效");
@@ -187,8 +198,7 @@ public final class MetricAnalysisService {
                                 || Set.of("IN", "NOT_IN").contains(c.operator()))
                             fail("指标比较配置无效");
                         MetricExpressionRequest exp = JSON.convertValue(r.get("expression"), MetricExpressionRequest.class);
-                        validateExpression(exp);
-                        result.add(exp.metricCode());
+                        collectExpression(exp, result, compiled);
                     } else if (!"CONSTANT".equals(r.get("kind")) || !r.keySet().equals(Set.of("kind", "value"))
                             || r.get("value") == null)
                         fail("比较常量无效");
@@ -212,7 +222,22 @@ public final class MetricAnalysisService {
                 }
             }
         }
-        return new ArrayList<>(result);
+        if (compiled.size() > 200 || ids.size() > 100)
+            fail("表达式或条件数量超限");
+        LinkedHashMap<String, Map<String, Object>> registry = new LinkedHashMap<>();
+        for (Map<String, Object> exp : compiled) {
+            Map<String, Object> previous = registry.putIfAbsent(exp.get("id").toString(), exp);
+            if (previous != null && !previous.get("expressionKey").equals(exp.get("expressionKey")))
+                fail("表达式ID冲突");
+        }
+        return new Definition(new ArrayList<>(result), compiled, registry, ids, expressions, groups);
+    }
+
+    private static void collectExpression(MetricExpressionRequest exp, Set<String> codes,
+            List<Map<String, Object>> compiled) {
+        validateExpression(exp);
+        codes.add(exp.metricCode());
+        compiled.add(compiledExpression(exp));
     }
 
     /** 根据聚合方法精确校验适用字段及采样/窗口口径。 */
@@ -282,49 +307,38 @@ public final class MetricAnalysisService {
             fail("窗口周期与依据不匹配");
     }
 
-    /**
-     * 指标分析。
-     * 
-     * @return 以标的代码为键的指标值映射，包含计算证据和条件结果。
-     */
-    public Map<String, Map<String, Object>> evaluate(MarketAssetType type, List<String> targets,
+    /** 同次执行的行级结果和公共元数据；空范围也保留编译时的展示定义。 */
+    public record Evaluation(Map<String, Map<String, Object>> targets,
+            Map<String, Object> displayMetadata, String executionId) {}
+
+    /** 编译一次定义并分批执行，公共元数据不写回每个标的。 */
+    public Evaluation evaluate(MarketAssetType type, List<String> targets,
             List<MetricExpressionRequest> expressions, List<MetricConditionGroupRequest> groups, String groupOperator,
             LocalDateTime asOf, Integer schemaVersion, String detailLevel) {
+        return evaluate(type, targets, compileDefinition(expressions, groups), groupOperator, asOf, schemaVersion, detailLevel);
+    }
+
+    public Evaluation evaluate(MarketAssetType type, List<String> targets, Definition compiledDefinition,
+            String groupOperator, LocalDateTime asOf, Integer schemaVersion, String detailLevel) {
+        List<MetricExpressionRequest> expressions = compiledDefinition.requestedExpressions();
+        List<MetricConditionGroupRequest> groups = compiledDefinition.groups();
         // 1. 验证请求参数
         if (!Integer.valueOf(2).equals(schemaVersion))
             fail("仅支持schemaVersion=2");
         if (type == null || targets == null || targets.stream().anyMatch(c -> c == null || c.isBlank())
                 || expressions == null)
             fail("分析标的或表达式无效");
-        groups = groups == null ? List.of() : groups;
         if (!Set.of("AND", "OR").contains(Objects.toString(groupOperator, "")))
             fail("条件组连接符无效");
         if (!Set.of("SUMMARY", "FULL", "AUTO").contains(Objects.toString(detailLevel, "SUMMARY")))
             fail("证据级别无效");
 
         // 2. 收集指标依赖、验证条件结构、检查表达式ID冲突和数量上限
-        List<String> codes = dependencies(expressions, groups);
+        List<String> codes = compiledDefinition.codes();
         if (codes.isEmpty() || codes.size() > 200)
             fail("指标依赖数量无效");
-        ArrayList<Map<String, Object>> allExpressions = new ArrayList<Map<String, Object>>();
-        // 添加表达式
-        expressions.forEach(e -> allExpressions.add(map(e)));
-        // 添加筛选条件组中的左侧及右侧表达式
-        for (MetricConditionGroupRequest g : groups)
-            for (MetricConditionRequest c : g.conditions()) {
-                allExpressions.add(map(c.left()));
-                if (c.right() != null && "METRIC".equals(c.right().get("kind")))
-                    allExpressions
-                            .add(map(JSON.convertValue(c.right().get("expression"), MetricExpressionRequest.class)));
-            }
-        HashMap<String, String> identities = new HashMap<String, String>();
-        if (allExpressions.size() > 200 || groups.stream().mapToInt(g -> g.conditions().size()).sum() > 100)
-            fail("表达式或条件数量超限");
-        for (Map<String, Object> exp : allExpressions) {
-            String id = exp.get("id").toString(), signature = hash(exp);
-            if (identities.putIfAbsent(id, signature) != null && !identities.get(id).equals(signature))
-                fail("表达式ID冲突");
-        }
+        List<Map<String, Object>> allExpressions = compiledDefinition.expressions();
+        Set<String> identities = compiledDefinition.registry().keySet();
         // 3. 只从启用指标及 Dataset 元数据解析依赖，不接受请求中的物理表列。
         List<AppMetric> definitions = metrics.selectList(new LambdaQueryWrapper<AppMetric>().in(AppMetric::getMetricCode, codes));
         LinkedHashMap<String, AppMetric> catalog = new LinkedHashMap<String, AppMetric>();
@@ -341,6 +355,7 @@ public final class MetricAnalysisService {
         ArrayList<Map<String, Object>> compiled = new ArrayList<Map<String, Object>>();
         HashMap<String, Map<String, Object>> marketMetrics = new HashMap<>();
         HashMap<String, String> expressionTypes = new HashMap<String, String>();
+        Map<String, Object> displayDefinitions = new LinkedHashMap<>();
         for (MetricDatasetExecutionView b : bindings.values()) {
             if (b.getDatasetStatus() != DatasetStatus.ENABLED || b.getAssetType() != type || b.getFields() == null)
                 fail("指标Dataset不可用");
@@ -361,6 +376,14 @@ public final class MetricAnalysisService {
                     if (column == null)
                         fail("指标字段不存在：" + m.getMetricCode());
                     Map<String, Object> effective = MetricCapabilityResolver.resolve(m, b);
+                    Map<String, Object> display = new LinkedHashMap<>();
+                    display.put("metricCode", m.getMetricCode());
+                    display.put("metricName", m.getMetricName());
+                    display.put("semanticType", m.getSemanticType());
+                    display.put("unit", m.getUnit());
+                    display.put("targetType", m.getTargetType());
+                    display.put("valueType", b.getFieldTypes().get(m.getFieldCode()));
+                    displayDefinitions.put(m.getMetricCode(), display);
                     if (Boolean.TRUE.equals(caps.get("dailyClose")))
                         marketMetrics.put(m.getMetricCode(), effective);
                     for (Map<String, Object> exp : allExpressions)
@@ -371,11 +394,11 @@ public final class MetricAnalysisService {
                     for (MetricConditionGroupRequest group : groups)
                         for (MetricConditionRequest condition : group.conditions()) {
                             if (m.getMetricCode().equals(condition.left().metricCode()))
-                                assertObservation(map(condition.left()), condition.observation(), effective);
+                                assertObservationPeriod(compiledDefinition.registry().get(condition.left().id()), condition.observation(), effective);
                             if (condition.right() != null && "METRIC".equals(condition.right().get("kind"))) {
                                 Map<String, Object> right = map(condition.right().get("expression"));
                                 if (m.getMetricCode().equals(right.get("metricCode")))
-                                    assertObservation(right, condition.observation(), effective);
+                                    assertObservationPeriod(right, condition.observation(), effective);
                             }
                         }
                     LinkedHashMap<String, Object> field = new LinkedHashMap<String, Object>();
@@ -397,11 +420,12 @@ public final class MetricAnalysisService {
         plan.put("executionId", UUID.randomUUID().toString());
         plan.put("targetType", type.getValue());
         plan.put("effectiveAsOfTime",
-                (asOf == null ? LocalDateTime.now(java.time.ZoneId.of("Asia/Shanghai")) : asOf).toString());
+                (asOf == null ? LocalDateTime.now(java.time.ZoneId.of("Asia/Shanghai")) : asOf)
+                    .format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSSSS")));
         plan.put("timezone", "Asia/Shanghai");
         plan.put("bindings", compiled);
-        plan.put("expressions", expressions.stream().map(MetricAnalysisService::compiledExpression).toList());
-        plan.put("conditionGroups", groups.stream().map(MetricAnalysisService::compiledGroup).toList());
+        plan.put("expressions", expressions.stream().map(e -> compiledDefinition.registry().get(e.id())).toList());
+        plan.put("conditionGroups", groups.stream().map(g -> compiledGroup(g, compiledDefinition.registry())).toList());
         plan.put("groupOperator", groupOperator);
         plan.put("detailLevel", detailLevel == null ? "AUTO" : detailLevel);
         CalendarWindow calendar = new CalendarWindow(LocalDateTime.parse(plan.get("effectiveAsOfTime").toString()));
@@ -430,6 +454,8 @@ public final class MetricAnalysisService {
         plan.put("planHash", hash(plan));
         LinkedHashMap<String, Map<String, Object>> results = new LinkedHashMap<String, Map<String, Object>>();
         ArrayList<String> unique = new ArrayList<>(new LinkedHashSet<>(targets));
+        Map<String, Object> sharedMetadata = new LinkedHashMap<>();
+        Map<String, Object> sharedSeries = new LinkedHashMap<>();
         for (int i = 0; i < unique.size(); i += 200) {
             List<String> batch = unique.subList(i, Math.min(i + 200, unique.size()));
             plan.put("targetCodes", batch);
@@ -442,42 +468,85 @@ public final class MetricAnalysisService {
                     || !Boolean.TRUE.equals(response.get("complete"))
                     || !Boolean.FALSE.equals(response.get("truncated")))
                 fail("Python分析结果身份或完整性校验失败");
+            Map<String, Object> metadata = map(response.get("metadata"));
+            Map<String, Object> expressionMetadata = map(metadata.get("expressions"));
+            Map<String, Object> conditionMetadata = map(metadata.get("conditions"));
+            if (!metadata.isEmpty()) {
+                if (sharedMetadata.isEmpty())
+                    sharedMetadata.putAll(metadata);
+                sharedSeries.putAll(map(metadata.get("series")));
+                if (!expressionMetadata.keySet().equals(identities))
+                    fail("Python表达式元数据不完整");
+                try {
+                    if (!type.getValue().equals(response.get("targetType")))
+                        fail("Python分析结果标的类型不一致");
+                    if (!LocalDateTime.parse(plan.get("effectiveAsOfTime").toString()).equals(LocalDateTime.parse(Objects.toString(response.get("effectiveAsOfTime"), "")))){
+                        fail("Python分析结果截至时间不一致");
+                    }
+                        
+                } catch (java.time.format.DateTimeParseException exception) {
+                    fail("Python分析结果截至时间无效");
+                }
+            }
             // 目标、表达式及条件必须完整对应请求，避免部分结果被误作成功执行。
             List<Map<String, Object>> rows = list(response.get("targets"));
             HashSet<String> seen = new HashSet<String>();
             for (Map<String, Object> row : rows) {
                 String code = String.valueOf(row.get("targetCode"));
-                if (!batch.contains(code) || !seen.add(code) || !type.getValue().equals(row.get("targetType"))
+                if (!batch.contains(code) || !seen.add(code)
+                        || !type.getValue().equals(metadata.isEmpty() ? row.get("targetType") : response.get("targetType"))
                         || !Set.of("TRUE", "FALSE", "UNKNOWN").contains(Objects.toString(row.get("groupTruth"), ""))
-                        || !map(row.get("expressionValues")).keySet().equals(identities.keySet()))
+                        || !map(row.get("expressionValues")).keySet().equals(identities))
                     fail("Python返回目标或表达式不完整");
-                HashSet<String> expectedConditions = new HashSet<String>();
-                groups.forEach(g -> g.conditions().forEach(c -> expectedConditions.add(c.id())));
+                Set<String> expectedConditions = compiledDefinition.conditionIds();
                 Map<String, Object> proofs = map(row.get("conditionResults"));
                 if (!proofs.keySet().equals(expectedConditions)
                         || !(row.get("inputFingerprint") instanceof String fingerprint) || fingerprint.isBlank())
                     fail("Python条件证据不完整");
-                for (Object entry : proofs.values()) {
-                    Map<String, Object> proof = map(entry);
+                for (Map.Entry<String, Object> entry : proofs.entrySet()) {
+                    Map<String, Object> proof = map(entry.getValue());
                     if (!Set.of("TRUE", "FALSE", "UNKNOWN").contains(Objects.toString(proof.get("truth"), ""))
                             || !(proof.get("expectedCount") instanceof Number)
                             || !(proof.get("validCount") instanceof Number))
                         fail("Python条件证据无效");
+                    if (!metadata.isEmpty()) {
+                        List<Map<String, Object>> points = list(map(row.get("observationPoints")).get(entry.getKey()));
+                        if (!points.isEmpty() && !proof.containsKey("lastPointIndex"))
+                            fail("Python条件观察点缺失");
+                        for (String field : List.of("lastPointIndex", "failurePointIndex")) {
+                            Object index = proof.get(field);
+                            if (index != null && (!(index instanceof Integer n) || n < 0 || n >= points.size()))
+                                fail("Python条件观察点引用无效");
+                        }
+                        Map<String, Object> definition = map(conditionMetadata.get(entry.getKey()));
+                        if (!identities.contains(Objects.toString(definition.get("leftExpressionId"), ""))
+                                || definition.containsKey("rightExpressionId")
+                                        && !identities.contains(Objects.toString(definition.get("rightExpressionId"), "")))
+                            fail("Python条件表达式引用无效");
+                        for (Map<String, Object> point : points)
+                            for (String side : List.of("left", "right")) {
+                                Object ref = point.get(side + "ValueRef");
+                                if (ref != null && !Objects.equals(ref, definition.get(side + "ExpressionId")))
+                                    fail("Python观察点表达式引用无效");
+                            }
+                    }
                 }
                 for (Map.Entry<String, Object> entry : map(row.get("expressionValues")).entrySet()) {
                     Map<String, Object> value = map(entry.getValue());
-                    if (!Objects.equals(expressionTypes.get(entry.getKey()), value.get("dataType"))) {
+                    Map<String, Object> definition = metadata.isEmpty() ? value
+                            : map(expressionMetadata.get(entry.getKey()));
+                    if (!Objects.equals(expressionTypes.get(entry.getKey()), definition.get("dataType"))) {
                         fail("Python结果类型与指标字段类型不一致");
                     }
                     String status = Objects.toString(value.get("status"), "");
                     if (!Set.of("VALID", "MISSING", "INVALID_NUMERIC_VALUE", "INVALID_GEOMETRIC_DOMAIN",
-                            "INVALID_GROWTH_DOMAIN").contains(status) || value.get("outputUnit") == null)
+                            "INVALID_GROWTH_DOMAIN").contains(status) || definition.get("outputUnit") == null)
                         fail("Python表达式证据无效");
                     if ("VALID".equals(status)
-                            && ("BOOLEAN".equals(value.get("dataType")) ? !(value.get("value") instanceof Boolean)
+                            && ("BOOLEAN".equals(definition.get("dataType")) ? !(value.get("value") instanceof Boolean)
                                     : !(value.get("value") instanceof String)))
                         fail("Python有效值必须通过字符串传输");
-                    if ("VALID".equals(status) && "NUMBER".equals(value.get("dataType"))) {
+                    if ("VALID".equals(status) && "NUMBER".equals(definition.get("dataType"))) {
                         try {
                             new java.math.BigDecimal(value.get("value").toString());
                         } catch (RuntimeException ex) {
@@ -485,6 +554,8 @@ public final class MetricAnalysisService {
                         }
                     }
                 }
+                // 公共定义只保存在执行上下文中，行级结果使用表达式和序列 ID。
+                row.put("targetType", type.getValue());
                 row.put("executionId", plan.get("executionId"));
                 row.put("effectiveAsOfTime", plan.get("effectiveAsOfTime"));
                 row.put("calculationVersion", VERSION);
@@ -494,7 +565,14 @@ public final class MetricAnalysisService {
             if (seen.size() != batch.size())
                 fail("Python分析缺少标的结果");
         }
-        return results;
+        sharedMetadata.put("series", sharedSeries);
+        Map<String, Object> displayMetadata = new LinkedHashMap<>();
+        displayMetadata.put("metrics", displayDefinitions);
+        displayMetadata.put("metadata", sharedMetadata);
+        displayMetadata.put("planHash", plan.get("planHash"));
+        displayMetadata.put("calculationVersion", VERSION);
+        displayMetadata.put("effectiveAsOfTime", plan.get("effectiveAsOfTime"));
+        return new Evaluation(results, displayMetadata, plan.get("executionId").toString());
     }
 
     /** 仅为行情的时间计算准备日历，直接复用通用主数据查询，不改变计算端协议。 */
@@ -687,6 +765,11 @@ public final class MetricAnalysisService {
     public static void assertObservation(Map<String, Object> expression, Map<String, Object> observation,
             Map<String, Object> caps) {
         assertCapabilities(expression, caps);
+        assertObservationPeriod(expression, observation, caps);
+    }
+
+    private static void assertObservationPeriod(Map<String, Object> expression, Map<String, Object> observation,
+            Map<String, Object> caps) {
         if (observation == null)
             return;
         Map<String, Object> window = map(observation.get("window"));

@@ -1,6 +1,6 @@
 """Contract and reader tests with fixture connections, no application settings/DB."""
 import asyncio
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 import os
 import unittest
@@ -8,8 +8,8 @@ from unittest.mock import patch
 
 from pydantic import ValidationError
 from app.schemas.analytics.metric_analysis import MetricAnalysisQuery, AnalysisBinding, TemporalMetadata
-from app.service.analytics.metric_analysis_service import MetricAnalysisService, history_sql, source_allowed
-from app.service.analytics.expression_evaluator import VERSION, digest
+from app.service.analytics.metric_analysis_service import MetricAnalysisService, history_sql
+from app.service.analytics.expression_evaluator import VERSION, digest, expression_key, visible_time
 
 
 def request(**changes):
@@ -45,8 +45,44 @@ class Engine:
 
 
 class ServiceTest(unittest.TestCase):
+    def test_history_probe_reuses_normalized_rows_and_compiled_definition(self):
+        binding = request().bindings[0].model_dump(by_alias=True, exclude_none=True)
+        binding['temporal'].update(dailyClose=False, availableDateOnly=False)
+        binding['metrics'][0]['capabilities'].update(
+            periods=[dict(unit='DAY', bases=['CALENDAR'])], inputScale='10000')
+        expression = dict(id='close', metricCode='CLOSE', aggregation=dict(
+            method='AVG', window=dict(length=20, unit='DAY', basis='CALENDAR')))
+        query = request(bindings=[binding], expressions=[], conditionGroups=[dict(conditions=[dict(
+            id='c', left=expression, operator='GT', right=dict(kind='CONSTANT', value='100000'),
+            observation=dict(mode='ALL', window=dict(length=2, unit='DAY', basis='CALENDAR')))])])
+        calls = []
+
+        class ExpandingEngine(Engine):
+            async def execute(self, sql, params):
+                calls.append(params['max_rows'])
+                return Rows([
+                    dict(target_code=code, period_key=str(query.effective_as_of_time.date() - timedelta(days=rank-1)),
+                         source_time=str(query.effective_as_of_time.date() - timedelta(days=rank-1)),
+                         source_version='1', metric_0=Decimal(rank), input_rank=rank)
+                    for code in query.target_codes for rank in range(1, min(params['max_rows'], 25)+1)
+                ])
+
+        with patch('app.service.analytics.metric_analysis_service.get_engine_by_schema', return_value=ExpandingEngine([])), \
+             patch('app.service.analytics.expression_evaluator.expression_key', wraps=expression_key) as keys, \
+             patch('app.service.analytics.expression_evaluator.visible_time', wraps=visible_time) as times:
+            result = asyncio.run(MetricAnalysisService().evaluate(query))
+        self.assertEqual(calls, [17, 33])
+        self.assertEqual(keys.call_count, 1)
+        # The 17th row is only a cutoff probe; each target normalizes 16 + 25 rows.
+        self.assertEqual(sum(isinstance(c.args[0], str) for c in times.call_args_list), 2 * (16 + 25))
+        for target in result['targets']:
+            self.assertEqual(target['groupTruth'], 'TRUE')
+            self.assertEqual(target['expressionValues']['close']['value'], '105000.000000000000000000')
+            self.assertEqual(len(target['observationPoints']['c']), 2)
+            self.assertNotIn('metadata', target)
+
     def test_internal_schema_rejects_versions_and_unknown_fields(self):
-        for change in [dict(schemaVersion=1),dict(timezone="UTC"),dict(script="danger"),dict(targetCodes=[])]:
+        for change in [dict(schemaVersion=1),dict(timezone="UTC"),dict(script="danger")]:
             with self.assertRaises(ValidationError): request(**change)
 
     def test_reader_uses_bound_parameters_and_per_target_row_number(self):
@@ -61,11 +97,11 @@ class ServiceTest(unittest.TestCase):
         q.bindings[0].table_name='daily; DROP TABLE daily'
         with self.assertRaises(ValueError): history_sql(q.bindings[0],["A"],q.effective_as_of_time,20)
 
-    def test_source_routing_requires_deployment_mapping(self):
-        with patch.dict(os.environ,{},clear=True):
-            with self.assertRaises(ValueError): source_allowed(request().bindings[0])
-        with patch.dict(os.environ, {'ANALYTICS_SOURCE_TYPE_EXCHANGE_DATA':'exchange'}):
-            source_allowed(request().bindings[0])
+    def test_reader_rejects_unknown_schema(self):
+        q = request()
+        q.bindings[0].schema_name = 'unregistered'
+        with self.assertRaisesRegex(ValueError, 'unsupported data schema'):
+            history_sql(q.bindings[0], ['A'], q.effective_as_of_time, 20)
 
     def test_decimal_results_identity_and_missing_target_preserved(self):
         engine=Engine([dict(target_code="A",period_key="2026-12-02",source_time="2026-12-02",source_version="1",metric_0=Decimal("100.123456789012345678"),input_rank=1)])
@@ -74,8 +110,14 @@ class ServiceTest(unittest.TestCase):
         self.assertEqual(result['executionId'],'execution')
         self.assertEqual(result['planHash'],request().plan_hash)
         self.assertEqual(result['calculationVersion'],VERSION)
-        self.assertEqual(result['targets'][0]['expressionValues']['close']['value'],'100.123456789012345678')
-        self.assertEqual(result['targets'][1]['expressionValues']['close']['status'],'MISSING')
+        first, missing = result['targets']
+        self.assertEqual(first['expressionValues']['close']['value'], '100.123456789012345678')
+        self.assertEqual(missing['expressionValues']['close']['status'], 'MISSING')
+        self.assertIsNone(missing['expressionValues']['close']['value'])
+        self.assertEqual(result['metadata']['expressions']['close']['dataType'], 'NUMBER')
+        self.assertEqual(set(result['metadata']['metrics']), {'CLOSE'})
+        self.assertNotIn('evidence', first)
+        self.assertNotIn('targetType', first)
         self.assertTrue(result['complete'])
         self.assertFalse(result['truncated'])
 

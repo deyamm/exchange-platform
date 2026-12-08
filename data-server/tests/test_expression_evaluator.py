@@ -119,6 +119,54 @@ class FormulaTest(unittest.TestCase):
 
 
 class EvaluationTest(unittest.TestCase):
+    def test_direct_dict_metadata_references_and_summary_indexes(self):
+        exp = dict(id="e", metricCode="CLOSE", aggregation=dict(method="NONE"),
+                   samplePeriod=dict(unit="DAY", basis="CALENDAR"))
+        c = condition(exp, "5", dict(length=3, unit="DAY", basis="CALENDAR"), operator="LT")
+        data = {"CLOSE": source([
+            dict(periodKey="2026-12-05", value="6"),
+            dict(periodKey="2026-12-06", value="4"),
+            dict(periodKey="2026-12-07", value="3"),
+        ], periods=[dict(unit="DAY", bases=["CALENDAR"])])}
+        evaluator = Evaluator(data, "2026-12-07T20:21:50")
+        full = evaluator.evaluate([], [dict(conditions=[c])], detail_level="FULL")
+        # Reusing the evaluator must not expose mutations in cached values.
+        again = evaluator.evaluate([], [dict(conditions=[c])], detail_level="AUTO")
+        self.assertEqual(full, again)
+        summary = Evaluator(data, "2026-12-07T20:21:50").evaluate([], [dict(conditions=[c])])
+        self.assertEqual(full["inputFingerprint"], summary["inputFingerprint"])
+        self.assertEqual(full["conditionResults"]["c"]["inputFingerprint"], summary["conditionResults"]["c"]["inputFingerprint"])
+        self.assertEqual(full["conditionResults"]["c"]["lastPointIndex"], 2)
+        self.assertEqual(summary["conditionResults"]["c"]["lastPointIndex"], 1)
+        self.assertEqual(summary["conditionResults"]["c"]["failurePointIndex"], 0)
+        self.assertEqual(Decimal(summary["observationPoints"]["c"][0]["leftValue"]["value"]), 6)
+        self.assertEqual(summary["observationPoints"]["c"][1]["leftValueRef"], "e")
+        self.assertEqual(full["metadata"]["conditions"]["c"]["rightConstant"]["value"], "5")
+        self.assertNotIn("rightValue", full["observationPoints"]["c"][0])
+        self.assertNotIn("financial", full["metadata"]["expressions"]["e"])
+        self.assertNotIn("rateBasis", full["metadata"]["expressions"]["e"])
+        self.assertNotIn("dayCountConvention", full["expressionValues"]["e"])
+        self.assertNotIn("dataType", full["expressionValues"]["e"])
+        self.assertNotIn("inputSeries", summary)
+
+    def test_missing_zero_and_false_remain_explicit_in_direct_dict(self):
+        for raw, kind in ((None, "NUMBER"), ("0", "NUMBER"), (False, "BOOLEAN")):
+            exp = dict(id="e", metricCode="CLOSE", aggregation=dict(method="NONE"),
+                       samplePeriod=dict(unit="DAY", basis="CALENDAR"))
+            c = condition(exp, "5" if kind == "NUMBER" else False, operator="EQ")
+            result = Evaluator({"CLOSE": source([dict(periodKey="2026-12-07", value=raw)],
+                dataType=kind, periods=[dict(unit="DAY", bases=["CALENDAR"])])}, "2026-12-07").evaluate([], [dict(conditions=[c])])
+            value = result["expressionValues"]["e"]
+            if raw is not None and kind == "NUMBER":
+                self.assertEqual(Decimal(value["value"]), Decimal(raw))
+            else:
+                self.assertEqual(value["value"], raw)
+            self.assertEqual(value["status"], "MISSING" if raw is None else "VALID")
+            self.assertFalse(value["partial"])
+            self.assertEqual(result["observationPoints"]["c"][0]["leftValueRef"], "e")
+            if raw is None:
+                self.assertEqual(result["conditionResults"]["c"]["lastPointIndex"], result["conditionResults"]["c"]["failurePointIndex"])
+
     def test_full_series_keep_daily_and_calendar_samples_distinct(self):
         rows = [
             dict(periodKey="2025-12-30", value="10"),
@@ -453,7 +501,11 @@ class EvaluationTest(unittest.TestCase):
         )
         full = self.run_condition(c)
         summary = self.run_condition(c, detail="SUMMARY")
-        self.assertEqual(full["conditionResults"], summary["conditionResults"])
+        for field in ("truth", "expectedCount", "validCount", "matchedCount", "inputFingerprint"):
+            self.assertEqual(full["conditionResults"]["c"][field], summary["conditionResults"]["c"][field])
+        for result in (full, summary):
+            proof = result["conditionResults"]["c"]
+            self.assertLess(proof["lastPointIndex"], len(result["observationPoints"]["c"]))
         self.assertNotIn("inputSeries", summary)
 
 

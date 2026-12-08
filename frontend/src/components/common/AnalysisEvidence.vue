@@ -40,7 +40,7 @@
 			<h4>
 				条件 {{ condition.position }}：{{ truth(condition.truth) }}（{{ condition.matchedCount }} 期满足，共需 {{ condition.expectedCount }} 期）
 			</h4>
-			<el-table :data="analysis?.observationPoints?.[condition.id] || []" max-height="320" border>
+			<el-table :data="condition.points" max-height="320" border>
 				<el-table-column prop="periodKey" label="观察期" />
 				<el-table-column label="左侧结果"
 					><template #default="{ row }">{{
@@ -70,23 +70,38 @@
 import { computed, ref } from 'vue';
 import { formatMetricValue } from '/@/types/metricUnits';
 
-const props = defineProps<{ analysis?: Record<string, any>; metrics?: Record<string, any> }>();
+const props = defineProps<{ analysis?: Record<string, any>; metrics?: Record<string, any>; metadata?: Record<string, any> }>();
 const open = ref(false);
 // 只展开同次执行保存的数据，不通过指标接口补查最新值。
 const expressions = computed(() =>
-	Object.entries(props.analysis?.expressionValues || {}).map(([id, value]) => ({ id, ...(value as Record<string, any>) }))
+	Object.entries(props.analysis?.expressionValues || {}).map(([id, value]) => ({ id, ...props.metadata?.expressions?.[id], ...(value as Record<string, any>) }))
 );
 const conditions = computed(() =>
-	Object.entries(props.analysis?.conditionResults || {}).map(([id, value], index) => ({ id, position: index + 1, ...(value as Record<string, any>) }))
+	Object.entries(props.analysis?.conditionResults || {}).map(([id, value], index) => {
+		const definition = props.metadata?.conditions?.[id] || {};
+		const points = (props.analysis?.observationPoints?.[id] || []).map((point: Record<string, any>) => ({
+			...point,
+			leftValue: {
+				...props.metadata?.expressions?.[definition.leftExpressionId],
+				...(point.leftValueRef ? props.analysis?.expressionValues?.[point.leftValueRef] : point.leftValue),
+			},
+			rightValue: {
+				...props.metadata?.expressions?.[definition.rightExpressionId],
+				...(point.rightValueRef ? props.analysis?.expressionValues?.[point.rightValueRef] : point.rightValue || definition.rightConstant),
+			},
+		}));
+		return { id, position: index + 1, ...(value as Record<string, any>), points };
+	})
 );
 const inputSeries = computed(() =>
-	Object.entries(props.analysis?.inputSeries || {}).map(([id, value]) => ({ id, ...(value as Record<string, any>) }))
+	Object.entries(props.analysis?.inputSeries || {}).map(([id, value]) => ({ id, ...props.metadata?.series?.[id], ...(value as Record<string, any>) }))
 );
 
 /** 指标名称随执行结果冻结，避免修改配置后把旧结果误标为新名称。 */
 function metricName(code: string): string {
 	return (
 		props.metrics?.[code]?.metricName ||
+		props.metadata?.metrics?.[code]?.metricName ||
 		props.analysis?.evidence?.dependencies?.find((item: any) => item.metricCode === code)?.capabilities?.metricName ||
 		code
 	);
@@ -95,7 +110,7 @@ function metricName(code: string): string {
 /** 输入数据使用来源单位，复合增长等输出单位不影响原始输入的显示。 */
 function formatInput(value: unknown, code: string): string {
 	const dependency = props.analysis?.evidence?.dependencies?.find((item: any) => item.metricCode === code);
-	const capabilities = dependency?.capabilities || {};
+	const capabilities = props.metadata?.metrics?.[code] || dependency?.capabilities || {};
 	return formatMetricValue(value, capabilities.outputUnit, capabilities);
 }
 

@@ -376,14 +376,14 @@ class TagIntegrationTest {
         WorkItem item = item("A");
         writer.commit(item, value(20));
         MetricValueQueryService values = mock(MetricValueQueryService.class);
-        when(values.evaluate(any(), anyList(), anyList(), anyList(), anyString(), any(), any(), any()))
-                .thenReturn(Map.of("A", value(20)));
+        when(values.evaluate(any(), anyList(), any(), anyString(), any(), any(), any()))
+                .thenReturn(TemporalTestSupport.evaluation(Map.of("A", value(20))));
         AlertMessageServiceImpl evaluator = new AlertMessageServiceImpl(db.rules, db.messages, db.targets, db.metrics, values, writer);
         evaluator.setTagWriter(leases);
         assertEquals(0, evaluator.evaluateEnabledRules());
         assertEquals("ACTIVE", state("RULE"));
         due();
-        when(values.evaluate(any(), anyList(), anyList(), anyList(), anyString(), any(), any(), any()))
+        when(values.evaluate(any(), anyList(), any(), anyString(), any(), any(), any()))
                 .thenThrow(new IllegalStateException("fixture failure"));
         evaluator.evaluateEnabledRules();
         assertEquals("PENDING", state("RULE"));

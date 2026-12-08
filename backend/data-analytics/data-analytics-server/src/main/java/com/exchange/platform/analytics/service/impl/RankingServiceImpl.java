@@ -71,11 +71,10 @@ public class RankingServiceImpl implements RankingService {
         List<MetricConditionGroupRequest> groups = request.conditionGroups() == null
                 ? List.<com.exchange.platform.analytics.api.request.MetricConditionGroupRequest>of()
                 : request.conditionGroups();
-        List<String> metrics = MetricAnalysisService.dependencies(expressions, groups);
         // 前置条件和排序表达式在同一执行计划中求值，保证窗口与数据版本一致。
-        Map<String, Map<String, Object>> analysis = targets.isEmpty() ? Map.<String, Map<String, Object>>of()
-                : metricValueQueryService.evaluate(request.targetType(), new ArrayList<>(targets.keySet()), expressions,
-                        groups, request.groupOperator(), request.asOfTime(), request.schemaVersion(), "AUTO");
+        MetricAnalysisService.Evaluation evaluation = metricValueQueryService.evaluate(request.targetType(), new ArrayList<>(targets.keySet()),
+                        MetricAnalysisService.compileDefinition(expressions, groups), request.groupOperator(), request.asOfTime(), request.schemaVersion(), "AUTO");
+        Map<String, Map<String, Object>> analysis = evaluation.targets();
         List<RankingResultRowView> rows = new ArrayList<>();
         for (Map.Entry<String, MarketTargetService.TargetRef> entry : targets.entrySet()) {
             String code = entry.getKey();
@@ -107,8 +106,7 @@ public class RankingServiceImpl implements RankingService {
             rows = new ArrayList<>(rows.subList(0, topN));
         for (int i = 0; i < rows.size(); i++)
             rows.get(i).setRank(i + 1L);
-        AnalysisExecutionContextView execution = executions.create(request, new ArrayList<>(targets.keySet()), metrics);
-        AnalysisExecutionContextFactory.attachEvaluation(execution, analysis);
+        AnalysisExecutionContextView execution = executions.create(request, new ArrayList<>(targets.keySet()), evaluation);
         String queryId = execution.getExecutionId();
         resultCache.store(ResultType.RANKING, queryId, execution.getExecutedAt(), request, rows, execution);
         return getResultPage(queryId, pageNo, pageSize);

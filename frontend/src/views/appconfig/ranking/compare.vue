@@ -123,7 +123,7 @@
                             <small class="data-time">
                                 {{ row.dataTimes?.[target.targetCode] }}{{ row.details?.[target.targetCode]?.partial ? '（本期未完成）' : '' }}
                             </small>
-                            <AnalysisEvidence :analysis="row.analysis?.[target.targetCode]" :metrics="resultCatalog" />
+                            <AnalysisEvidence :analysis="row.analysis?.[target.targetCode]" :metrics="resultCatalog" :metadata="committed?.displayMetadata?.metadata" />
                         </template>
                     </el-table-column>
                 </el-table>

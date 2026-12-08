@@ -5,7 +5,7 @@
 			<span class="message-time">{{ formatDateTime(message.triggeredAt) }}</span>
 		</div>
 		<div class="message-content">{{ message.messageContent }}</div>
-		<AnalysisEvidence :analysis="evidence" />
+		<AnalysisEvidence :analysis="evidence" :metadata="evidence?.metadata" />
 		<div class="message-footer">
 			<el-button link type="primary" @click="emit('view-target', message.targetType, message.targetCode)">查看标的</el-button>
 		</div>

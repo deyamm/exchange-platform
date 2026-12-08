@@ -14,6 +14,7 @@ from decimal import (
     ROUND_HALF_EVEN,
 )
 from hashlib import sha256
+from dataclasses import dataclass
 import json
 
 from app.utils.datetime_utils import to_date
@@ -165,14 +166,23 @@ def validate_expression(expression):
             k: agg["window"][k] for k in ("unit", "basis")
         }:
             raise ValueError("samplePeriod must agree with aggregation window")
-    if expression.get("expressionKey") and expression[
-        "expressionKey"
-    ] != expression_key(expression):
+    key = expression_key(expression)
+    if expression.get("expressionKey") and expression["expressionKey"] != key:
         raise ValueError("expressionKey mismatch")
+    return key
+
+
+@dataclass
+class CompiledDefinition:
+    expressions: list
+    groups: list
+    group_operator: str
+    keys: dict
+    history_requests: list
 
 
 # 汇总独立表达式和条件两侧依赖，同时验证 ID、操作数及条件连接符。
-def validate_definition(expressions, groups, group_operator):
+def compile_definition(expressions, groups, group_operator):
     if group_operator not in {"AND", "OR"}:
         raise ValueError("invalid groupOperator")
     registry = {}
@@ -242,15 +252,25 @@ def validate_definition(expressions, groups, group_operator):
     if len(all_expressions) > 200 or len(conditions) > 100:
         raise ValueError("too many expressions or conditions")
     for expression in all_expressions:
-        validate_expression(expression)
-        key = expression_key(expression)
+        key = validate_expression(expression)
         previous = registry.get(expression["id"])
         if previous and previous != key:
             raise ValueError("conflicting expression ID")
         registry[expression["id"]] = key
     if not registry:
         raise ValueError("at least one expression required")
-    return all_expressions
+    requests = [(e, None) for e in all_expressions]
+    for group in groups:
+        for condition in group["conditions"]:
+            if condition.get("observation"):
+                requests.append((condition["left"], condition["observation"]))
+                if (condition.get("right") or {}).get("kind") == "METRIC":
+                    requests.append((condition["right"]["expression"], condition["observation"]))
+    return CompiledDefinition(all_expressions, groups, group_operator, registry, requests)
+
+
+def validate_definition(expressions, groups, group_operator):
+    return compile_definition(expressions, groups, group_operator).expressions
 
 
 def aggregate(values, aggregation, periods_per_year=None):
@@ -435,8 +455,21 @@ class Evaluator:
         self.used = {}
         self.series_metadata = {}
         self.expression_cache = {}
+        self.expression_keys = {}
+        self.checked_capabilities = set()
         self.work_points = 0
         self.cache = {}
+        self.load_sources(sources)
+
+    def load_sources(self, sources):
+        """Normalize each fetched Dataset once, shared by probing and evaluation."""
+        self.sources.update(sources)
+        self.cache.clear()
+        self.expression_cache.clear()
+        self.checked_capabilities.clear()
+        self.used.clear()
+        self.series_metadata.clear()
+        self.work_points = 0
         # 先过滤截至时间不可见的修订，再按可见时间和版本选出每期唯一值。
         for code, source in sources.items():
             caps = source.get("capabilities", {})
@@ -747,11 +780,18 @@ class Evaluator:
 
     # 在指定观察点计算窗口值，并记录实际使用的输入及预热数据作为证据。
     def evaluate_expression(self, expression, anchor, spec):
-        cache_key = (expression_key(expression), anchor, sampling_key(spec))
+        eid = expression["id"]
+        if eid not in self.expression_keys:
+            self.expression_keys[eid] = expression_key(expression)
+        key = self.expression_keys[eid]
+        axis_key = sampling_key(spec)
+        cache_key = (key, anchor, axis_key)
         if cache_key in self.expression_cache:
             return self.expression_cache[cache_key]
         code = expression["metricCode"]
-        self.check_capability(expression, spec)
+        if (key, axis_key) not in self.checked_capabilities:
+            self.check_capability(expression, spec)
+            self.checked_capabilities.add((key, axis_key))
         source = self.sources[code]
         caps = source.get("capabilities", {})
         rows = self.series(code, spec)
@@ -886,7 +926,14 @@ class Evaluator:
     def evaluate(
         self, expressions, groups, group_operator="AND", detail_level="SUMMARY"
     ):
-        all_expressions = validate_definition(expressions, groups, group_operator)
+        return self.evaluate_compiled(
+            compile_definition(expressions, groups, group_operator), detail_level
+        )
+
+    def evaluate_compiled(self, definition, detail_level="SUMMARY"):
+        all_expressions = definition.expressions
+        groups, group_operator = definition.groups, definition.group_operator
+        self.expression_keys = definition.keys
         if any(exp["metricCode"] not in self.sources for exp in all_expressions):
             raise ValueError("missing metric binding")
         if detail_level not in {"SUMMARY", "FULL", "AUTO"}:
@@ -913,7 +960,7 @@ class Evaluator:
                 else self.evaluate_expression(expression, None, spec)
             )
             if length > 1:
-                values[expression["id"]]["displayPoints"] = points
+                values[expression["id"]]["displayPoints"] = [dict(p) for p in points]
         group_truths = []
         for group in groups:
             runs, run = [], "TRUE"
@@ -987,8 +1034,8 @@ class Evaluator:
                     points.append(
                         {
                             "periodKey": anchor.isoformat() if anchor else None,
-                            "leftValue": lv,
-                            "rightValue": rv,
+                            "leftValue": dict(lv),
+                            "rightValue": dict(rv),
                             "truth": truth,
                             "reason": (
                                 None
@@ -1033,12 +1080,19 @@ class Evaluator:
                         default=None,
                     ),
                     "inputFingerprint": fingerprint,
-                    "lastPoint": points[-1] if points else None,
-                    "failurePoint": next(
-                        (p for p in points if p["truth"] != "TRUE"), None
+                    "lastPointIndex": len(points) - 1 if points else None,
+                    "failurePointIndex": next(
+                        (i for i, p in enumerate(points) if p["truth"] != "TRUE"), None
                     ),
                 }
-                results[condition["id"]] = result
+                if detail_level == "SUMMARY":
+                    # 摘要仅保留最后点和首个失败点，下标指向实际返回的数组。
+                    selected = sorted({i for i in (result["lastPointIndex"], result["failurePointIndex"]) if i is not None})
+                    for field in ("lastPointIndex", "failurePointIndex"):
+                        if result[field] is not None:
+                            result[field] = selected.index(result[field])
+                    points = [points[i] for i in selected]
+                results[condition["id"]] = {k: v for k, v in result.items() if v is not None}
                 observation_points[condition["id"]] = points
                 # 先收集连续 AND 段，再对各段做 OR，保持组内 AND 优先于 OR。
                 run = logic(run, truth, "AND")
@@ -1052,54 +1106,74 @@ class Evaluator:
         truth = "TRUE" if group_operator == "AND" else "FALSE"
         for group in group_truths:
             truth = logic(truth, group, group_operator)
+        # 计算和指纹完成后直接整理返回 dict，不修改求值缓存中的原始证据。
+        metadata_fields = {"metricCode", "outputUnit", "displayUnit", "displayScale", "dataType", "semanticType", "financial", "rateBasis"}
+        metadata = {
+            "expressions": {
+                eid: {k: v for k, v in value.items() if k in metadata_fields and v is not None}
+                for eid, value in values.items()
+            },
+            "conditions": {},
+            "series": dict(self.series_metadata),
+            "metrics": {
+                code: {k: v for k, v in source.get("capabilities", {}).items()
+                       if v is not None and k in {
+                           "metricName", "dataType", "semanticType", "outputUnit", "inputScale",
+                           "displayUnit", "displayScale", "sourceUnit", "sourceInterval",
+                           "availableTimeColumn", "availableDateOnly", "versionColumn", "dailyClose",
+                           "financial", "reportTypes",
+                       } and not (k == "reportTypes" and not v)}
+                for code, source in self.sources.items()
+            },
+        }
+        for code, source in self.sources.items():
+            metadata["metrics"][code].setdefault("outputUnit", source.get("outputUnit", "NUMBER"))
+        for group in groups:
+            for condition in group["conditions"]:
+                right_exp = (condition.get("right") or {}).get("expression")
+                definition = {"leftExpressionId": condition["left"]["id"], "operator": condition["operator"]}
+                if right_exp:
+                    definition["rightExpressionId"] = right_exp["id"]
+                elif condition.get("right"):
+                    definition["rightConstant"] = self.constant(condition["left"], condition["right"].get("value"))
+                metadata["conditions"][condition["id"]] = definition
+                if not right_exp:
+                    for point in observation_points[condition["id"]]:
+                        point.pop("rightValue")
+        output_values = list(values.values()) + [p for v in values.values() for p in v.get("displayPoints", [])]
+        for points in observation_points.values():
+            for point in points:
+                if point.get("reason") is None:
+                    point.pop("reason", None)
+                if point.get("periodKey") is None:
+                    point.pop("periodKey", None)
+                output_values.extend(point[k] for k in ("leftValue", "rightValue") if k in point)
+        for value in output_values:
+            if value.get("rateBasis") != "ANNUALIZED" or value.get("dayCountConvention") == "PERIODS_PER_YEAR_None":
+                value.pop("dayCountConvention", None)
+            for key in list(value):
+                if key in metadata_fields or (value[key] is None and key != "value"):
+                    value.pop(key)
+        for cid, points in observation_points.items():
+            definition = metadata["conditions"][cid]
+            for point in points:
+                for side in ("left", "right"):
+                    eid = definition.get(side + "ExpressionId")
+                    if eid and point[side + "Value"] == {k: v for k, v in values[eid].items() if k != "displayPoints"}:
+                        point.pop(side + "Value")
+                        point[side + "ValueRef"] = eid
         result = {
             "expressionValues": values,
             "conditionResults": results,
             "groupTruth": truth,
             "effectiveAsOfTime": self.as_of.isoformat(),
             "inputFingerprint": digest(self.used),
-            "evidence": {
-                "dependencies": [
-                    {
-                        "metricCode": code,
-                        "capabilities": {
-                            k: v
-                            for k, v in source.get("capabilities", {}).items()
-                            if k
-                            in {
-                                "metricName",
-                                "dataType",
-                                "semanticType",
-                                "methods",
-                                "geometricModes",
-                                "periods",
-                                "defaultPeriod",
-                                "sourceUnit",
-                                "sourceInterval",
-                                "financial",
-                                "outputUnit",
-                                "availableTimeColumn",
-                                "availableDateOnly",
-                                "versionColumn",
-                                "dailyClose",
-                                "inputScale",
-                                "displayUnit",
-                                "displayScale",
-                                "reportTypes",
-                            }
-                        },
-                    }
-                    for code, source in self.sources.items()
-                ],
-                "calculationVersion": VERSION,
-            },
+            "metadata": metadata,
+            "observationPoints": observation_points,
         }
         if detail_level in {"FULL", "AUTO"}:
             result["inputSeries"] = {
-                sid: dict(
-                    self.series_metadata[sid], points=[rows[p] for p in sorted(rows)]
-                )
+                sid: {"points": [{k: v for k, v in rows[p].items() if v is not None or k == "value"} for p in sorted(rows)]}
                 for sid, rows in self.used.items()
             }
-            result["observationPoints"] = observation_points
         return result

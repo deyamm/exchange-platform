@@ -124,8 +124,8 @@
                             {{
                             displayMetricValue(
                             row.expressionValues[metricCode],
-                            row.analysis?.expressionValues?.[metricCode]?.outputUnit,
-                            row.analysis?.expressionValues?.[metricCode]
+                            committed?.displayMetadata?.metadata?.expressions?.[metricCode]?.outputUnit || row.analysis?.expressionValues?.[metricCode]?.outputUnit,
+                            committed?.displayMetadata?.metadata?.expressions?.[metricCode] || row.analysis?.expressionValues?.[metricCode]
                             )
                             }}
                             <small class="data-time">
@@ -136,7 +136,7 @@
                     </el-table-column>
                     <el-table-column label="证据" width="90">
                         <template #default="{ row }">
-                            <AnalysisEvidence :analysis="row.analysis" :metrics="resultCatalog" />
+                            <AnalysisEvidence :analysis="row.analysis" :metrics="resultCatalog" :metadata="committed?.displayMetadata?.metadata" />
                         </template>
                     </el-table-column>
                 </el-table>
@@ -317,7 +317,7 @@ function toRequest(quiet = false): ScreeningQueryRequest | undefined {
     try {
         const groups: MetricConditionGroup[] = conditionGroups.value.map((group) => ({
             conditions: group.conditions.map((condition, index) => ({
-                ...copyAnalysis(condition),
+                ...condition,
                 nextOperator: index < group.conditions.length - 1 ? condition.nextOperator || 'AND' : undefined,
             })),
         }));

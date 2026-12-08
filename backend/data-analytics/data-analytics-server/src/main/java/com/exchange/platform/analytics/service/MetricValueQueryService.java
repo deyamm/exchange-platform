@@ -11,10 +11,9 @@ public interface MetricValueQueryService {
     java.util.Map<String, Object> temporalCapabilities(String metricCode);
 
     /** 共享 V2 执行入口，按标的返回表达式值、条件三态结论及计算证据。 */
-    java.util.Map<String, java.util.Map<String, Object>> evaluate(
+    com.exchange.platform.analytics.service.support.MetricAnalysisService.Evaluation evaluate(
             com.exchange.platform.common.core.enums.MarketAssetType type, java.util.List<String> targets,
-            java.util.List<com.exchange.platform.analytics.api.request.MetricExpressionRequest> expressions,
-            java.util.List<com.exchange.platform.analytics.api.request.MetricConditionGroupRequest> groups,
+            com.exchange.platform.analytics.service.support.MetricAnalysisService.Definition definition,
             String groupOperator, java.time.LocalDateTime asOf, Integer schemaVersion, String detailLevel);
 
     /**

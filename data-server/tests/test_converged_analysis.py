@@ -144,11 +144,8 @@ class FinancialReportTest(unittest.TestCase):
         rows = [(f"{year}-06-30", f"{year}-08-20", "100") for year in range(2024, 2027)]
         self.assertTrue(
             needs_history(
-                finance(rows),
-                [expression(mode="QUARTER", method="AVG")],
-                [],
-                "2026-09-01",
-                [],
+                Evaluator(finance(rows), "2026-09-01"),
+                [(expression(mode="QUARTER", method="AVG"), None)],
             )
         )
 

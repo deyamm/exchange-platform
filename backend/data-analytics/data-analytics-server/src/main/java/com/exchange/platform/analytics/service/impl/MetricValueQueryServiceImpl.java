@@ -15,7 +15,6 @@ import org.springframework.util.StringUtils;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.exchange.platform.analytics.api.enums.CommonStatus;
-import com.exchange.platform.analytics.api.request.MetricConditionGroupRequest;
 import com.exchange.platform.analytics.api.request.MetricExpressionRequest;
 import com.exchange.platform.analytics.api.request.MetricQueryRequest;
 import com.exchange.platform.analytics.api.response.MetricValueView;
@@ -74,10 +73,10 @@ public class MetricValueQueryServiceImpl implements MetricValueQueryService {
     }
 
     @Override
-    public Map<String, Map<String, Object>> evaluate(MarketAssetType type, List<String> targets,
-            List<MetricExpressionRequest> expressions, List<MetricConditionGroupRequest> groups, String groupOperator,
+    public MetricAnalysisService.Evaluation evaluate(MarketAssetType type, List<String> targets,
+            MetricAnalysisService.Definition definition, String groupOperator,
             java.time.LocalDateTime asOf, Integer schemaVersion, String detailLevel) {
-        return analysis.evaluate(type, targets, expressions, groups, groupOperator, asOf, schemaVersion, detailLevel);
+        return analysis.evaluate(type, targets, definition, groupOperator, asOf, schemaVersion, detailLevel);
     }
 
     /**
@@ -89,8 +88,7 @@ public class MetricValueQueryServiceImpl implements MetricValueQueryService {
         // 普通指标查询也走共享计算路径，保持截至时间及版本可见性语义一致。
         List<MetricExpressionRequest> expressions = normalizeCodes(request.metricCodes(), "指标编码").stream()
                 .map(code -> MetricAnalysisService.raw(code, code)).toList();
-        Map<String, Map<String, Object>> results = evaluate(request.targetType(), normalizeCodes(request.targetCodes(), "标的编码"), expressions,
-                List.of(), "AND", request.asOfTime(), 2, "SUMMARY");
+        Map<String, Map<String, Object>> results = evaluate(request.targetType(), normalizeCodes(request.targetCodes(), "标的编码"), MetricAnalysisService.compileDefinition(expressions, List.of()), "AND", request.asOfTime(), 2, "SUMMARY").targets();
         ArrayList<MetricValueView> values = new ArrayList<MetricValueView>();
         results.forEach((target, result) -> expressions.forEach(exp -> {
             Map<String, Object> value = MetricAnalysisService

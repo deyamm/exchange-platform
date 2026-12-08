@@ -260,16 +260,19 @@ class MetricAnalysisCalendarTest {
                 selected=p.get('calendar',{}).get('rows',[])
                 def calculate(calendar):
                     opens=[date.fromisoformat(r['cal_date']) for r in calendar if r['is_open']]
-                    return Evaluator(sources,p['effectiveAsOfTime'],opens,
+                    evaluator=Evaluator(sources,p['effectiveAsOfTime'],opens,
                                      selected[0]['cal_date'] if selected else None,
-                                     calendar[-1]['cal_date'] if calendar else None).evaluate(
+                                     calendar[-1]['cal_date'] if calendar else None)
+                    return evaluator,evaluator.evaluate(
                                          p['expressions'],p['conditionGroups'],p['groupOperator'],'FULL')
-                result=calculate(selected)
-                expected=calculate(full)
+                evaluator,result=calculate(selected)
+                _,expected=calculate(full)
                 assert result==expected, 'bounded calendar changed Python values or evidence'
-                result.update(targetType=p['targetType'],targetCode='T')
+                metadata=result.pop('metadata'); result.pop('effectiveAsOfTime',None)
+                result['targetCode']='T'
                 json.dump(dict(schemaVersion=2,executionId=p['executionId'],planHash=p['planHash'],
-                               calculationVersion=VERSION,complete=True,truncated=False,targets=[result]),sys.stdout)
+                          calculationVersion=VERSION,targetType=p['targetType'],effectiveAsOfTime=p['effectiveAsOfTime'],
+                          complete=True,truncated=False,metadata=metadata,targets=[result]),sys.stdout)
                 """;
         Process process = new ProcessBuilder(System.getProperty("analytics.python", "python3"), "-c", script)
                 .directory(root.resolve("data-server").toFile()).redirectError(ProcessBuilder.Redirect.INHERIT).start();

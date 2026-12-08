@@ -27,7 +27,7 @@ final class AnalysisStoreFixture {
             return resultRows.values().stream().filter(row -> values.contains(row.getResultId()) && values.contains(row.getResultType())).findFirst().orElse(null);
         });
         when(metricMapper.selectList(any())).thenReturn(List.of(new AppMetric().setMetricCode("M").setMetricName("历史指标").setUnit("元").setTargetType("STOCK")));
-        executions = new AnalysisExecutionContextFactory(metricMapper, codec, datasets, targets);
+        executions = new AnalysisExecutionContextFactory(codec, targets);
         snapshots = new AnalysisSnapshotStore(results, codec);
         com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(new org.apache.ibatis.builder.MapperBuilderAssistant(new org.apache.ibatis.session.Configuration(), ""), AppResult.class);
     }

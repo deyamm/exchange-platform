@@ -202,6 +202,8 @@ class AnalysisResultPaginationTest {
         assertEquals(60, full.getResult().getTotal());
         assertNull(full.getResult().getQueryId());
         assertEquals(first.getQueryId(), full.getExecution().getExecutionId());
+        assertTrue(full.getExecution().getDisplayMetadata().containsKey("metadata"));
+        assertTrue(full.getResult().getRows().stream().noneMatch(row -> row.getAnalysis().containsKey("metadata")));
         fixture.data.clear();
         ScreeningSnapshotView historicalPage = screening.getSavedResult(saved.getResultId(), 3, 20);
         assertEquals(code(24), historicalPage.getResult().getRows().get(0).getTargetCode());

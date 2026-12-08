@@ -104,12 +104,12 @@ class AlertMessageServiceTest {
         verifyNoInteractions(values);
         when(targets.selectBatch(anyLong(), anyLong(), anyInt()))
                 .thenReturn(List.of(AlertRuleTestFixture.target(11, "STOCK", "A")));
-        when(values.evaluate(any(), anyList(), anyList(), anyList(), anyString(), any(), any(), any()))
-                .thenReturn(Map.of("A", value("INDEX", "A", 20, 1)));
+        when(values.evaluate(any(), anyList(), any(), anyString(), any(), any(), any()))
+                .thenReturn(TemporalTestSupport.evaluation(Map.of("A", value("INDEX", "A", 20, 1))));
         service.evaluateEnabledRules();
         verifyNoInteractions(writer);
-        when(values.evaluate(any(), anyList(), anyList(), anyList(), anyString(), any(), any(), any()))
-                .thenReturn(Map.of("A", value("STOCK", "A", 20, 1)));
+        when(values.evaluate(any(), anyList(), any(), anyString(), any(), any(), any()))
+                .thenReturn(TemporalTestSupport.evaluation(Map.of("A", value("STOCK", "A", 20, 1))));
         service.evaluateEnabledRules();
         verify(writer).commit(any(), any());
     }
@@ -125,7 +125,7 @@ class AlertMessageServiceTest {
                 .toList();
         when(f.targets.selectBatch(1L, 0L, 200)).thenReturn(bindings.subList(0, 200));
         when(f.targets.selectBatch(1L, 200L, 200)).thenReturn(bindings.subList(200, 205));
-        when(values.evaluate(any(), anyList(), anyList(), anyList(), anyString(), any(), any(), any()))
+        when(values.evaluate(any(), anyList(), any(), anyString(), any(), any(), any()))
                 .thenAnswer(call -> {
                     List<String> codes = call.getArgument(1);
                     assertTrue(codes.size() <= 200);
@@ -133,7 +133,7 @@ class AlertMessageServiceTest {
                     // This test isolates batching/transaction failure; truth evaluation has
                     // separate real-engine tests.
                     codes.forEach(code -> result.put(code, Map.of("targetType", "STOCK", "targetCode", code)));
-                    return result;
+                    return TemporalTestSupport.evaluation(result);
                 });
         when(writer.commit(any(), any())).thenAnswer(call -> {
             if (((WorkItem) call.getArgument(0)).bindingId() == 1)
@@ -143,7 +143,7 @@ class AlertMessageServiceTest {
         AlertMessageServiceImpl service = new AlertMessageServiceImpl(f.rules, mock(AlertMessageMapper.class), f.targets, f.metrics, values,
                 writer);
         assertEquals(204, service.evaluateEnabledRules());
-        verify(values, times(2)).evaluate(any(), anyList(), anyList(), anyList(), anyString(), any(), any(), any());
+        verify(values, times(2)).evaluate(any(), anyList(), any(), anyString(), any(), any(), any());
         verify(writer, times(205)).commit(any(), any());
     }
 
@@ -160,8 +160,8 @@ class AlertMessageServiceTest {
         when(f.metrics.selectList(any())).thenReturn(List.of(f.metric()));
         when(f.targets.selectBatch(anyLong(), anyLong(), anyInt())).thenReturn(List.of(f.target(11, "STOCK", "A")));
         when(tags.claim(any())).thenThrow(new IllegalStateException("tag preparation unavailable"));
-        when(values.evaluate(any(), anyList(), anyList(), anyList(), anyString(), any(), any(), any()))
-                .thenReturn(Map.of("A", value("STOCK", "A", 20, 1)));
+        when(values.evaluate(any(), anyList(), any(), anyString(), any(), any(), any()))
+                .thenReturn(TemporalTestSupport.evaluation(Map.of("A", value("STOCK", "A", 20, 1))));
         when(writer.commit(any(), any())).thenReturn(1);
         AlertMessageServiceImpl service = new AlertMessageServiceImpl(f.rules, mock(AlertMessageMapper.class), f.targets, f.metrics, values,
                 writer);

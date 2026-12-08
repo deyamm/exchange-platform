@@ -145,8 +145,26 @@ public class AlertEvaluationWriter {
         String name = StringUtils.hasText(target.getTargetNameSnapshot()) ? target.getTargetNameSnapshot()
                 : item.targetCode();
         Map<String, Object> last = MetricAnalysisService.map(proof.get("lastPoint"));
+        if (proof.get("lastPointIndex") instanceof Number index) {
+            List<Map<String, Object>> points = MetricAnalysisService
+                    .list(MetricAnalysisService.map(result.get("observationPoints")).get(condition.id()));
+            if (index.intValue() < 0 || index.intValue() >= points.size())
+                throw new IllegalArgumentException("条件观察点引用无效");
+            last = points.get(index.intValue());
+        }
         Map<String, Object> left = MetricAnalysisService.map(last.get("leftValue"));
         Map<String, Object> right = MetricAnalysisService.map(last.get("rightValue"));
+        if (last.get("leftValueRef") != null)
+            left = MetricAnalysisService.map(MetricAnalysisService.map(result.get("expressionValues")).get(last.get("leftValueRef")));
+        if (last.get("rightValueRef") != null)
+            right = MetricAnalysisService.map(MetricAnalysisService.map(result.get("expressionValues")).get(last.get("rightValueRef")));
+        Map<String, Object> metadata = MetricAnalysisService.map(result.get("metadata"));
+        Map<String, Object> definition = MetricAnalysisService
+                .map(MetricAnalysisService.map(metadata.get("conditions")).get(condition.id()));
+        if (right.isEmpty())
+            right = MetricAnalysisService.map(definition.get("rightConstant"));
+        Map<String, Object> leftMetadata = MetricAnalysisService
+                .map(MetricAnalysisService.map(metadata.get("expressions")).get(condition.left().id()));
         // 保存计算证据和条件快照，使历史消息不受后续规则编辑影响。
         LinkedHashMap<String, Object> evidence = new java.util.LinkedHashMap<String, Object>(result);
         evidence.put("conditionSnapshot", MetricAnalysisService.map(condition));
@@ -156,7 +174,8 @@ public class AlertEvaluationWriter {
         AlertMessage message = new AlertMessage().setRuleId(item.ruleId()).setTargetType(item.targetType())
                 .setTargetCode(item.targetCode()).setTargetNameSnapshot(name).setMetricCode(item.metricCode())
                 .setMetricNameSnapshot(metric == null ? item.metricCode() : metric.getMetricName())
-                .setUnitSnapshot(Objects.toString(left.get("outputUnit"), "")).setOperator(condition.operator())
+                .setUnitSnapshot(Objects.toString(leftMetadata.getOrDefault("outputUnit", left.get("outputUnit")), ""))
+                .setOperator(condition.operator())
                 .setEvaluationKey(key).setEvidenceJson(MetricAnalysisService.json(evidence))
                 .setMessageTitle(name + " · 指标提醒")
                 .setMessageContent("条件满足：左值 " + left.get("value") + " " + condition.operator() + " 右值 "

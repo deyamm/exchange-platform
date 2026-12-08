@@ -21,8 +21,6 @@ import com.exchange.platform.analytics.service.support.MetricAnalysisService;
 import com.exchange.platform.analytics.service.support.AnalysisExecutionContextFactory;
 import com.exchange.platform.analytics.service.support.AnalysisSnapshotStore;
 
-import com.exchange.platform.analytics.api.request.MetricConditionGroupRequest;
-import com.exchange.platform.analytics.api.request.MetricConditionRequest;
 import com.exchange.platform.analytics.api.request.ScreeningQueryRequest;
 import com.exchange.platform.analytics.api.request.ScreeningResultSaveRequest;
 import com.exchange.platform.analytics.api.response.ScreeningResultRowView;
@@ -72,24 +70,22 @@ public class ScreeningServiceImpl implements ScreeningService {
     @Override
     public ScreeningResultView execute(ScreeningQueryRequest request, int pageNo, int pageSize) {
         log.info("[Service] execute request={}", request);
-        validateRequest(request);
+        MetricAnalysisService.Definition definition = validateRequest(request);
         AnalysisResultCache.validatePage(pageNo, pageSize);
 
         // 解析标的范围
         Map<String, TargetRef> targets = marketTargetService.resolveScope(request.targetType(), request.targetScope())
                 .stream().collect(Collectors.toMap(TargetRef::targetCode, target -> target, (first, ignored) -> first,
                         LinkedHashMap::new));
-        List<String> metricCodes = collectMetricCodes(request.conditionGroups());
 
         // 筛选只消费统一分析返回的三态结论，并把同次计算证据保存在结果中。
-        Map<String, Map<String, Object>> analysis = metricValueQueryService.evaluate(request.targetType(), new ArrayList<>(targets.keySet()),
-                List.of(), request.conditionGroups(), request.groupOperator(), request.asOfTime(),
+        MetricAnalysisService.Evaluation evaluation = metricValueQueryService.evaluate(request.targetType(), new ArrayList<>(targets.keySet()),
+                definition, request.groupOperator(), request.asOfTime(),
                 request.schemaVersion(), "AUTO");
+        Map<String, Map<String, Object>> analysis = evaluation.targets();
         List<ScreeningResultRowView> rows = new ArrayList<>();
         for (Map.Entry<String, MarketTargetService.TargetRef> entry : targets.entrySet()) {
             Map<String, Object> evaluated = analysis.get(entry.getKey());
-            System.out.println("=======================");
-            System.out.println(evaluated);
             // 数据不足或计算无效产生 UNKNOWN，不作为筛选命中。
             if (evaluated != null && "TRUE".equals(evaluated.get("groupTruth"))) {
                 ScreeningResultRowView row = new ScreeningResultRowView();
@@ -101,8 +97,7 @@ public class ScreeningServiceImpl implements ScreeningService {
             }
         }
         // 保留原始命中顺序，所有排序视图都引用同一份指标值，取消排序时可恢复。
-        AnalysisExecutionContextView execution = executions.create(request, new ArrayList<>(targets.keySet()), metricCodes);
-        AnalysisExecutionContextFactory.attachEvaluation(execution, analysis);
+        AnalysisExecutionContextView execution = executions.create(request, new ArrayList<>(targets.keySet()), evaluation);
         String queryId = execution.getExecutionId();
         resultCache.store(ResultType.FILTERING, queryId, execution.getExecutedAt(), request, rows, execution);
         return getResultPage(queryId, pageNo, pageSize);
@@ -189,7 +184,7 @@ public class ScreeningServiceImpl implements ScreeningService {
         return snapshot;
     }
 
-    private void validateRequest(ScreeningQueryRequest request) {
+    private MetricAnalysisService.Definition validateRequest(ScreeningQueryRequest request) {
         if (request == null || request.targetType() == null || request.targetScope() == null) {
             throw new BusinessException(40001, "筛选请求不完整");
         }
@@ -197,33 +192,14 @@ public class ScreeningServiceImpl implements ScreeningService {
         if (request.targetScope().targetType() != request.targetType()) {
             throw new BusinessException(40001, "请求标的类型与范围标的类型不一致");
         }
-        marketTargetService.validateScope(request.targetType(), request.targetScope());
         if (request.conditionGroups() == null || request.conditionGroups().isEmpty()) {
             throw new BusinessException(40001, "至少需要一个条件组");
         }
-        normalizeLogic(request.groupOperator(), "条件组连接符");
-        for (MetricConditionGroupRequest group : request.conditionGroups()) {
-            if (group == null || group.conditions() == null || group.conditions().isEmpty()) {
-                throw new BusinessException(40001, "条件组至少需要一个条件");
-            }
-            for (int index = 0; index < group.conditions().size(); index++) {
-                MetricConditionRequest condition = group.conditions().get(index);
-                validateCondition(condition);
-                if (index < group.conditions().size() - 1) {
-                    normalizeLogic(condition.nextOperator(), "条件项连接符");
-                } else if (condition.nextOperator() != null) {
-                    throw new BusinessException(40001, "条件组最后一项不能设置连接符");
-                }
-            }
-        }
-        MetricAnalysisService.dependencies(List.of(), request.conditionGroups());
+        if (!Set.of("AND", "OR").contains(java.util.Objects.toString(request.groupOperator(), "")))
+            throw new BusinessException(40001, "条件组连接符无效");
+        MetricAnalysisService.Definition definition = MetricAnalysisService.compileDefinition(List.of(), request.conditionGroups());
         rowOrder(request);
-    }
-
-    private void validateCondition(MetricConditionRequest condition) {
-        if (condition == null)
-            throw new BusinessException(40001, "条件不能为空");
-        MetricAnalysisService.validateExpression(condition.left());
+        return definition;
     }
 
     private ScreeningQueryRequest resolveSort(ScreeningQueryRequest request, String metricCode, String direction) {
@@ -275,25 +251,12 @@ public class ScreeningServiceImpl implements ScreeningService {
         return descending ? -compared : compared;
     }
 
-    /** 收集所有条件中涉及的指标编码。 */
-    private List<String> collectMetricCodes(List<MetricConditionGroupRequest> groups) {
-        return MetricAnalysisService.dependencies(List.of(), groups);
-    }
-
     private BigDecimal toNumber(Object value, String message) {
         try {
             return new BigDecimal(String.valueOf(value));
         } catch (NumberFormatException ex) {
             throw new BusinessException(40001, message);
         }
-    }
-
-    private String normalizeLogic(String value, String label) {
-        String normalized = normalized(value);
-        if (!"AND".equals(normalized) && !"OR".equals(normalized)) {
-            throw new BusinessException(40001, label + "只支持 AND 或 OR");
-        }
-        return normalized;
     }
 
     private String normalized(String value) {
