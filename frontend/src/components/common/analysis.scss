@@ -16,7 +16,7 @@
 }
 
 .aw-heading h2 {
-    font-size: 22px;
+    font-size: 21px;
     margin: 0 0 4px;
     font-weight: 600;
 }
@@ -35,7 +35,8 @@
     overflow: hidden;
 }
 
-.aw-panel-header,.aw-actions {
+.aw-panel-header,
+.aw-actions {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -61,35 +62,28 @@
 
 .aw-basic {
     display: flex;
-    align-items: flex-start;
-    flex-wrap: wrap;
-    gap: 16px;
-    padding: 14px 16px;
     border-bottom: 1px solid var(--el-border-color-lighter);
 }
 
 .aw-basic > section {
-    flex: 1 1 160px;
     min-width: 0;
     margin: 0;
-    padding: 0;
     border: 0;
 }
 
 .aw-basic .scope-time-section {
-    flex: 2 1 380px;
-    display: grid;
     grid-template-columns: repeat(auto-fit,minmax(min(100%,180px),1fr));
-    gap: 12px;
 }
 
-.aw-basic .section-title,.aw .section-title {
+.aw-basic .section-title,
+.aw .section-title {
     font-size: 13px;
     font-weight: 600;
     margin: 0 0 8px;
 }
 
-.aw-basic .el-date-editor,.aw-basic .el-input {
+.aw-basic .el-date-editor,
+.aw-basic .el-input {
     max-width: 100%;
 }
 
@@ -105,26 +99,6 @@
     padding: 10px 16px;
     color: var(--el-text-color-secondary);
     font-size: 13px;
-}
-
-.aw-resize {
-    display: flex;
-    justify-content: center;
-    padding: 4px 12px;
-    background: var(--el-fill-color-lighter);
-}
-
-.aw-resize label {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 12px;
-    color: var(--el-text-color-secondary);
-}
-
-.aw-resize input {
-    width: 140px;
-    accent-color: var(--el-color-primary);
 }
 
 .aw-maximized {
@@ -238,13 +212,276 @@
         grid-template-columns: 1fr;
         height: auto;
     }
+
     .aw-split > * {
         overflow: visible;
     }
+
     .aw-content {
         padding: 10px;
     }
-    .aw-panel-header,.aw-actions {
+
+    .aw-panel-header,
+    .aw-actions {
         padding: 10px;
     }
+}
+
+.aw-panel-header {
+    flex-wrap: wrap;
+}
+
+.aw-panel-header > strong {
+    flex-shrink: 0;
+}
+
+.aw-tools {
+    margin-left: auto;
+    flex-shrink: 0;
+}
+
+.aw-basic {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+}
+
+.aw-basic > section {
+    flex: 0 1 auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.aw-basic .scope-time-section {
+    flex: 0 1 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+}
+
+.aw-basic .scope-field,
+.aw-basic .as-of-time-section {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.aw-basic .section-title {
+    margin: 0;
+    font-size: 14px;
+    white-space: nowrap;
+}
+
+.aw-basic .scope-section,
+.aw-basic .scope-row {
+    justify-content: flex-start;
+    border: 1px solid var(--el-border-color);
+    border-radius: 4px;
+    padding: 0 8px;
+    max-width: 300px;
+}
+
+.aw-basic .as-of-time-section {
+    max-width: 420px;
+}
+
+.aw-basic .topn .el-select {
+    width: 90px;
+}
+
+.aw .el-button {
+    font-size: 14px;
+}
+
+.aw-target-row > div {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+@media (max-width:1100px) {
+    .aw-basic {
+        order: 3;
+        flex-basis: 100%;
+    }
+}
+
+/* The analysis workspace inherits the application's font family. */
+
+.aw {
+    font-family: inherit;
+    font-size: var(--analysis-font-size, 15px);
+}
+
+.aw .el-button,
+.aw .el-select,
+.aw .el-input,
+.aw .el-input-number,
+.aw .el-checkbox,
+.aw .el-checkbox__label,
+.aw .el-radio-button__inner,
+.aw .el-tabs__item {
+    font-family: inherit;
+    font-size: inherit;
+}
+
+.aw .el-input__inner,
+.aw .el-select__selected-item {
+    font-family: inherit;
+    font-size: inherit;
+}
+
+.aw .section-title,
+.aw-basic .section-title {
+    font-size: inherit;
+}
+
+.aw-basic {
+    gap: 14px 0;
+    flex-wrap: wrap;
+    align-items: center;
+}
+
+.aw-basic > section,
+.aw-basic .scope-field,
+.aw-basic .as-of-time-section {
+    gap: 12px;
+}
+
+.aw-basic > section {
+    padding: 0 24px;
+    border-left: 1px solid var(--el-border-color);
+}
+
+.aw-basic .scope-time-section {
+    padding: 0;
+    border: 0;
+    gap: 0;
+}
+
+.aw-basic .scope-time-section > div {
+    padding: 0 24px;
+    border-left: 1px solid var(--el-border-color);
+}
+
+.aw-panel-header {
+    gap: 14px 12px;
+}
+
+.aw-tools {
+    gap: 8px;
+}
+
+.aw-tools .el-button {
+    margin: 0;
+}
+
+.aw-list-row {
+    font-size: inherit;
+}
+
+.aw-resize-handle {
+    height: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: ns-resize;
+    touch-action: none;
+    user-select: none;
+    background: var(--el-fill-color-lighter);
+    border-top: 1px solid var(--el-border-color-lighter);
+}
+
+.aw-resize-handle > span {
+    width: 42px;
+    height: 4px;
+    border-radius: 4px;
+    background: var(--el-border-color-darker);
+}
+
+.aw-resize-handle:hover > span,
+.aw-resize-handle:focus-visible > span {
+    background: var(--el-color-primary);
+}
+
+.aw-resize-handle:focus-visible {
+    outline: 2px solid var(--el-color-primary);
+    outline-offset: -2px;
+}
+
+@media (max-width:1100px) {
+    .aw-basic > section,
+    .aw-basic .scope-time-section > div {
+        padding: 0 16px;
+    }
+
+    .aw-basic > section:first-child {
+        border-left: 0;
+        padding-left: 0;
+    }
+}
+
+.aw-panel-header > strong {
+    font-size: 1.067em;
+}
+
+.aw-basic .scope-section,
+.aw-basic .scope-row {
+    min-height: 34px;
+}
+
+/* V3: common typography and visible target-type labels. */
+
+.aw-basic {
+    font-size: inherit;
+}
+
+.aw-basic .section-title {
+    font-weight: 600;
+}
+
+.aw .el-button,
+.aw .el-select,
+.aw .el-input,
+.aw .el-input-number,
+.aw .el-radio-button__inner {
+    --el-font-size-base: 15px;
+    font-size: inherit;
+}
+
+.aw .el-select__selected-item,
+.aw .el-select__placeholder,
+.aw .el-input__inner,
+.aw .el-input-group__append {
+    font-size: inherit;
+}
+
+.aw-basic .target-type-section {
+    flex: 0 0 auto;
+}
+
+.aw-basic .target-type-options {
+    display: inline-flex;
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+}
+
+.aw-basic .target-type-options .el-radio-button__inner {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 58px;
+    white-space: nowrap;
+    font-size: 15px;
+    line-height: 1.25;
+}
+
+.aw-basic .target-type-text {
+    display: inline;
+    visibility: visible;
+    font-size: inherit;
 }

@@ -6,7 +6,6 @@
                 <div class="page-heading">
                     <div>
                         <h2>条件筛选</h2>
-                        <p>按截至时间取得每个指标的最新有效值，再由服务端统一执行条件表达式。</p>
                     </div>
                     <AnalysisExecutionControls
                         result-type="FILTERING"
@@ -25,9 +24,9 @@
             <template #basic>
                 <section class="configuration-section target-type-section">
                     <div class="section-title">标的类型</div>
-                    <el-radio-group :disabled="snapshotLoading" v-model="targetType" @change="changeTargetType">
-                        <el-radio-button label="STOCK">股票</el-radio-button>
-                        <el-radio-button label="INDEX">指数</el-radio-button>
+                    <el-radio-group class="target-type-options" :disabled="snapshotLoading" v-model="targetType" @change="changeTargetType">
+                        <el-radio-button label="STOCK"><span class="target-type-text">股票</span></el-radio-button>
+                        <el-radio-button label="INDEX"><span class="target-type-text">指数</span></el-radio-button>
                     </el-radio-group>
                 </section>
                 <section class="configuration-section scope-time-section">
@@ -35,7 +34,7 @@
                         <div class="section-title">标的范围</div>
                         <div class="scope-section" @click="scopeDialogVisible = true">
                             <TargetScopeSummary :scope="scope" :options="scopeOptions" />
-                            <el-button link type="primary">修改范围</el-button>
+                            <el-button link type="primary">修改</el-button>
                         </div>
                     </div>
                     <div class="as-of-time-section">

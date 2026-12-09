@@ -6,7 +6,6 @@
                 <div class="page-heading">
                     <div>
                         <h2>标的对比</h2>
-                        <p>多个同类型标的的多指标客观横向比较。</p>
                     </div>
                     <AnalysisExecutionControls
                         result-type="COMPARISON"
@@ -25,9 +24,9 @@
             <template #basic>
                 <section class="config-section type-section">
                     <div class="section-title">标的类型</div>
-                    <el-radio-group :disabled="snapshotLoading" v-model="targetType" @change="resetTargets">
-                        <el-radio-button label="STOCK">股票</el-radio-button>
-                        <el-radio-button label="INDEX">指数</el-radio-button>
+                    <el-radio-group class="target-type-options" :disabled="snapshotLoading" v-model="targetType" @change="resetTargets">
+                        <el-radio-button label="STOCK"><span class="target-type-text">股票</span></el-radio-button>
+                        <el-radio-button label="INDEX"><span class="target-type-text">指数</span></el-radio-button>
                     </el-radio-group>
                 </section>
                 <section class="config-section as-of-time-section">
@@ -49,7 +48,7 @@
                         <div v-for="target in targets" :key="target.targetCode" class="aw-target-row">
                             <div>
                                 {{ target.targetName }}
-                                <small>{{ target.targetCode }}</small>
+                                <span class="target-code">{{ target.targetCode }}</span>
                             </div>
                             <el-button link type="danger" @click="removeTarget(target.targetCode)">删除</el-button>
                         </div>
@@ -59,6 +58,7 @@
                             <strong>指标项目（{{ comparisonRows.length }}）</strong>
                             <el-button type="primary" link @click="metricDialogVisible = true">+ 添加指标项目</el-button>
                         </div>
+                        <div v-if="comparisonRows.length" class="metric-column-head"><div class="metric-head-fields"><span>指标名称</span><span>周期 / 口径</span><span>计算方式</span></div><span>展示周期</span><span>操作</span></div>
                         <div v-for="(row, index) in comparisonRows" :key="row.rowId" class="aw-list-row">
                             <MetricExpressionEditor
                                 v-if="row.expression"
@@ -66,21 +66,24 @@
                                 :target-type="targetType"
                                 mode="summary"
                                 @capabilities="(value) => (itemCapabilities[row.rowId] = value)"
-                            />
+                            >
+                                <template #row-fields>
                             <div v-if="itemCapabilities[row.rowId]?.periods?.length" class="display-periods">
-                                <span>展示最近</span>
                                 <el-input-number
                                     v-model="row.expression.displayLength"
                                     :min="1"
                                     :max="100"
                                     :precision="0"
-                                    style="width:110px"
+                                    style="width:94px"
                                 />
                                 <span>
                                     {{ periodLabels[(row.expression.aggregation.window || row.expression.samplePeriod)?.unit || 'YEAR'] }}
                                 </span>
                             </div>
-                            <el-button link type="danger" @click="removeItem(index)">删除项目</el-button>
+                                <span v-else>—</span>
+                                </template>
+                                <template #row-actions><el-button link type="danger" @click="removeItem(index)">删除</el-button></template>
+                            </MetricExpressionEditor>
                         </div>
                     </div>
                 </div>
@@ -425,26 +428,57 @@ onBeforeUnmount(() => {
     justify-content: space-between;
     align-items: center;
     gap: 8px;
+    margin-bottom: 8px;
+}
+
+.compare-items {
+    --expression-columns: minmax(120px,1fr) minmax(130px,1fr) minmax(160px,1.4fr);
+    --expression-extra: 154px;
+    --expression-actions: 100px;
+    font-size: inherit;
+}
+
+.metric-column-head,
+.aw-list-row {
+    min-width: 740px;
+}
+
+.metric-column-head {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) var(--expression-extra) var(--expression-actions);
+    background: var(--el-fill-color-light);
+    padding: 10px 0;
+}
+
+.metric-column-head > :last-child {
+    text-align: center;
+}
+
+.metric-head-fields {
+    display: grid;
+    grid-template-columns: var(--expression-columns);
+    gap: 12px;
+}
+
+.aw-list-row {
+    display: block;
 }
 
 .display-periods {
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
     gap: 6px;
-    font-size: 12px;
-}
-
-.aw-list-row {
-    flex-wrap: wrap;
-}
-
-.aw-list-row > .expression-editor {
-    flex: 1 1 200px;
+    font-size: inherit;
 }
 
 .aw-split > aside {
     border-right: 1px solid var(--el-border-color-lighter);
     padding-right: 12px;
+}
+
+.target-code {
+    margin-left: 8px;
+    color: var(--el-text-color-secondary);
+    font-size: 0.93em;
 }
 </style>

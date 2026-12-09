@@ -1,7 +1,7 @@
 <template>
-    <div class="temporal-condition" :class="{ compact }">
+    <div class="temporal-condition" :class="{ compact, 'no-left': !modelValue.left.metricCode }">
         <div class="operand left-operand">
-            <div v-if="!compact" class="operand-label">左侧指标表达式</div>
+            <div v-if="!compact && modelValue.left.metricCode" class="operand-label">左侧表达式</div>
             <MetricExpressionEditor
                 :model-value="modelValue.left"
                 :target-type="targetType"
@@ -12,38 +12,44 @@
                 @update:model-value="changeLeft"
             />
         </div>
-        <div class="comparison-op">
+        <div v-if="modelValue.left.metricCode" class="comparison-op">
             <template v-if="compact">
                 <strong>{{ operators[modelValue.operator] }}</strong>
             </template>
             <template v-else>
-                <div class="operand-label">比较关系</div>
+                <div class="operand-label">关系</div>
                 <el-select :model-value="modelValue.operator" @change="changeOperator">
                     <el-option v-for="(label, op) in availableOperators" :key="op" :value="op" :label="label" />
                 </el-select>
             </template>
         </div>
         <!-- 右侧根据原数据结构展示固定值、集合或独立指标表达式。 -->
-        <div v-if="!nullOperator" class="operand right-operand">
-            <div v-if="!compact" class="operand-label">右侧操作数</div>
-            <el-select v-show="!compact" :model-value="modelValue.right?.kind || 'CONSTANT'" @change="changeKind">
-                <el-option value="CONSTANT" label="固定值" />
-                <el-option v-if="!['IN', 'NOT_IN'].includes(modelValue.operator)" value="METRIC" label="指标表达式" />
-            </el-select>
+        <div v-if="modelValue.left.metricCode && !nullOperator" class="operand right-operand">
+            <div v-if="!compact" class="operand-label right-operand-heading">
+                <span>右侧操作数</span>
+                <div class="operand-kind">
+                    <label>操作数类型</label>
+                    <el-select :model-value="modelValue.right?.kind || 'CONSTANT'" @change="changeKind">
+                        <el-option value="CONSTANT" label="固定值" />
+                        <el-option v-if="!['IN', 'NOT_IN'].includes(modelValue.operator)" value="METRIC" label="指标表达式" />
+                    </el-select>
+                </div>
+            </div>
             <template v-if="modelValue.right?.kind === 'CONSTANT'">
                 <div v-if="compact" class="constant-summary">
-                    <strong>{{ constantText || '未填写' }}</strong>
-                    {{ constantUnit }}
-                    <small>固定值</small>
+                    <span>{{ hasConstantValue ? constantText + (constantUnit || '') : '未填写' }}</span><span>—</span><span>—</span>
                 </div>
+                <div v-else class="constant-field">
+                <label v-if="['IN', 'NOT_IN'].includes(modelValue.operator)" class="condition-field-label">集合内容</label>
                 <el-input
-                    v-else
                     :model-value="constantText"
+                    :aria-label="['IN', 'NOT_IN'].includes(modelValue.operator) ? '集合内容' : '比较值'"
                     :placeholder="['IN', 'NOT_IN'].includes(modelValue.operator) ? '逗号分隔多个值' : '十进制数值/文本'"
                     @update:model-value="changeConstant"
                 >
                     <template v-if="constantUnit" #append>{{ constantUnit }}</template>
                 </el-input>
+                </div>
             </template>
             <MetricExpressionEditor
                 v-if="modelValue.right?.kind === 'METRIC'"
@@ -55,15 +61,16 @@
                 @update:model-value="(v) => update({ right: { kind: 'METRIC', expression: v } })"
             />
         </div>
-        <div v-else class="operand right-operand">
-            <small>无需右侧操作数</small>
+        <div v-else-if="modelValue.left.metricCode" class="operand right-operand">
+            <div v-if="compact" class="constant-summary"><span>—</span><span>—</span><span>—</span></div>
+            <div v-else class="operand-label">右侧操作数</div>
         </div>
-        <div class="observation">
+        <div v-if="modelValue.left.metricCode" class="observation">
             <template v-if="compact">
-                <small v-if="modelValue.observation">
+                <span v-if="modelValue.observation">
                     连续{{ modelValue.observation.window.length }}{{ units[modelValue.observation.window.unit] }}满足
-                </small>
-                <small v-else>单期</small>
+                </span>
+                <span v-else>单期</span>
             </template>
             <template v-else>
                 <el-checkbox
@@ -149,6 +156,12 @@ const constantExponent = computed(() =>
 function displayConstant(value: unknown) {
     return leftCapabilities.value.dataType === 'NUMBER' ? shiftDecimal(value, -constantExponent.value) : String(value ?? '');
 }
+const hasConstantValue = computed(() => {
+    const right = props.modelValue.right;
+    if (right?.kind !== 'CONSTANT') return false;
+    const value = right.value;
+    return Array.isArray(value) ? value.length > 0 : value != null && String(value).trim() !== '';
+});
 const constantText = computed(() =>
     props.modelValue.right?.kind === 'CONSTANT'
         ? Array.isArray(props.modelValue.right.value)
@@ -256,29 +269,36 @@ function setObservation(patch: Partial<MetricWindow>) {
 <style scoped>
 .temporal-condition {
     display: grid;
-    grid-template-columns: minmax(0,1fr) 130px minmax(0,1fr);
-    gap: 12px;
+    grid-template-columns: minmax(0,1fr) var(--condition-relation-width, 136px) minmax(0,1fr);
+    gap: 16px;
     align-items: start;
     min-width: 0;
     width: 100%;
+    font: inherit;
 }
 
-.operand {
+.operand,
+.comparison-op {
     min-width: 0;
-    padding: 10px;
-    border: 1px solid var(--el-border-color-lighter);
-    border-radius: 6px;
 }
 
 .operand-label {
-    font-size: 12px;
+    font-size: 1.067em;
     font-weight: 600;
-    margin-bottom: 8px;
-    color: var(--el-text-color-secondary);
+    line-height: 24px;
+    margin-bottom: 12px;
+    border-bottom: 1px solid var(--el-border-color);
+}
+
+.condition-field-label {
+    display: block;
+    margin-bottom: 6px;
+    color: var(--el-text-color-regular);
+    font: inherit;
 }
 
 .right-operand > .el-select {
-    margin-bottom: 8px;
+    margin-bottom: 12px;
     width: 100%;
 }
 
@@ -291,54 +311,145 @@ function setObservation(patch: Partial<MetricWindow>) {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 8px;
-    padding-top: 6px;
+    gap: 10px;
+    padding-top: 12px;
+    border-top: 1px solid var(--el-border-color-lighter);
+}
+
+.temporal-condition:not(.compact) .operand,
+.temporal-condition:not(.compact) .comparison-op {
+    align-self: stretch;
+}
+
+.temporal-condition:not(.compact) .left-operand {
+    border-right: 1px solid var(--el-border-color-lighter);
+    padding-right: 16px;
+}
+
+.temporal-condition:not(.compact) .right-operand {
+    border-left: 1px solid var(--el-border-color-lighter);
+    padding-left: 16px;
+}
+
+.temporal-condition:not(.compact) :deep(.expression-form) {
+    grid-template-columns: repeat(2,minmax(0,1fr));
 }
 
 .compact {
-    grid-template-columns: minmax(0,1fr) 66px minmax(0,1fr) 100px;
+    grid-template-columns: var(--condition-columns, minmax(0,1fr) 76px minmax(0,1fr) 112px);
     align-items: center;
-    gap: 10px;
+    gap: var(--condition-gap,12px);
 }
 
-.compact .operand {
-    border: none;
-    padding: 0;
-}
-
-.compact .comparison-op {
+.compact .comparison-op,
+.compact .observation {
     text-align: center;
-    font-size: 12px;
+    justify-content: center;
 }
 
 .compact .observation {
     grid-column: auto;
     padding: 0;
-}
-
-small {
-    color: var(--el-text-color-secondary);
-    font-size: 12px;
+    border: 0;
 }
 
 .constant-summary {
+    display: grid;
+    grid-template-columns: var(--expression-columns);
+    gap: 12px;
+    align-items: center;
     overflow-wrap: anywhere;
-    font-size: 13px;
 }
 
-.constant-summary small {
-    display: block;
+.constant-summary span:nth-child(n/**/+2) {
+    color: var(--el-text-color-placeholder);
 }
 
-@container (max-width:650px) {
-    .temporal-condition {
-        grid-template-columns: minmax(0,1fr);
-    }
-    .compact {
-        grid-template-columns: minmax(0,1fr) 64px minmax(0,1fr);
-    }
-    .compact .observation {
-        grid-column: 1/-1;
-    }
+.no-left {
+    grid-template-columns: minmax(0,1fr);
+}
+
+.no-left .left-operand {
+    border: 0 !important;
+    padding: 0 !important;
+}
+
+/* Both modes use the exact same four tracks as the group header. */
+
+.temporal-condition:not(.no-left) {
+    grid-template-columns: var(--condition-columns,minmax(0,1fr) 112px minmax(0,1fr) 128px);
+    gap: var(--condition-gap,12px);
+}
+
+.temporal-condition:not(.compact) .left-operand,
+.temporal-condition:not(.compact) .right-operand {
+    padding: 0;
+    border: 0;
+}
+
+.operand-label {
+    display: flex;
+    align-items: center;
+    min-height: 34px;
+    box-sizing: content-box;
+    padding: 0 0 8px;
+    margin: 0 0 10px;
+    white-space: nowrap;
+}
+
+.comparison-op .operand-label {
+    justify-content: center;
+}
+
+.right-operand-heading {
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.operand-kind {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    font-size: 1em;
+    font-weight: 400;
+}
+
+.operand-kind label {
+    font-size: 15px;
+    white-space: nowrap;
+}
+
+.operand-kind .el-select {
+    width: 132px;
+    flex: none;
+}
+
+.temporal-condition:not(.compact) .observation {
+    grid-column: 4;
+    padding: 53px 0 0;
+    border: 0;
+    justify-content: center;
+    align-content: start;
+    text-align: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.temporal-condition:not(.compact) .observation :deep(.el-checkbox) {
+    margin-right: 0;
+}
+
+.temporal-condition:not(.compact) .observation :deep(.el-input-number) {
+    max-width: 100%;
+}
+
+.constant-field {
+    width: 100%;
+    max-width: 240px;
+}
+
+.constant-field :deep(.el-input) {
+    width: 100%;
 }
 </style>

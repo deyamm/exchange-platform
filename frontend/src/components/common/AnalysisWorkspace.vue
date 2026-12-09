@@ -6,6 +6,7 @@
         <section class="aw-panel" :class="{ 'aw-maximized': maximized }" :inert="disabled || undefined">
             <div class="aw-panel-header">
                 <strong>{{ configTitle }}</strong>
+                <div v-if="$slots.basic" v-show="!collapsed" class="aw-basic"><slot name="basic" /></div>
                 <div class="aw-tools">
                     <el-button link @click="toggleMax">{{ maximized ? '退出全屏' : '最大化' }}</el-button>
                     <el-button link :aria-expanded="!collapsed" @click="toggleCollapse">
@@ -15,9 +16,6 @@
             </div>
             <!-- 使用 v-show 保留配置控件实例及其状态，避免收起时重新加载指标能力。 -->
             <div v-show="!collapsed" class="aw-config">
-                <div v-if="$slots.basic" class="aw-basic">
-                    <slot name="basic" />
-                </div>
                 <div class="aw-content" :style="maximized ? undefined : { height: height + 'px' }">
                     <slot name="configuration" />
                 </div>
@@ -28,12 +26,25 @@
             <footer class="aw-actions">
                 <slot name="actions" />
             </footer>
-            <div v-if="!collapsed && !maximized" class="aw-resize">
-                <label>
-                    配置区高度
-                    <input v-model.number="height" type="range" min="220" max="720" step="20" />
-                </label>
-            </div>
+            <div
+                v-if="!collapsed && !maximized"
+                class="aw-resize-handle"
+                role="separator"
+                aria-label="调整配置区高度"
+                aria-orientation="horizontal"
+                :aria-valuemin="220"
+                :aria-valuemax="720"
+                :aria-valuenow="height"
+                tabindex="0"
+                @pointerdown="startResize"
+                @pointermove="moveResize"
+                @pointerup="stopResize"
+                @pointercancel="stopResize"
+                @lostpointercapture="stopResize"
+                @keydown.up.prevent="adjustHeight(-20)"
+                @keydown.down.prevent="adjustHeight(20)"
+                @dblclick="height = 360"
+            ><span aria-hidden="true"></span></div>
         </section>
         <section class="aw-panel aw-result">
             <div class="aw-panel-header">
@@ -56,6 +67,24 @@ defineProps<{ configTitle: string; disabled?: boolean }>();
 const collapsed = ref(false);
 const maximized = ref(false);
 const height = ref(360);
+let resizeStart: { pointerId: number; y: number; height: number } | undefined;
+function adjustHeight(delta: number) {
+    height.value = Math.max(220, Math.min(720, height.value + delta));
+}
+function startResize(event: PointerEvent) {
+    if (event.button !== 0) return;
+    resizeStart = { pointerId: event.pointerId, y: event.clientY, height: height.value };
+    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+    event.preventDefault();
+}
+function moveResize(event: PointerEvent) {
+    if (!resizeStart || resizeStart.pointerId !== event.pointerId) return;
+    height.value = Math.max(220, Math.min(720, resizeStart.height + event.clientY - resizeStart.y));
+}
+function stopResize(event: PointerEvent) {
+    if (resizeStart?.pointerId === event.pointerId) resizeStart = undefined;
+}
+
 
 /** 切换配置区最大化状态，同时确保配置内容展开。 */
 function toggleMax() {

@@ -1,6 +1,6 @@
 <template>
     <div class="condition-groups">
-        <header class="groups-toolbar">
+        <header v-if="!flat" class="groups-toolbar">
             <div>
                 <strong>条件组{{ optional ? '（可选）' : '' }}</strong>
                 <small>· {{ modelValue.length }} 组 / {{ totalConditions }} 项</small>
@@ -19,8 +19,8 @@
                 </el-button>
             </div>
         </header>
-        <div class="groups-body" :class="{ 'overview-mode': overview }">
-            <aside v-show="!overview" class="groups-sidebar">
+        <div class="groups-body" :class="{ 'overview-mode': overview || flat }">
+            <aside v-show="!overview && !flat" class="groups-sidebar">
                 <div class="group-nav-list">
                     <button
                         v-for="(group, groupIndex) in modelValue"
@@ -38,7 +38,11 @@
                 <el-button @click="appendGroup">+ 添加条件组</el-button>
             </aside>
             <div class="groups-content">
-                <el-empty v-if="!modelValue.length" :image-size="60" description="尚未添加条件组" />
+                <div v-if="flat && !modelValue.length" class="group-header">
+                    <strong>筛选条件（0）</strong>
+                    <el-button link type="primary" @click="openSelector(0)">+ 添加指标</el-button>
+                </div>
+                <el-empty v-else-if="!modelValue.length" :image-size="60" description="尚未添加条件组" />
                 <!-- 保留各组编辑器实例；切换组时只改变可见性，维持原有能力加载行为。 -->
                 <template v-for="(group, groupIndex) in modelValue" :key="group.id || groupIndex">
                     <div v-if="overview && groupIndex > 0" class="group-connector">
@@ -47,18 +51,27 @@
                     <section v-show="overview || activeIndex === groupIndex" class="group">
                         <header class="group-header">
                             <strong>
-                                条件组 {{ groupIndex + 1 }}
-                                <small>· {{ group.conditions.length }} 项</small>
+                                {{ flat ? '筛选条件' : `条件组 ${groupIndex + 1}` }}
+                                <span>（{{ group.conditions.length }}）</span>
                             </strong>
                             <div v-if="!overview">
                                 <el-button link type="primary" @click="openSelector(groupIndex)">+ 添加指标</el-button>
-                                <el-button link type="danger" @click="removeGroup(groupIndex)">删除组</el-button>
+                                <el-button v-if="!flat" link type="danger" @click="removeGroup(groupIndex)">删除组</el-button>
                             </div>
                         </header>
-                        <p v-if="!group.conditions.length">请添加指标条件</p>
+                        <div v-if="group.conditions.length" class="condition-line column-head" :class="{ 'overview-line': overview }">
+                            <span class="head-major head-center">序号</span>
+                            <div class="condition-head">
+                                <div class="head-expression"><strong>左侧表达式</strong><span>指标名称</span><span>周期 / 口径</span><span>计算方式</span></div>
+                                <span class="head-major head-center">关系</span>
+                                <div class="head-expression"><strong>右侧操作数</strong><span>指标 / 数值</span><span>周期 / 口径</span><span>计算方式</span></div>
+                                <span class="head-major head-center">观察期</span>
+                            </div>
+                            <span v-if="!overview" class="head-major head-center">操作</span>
+                        </div>
                         <div v-for="(condition, index) in group.conditions" :key="condition.id" class="condition">
-                            <div class="condition-line" :class="{ 'editing-line': !overview && expandedId === index }">
-                                <small class="condition-no">{{ index + 1 }}</small>
+                            <div class="condition-line" :class="{ 'editing-line': !overview && expandedId === index, 'overview-line': overview }">
+                                <span class="condition-no">{{ index + 1 }}</span>
                                 <MetricConditionEditor
                                     :model-value="condition"
                                     :target-type="targetType"
@@ -79,9 +92,9 @@
                                 </span>
                                 <el-select
                                     v-if="!overview"
+                                    title="组内 AND 优先于 OR"
                                     :model-value="condition.nextOperator || 'AND'"
-                                    size="small"
-                                    style="width:110px"
+                                    style="width:128px"
                                     @update:model-value="(value: 'AND' | 'OR') => setCondition(groupIndex, index, { ...condition, nextOperator: value })"
                                 >
                                     <el-option value="AND" label="并且 AND" />
@@ -96,7 +109,6 @@
                 </template>
             </div>
         </div>
-        <footer class="groups-footer">组内 AND 优先于 OR；组间使用上方统一关系。</footer>
         <MetricSelector
             :key="targetType"
             :open="selectorOpen"
@@ -119,7 +131,7 @@ interface Group {
     id?: string;
     conditions: TemporalCondition[];
 }
-const props = defineProps<{ modelValue: Group[]; groupOperator: 'AND' | 'OR'; targetType: TargetType; optional?: boolean }>();
+const props = defineProps<{ modelValue: Group[]; groupOperator: 'AND' | 'OR'; targetType: TargetType; optional?: boolean; singleGroup?: boolean }>();
 const emit = defineEmits<{
     (e: 'update:modelValue', value: Group[]): void;
     (e: 'update:groupOperator', value: 'AND' | 'OR'): void;
@@ -129,6 +141,8 @@ const emit = defineEmits<{
 const activeIndex = ref(0);
 const expandedId = ref<number | undefined>();
 const overview = ref(false);
+const flat = computed(() => !!props.singleGroup && props.modelValue.length <= 1);
+watch(flat, (value) => { if (value) { overview.value = false; activeIndex.value = 0; } });
 const totalConditions = computed(() => props.modelValue.reduce((n, group) => n + group.conditions.length, 0));
 
 /** 切换当前条件组，并关闭上一组的就地编辑状态。 */
@@ -162,6 +176,7 @@ function save(groups: Group[]) {
 }
 /** 新增独立条件组，排行可不建立条件组。 */
 function appendGroup() {
+    if (flat.value) return;
     selectGroup(props.modelValue.length);
     save([...copy(), { id: crypto.randomUUID(), conditions: [] }]);
 }
@@ -178,6 +193,7 @@ function removeCondition(group: number, index: number) {
     expandedId.value = undefined;
     const groups = copy();
     groups[group].conditions.splice(index, 1);
+    if (flat.value && !groups[group].conditions.length) groups.splice(group, 1);
     save(groups);
 }
 /** 用完整条件替换对应位置，保留两侧表达式的身份。 */
@@ -194,6 +210,14 @@ function openSelector(index: number) {
 }
 /** 确认后只向当前有效目标组添加，空选不影响原条件。 */
 function addMetrics(codes: string[], metrics: any[]) {
+    if (flat.value && selectorOpen.value && selectedIndex === 0 && !props.modelValue.length) {
+        if (codes.length) {
+            save([{ id: crypto.randomUUID(), conditions: codes.map(newTemporalCondition) }]);
+            emit('metrics', metrics);
+        }
+        selectorOpen.value = false;
+        return;
+    }
     if (
         !selectorOpen.value ||
         selectedIndex < 0 ||
@@ -227,7 +251,8 @@ watch(
     min-width: 0;
 }
 
-.groups-toolbar,.group-header {
+.groups-toolbar,
+.group-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -316,21 +341,15 @@ watch(
 
 .condition-line {
     display: grid;
-    grid-template-columns: 24px minmax(0,1fr) auto;
     align-items: center;
-    gap: 8px;
-    padding: 8px 0;
 }
 
 .condition-no {
-    align-self: start;
     padding-top: 4px;
 }
 
 .condition-actions {
     display: flex;
-    flex-wrap: wrap;
-    gap: 5px;
 }
 
 .condition-actions :deep(.el-button) {
@@ -339,22 +358,12 @@ watch(
 
 .editing-line {
     background: var(--el-fill-color-lighter);
-    padding: 10px;
-    border-radius: 6px;
-    align-items: start;
 }
 
 .condition-connector {
     display: flex;
     align-items: center;
     gap: 8px;
-    margin: 1px 0;
-}
-
-.condition-connector span {
-    flex: 1;
-    height: 1px;
-    background: var(--el-border-color-lighter);
 }
 
 .group-connector {
@@ -362,7 +371,6 @@ watch(
     padding: 8px;
     background: var(--el-fill-color-lighter);
     color: var(--el-text-color-secondary);
-    font-size: 12px;
 }
 
 .groups-footer {
@@ -373,27 +381,209 @@ watch(
     color: var(--el-text-color-secondary);
 }
 
-small,p {
+small,
+p {
     font-size: 12px;
     color: var(--el-text-color-secondary);
-}
-
-@container (max-width:500px) {
-    .condition-line {
-        grid-template-columns: 20px minmax(0,1fr);
-    }
-    .condition-actions {
-        grid-column: 2;
-        justify-content: flex-end;
-    }
 }
 
 @media (max-width:680px) {
     .groups-body {
         grid-template-columns: 115px minmax(0,1fr);
     }
+
     .group-nav {
         flex-wrap: wrap;
     }
+}
+
+.condition-groups small {
+    font-size: 13px;
+}
+
+.condition-no {
+    align-self: center;
+    padding: 0;
+}
+
+.condition-actions {
+    flex-wrap: nowrap;
+}
+
+.condition-head {
+    display: grid;
+}
+
+.head-expression {
+    display: grid;
+    grid-template-columns: var(--expression-columns);
+    align-items: center;
+}
+
+.head-expression strong {
+    grid-column: 1/-1;
+    text-align: center;
+}
+
+.head-center {
+    text-align: center;
+}
+
+.editing-line {
+    align-items: start;
+}
+
+.editing-line .condition-no {
+    align-self: start;
+}
+
+.groups-body.overview-mode .groups-content {
+    padding-left: 0;
+}
+
+@media (max-width: 680px) {
+    .groups-body.overview-mode {
+        grid-template-columns: minmax(0,1fr);
+    }
+}
+
+.condition-groups {
+    font-family: inherit;
+    font-size: inherit;
+}
+
+.groups-content {
+    --condition-gap: 12px;
+    --condition-relation-width: 136px;
+}
+
+.condition-line {
+    grid-template-columns: 36px minmax(0,1fr) 104px;
+    gap: 12px;
+    padding: 12px 0;
+}
+
+.condition-line.overview-line {
+    grid-template-columns: 36px minmax(0,1fr);
+}
+
+.condition-line:not(.editing-line) {
+    border-bottom: 0;
+}
+
+.condition:last-child .condition-line:not(.editing-line) {
+    border-bottom: 1px solid var(--el-border-color-lighter);
+}
+
+.condition-no {
+    text-align: center;
+}
+
+.condition-head {
+    gap: var(--condition-gap);
+    align-items: stretch;
+}
+
+.column-head {
+    padding: 0;
+    align-items: stretch;
+    background: var(--el-fill-color-light);
+    border-bottom: 1px solid var(--el-border-color);
+}
+
+.head-major {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 600;
+    font-size: 1.067em;
+}
+
+.head-expression {
+    gap: 0 12px;
+    grid-template-rows: auto auto;
+}
+
+.head-expression strong {
+    font-size: 1.067em;
+    font-weight: 600;
+    padding: 10px 0;
+    background: var(--el-fill-color);
+    border-bottom: 1px solid var(--el-border-color);
+}
+
+.head-expression > span {
+    padding: 10px 0;
+    font-weight: 400;
+    color: var(--el-text-color-regular);
+}
+
+.condition-actions {
+    justify-content: center;
+    gap: 10px;
+}
+
+.condition-actions :deep(.el-button) {
+    font-size: inherit;
+}
+
+.condition-connector {
+    margin: 0;
+    padding: 5px 0;
+    min-height: 44px;
+    box-sizing: border-box;
+}
+
+.condition-connector > span {
+    flex: 1;
+    height: 1px;
+    background: var(--el-border-color);
+}
+
+.condition-connector :deep(.el-select) {
+    flex: none;
+}
+
+.editing-line {
+    padding: 16px 0;
+    border-radius: 4px;
+}
+
+.group-nav {
+    font: inherit;
+}
+
+.group-nav small,
+.groups-toolbar small {
+    font-size: 0.93em;
+}
+
+.group-connector {
+    font-size: inherit;
+}
+
+/* A single grid definition for header, summary and edit mode. */
+
+.groups-content {
+    --condition-columns: minmax(0,1fr) 112px minmax(0,1fr) 128px;
+    --expression-columns: minmax(108px,1fr) minmax(124px,1fr) minmax(132px,1.25fr);
+}
+
+.group {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+}
+
+.condition-head {
+    grid-template-columns: var(--condition-columns);
+}
+
+.editing-line .condition-actions {
+    padding-top: 53px;
+}
+
+.editing-line .condition-no {
+    padding-top: 53px;
 }
 </style>

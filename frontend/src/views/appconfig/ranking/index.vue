@@ -6,7 +6,6 @@
                 <div class="page-heading">
                     <div>
                         <h2>指标排行</h2>
-                        <p>按多个指标依次排序，缺失值统一排在有值之后。</p>
                     </div>
                     <AnalysisExecutionControls
                         result-type="RANKING"
@@ -25,9 +24,9 @@
             <template #basic>
                 <section class="config-section type-section">
                     <div class="section-title">标的类型</div>
-                    <el-radio-group :disabled="snapshotLoading" v-model="targetType" @change="resetPage">
-                        <el-radio-button label="STOCK">股票</el-radio-button>
-                        <el-radio-button label="INDEX">指数</el-radio-button>
+                    <el-radio-group class="target-type-options" :disabled="snapshotLoading" v-model="targetType" @change="resetPage">
+                        <el-radio-button label="STOCK"><span class="target-type-text">股票</span></el-radio-button>
+                        <el-radio-button label="INDEX"><span class="target-type-text">指数</span></el-radio-button>
                     </el-radio-group>
                 </section>
                 <section class="config-section scope-time-section">
@@ -56,6 +55,7 @@
                     <el-tab-pane :label="`排行规则 (${rules.length})`" name="rules">
                         <section class="config-section rules-section">
                             <div class="rules-list">
+                                <div v-if="rules.length" class="rule-row column-head"><span>优先级</span><div class="metric-column-head"><div class="metric-head-fields"><span>指标名称</span><span>周期 / 口径</span><span>计算方式</span></div><span>排序方向</span><span>操作</span></div></div>
                                 <div v-if="!rules.length" class="empty-hint">请添加至少一个数值指标</div>
                                 <div
                                     v-for="(rule, index) in rules"
@@ -66,36 +66,24 @@
                                     @dragover.prevent
                                     @drop="dropRule(index)"
                                 >
-                                    <span class="priority">{{ index + 1 }}</span>
-                                    <span class="drag">⠿</span>
+                                    <span class="priority"><span class="drag">⠿</span> {{ index + 1 }}</span>
                                     <div class="metric-name">
                                         <MetricExpressionEditor
                                             mode="summary"
                                             v-model="rule.expression"
                                             :target-type="targetType"
-                                        />
-                                        <el-button link @click="copyRule(rule)">复制排序键</el-button>
-                                    </div>
+                                        >
+                                            <template #row-fields>
                                     <el-select v-model="rule.sortDirection" size="small" class="direction">
                                         <el-option label="从高到低" value="DESC" />
                                         <el-option label="从低到高" value="ASC" />
                                     </el-select>
-                                    <el-button
-                                        link
-                                        type="danger"
-                                        aria-label="删除"
-                                        title="删除"
-                                        @click="removeRule(rule.expression.id)"
-                                    >
-                                        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                                            <path
-                                                d="M4 4L12 12M12 4L4 12"
-                                                stroke="currentColor"
-                                                stroke-width="1.5"
-                                                stroke-linecap="round"
-                                            />
-                                        </svg>
-                                    </el-button>
+                                            </template>
+                                            <template #row-actions>
+                                                <el-button link type="danger" @click="removeRule(rule.expression.id)">删除</el-button>
+                                            </template>
+                                        </MetricExpressionEditor>
+                                    </div>
                                 </div>
                             </div>
                             <el-button class="add-rule" @click="metricDialogVisible = true">+ 添加排行指标</el-button>
@@ -110,13 +98,14 @@
                             v-model:group-operator="groupOperator"
                             :target-type="targetType"
                             optional
+                            single-group
                             @metrics="rememberMetrics"
                         />
                     </el-tab-pane>
                 </el-tabs>
             </template>
             <!-- 收起配置时显示的摘要 -->
-            <template #summary>{{ rules.length }} 个排序键 · {{ filterGroups.length }} 个条件组 · Top {{ topN }}</template>
+            <template #summary>{{ rules.length }} 个排序键 · {{ filterGroups.reduce((n, g) => n + g.conditions.length, 0) }} 项筛选条件 · Top {{ topN }}</template>
             <!-- 执行操作：沿用原有事件及加载状态 -->
             <template #actions>
                 <div class="actions">
@@ -355,11 +344,6 @@ function rememberMetrics(metrics: SelectableMetric[]) {
     });
 }
 
-/** 复制排序键并分配独立表达式 ID，使同一指标可使用不同计算参数。 */
-function copyRule(rule: RankingRule) {
-    rules.value.push({ ...copyAnalysis(rule), expression: { ...copyAnalysis(rule.expression), id: crypto.randomUUID() } });
-}
-
 /** 按表达式 ID 删除排序键，不按指标编码删除。 */
 function removeRule(code: string) {
     rules.value = rules.value.filter((rule) => rule.expression.id !== code);
@@ -594,16 +578,16 @@ const configTab = ref('rules');
 
 .rule-row {
     display: grid;
-    grid-template-columns: 24px 20px minmax(0,1fr) 120px 32px;
     align-items: center;
-    gap: 8px;
 }
 
 .metric-name {
     min-width: 0;
 }
 
-.priority,.drag,.empty-hint {
+.priority,
+.drag,
+.empty-hint {
     color: var(--el-text-color-secondary);
 }
 
@@ -618,21 +602,62 @@ const configTab = ref('rules');
 .scope-row {
     display: flex;
     align-items: center;
-    justify-content: space-between;
     gap: 8px;
     cursor: pointer;
-}
-
-.topn :deep(.el-select) {
-    width: 100%;
 }
 
 @media (max-width:650px) {
     .rule-row {
         grid-template-columns: 20px 16px minmax(0,1fr);
     }
+
     .direction {
         grid-column: 3;
     }
+}
+
+.rules-list {
+    --expression-columns: minmax(130px,1fr) minmax(145px,1fr) minmax(170px,1.4fr);
+    --expression-extra: 144px;
+    --expression-actions: 100px;
+    font-size: inherit;
+}
+
+.rule-row {
+    grid-template-columns: 72px minmax(0,1fr);
+    gap: 12px;
+    min-width: 730px;
+}
+
+.metric-column-head {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) var(--expression-extra) var(--expression-actions);
+}
+
+.metric-column-head > :last-child {
+    text-align: center;
+}
+
+.metric-head-fields {
+    display: grid;
+    grid-template-columns: var(--expression-columns);
+    gap: 12px;
+}
+
+.column-head {
+    background: var(--el-fill-color-light);
+    padding: 10px 0;
+}
+
+.direction {
+    width: 126px;
+}
+
+.topn :deep(.el-select) {
+    width: 90px;
+}
+
+.scope-row {
+    justify-content: flex-start;
 }
 </style>

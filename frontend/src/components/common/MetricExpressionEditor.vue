@@ -1,60 +1,49 @@
 <template>
-    <div class="expression-editor" :class="{ 'is-summary': mode === 'summary' }">
-        <div v-if="mode === 'summary'" class="expression-summary">
-            <div class="expression-summary-main">
+    <div class="expression-editor" :class="{ 'is-summary': mode === 'summary', 'is-readonly': readonly }">
+        <div v-if="mode === 'summary'" class="expression-summary" :class="{ 'has-row-fields': !!$slots['row-fields'] }">
+            <div class="expression-summary-main" v-if="modelValue.metricCode">
                 <strong>{{ capabilities.metricName || metricName || modelValue.metricCode || '未选择指标' }}</strong>
-                <small>
-                    <template v-if="modelValue.financial">
-                        {{ reportLabels[modelValue.financial.reportType] }} · {{ modelValue.financial.valueMode === 'QUARTER' ? '当季值' : '报告值' }} ·
-                    </template>
+                <span>{{ modelValue.financial ? `${reportLabels[modelValue.financial.reportType]} / ${modelValue.financial.valueMode === 'QUARTER' ? '当季值' : '报告值'}` : period ? (period.unit === 'TRADE_DAY' ? '日线' : String(period.unit) === 'WEEK' ? '周线' : String(period.unit) === 'MONTH' ? '月线' : periodLabels[period.unit]) : '—' }}</span>
+                <span>
                     {{ labels[modelValue.aggregation.method] }}
-                    <template v-if="modelValue.aggregation.window">
-                        · {{ modelValue.aggregation.window.length }}{{ periodLabels[modelValue.aggregation.window.unit] }}
-                    </template>
-                    <template v-else-if="modelValue.samplePeriod">
-                        · {{ periodLabels[modelValue.samplePeriod.unit] }}
-                    </template>
-                    <template v-if="modelValue.aggregation.geometricMode">
-                        · {{ modelValue.aggregation.geometricMode === 'GROWTH_FACTOR' ? '增长因子' : '正值' }}
-                    </template>
-                    <template v-if="modelValue.aggregation.rateBasis">
-                        · {{ modelValue.aggregation.rateBasis === 'ANNUALIZED' ? '年化' : '每期' }}
-                    </template>
-                </small>
-                <small v-if="loading">加载指标设置…</small>
-                <small v-if="failed" class="expression-error">
-                    指标设置加载失败
-                    <el-button link @click="loadCapabilities(modelValue.metricCode)">重试</el-button>
-                </small>
-                <small
-                    v-if="reportTypeLocked && capabilities.financial && !capabilities.reportTypes?.includes(reportTypeLocked as FinancialSelection['reportType'])"
-                    class="expression-error"
-                >
+                    <template v-if="modelValue.aggregation.window"> · {{ modelValue.aggregation.window.length }}期</template>
+                    <template v-if="modelValue.aggregation.geometricMode"> · {{ modelValue.aggregation.geometricMode === 'GROWTH_FACTOR' ? '增长因子' : '正值' }}</template>
+                    <template v-if="modelValue.aggregation.rateBasis"> · {{ modelValue.aggregation.rateBasis === 'ANNUALIZED' ? '年化' : '每期' }}</template>
+                </span>
+                <span v-if="loading" class="expression-status">加载中…</span>
+                <span v-if="failed" class="expression-status expression-error">
+                    指标设置加载失败 <el-button link @click="loadCapabilities(modelValue.metricCode)">重试</el-button>
+                </span>
+                <span v-if="reportTypeLocked && capabilities.financial && !capabilities.reportTypes?.includes(reportTypeLocked as FinancialSelection['reportType'])" class="expression-status expression-error">
                     该指标不提供左侧所选报告，请更换指标
-                </small>
+                </span>
             </div>
-            <el-button v-if="!readonly" link type="primary" :aria-expanded="expanded" @click="expanded = !expanded">
-                {{ expanded ? '收起' : '编辑' }}
-            </el-button>
+            <div v-else class="expression-summary-main"></div>
+            <template v-if="modelValue.metricCode"><slot name="row-fields" /></template>
+            <div v-else-if="$slots['row-fields']"></div>
+            <div v-if="!readonly" class="expression-actions">
+                <el-button link type="primary" :aria-expanded="expanded" @click="expanded = !expanded">{{ expanded ? '完成' : '编辑' }}</el-button>
+                <slot name="row-actions" />
+            </div>
         </div>
         <!-- 摘要模式隐藏完整表单，但不改变表达式初始化和能力请求时机。 -->
         <div v-show="mode !== 'summary' || (expanded && !readonly)" class="expression-form">
-            <el-button v-if="!metricLocked" link type="primary" @click="selectorOpen = true">
-                {{ capabilities.metricName || metricName || modelValue.metricCode || '选择指标' }} · 更换指标
-            </el-button>
-            <span v-else>{{ capabilities.metricName || metricName || modelValue.metricCode }}</span>
+            <div v-if="modelValue.metricCode || !metricLocked" class="metric-identity">
+                <strong v-if="modelValue.metricCode">{{ capabilities.metricName || metricName || modelValue.metricCode }}</strong>
+                <el-button v-if="!metricLocked" plain type="primary" @click="selectorOpen = true">
+                    {{ modelValue.metricCode ? '更换指标' : '选择指标' }}
+                </el-button>
+            </div>
             <span v-if="loading">加载指标设置…</span>
             <span v-else-if="failed">
                 指标设置加载失败
                 <el-button link @click="loadCapabilities(modelValue.metricCode)">重试</el-button>
             </span>
-            <template v-else-if="capabilities.dataType">
+            <template v-else-if="modelValue.metricCode && capabilities.dataType">
                 <template v-if="capabilities.financial">
-                    <span>报告类型</span>
-                    <el-select
+                    <div class="expression-field"><label>报告类型</label><el-select
                         :disabled="!!reportTypeLocked"
                         :model-value="modelValue.financial?.reportType"
-                        style="width: 110px"
                         @change="changeReport"
                     >
                         <el-option
@@ -63,51 +52,41 @@
                             :value="report"
                             :label="reportLabels[report]"
                         />
-                    </el-select>
+                    </el-select></div>
                     <span
-                        v-if="reportTypeLocked && !capabilities.reportTypes?.includes(reportTypeLocked as FinancialSelection['reportType'])"
+                        v-if="reportTypeLocked && !capabilities.reportTypes?.includes(reportTypeLocked as FinancialSelection['reportType'])" class="expression-status expression-error form-status"
                     >
                         该指标不提供左侧所选报告，请更换指标
                     </span>
-                    <span>取值口径</span>
-                    <el-select
+                    <div class="expression-field"><label title="同类报告逐年计算。当季值：一季报直接取值，其余报告减同年上一报告；业务适用性由操作人员判断。">取值口径</label><el-select
                         :model-value="modelValue.financial?.valueMode || 'REPORTED'"
-                        style="width: 110px"
                         @change="changeValueMode"
                     >
                         <el-option value="REPORTED" label="报告值" />
                         <el-option value="QUARTER" label="当季值" />
-                    </el-select>
+                    </el-select></div>
                 </template>
-                <span>计算方式</span>
-                <el-select :model-value="modelValue.aggregation.method" style="width: 135px" @change="changeMethod">
+                <div v-if="!capabilities.financial && units.length" class="expression-field"><label>采样周期</label><el-select
+                    :model-value="period?.unit"
+                    @change="changePeriod"
+                >
+                    <el-option v-for="unit in units" :key="unit" :value="unit" :label="periodLabels[unit]" />
+                </el-select></div>
+                <div class="expression-field"><label>计算方式</label><el-select :model-value="modelValue.aggregation.method" @change="changeMethod">
                     <el-option v-for="method in methods" :key="method" :value="method" :label="labels[method]" />
-                </el-select>
+                </el-select></div>
                 <template v-if="modelValue.aggregation.method !== 'NONE'">
-                    <span>计算长度</span>
-                    <el-input-number
+                    <div class="expression-field"><label>计算长度（{{ capabilities.financial ? '年' : period ? periodLabels[period.unit] : '期' }}）</label><el-input-number
                         :model-value="modelValue.aggregation.window?.length"
                         :min="1"
                         :max="10000"
                         :precision="0"
-                        style="width: 110px"
                         @update:model-value="(v: number | null) => setLength(v || 1)"
-                    />
+                    /></div>
                 </template>
-                <span v-if="capabilities.financial && modelValue.aggregation.method !== 'NONE'">年</span>
-                <el-select
-                    v-else-if="!capabilities.financial && units.length"
-                    :model-value="period?.unit"
-                    style="width: 110px"
-                    @change="changePeriod"
-                >
-                    <el-option v-for="unit in units" :key="unit" :value="unit" :label="periodLabels[unit]" />
-                </el-select>
-                <span v-else-if="!capabilities.financial">最近记录</span>
-                <el-select
-                    v-if="modelValue.aggregation.method === 'GEO_AVG'"
+                
+                <div v-if="modelValue.aggregation.method === 'GEO_AVG'" class="expression-field"><label>几何均值模式</label><el-select
                     :model-value="modelValue.aggregation.geometricMode"
-                    style="width: 155px"
                     @change="(v: 'VALUE' | 'GROWTH_FACTOR') => patchAggregation({ geometricMode: v })"
                 >
                     <el-option value="VALUE" label="正值几何均值" />
@@ -116,17 +95,14 @@
                         value="GROWTH_FACTOR"
                         label="增长因子均值"
                     />
-                </el-select>
-                <el-select
-                    v-if="modelValue.aggregation.method === 'CGR' && !capabilities.financial"
+                </el-select></div>
+                <div v-if="modelValue.aggregation.method === 'CGR' && !capabilities.financial" class="expression-field"><label>增长率口径</label><el-select
                     :model-value="modelValue.aggregation.rateBasis"
-                    style="width: 100px"
                     @change="(v: 'PER_PERIOD' | 'ANNUALIZED') => patchAggregation({ rateBasis: v })"
                 >
                     <el-option value="PER_PERIOD" label="每期" />
                     <el-option value="ANNUALIZED" label="年化" />
-                </el-select>
-                <small v-if="capabilities.financial">同类报告逐年计算。当季值：一季报直接取值，其余报告减同年上一报告；业务适用性由操作人员判断。</small>
+                </el-select></div>
             </template>
         </div>
         <MetricSelector
@@ -166,7 +142,7 @@ const metricName = ref('');
 const loading = ref(false);
 const failed = ref(false);
 let requestId = 0;
-const labels = { NONE: '原始值', AVG: '平均值', SUM: '合计', MIN: '最小值', MAX: '最大值', GEO_AVG: '几何均值', CGR: '复合增长' };
+const labels = { NONE: '原始值', AVG: '平均值', SUM: '合计', MIN: '最小值', MAX: '最大值', GEO_AVG: '几何均值', CGR: '复合增长率' };
 const methods = computed(() => (capabilities.value.methods || ['NONE']).filter((m) => m === 'NONE' || units.value.length));
 const units = computed(() => (capabilities.value.periods || []).map((p) => p.unit));
 const period = computed(() => props.modelValue.aggregation.window || props.modelValue.samplePeriod);
@@ -304,62 +280,84 @@ function selectMetric(codes: string[], metrics: any[] = []) {
 <style scoped>
 .expression-editor {
     min-width: 0;
+    font: inherit;
 }
 
 .expression-summary {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0,1fr) var(--expression-extra, 0px) var(--expression-actions, 64px);
     align-items: center;
-    gap: 8px;
-    min-width: 0;
+    gap: 0;
 }
 
 .expression-summary-main {
-    flex: 1;
+    display: grid;
+    grid-template-columns: var(--expression-columns, minmax(120px,1fr) minmax(120px,1fr) minmax(150px,1.3fr));
+    align-items: center;
+    gap: 12px;
     min-width: 0;
+}
+
+.expression-summary-main > * {
     overflow-wrap: anywhere;
-}
-
-.expression-summary strong {
-    font-size: 13px;
-    font-weight: 600;
-}
-
-.expression-summary small {
-    display: block;
-    color: var(--el-text-color-secondary);
-    font-size: 12px;
     line-height: 1.5;
 }
 
-.expression-summary .expression-error {
+.expression-summary:not(.has-row-fields) {
+    grid-template-columns: minmax(0,1fr) 64px;
+}
+
+.is-readonly .expression-summary:not(.has-row-fields) {
+    grid-template-columns: minmax(0,1fr);
+}
+
+.expression-summary strong {
+    font-weight: 500;
+}
+
+.expression-status {
+    grid-column: 1/-1;
+    color: var(--el-text-color-secondary);
+}
+
+.expression-error {
     color: var(--el-color-danger);
 }
 
-.expression-form {
+.expression-actions {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
     gap: 8px;
-    padding: 8px 0;
 }
 
-.expression-form > .el-button:first-child, .expression-form > span:first-child {
+.expression-actions :deep(.el-button) {
+    margin: 0;
+    font: inherit;
+}
+
+.expression-form {
+    flex-wrap: wrap;
+}
+
+.expression-form > .el-button:first-child,
+.expression-form > span:first-child {
     flex-basis: 100%;
     justify-content: flex-start;
-    white-space: normal;
     text-align: left;
 }
 
-.expression-form > .el-select, .expression-form > .el-input-number {
-    max-width: 100%;
+.expression-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex: 1 1 140px;
 }
 
-.expression-form > small {
+.form-status {
     flex-basis: 100%;
 }
 
-.expression-form > span {
-    font-size: 12px;
+.expression-field label {
+    font: inherit;
 }
 
 .is-summary .expression-form {
@@ -370,9 +368,78 @@ function selectMetric(codes: string[], metrics: any[] = []) {
     background: var(--el-fill-color-lighter);
 }
 
-.expression-form > small {
-    flex-basis: 100%;
-    color: var(--el-text-color-secondary);
-    line-height: 1.5;
+.expression-editor {
+    font-family: inherit;
+    font-size: inherit;
+}
+
+.expression-summary-main > * {
+    font-size: inherit;
+}
+
+.expression-form {
+    display: grid;
+    grid-template-columns: repeat(auto-fill,minmax(146px,1fr));
+    gap: 14px 16px;
+    align-items: start;
+    padding: 0;
+}
+
+.expression-form > .metric-identity,
+.expression-form > .form-status,
+.expression-form > span {
+    grid-column: 1/-1;
+}
+
+.metric-identity {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 32px;
+}
+
+.metric-identity strong {
+    font-size: 1.067em;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.expression-field {
+    max-width: none;
+    min-width: 0;
+}
+
+.expression-field label {
+    font-size: inherit;
+    color: var(--el-text-color-regular);
+    line-height: 22px;
+}
+
+.expression-field :deep(.el-select),
+.expression-field :deep(.el-input-number) {
+    width: 100%;
+}
+
+.expression-actions {
+    justify-content: center;
+}
+
+/* Keep metric identity and its action separate, with a stable form grid. */
+
+.metric-identity {
+    justify-content: space-between;
+    flex-wrap: nowrap;
+}
+
+.metric-identity strong {
+    min-width: 0;
+}
+
+.metric-identity :deep(.el-button) {
+    flex-shrink: 0;
+}
+
+.expression-status {
+    font-size: 0.93em;
 }
 </style>

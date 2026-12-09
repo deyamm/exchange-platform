@@ -348,7 +348,7 @@ export const dynamicRoutes: Array<RouteRecordRaw> = [
 					{
 						path: '/appConfig/filtering',
 						name: 'pagesFiltering',
-						component: () => import('../views/appconfig/filtering/index.vue'),
+						component: () => import('../views/appconfig/filtering/filtering.vue'),
 						meta: {
 							title: 'message.router.pagesFiltering',
 							isLink: '',
