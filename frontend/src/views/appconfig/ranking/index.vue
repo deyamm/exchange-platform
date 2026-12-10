@@ -747,7 +747,7 @@ const resultHeaders = computed(() =>
 .direction {
     width: 126px;
 }
-
+    
 .topn :deep(.el-select) {
     width: 90px;
 }
