@@ -98,8 +98,6 @@ def validate_window(window, observation=False):
         raise ValueError("window.length must be between 1 and 10000")
     if unit not in UNITS or basis not in {"CALENDAR", "REPORT_PERIOD", "TRADE_BAR"}:
         raise ValueError("unsupported window")
-    if basis == "REPORT_PERIOD" and unit not in {"QUARTER", "HALF_YEAR", "YEAR"}:
-        raise ValueError("unsupported report period")
     if basis == "TRADE_BAR" and (unit != "TRADE_DAY" or observation):
         raise ValueError("TRADE_BAR is only for daily aggregation")
 
@@ -269,10 +267,6 @@ def compile_definition(expressions, groups, group_operator):
     return CompiledDefinition(all_expressions, groups, group_operator, registry, requests)
 
 
-def validate_definition(expressions, groups, group_operator):
-    return compile_definition(expressions, groups, group_operator).expressions
-
-
 def aggregate(values, aggregation, periods_per_year=None):
     """Returns (decimal string, status). N CGR intervals require N+1 points."""
     method = aggregation["method"]
@@ -343,6 +337,12 @@ def logic(left, right, operator):
 
 # 缺失值和非法计算结果分别处理；非法结果即使参与空值判断也仍为 UNKNOWN。
 def compare(left, right, operator):
+    # A bounded read that could hide older inputs is not proof of a null value.
+    if (
+        left.get("inputComplete") is False
+        or (right or {}).get("inputComplete") is False
+    ):
+        return "UNKNOWN"
     if operator in {"IS_NULL", "IS_NOT_NULL"}:
         if left["status"] not in {"VALID", "MISSING"}:
             return "UNKNOWN"
@@ -456,6 +456,8 @@ class Evaluator:
         self.series_metadata = {}
         self.expression_cache = {}
         self.expression_keys = {}
+        # The reader records only request axes still incomplete after all fallbacks.
+        self.incomplete_history = set()
         self.checked_capabilities = set()
         self.work_points = 0
         self.cache = {}
@@ -900,6 +902,18 @@ class Evaluator:
             "rateBasis": agg.get("rateBasis"),
             "dayCountConvention": "PERIODS_PER_YEAR_" + str(periods),
         }
+        # Older display/observation anchors may exhaust the range while newer
+        # anchors are already complete. Preserve those successfully computed values.
+        if (
+            (status == "MISSING" or len(keys) < count)
+            and (eid, axis_key) in self.incomplete_history
+        ):
+            result.update(
+                value=None,
+                status="MISSING",
+                inputComplete=False,
+                missingReason="READ_RANGE_EXHAUSTED",
+            )
         self.expression_cache[cache_key] = result
         return result
 

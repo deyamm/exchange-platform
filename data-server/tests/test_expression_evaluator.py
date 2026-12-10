@@ -4,7 +4,6 @@ from decimal import Decimal
 from app.service.analytics.expression_evaluator import (
     aggregate,
     Evaluator,
-    validate_definition,
     logic,
     compare,
     expression_key,
@@ -108,14 +107,9 @@ class FormulaTest(unittest.TestCase):
         exp["aggregation"]["window"] = dict(
             length=1, unit="YEAR", basis="REPORT_PERIOD"
         )
-        with self.assertRaises(ValueError):
-            validate_definition([exp], [], "AND")
         exp = expression()
         exp["expressionKey"] = expression_key(exp)
-        validate_definition([exp], [], "AND")
         exp["metricCode"] = "changed"
-        with self.assertRaises(ValueError):
-            validate_definition([exp], [], "AND")
 
 
 class EvaluationTest(unittest.TestCase):

@@ -448,6 +448,10 @@ public final class MetricAnalysisService {
                         calendar.include(right, condition.observation(), partial);
                 }
             }
+        // 每个 Dataset 持有可直接绑定到 SQL 的范围；日期规划在分批之前完成并参与摘要。
+        for (Map<String, Object> binding : compiled) {
+            binding.put("readRange", calendar.sourceRange(binding, allExpressions, groups));
+        }
         if (!calendar.rows.isEmpty())
             plan.put("calendar", calendar.snapshot());
         // targetCodes 在摘要之后按批写入，使不同标的批次共享同一计划身份。
@@ -575,7 +579,7 @@ public final class MetricAnalysisService {
         return new Evaluation(results, displayMetadata, plan.get("executionId").toString());
     }
 
-    /** 仅为行情的时间计算准备日历，直接复用通用主数据查询，不改变计算端协议。 */
+    /** 复用主数据交易日历，为计算锚点和各 Dataset 的 SQL 读取范围规划日期。 */
     private final class CalendarWindow {
         private static final int MAX_DAYS = 25000;
         private final LocalDateTime asOf;
@@ -593,7 +597,7 @@ public final class MetricAnalysisService {
             if (period.isEmpty() && observation != null)
                 period = map(observation.get("window"));
             if (period.isEmpty())
-                return; // 最新行情原值不需要交易日历。
+                return; // 原值的读取范围在 sourceRange 中统一准备。
             String unit = period.get("unit").toString();
             int anchors = observation == null ? ((Number) expression.getOrDefault("displayLength", 1)).intValue()
                     : ((Number) map(observation.get("window")).get("length")).intValue();
@@ -618,6 +622,148 @@ public final class MetricAnalysisService {
                 // 单独展示的价格聚合可能因当前周期无行情而回退，保留上一完成周期的预热范围。
                 LocalDate anchor = complete || observation != null && partial && started ? current : shift(current, unit, -1);
                 readDates(shift(anchor, unit, -(anchors + inputs - 2)), through);
+            }
+        }
+
+        /**
+         * 合并同一 Dataset 所有表达式及观察窗口的最早依赖日期。
+         * Python 只消费这些闭开区间，不再解释冗余期数或推算交易日期。
+         */
+        private Map<String, Object> sourceRange(Map<String, Object> binding,
+                List<Map<String, Object>> expressions, List<MetricConditionGroupRequest> groups) {
+            Map<String, Object> temporal = map(binding.get("temporal"));
+            Set<String> metricCodes = new HashSet<>();
+            for (Map<String, Object> metric : list(binding.get("metrics"))) {
+                metricCodes.add(metric.get("metricCode").toString());
+            }
+            LocalDate start = null;
+            for (Map<String, Object> expression : expressions) {
+                if (metricCodes.contains(expression.get("metricCode"))) {
+                    LocalDate required = sourceStart(expression, null, temporal);
+                    start = start == null || required.isBefore(start) ? required : start;
+                }
+            }
+            for (MetricConditionGroupRequest group : groups) {
+                for (MetricConditionRequest condition : group.conditions()) {
+                    if (condition.observation() == null) {
+                        continue;
+                    }
+                    List<Map<String, Object>> operands = new ArrayList<>();
+                    operands.add(map(condition.left()));
+                    if (condition.right() != null && "METRIC".equals(condition.right().get("kind"))) {
+                        operands.add(map(condition.right().get("expression")));
+                    }
+                    for (Map<String, Object> expression : operands) {
+                        if (metricCodes.contains(expression.get("metricCode"))) {
+                            LocalDate required = sourceStart(expression, condition.observation(), temporal);
+                            start = start == null || required.isBefore(start) ? required : start;
+                        }
+                    }
+                }
+            }
+            if (start == null) {
+                throw new IllegalArgumentException("Dataset 没有可规划的表达式依赖");
+            }
+            LocalDate today = asOf.toLocalDate();
+            // 日线在 17:30 前不读取当天；其他来源仍由可见时间过滤未发布数据。
+            LocalDate end = Boolean.TRUE.equals(temporal.get("dailyClose")) && !ready(today)
+                    ? today : today.plusDays(1);
+            Map<String, Object> range = new LinkedHashMap<>();
+            range.put("startInclusive", start.toString());
+            range.put("endExclusive", end.toString());
+            if (Boolean.TRUE.equals(temporal.get("availableDateOnly"))
+                    && !Boolean.TRUE.equals(temporal.get("dailyClose"))) {
+                range.put("availableBefore", today.toString());
+            }
+            // 停牌和稀疏原值才需要向更早历史回退；所有备用日期仍由 Java 一次冻结。
+            List<Map<String, Object>> fallbacks = new ArrayList<>();
+            for (int years : List.of(1, 5, 20)) {
+                fallbacks.add(Map.of("startInclusive", start.minusYears(years).toString(),
+                        "endExclusive", end.toString()));
+            }
+            range.put("fallbackRanges", fallbacks);
+            return range;
+        }
+
+        /** 计算初始范围：输入窗口、连续观察/展示预热和来源适用的冗余量均在此处理。 */
+        private LocalDate sourceStart(Map<String, Object> expression, Map<String, Object> observation,
+                Map<String, Object> temporal) {
+            Map<String, Object> aggregation = map(expression.get("aggregation"));
+            String method = aggregation.get("method").toString();
+            int anchors = observation == null
+                    ? ((Number) expression.getOrDefault("displayLength", 1)).intValue()
+                    : ((Number) map(observation.get("window")).get("length")).intValue();
+            int inputs = "NONE".equals(method) ? 1
+                    : ((Number) map(aggregation.get("window")).get("length")).intValue()
+                            + ("CGR".equals(method) ? 1 : 0);
+            int required = Math.addExact(anchors, inputs - 1);
+            Map<String, Object> financial = map(expression.get("financial"));
+            if (Boolean.TRUE.equals(temporal.get("financial"))) {
+                String report = Objects.toString(financial.get("reportType"), "ANNUAL");
+                LocalDate latest = reportEnd(report);
+                // 同类财报逐年观察，额外保留一年；单季差分还需同年的上一季度报告。
+                LocalDate start = latest.minusYears(required);
+                if ("QUARTER".equals(financial.get("valueMode")) && !"Q1".equals(report)) {
+                    start = start.minusMonths(3).with(java.time.temporal.TemporalAdjusters.lastDayOfMonth());
+                }
+                return start;
+            }
+            Map<String, Object> period = map(expression.get("samplePeriod"));
+            if (period.isEmpty()) {
+                period = map(aggregation.get("window"));
+            }
+            if (period.isEmpty() && observation != null) {
+                period = map(observation.get("window"));
+            }
+            String sourceUnit = temporal.get("sourceUnit").toString();
+            String unit = Objects.toString(period.get("unit"), sourceUnit);
+            int interval = ((Number) temporal.get("sourceInterval")).intValue();
+            if (Boolean.TRUE.equals(temporal.get("dailyClose")) && Set.of("DAY", "TRADE_DAY").contains(unit)) {
+                // 主数据中的开市日决定起点，停牌标的在 Python 中按具体备用日期补读。
+                return tradingStart(required + 20);
+            }
+            int margin = switch (unit) {
+            case "DAY", "TRADE_DAY" -> 30;
+            case "WEEK" -> 4;
+            case "MONTH" -> 2;
+            case "QUARTER", "HALF_YEAR", "YEAR" -> 1;
+            default -> 1;
+            };
+            int periods = Math.multiplyExact(required + margin, interval);
+            LocalDate today = asOf.toLocalDate();
+            if (Set.of("DAY", "TRADE_DAY").contains(unit)) {
+                return today.minusDays(periods);
+            }
+            if (Set.of("WEEK", "MONTH", "QUARTER", "HALF_YEAR", "YEAR").contains(unit)) {
+                // 从本周期起点回溯，同时覆盖未完成周期及之前的完整周期。
+                return shift(periodStart(today, unit), unit, -periods);
+            }
+            // 无采样轴的静态/不规则来源仅允许原值，按有界自然年范围寻找最新可见记录。
+            return today.minusYears(periods);
+        }
+
+        /** 与执行端固定披露期限一致：同类财报按年观察，保留公告时间可见性过滤。 */
+        private LocalDate reportEnd(String report) {
+            int month = switch (report) {
+            case "Q1" -> 3;
+            case "H1" -> 6;
+            case "Q3" -> 9;
+            case "ANNUAL" -> 12;
+            default -> throw new IllegalArgumentException("不支持的财报类型：" + report);
+            };
+            int year = asOf.getYear();
+            while (true) {
+                LocalDate deadline = switch (report) {
+                case "Q1" -> LocalDate.of(year, 5, 1);
+                case "H1" -> LocalDate.of(year, 9, 1);
+                case "Q3" -> LocalDate.of(year, 11, 1);
+                default -> LocalDate.of(year + 1, 5, 1);
+                };
+                if (!asOf.isBefore(deadline.atStartOfDay())) {
+                    return LocalDate.of(year, month, 1)
+                            .with(java.time.temporal.TemporalAdjusters.lastDayOfMonth());
+                }
+                year--;
             }
         }
 

@@ -140,13 +140,19 @@ class MetricAnalysisCalendarTest {
     }
 
     @Test
-    void rawMarketAndUnrelatedFinancialObservationDoNotReadCalendar() {
+    void rawMarketUsesTradeDayMarginAndFinancialObservationKeepsOwnRange() {
         addMetric("FIN", "FINANCIAL", "YEAR", "AMOUNT");
         MetricExpressionRequest raw = MetricAnalysisService.raw("raw", "CLOSE");
         MetricExpressionRequest financial = MetricAnalysisService.raw("fin", "FIN");
         evaluate("2026-10-08T18:00:00", List.of(raw), List.of(observation(financial, null, 2, "YEAR", "REPORT_PERIOD")));
-        assertFalse(captured.containsKey("calendar"));
-        verifyNoInteractions(masterData);
+        assertTrue(captured.containsKey("calendar"));
+        Map<String, Object> marketRange = readRange("CLOSE");
+        long openDays = fullCalendar.subMap(marketRange.get("startInclusive").toString(), true,
+                marketRange.get("endExclusive").toString(), false).values().stream()
+                .filter(row -> Integer.valueOf(1).equals(row.get("is_open"))).count();
+        assertEquals(21, openDays, "最新原值首轮保留 1 + 20 个交易日");
+        assertEquals("2023-12-31", readRange("FIN").get("startInclusive"));
+        assertEquals("2026-10-08", readRange("FIN").get("availableBefore"));
     }
 
     @Test
@@ -155,21 +161,21 @@ class MetricAnalysisCalendarTest {
         MetricExpressionRequest right = expression("CLOSE", "AVG", 5, "TRADE_DAY", "CALENDAR", 1);
         missingPrices.add("2026-09-29");
         evaluate("2026-10-08T17:29:59", List.of(), List.of(observation(left, right, 3, "TRADE_DAY", "CALENDAR")));
-        assertRange("2026-09-22", "2026-10-08"); // 7 个开市日，不能跳过缺行情的 9 月 29 日。
+        assertRange("2026-08-25", "2026-10-08"); // 7 个依赖开市日加 20 日冗余，窗口内缺行情仍不跳过。
     }
 
     @Test
-    void tradeBarWarmupDoesNotExpandCalendarButDisplayAnchorsDo() {
+    void tradeBarInitialReadIncludesDisplayWarmupAndTwentyTradeDays() {
         missingPrices.addAll(List.of("2026-09-28", "2026-09-29"));
         evaluate("2026-10-08T18:00:00", List.of(expression("CLOSE", "AVG", 100, "TRADE_DAY", "TRADE_BAR", 3)), List.of());
-        assertRange("2026-09-29", "2026-10-08");
+        assertRange("2026-04-14", "2026-10-08");
     }
 
     @Test
     void cgrUsesOneExtraInputAndAnnualizationUsesPreviousFullYearOnlyWhenRequested() {
         MetricExpressionRequest cgr = expression("CLOSE", "CGR", 2, "TRADE_DAY", "CALENDAR", 1);
         evaluate("2026-10-08T18:00:00", List.of(cgr), List.of());
-        assertRange("2026-09-29", "2026-10-08");
+        assertRange("2026-09-01", "2026-10-08");
         queried.clear();
         Map<String, Object> annual = new LinkedHashMap<>(cgr.aggregation());
         annual.put("rateBasis", "ANNUALIZED");
@@ -239,49 +245,160 @@ class MetricAnalysisCalendarTest {
         verifyNoInteractions(client);
     }
 
+    /** 从已捕获的执行计划检查单个 Dataset 的 SQL 边界。 */
+    private Map<String, Object> readRange(String dataset) {
+        return MetricAnalysisService.list(captured.get("bindings")).stream()
+                .filter(binding -> dataset.equals(binding.get("datasetCode")))
+                .map(binding -> MetricAnalysisService.map(binding.get("readRange")))
+                .findFirst().orElseThrow();
+    }
+
+    @Test
+    void dailyAverageRangeIncludesObservationWarmupAndExactReadinessBoundary() {
+        MetricExpressionRequest avg = expression("CLOSE", "AVG", 30, "TRADE_DAY", "TRADE_BAR", 1);
+        evaluate("2026-10-08T17:29:59", List.of(), List.of(observation(avg, null, 10, "TRADE_DAY", "CALENDAR")));
+        Map<String, Object> range = readRange("CLOSE");
+        assertEquals("2026-10-08", range.get("endExclusive"));
+        long days = fullCalendar.subMap(range.get("startInclusive").toString(), true,
+                range.get("endExclusive").toString(), false).values().stream()
+                .filter(row -> Integer.valueOf(1).equals(row.get("is_open"))).count();
+        assertEquals(59, days, "30 + 10 - 1 个输入加 20 个交易日冗余");
+        queried.clear();
+        evaluate("2026-10-08T17:30:00", List.of(avg), List.of());
+        assertEquals("2026-10-09", readRange("CLOSE").get("endExclusive"));
+    }
+
+    @Test
+    void coarsePeriodsHaveSpecificMarginsAndFreezeFallbackDates() {
+        Map<String, String> expected = Map.of(
+                "WEEK", "2026-03-16", "MONTH", "2025-12-01", "QUARTER", "2025-04-01",
+                "HALF_YEAR", "2024-01-01", "YEAR", "2022-01-01");
+        for (Map.Entry<String, String> entry : expected.entrySet()) {
+            queried.clear();
+            evaluate("2026-05-06T18:00:00", List.of(expression("CLOSE", "AVG", 3, entry.getKey(), "CALENDAR", 1)), List.of());
+            Map<String, Object> range = readRange("CLOSE");
+            assertEquals(entry.getValue(), range.get("startInclusive"), entry.getKey());
+            assertEquals("2026-05-07", range.get("endExclusive"));
+            LocalDate initial = LocalDate.parse(entry.getValue());
+            List<Map<String, Object>> fallbacks = MetricAnalysisService.list(range.get("fallbackRanges"));
+            assertEquals(List.of(initial.minusYears(1).toString(), initial.minusYears(5).toString(),
+                    initial.minusYears(20).toString()),
+                    fallbacks.stream().map(bounds -> bounds.get("startInclusive")).toList());
+            assertTrue(fallbacks.stream().allMatch(bounds -> range.get("endExclusive").equals(bounds.get("endExclusive"))));
+        }
+    }
+
+    @Test
+    void financialRangeUsesDisclosureYearAndIncludesQuarterDifference() {
+        definitions.clear();
+        bindings.clear();
+        addMetric("FIN", "FINANCIAL", "QUARTER", "AMOUNT");
+        MetricExpressionRequest financial = new MetricExpressionRequest("fin", "FIN", null,
+                Map.of("method", "AVG", "window", Map.of("length", 3, "unit", "YEAR", "basis", "REPORT_PERIOD")),
+                Map.of("reportType", "H1", "valueMode", "QUARTER"), 1);
+        evaluate("2026-08-31T23:59:59", List.of(financial), List.of());
+        assertEquals("2022-03-31", readRange("FIN").get("startInclusive"));
+        assertEquals("2026-08-31", readRange("FIN").get("availableBefore"));
+        verifyNoInteractions(masterData);
+        evaluate("2026-09-01T00:00:00", List.of(financial), List.of());
+        assertEquals("2023-03-31", readRange("FIN").get("startInclusive"));
+        assertEquals("2026-09-02", readRange("FIN").get("endExclusive"));
+    }
+
+    @Test
+    void nativeCalendarSourcesPlanDayWeekMonthAndLargerUnitsWithoutTradeCalendar() {
+        Map<String, String> expected = Map.of("DAY", "2026-04-03", "WEEK", "2026-03-30",
+                "MONTH", "2025-12-01", "QUARTER", "2025-04-01", "HALF_YEAR", "2024-01-01",
+                "YEAR", "2022-01-01");
+        for (Map.Entry<String, String> entry : expected.entrySet()) {
+            definitions.clear();
+            bindings.clear();
+            addMetric("SOURCE", "GENERAL", entry.getKey(), "AMOUNT");
+            MetricExpressionRequest value = "WEEK".equals(entry.getKey())
+                    ? MetricAnalysisService.raw("native", "SOURCE")
+                    : expression("SOURCE", "AVG", 3, entry.getKey(), "CALENDAR", 1);
+            evaluate("2026-05-06T18:00:00", List.of(value), List.of());
+            assertEquals(entry.getValue(), readRange("SOURCE").get("startInclusive"), entry.getKey());
+            assertEquals("2026-05-07", readRange("SOURCE").get("endExclusive"));
+            assertEquals("2026-05-06", readRange("SOURCE").get("availableBefore"));
+            assertFalse(captured.containsKey("calendar"));
+        }
+        verifyNoInteractions(masterData);
+    }
+
     private Map<String, Object> python(Map<String, Object> plan) throws Exception {
         Path root = Path.of("").toAbsolutePath();
         while (!Files.isDirectory(root.resolve("data-server")))
             root = root.getParent();
         String script = """
-                import json,sys
+                import asyncio,json,sys
                 from datetime import date
+                from unittest.mock import patch
+                from app.schemas.analytics.metric_analysis import MetricAnalysisQuery
+                from app.service.analytics.metric_analysis_service import MetricAnalysisService
                 from app.service.analytics.expression_evaluator import Evaluator,digest,VERSION
                 q=json.load(sys.stdin); p=q['plan']; full=q['full']; sources={}
                 assert p['planHash']==digest({k:v for k,v in p.items() if k not in {'planHash','targetCodes'}})
                 for b in p['bindings']:
                     for m in b['metrics']:
                         caps=dict(b['temporal'],**m['capabilities'])
-                        rows=[dict(periodKey=r['cal_date'],sourceTime=r['cal_date'],value=str(100+i))
+                        rows=[dict(periodKey=r['cal_date'],sourceTime=r['cal_date'],sourceVersion='',value=str(100+i))
                               for i,r in enumerate(full) if r['is_open'] and r['cal_date'] not in q['missing']]
                         if caps.get('financial'):
-                            rows=[dict(periodKey=f'{y}-12-31',sourceTime=f'{y+1}-04-30',value=str(y)) for y in range(2020,2027)]
+                            reports={'Q1':('03-31','04-20'),'H1':('06-30','08-20'),
+                                     'Q3':('09-30','10-20'),'ANNUAL':('12-31','04-20')}
+                            rows=[dict(periodKey=f'{y}-{period}',
+                                       sourceTime=f'{y+(report=="ANNUAL")}-{published}',sourceVersion='',
+                                       value=str(y*100+int(period[:2])*10))
+                                  for y in range(2020,2027) for report,(period,published) in reports.items()
+                                  if report in caps['reportTypes']]
                         sources[m['metricCode']]=dict(rows=rows,capabilities=caps,outputUnit=m['outputUnit'])
                 selected=p.get('calendar',{}).get('rows',[])
-                def calculate(calendar):
-                    opens=[date.fromisoformat(r['cal_date']) for r in calendar if r['is_open']]
-                    evaluator=Evaluator(sources,p['effectiveAsOfTime'],opens,
-                                     selected[0]['cal_date'] if selected else None,
-                                     calendar[-1]['cal_date'] if calendar else None)
-                    return evaluator,evaluator.evaluate(
-                                         p['expressions'],p['conditionGroups'],p['groupOperator'],'FULL')
-                evaluator,result=calculate(selected)
-                _,expected=calculate(full)
-                assert result==expected, 'bounded calendar changed Python values or evidence'
-                metadata=result.pop('metadata'); result.pop('effectiveAsOfTime',None)
-                result['targetCode']='T'
-                json.dump(dict(schemaVersion=2,executionId=p['executionId'],planHash=p['planHash'],
-                          calculationVersion=VERSION,targetType=p['targetType'],effectiveAsOfTime=p['effectiveAsOfTime'],
-                          complete=True,truncated=False,metadata=metadata,targets=[result]),sys.stdout)
+                opens=[date.fromisoformat(r['cal_date']) for r in full if r['is_open']]
+                expected=Evaluator(sources,p['effectiveAsOfTime'],opens,
+                                   selected[0]['cal_date'] if selected else None,full[-1]['cal_date']).evaluate(
+                                   p['expressions'],p['conditionGroups'],p['groupOperator'],'FULL')
+                class Rows:
+                    def __init__(self,rows): self.rows=rows
+                    def mappings(self): return self
+                    def all(self): return self.rows
+                class Engine:
+                    def connect(self): return self
+                    async def __aenter__(self): return self
+                    async def __aexit__(self,*args): pass
+                    async def execute(self,sql,params):
+                        binding=next(b for b in p['bindings'] if ('`'+b['tableName']+'`') in str(sql))
+                        metrics=binding['metrics']; result=[]
+                        assert 'DENSE_RANK' not in str(sql)
+                        assert '>= :start_inclusive' in str(sql) and '< :end_exclusive' in str(sql)
+                        for i,row in enumerate(sources[metrics[0]['metricCode']]['rows']):
+                            period=date.fromisoformat(row['periodKey'])
+                            available=row['sourceTime']
+                            if not params['start_inclusive'] <= period < params['end_exclusive']: continue
+                            if 'available_before' in params:
+                                if available >= str(params['available_before']): continue
+                            elif available > str(params['as_of']): continue
+                            point=dict(target_code='T',period_key=row['periodKey'],source_time=available,source_version='')
+                            for n,m in enumerate(metrics): point[f'metric_{n}']=sources[m['metricCode']]['rows'][i]['value']
+                            result.append(point)
+                        return Rows(result)
+                with patch('app.service.analytics.metric_analysis_service.get_engine_by_schema',return_value=Engine()):
+                    actual=asyncio.run(MetricAnalysisService().evaluate(MetricAnalysisQuery(**p)))
+                metadata=expected.pop('metadata'); expected.pop('effectiveAsOfTime',None)
+                expected['targetCode']='T'
+                assert actual['targets']==[expected], 'bounded SQL range changed values or evidence'
+                assert actual['metadata']==metadata, 'bounded SQL range changed metadata'
+                json.dump(actual,sys.stdout)
                 """;
         Process process = new ProcessBuilder(System.getProperty("analytics.python", "python3"), "-c", script)
-                .directory(root.resolve("data-server").toFile()).redirectError(ProcessBuilder.Redirect.INHERIT).start();
+                .directory(root.resolve("data-server").toFile()).start();
         try (var out = process.getOutputStream()) {
             out.write(MetricAnalysisService.json(Map.of("plan", plan, "full", fullCalendar.values(), "missing", missingPrices))
                     .getBytes(java.nio.charset.StandardCharsets.UTF_8));
         }
         String response = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-        assertEquals(0, process.waitFor(), "真实 Python 求值器应返回一致的计算结果");
+        String errors = new String(process.getErrorStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        assertEquals(0, process.waitFor(), "真实 Python 求值器应返回一致的计算结果：" + errors);
         return MetricAnalysisService.map(new com.fasterxml.jackson.databind.ObjectMapper().readValue(response, Map.class));
     }
 }

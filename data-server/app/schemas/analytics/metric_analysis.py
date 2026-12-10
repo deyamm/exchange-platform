@@ -62,6 +62,42 @@ class TemporalMetadata(InternalModel):
     daily_close: bool
 
 
+class ReadRangeBounds(InternalModel):
+    """A wider, already-resolved SQL range used when the initial input is sparse."""
+
+    start_inclusive: date
+    end_exclusive: date
+
+    @model_validator(mode="after")
+    def validate_bounds(self):
+        """Reject an empty or reversed SQL range before opening a connection."""
+        if self.start_inclusive >= self.end_exclusive:
+            raise ValueError("read range must have startInclusive < endExclusive")
+        return self
+
+
+class ReadRange(ReadRangeBounds):
+    """Java resolves all margins, readiness and fallback boundaries to SQL values."""
+
+    fallback_ranges: List[ReadRangeBounds] = Field(default_factory=list, max_length=4)
+    available_before: Optional[date] = None
+
+    @model_validator(mode="after")
+    def validate_fallbacks(self):
+        """Fallbacks widen only the start; execution visibility never changes."""
+        previous = self.start_inclusive
+        for bounds in self.fallback_ranges:
+            if (
+                bounds.start_inclusive >= previous
+                or bounds.end_exclusive != self.end_exclusive
+            ):
+                raise ValueError(
+                    "fallback ranges must widen start and keep endExclusive"
+                )
+            previous = bounds.start_inclusive
+        return self
+
+
 # 单个逻辑指标到物理列的绑定，以及服务端生成的类型策略。
 class AnalysisMetric(InternalModel):
     metric_code: str
@@ -80,6 +116,7 @@ class AnalysisBinding(InternalModel):
     target_code_column: str
     data_time_column: str
     temporal: TemporalMetadata
+    read_range: ReadRange
     metrics: List[AnalysisMetric] = Field(min_length=1, max_length=200)
 
 

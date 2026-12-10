@@ -146,6 +146,7 @@ class FinancialReportTest(unittest.TestCase):
             needs_history(
                 Evaluator(finance(rows), "2026-09-01"),
                 [(expression(mode="QUARTER", method="AVG"), None)],
+                date(2024, 6, 30),
             )
         )
 
