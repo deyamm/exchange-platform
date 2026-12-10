@@ -122,6 +122,8 @@
 }
 
 .aw-result-body {
+    font-size: 16px;
+    --el-font-size-base: 16px;
     padding: 12px 16px;
     min-width: 0;
     overflow: auto;
@@ -135,17 +137,18 @@
 .aw-result-body small {
     display: block;
     color: var(--el-text-color-secondary);
-    font-size: 11px;
+    font-size: 12px;
     line-height: 1.5;
 }
 
 .aw-result-footer {
+    font-size: 16px;
     padding: 0 16px 12px;
     overflow: auto;
 }
 
 .aw-result-footer .el-pagination {
-    justify-content: flex-end;
+    justify-content: center;
     flex-wrap: wrap;
 }
 
@@ -484,4 +487,51 @@
     display: inline;
     visibility: visible;
     font-size: inherit;
+}
+/* 结果区域：统一表头、数值、计算明细及分页样式。 */
+.aw .aw-result-body .result-table {
+    font-size: inherit;
+    --el-table-header-text-color: var(--el-text-color-primary);
+}
+
+.aw .aw-result-body .result-table .cell {
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.aw .aw-result-body .result-table .el-table__cell {
+    padding: 10px 0;
+}
+
+.aw .aw-result-body .el-button.is-link {
+    white-space: nowrap;
+    --el-font-size-base: 16px;
+    font-size: inherit;
+}
+
+.aw .aw-result-footer .result-pagination {
+    width: 100%;
+    justify-content: center;
+    font-size: inherit;
+    --el-pagination-font-size: 15px;
+}
+
+.aw .aw-result-footer .result-pagination .el-input__inner,
+.aw .aw-result-footer .result-pagination .el-select__selected-item {
+    font-size: inherit;
+}
+
+.aw-result-body .analysis-metric-header {
+    min-width: 0;
+    text-align: center;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+
+.aw-result-body .analysis-metric-title {
+    font-weight: 600;
+}
+
+.aw-result-body .analysis-sort-arrow {
+    color: var(--el-color-primary);
 }

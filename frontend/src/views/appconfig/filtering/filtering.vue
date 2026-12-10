@@ -103,8 +103,15 @@
                     @sort-change="handleSortChange"
                     @selection-change="selectedTargetCodes = $event.map((row: any) => row.targetCode)"
                 >
-                    <el-table-column type="selection" :reserve-selection="true" width="48" fixed="left" />
-                    <el-table-column label="标的" min-width="170" fixed="left">
+                    <el-table-column
+                        type="selection"
+                        :reserve-selection="true"
+                        width="48"
+                        fixed="left"
+                        align="center"
+                        header-align="center"
+                    />
+                    <el-table-column label="标的" width="140" fixed="left" align="left" header-align="left">
                         <template #default="{ row }">
                             {{ row.targetName }}
                             <small>{{ row.targetCode }}</small>
@@ -114,18 +121,31 @@
                         v-for="metricCode in resultMetricCodes"
                         :key="metricCode"
                         :prop="`expressionValues.${metricCode}`"
-                        :label="metricColumnLabel(metricCode)"
-                        min-width="130"
-                        align="right"
+                        min-width="160"
+                        align="center"
+                        header-align="center"
                         :sortable="result.queryId ? 'custom' : false"
                     >
+                        <template #header>
+                            <el-tooltip :content="resultHeaders[metricCode].tooltip" placement="top" :show-after="300">
+                                <div class="analysis-metric-header">
+                                    <div class="analysis-metric-title">
+                                        {{ resultHeaders[metricCode].title }}
+                                    <span v-if="sortMetricCode === metricCode && sortDirection" class="analysis-sort-arrow">
+                                        {{ sortDirection === 'DESC' ? '↓' : '↑' }}
+                                    </span>
+                                    </div>
+                                    <small v-if="resultHeaders[metricCode].subtitle">{{ resultHeaders[metricCode].subtitle }}</small>
+                                </div>
+                            </el-tooltip>
+                        </template>
                         <template #default="{ row }">
                             {{
-                            displayMetricValue(
-                            row.expressionValues[metricCode],
-                            committed?.displayMetadata?.metadata?.expressions?.[metricCode]?.outputUnit || row.analysis?.expressionValues?.[metricCode]?.outputUnit,
-                            committed?.displayMetadata?.metadata?.expressions?.[metricCode] || row.analysis?.expressionValues?.[metricCode]
-                            )
+                                displayMetricValue(
+                                    row.expressionValues[metricCode],
+                                    committed?.displayMetadata?.metadata?.expressions?.[metricCode]?.outputUnit || row.analysis?.expressionValues?.[metricCode]?.outputUnit,
+                                    committed?.displayMetadata?.metadata?.expressions?.[metricCode] || row.analysis?.expressionValues?.[metricCode]
+                                )
                             }}
                             <small class="data-time">
                                 {{ row.analysis?.expressionValues?.[metricCode]?.actualDataTime || row.analysis?.expressionValues?.[metricCode]?.periodKey
@@ -133,9 +153,13 @@
                             </small>
                         </template>
                     </el-table-column>
-                    <el-table-column label="证据" width="90">
+                    <el-table-column label="证据" width="148" align="center" header-align="center">
                         <template #default="{ row }">
-                            <AnalysisEvidence :analysis="row.analysis" :metrics="resultCatalog" :metadata="committed?.displayMetadata?.metadata" />
+                            <AnalysisEvidence
+                                :analysis="row.analysis"
+                                :metrics="resultCatalog"
+                                :metadata="committed?.displayMetadata?.metadata"
+                            />
                         </template>
                     </el-table-column>
                 </el-table>
@@ -181,8 +205,8 @@ import { router } from '/@/router';
 import { ElMessage } from 'element-plus';
 import type { TableInstance } from 'element-plus';
 import MetricConditionGroups from '/@/components/common/MetricConditionGroups.vue';
+import { periodLabels, reportLabels, type MetricExpression } from '/@/types/metricAnalysis';
 import { formatMetricValue } from '/@/types/metricUnits';
-import { outputUnit, expressionText } from '/@/types/metricAnalysis';
 import AsOfTimePicker from '/@/components/common/AsOfTimePicker.vue';
 import TargetScopeSelector from '/@/components/common/TargetScopeSelector.vue';
 import TargetScopeSummary from '/@/components/common/TargetScopeSummary.vue';
@@ -295,15 +319,10 @@ function confirmScope(nextScope: TargetScope) {
 }
 
 /** 根据本次执行的指标元数据生成结果列标题。 */
-function metricColumnLabel(metricCode: string) {
-    const exp = committed.value?.request.conditionGroups
+function resultExpression(id: string) {
+    return committed.value?.request.conditionGroups
         .flatMap((g) => g.conditions.flatMap((c) => [c.left, ...(c.right?.kind === 'METRIC' ? [c.right.expression] : [])]))
-        .find((e) => e.id === metricCode);
-    const metric = exp ? resultCatalog.value[exp.metricCode] : undefined;
-    const sortLabel = sortMetricCode.value === metricCode && sortDirection.value ? ` (${sortDirection.value})` : '';
-
-    return `${exp ? expressionText(exp).replace(exp.metricCode, metric?.metricName || exp.metricCode) : metric?.metricName || `${metricCode}（未记录）`
-        }${(exp ? outputUnit(exp, metric?.unit) : metric?.unit) ? ` (${exp ? outputUnit(exp, metric?.unit) : metric?.unit})` : ''}${sortLabel}`;
+        .find((e) => e.id === id);
 }
 
 /** 固定 V2 条件结构，并规范末项连接符及本次执行的窗口/证据选项。 */
@@ -552,6 +571,66 @@ onBeforeUnmount(() => {
     lifecycle.cancel();
     resultRequestVersion++;
 });
+
+/** 根据已执行表达式生成简洁表头，完整口径保留在悬浮提示中。 */
+const aggregationLabels = {
+    NONE: '原始值',
+    AVG: '平均值',
+    SUM: '合计',
+    MIN: '最小值',
+    MAX: '最大值',
+    GEO_AVG: '几何均值',
+    CGR: '复合增长率',
+};
+const windowBasisLabels = {
+    REPORT_PERIOD: '报告期',
+    CALENDAR: '自然周期',
+    TRADE_BAR: '有效交易数据',
+};
+
+function metricHeader(expression: MetricExpression | undefined, metrics: Record<string, any>, fallback = '') {
+    if (!expression) {
+        const title = fallback || '未记录指标';
+        return { title, subtitle: '', tooltip: title };
+    }
+
+    const aggregation = expression.aggregation;
+    const period = aggregation.window || expression.samplePeriod;
+    const title = metrics[expression.metricCode]?.metricName || fallback || expression.metricCode;
+    const financial = expression.financial
+        ? `${reportLabels[expression.financial.reportType]} · ${expression.financial.valueMode === 'QUARTER' ? '当季值' : '报告值'}`
+        : '';
+    const window = aggregation.window
+        ? `近${aggregation.window.length}${periodLabels[aggregation.window.unit]}`
+        : '';
+    const mode = aggregation.geometricMode === 'VALUE' ? '正值' : aggregation.geometricMode === 'GROWTH_FACTOR' ? '增长因子' : '';
+    const rate = aggregation.rateBasis === 'ANNUALIZED' ? '年化' : aggregation.rateBasis === 'PER_PERIOD' ? '每期' : '';
+    const subtitle = [
+        financial,
+        window + aggregationLabels[aggregation.method],
+        mode,
+        rate,
+        !aggregation.window && period ? periodLabels[period.unit] : '',
+    ]
+        .filter(Boolean)
+        .join(' · ');
+    const basis = period ? windowBasisLabels[period.basis] : '';
+    return {
+        title,
+        subtitle,
+        tooltip: `${title}（${expression.metricCode}）｜${[subtitle, basis].filter(Boolean).join('｜')}`,
+    };
+}
+
+/** 仅在已执行结果变化时重新构建表头。 */
+const resultHeaders = computed(() =>
+    Object.fromEntries(
+        resultMetricCodes.value.map((id) => [
+            id,
+            metricHeader(resultExpression(id), resultCatalog.value),
+        ])
+    )
+);
 </script>
 
 <style scoped>

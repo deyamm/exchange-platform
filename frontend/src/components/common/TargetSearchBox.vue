@@ -66,7 +66,7 @@
 
 <script setup lang="ts">
 // ref：创建响应式状态；watch：监听父组件数据；computed：计算下拉框显示条件。
-import { computed, ref, watch } from 'vue'
+import { computed, ref, watch, onBeforeUnmount } from 'vue'
 import { Search } from '@element-plus/icons-vue'
 import { searchMarketTargets } from '/@/api/commonSelectorApi'
 import type { TargetRef } from '/@/types/targetScope'
@@ -81,8 +81,8 @@ const props = withDefaults(
     }>(),
     {
         modelValue: null,
-        placeholder: '请输入标的代码或名称'
-        , targetType: 'STOCK'
+        placeholder: '请输入标的代码或名称',
+        targetType: 'STOCK'
     }
 )
 
@@ -134,6 +134,8 @@ function handleInput(value: string) {
     // 用户重新编辑后，之前的选中值立即失效。
     emit('update:modelValue', null)
     activeIndex.value = -1
+    candidates.value = []
+    focused.value = true
 
     // 每次 input 编辑事件都触发检索。
     void search(value)
@@ -172,6 +174,8 @@ async function search(rawKeyword: string) {
     }
 
     loading.value = true
+    candidates.value = []
+    activeIndex.value = -1
 
     try {
         const result = await searchMarketTargets(normalizedKeyword, props.targetType, 10)
@@ -221,6 +225,9 @@ function moveActive(step: number) {
 
 // Enter：有高亮候选项时选中；否则再次执行检索。
 function handleEnter() {
+    if (loading.value) {
+        return
+    }
     if (activeIndex.value >= 0 && activeIndex.value < candidates.value.length) {
         selectTarget(candidates.value[activeIndex.value])
         return
@@ -231,6 +238,8 @@ function handleEnter() {
 
 // 选择股票：回填代码和简称、清空候选列表，并通过 v-model 与 select 事件返回对象。
 function selectTarget(target: TargetRef) {
+    ++requestSerial
+    loading.value = false
     keyword.value = formatSelectedText(target)
     candidates.value = []
     activeIndex.value = -1
@@ -239,6 +248,22 @@ function selectTarget(target: TargetRef) {
     emit('update:modelValue', target)
     emit('select', target)
 }
+
+// 显式重置：取消旧请求的提交资格，并清空所有检索状态。
+function reset() {
+    ++requestSerial
+    keyword.value = ''
+    candidates.value = []
+    activeIndex.value = -1
+    focused.value = false
+    loading.value = false
+    emit('update:modelValue', null)
+}
+defineExpose({ reset })
+watch(() => props.targetType, reset)
+onBeforeUnmount(() => {
+    ++requestSerial
+})
 
 // Esc：关闭候选列表并清除键盘高亮状态。
 function closeDropdown() {

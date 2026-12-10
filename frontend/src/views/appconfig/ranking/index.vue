@@ -144,30 +144,61 @@
                         :data="result.rows"
                         row-key="targetCode"
                         stripe
+                        class="result-table"
                         @selection-change="selectedCodes = $event.map((row: any) => row.targetCode)"
                     >
-                        <el-table-column type="selection" :reserve-selection="true" width="48" fixed="left" />
-                        <el-table-column prop="rank" label="排名" width="72" fixed="left" />
-                        <el-table-column label="标的" min-width="170" fixed="left">
+                        <el-table-column
+                            type="selection"
+                            :reserve-selection="true"
+                            width="48"
+                            fixed="left"
+                            align="center"
+                            header-align="center"
+                        />
+                        <el-table-column
+                            prop="rank"
+                            label="排名"
+                            width="72"
+                            fixed="left"
+                            align="center"
+                            header-align="center"
+                        />
+                        <el-table-column label="标的" width="140" fixed="left" align="left" header-align="left">
                             <template #default="{ row }">
                                 {{ row.targetName }}
                                 <small>{{ row.targetCode }}</small>
                             </template>
                         </el-table-column>
                         <el-table-column
-                            v-for="rule in resultRules"
+                            v-for="(rule, ruleIndex) in resultRules"
                             :key="rule.expression.id"
-                            :label="`${expressionText(rule.expression)} ${rule.sortDirection === 'DESC' ? '↓' : '↑'}`"
-                            min-width="130"
-                            align="right"
+                            min-width="160"
+                            align="center"
+                            header-align="center"
                         >
+                            <template #header>
+                                <el-tooltip
+                                    :content="resultHeaders[rule.expression.id].tooltip"
+                                    placement="top"
+                                    :show-after="300"
+                                >
+                                    <div class="analysis-metric-header">
+                                        <div class="analysis-metric-title">
+                                            {{ resultHeaders[rule.expression.id].title }}
+                                            <span class="analysis-sort-arrow">{{ rule.sortDirection === 'DESC' ? '↓' : '↑' }}</span>
+                                        </div>
+                                        <small v-if="resultHeaders[rule.expression.id].subtitle">{{ resultHeaders[rule.expression.id].subtitle }}</small>
+                                        <small v-if="resultRules.length > 1">第{{ ruleIndex + 1 }}排序</small>
+                                    </div>
+                                </el-tooltip>
+                            </template>
                             <template #default="{ row }">
                                 {{
-                                display(
-                                row.expressionValues[rule.expression.id],
-                                committed?.displayMetadata?.metadata?.expressions?.[rule.expression.id]?.outputUnit || row.analysis?.expressionValues?.[rule.expression.id]?.outputUnit,
-                                committed?.displayMetadata?.metadata?.expressions?.[rule.expression.id] || row.analysis?.expressionValues?.[rule.expression.id]
-                                )
+                                    display(
+                                        row.expressionValues[rule.expression.id],
+                                        committed?.displayMetadata?.metadata?.expressions?.[rule.expression.id]?.outputUnit || row.analysis?.expressionValues?.[rule.expression.id]?.outputUnit,
+                                        committed?.displayMetadata?.metadata?.expressions?.[rule.expression.id] || row.analysis?.expressionValues?.[rule.expression.id]
+                                    )
                                 }}
                                 <small class="data-time">
                                     {{
@@ -177,9 +208,13 @@
                                 </small>
                             </template>
                         </el-table-column>
-                        <el-table-column label="证据" width="90">
+                        <el-table-column label="证据" width="148" align="center" header-align="center">
                             <template #default="{ row }">
-                                <AnalysisEvidence :analysis="row.analysis" :metrics="resultCatalog" :metadata="committed?.displayMetadata?.metadata" />
+                                <AnalysisEvidence
+                                    :analysis="row.analysis"
+                                    :metrics="resultCatalog"
+                                    :metadata="committed?.displayMetadata?.metadata"
+                                />
                             </template>
                         </el-table-column>
                     </el-table>
@@ -230,7 +265,7 @@
 import MetricExpressionEditor from '/@/components/common/MetricExpressionEditor.vue';
 import MetricConditionGroups from '/@/components/common/MetricConditionGroups.vue';
 import { formatMetricValue } from '/@/types/metricUnits';
-import { rawExpression, expressionText, type TemporalCondition } from '/@/types/metricAnalysis';
+import { rawExpression, periodLabels, reportLabels, type MetricExpression, type TemporalCondition } from '/@/types/metricAnalysis';
 import AnalysisWorkspace from '/@/components/common/AnalysisWorkspace.vue';
 import AnalysisEvidence from '/@/components/common/AnalysisEvidence.vue';
 import AnalysisExecutionControls from '/@/components/common/AnalysisExecutionControls.vue';
@@ -550,6 +585,66 @@ onBeforeUnmount(() => {
     resultRequestVersion++;
 });
 const configTab = ref('rules');
+
+/** 根据已执行表达式生成简洁表头，完整口径保留在悬浮提示中。 */
+const aggregationLabels = {
+    NONE: '原始值',
+    AVG: '平均值',
+    SUM: '合计',
+    MIN: '最小值',
+    MAX: '最大值',
+    GEO_AVG: '几何均值',
+    CGR: '复合增长率',
+};
+const windowBasisLabels = {
+    REPORT_PERIOD: '报告期',
+    CALENDAR: '自然周期',
+    TRADE_BAR: '有效交易数据',
+};
+
+function metricHeader(expression: MetricExpression | undefined, metrics: Record<string, any>, fallback = '') {
+    if (!expression) {
+        const title = fallback || '未记录指标';
+        return { title, subtitle: '', tooltip: title };
+    }
+
+    const aggregation = expression.aggregation;
+    const period = aggregation.window || expression.samplePeriod;
+    const title = metrics[expression.metricCode]?.metricName || fallback || expression.metricCode;
+    const financial = expression.financial
+        ? `${reportLabels[expression.financial.reportType]} · ${expression.financial.valueMode === 'QUARTER' ? '当季值' : '报告值'}`
+        : '';
+    const window = aggregation.window
+        ? `近${aggregation.window.length}${periodLabels[aggregation.window.unit]}`
+        : '';
+    const mode = aggregation.geometricMode === 'VALUE' ? '正值' : aggregation.geometricMode === 'GROWTH_FACTOR' ? '增长因子' : '';
+    const rate = aggregation.rateBasis === 'ANNUALIZED' ? '年化' : aggregation.rateBasis === 'PER_PERIOD' ? '每期' : '';
+    const subtitle = [
+        financial,
+        window + aggregationLabels[aggregation.method],
+        mode,
+        rate,
+        !aggregation.window && period ? periodLabels[period.unit] : '',
+    ]
+        .filter(Boolean)
+        .join(' · ');
+    const basis = period ? windowBasisLabels[period.basis] : '';
+    return {
+        title,
+        subtitle,
+        tooltip: `${title}（${expression.metricCode}）｜${[subtitle, basis].filter(Boolean).join('｜')}`,
+    };
+}
+
+/** 根据已执行排行规则构建表头，草稿修改不影响已展示结果。 */
+const resultHeaders = computed(() =>
+    Object.fromEntries(
+        resultRules.value.map((rule) => [
+            rule.expression.id,
+            metricHeader(rule.expression, resultCatalog.value),
+        ])
+    )
+);
 </script>
 
 <style scoped>

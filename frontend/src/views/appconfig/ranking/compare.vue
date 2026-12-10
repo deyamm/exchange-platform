@@ -36,15 +36,18 @@
             </template>
             <!-- 业务配置区：仅调整展示结构，不改变配置数据 -->
             <template #configuration>
-                <div class="aw-split">
+                <div class="aw-split comparison-config">
                     <aside>
                         <div class="section-title">对比标的（{{ targets.length }}）</div>
-                        <TargetSearchBox
-                            :key="targetType"
-                            :target-type="targetType"
-                            v-model="searchTarget"
-                            @select="addTarget"
-                        />
+                        <div class="target-add-row">
+                            <TargetSearchBox
+                                ref="targetSearchBox"
+                                :key="targetType"
+                                :target-type="targetType"
+                                v-model="searchTarget"
+                            />
+                            <el-button type="primary" :disabled="!canAddTarget" @click="addTarget">+ 添加</el-button>
+                        </div>
                         <div v-for="target in targets" :key="target.targetCode" class="aw-target-row">
                             <div>
                                 {{ target.targetName }}
@@ -106,30 +109,111 @@
             <!-- 结果展示：沿用原有数据、格式化及事件绑定 -->
             <template #result>
                 <el-empty v-if="!executed" :image-size="76" description="选择至少两个同类型标的和一个指标" />
-                <el-table v-else :data="result.rows" class="result-table" stripe>
-                    <el-table-column prop="metricName" label="指标" min-width="160" fixed="left">
-                        <template #default="{ row }">
-                            {{ row.metricName }}
-                            <small>{{ row.metricCode }}</small>
-                        </template>
-                    </el-table-column>
-                    <el-table-column prop="periodKey" label="观察期" min-width="120" fixed="left" />
-                    <el-table-column
-                        v-for="target in result.targets"
-                        :key="target.targetCode"
-                        :label="`${target.targetName || target.targetCode}（${target.targetCode}）`"
-                        min-width="140"
-                        align="right"
-                    >
-                        <template #default="{ row }">
-                            {{ display(row.values[target.targetCode], row.unit, row.details?.[target.targetCode]) }}
-                            <small class="data-time">
-                                {{ row.dataTimes?.[target.targetCode] }}{{ row.details?.[target.targetCode]?.partial ? '（本期未完成）' : '' }}
-                            </small>
-                            <AnalysisEvidence :analysis="row.analysis?.[target.targetCode]" :metrics="resultCatalog" :metadata="committed?.displayMetadata?.metadata" />
-                        </template>
-                    </el-table-column>
-                </el-table>
+                <div v-else class="comparison-result" :key="committed?.executionId || snapshotResultId">
+                    <el-empty v-if="!groups.length || !result.targets.length" description="暂无对比结果" :image-size="76" />
+                    <template v-else>
+                        <div class="comparison-scroll" tabindex="0" aria-label="对比结果，可横向滚动">
+                            <div
+                                class="comparison-matrix"
+                                :style="{ '--period-min-total': `${maxPeriods * 220}px` }"
+                                role="table"
+                                aria-label="指标标的观察期对比"
+                            >
+                                <div class="comparison-block matrix-heading" role="row">
+                                    <div class="fixed-metric matrix-cell" role="columnheader">指标</div>
+                                    <div class="fixed-target matrix-cell" role="columnheader">标的</div>
+                                    <div class="matrix-cell period-heading" role="columnheader">观察期</div>
+                                </div>
+                                <div
+                                    v-for="group in groups"
+                                    :key="group.key"
+                                    class="comparison-block"
+                                    role="rowgroup"
+                                    :style="{ '--period-count': group.rows.length }"
+                                >
+                                    <div
+                                        class="fixed-metric matrix-cell metric-group"
+                                        :style="{ gridRow: `1 / span ${result.targets.length + 1}` }"
+                                        role="rowheader"
+                                    >
+                                        <el-tooltip
+                                            :content="resultHeaders[group.key].tooltip"
+                                            placement="top"
+                                            :show-after="300"
+                                        >
+                                            <div class="analysis-metric-header">
+                                                <div class="analysis-metric-title">
+                                                    {{ resultHeaders[group.key].title }}
+                                                </div>
+                                                <small v-if="resultHeaders[group.key].subtitle">{{ resultHeaders[group.key].subtitle }}</small>
+                                            </div>
+                                        </el-tooltip>
+                                    </div>
+                                    <div class="fixed-target matrix-cell period-head" style="grid-row: 1" aria-hidden="true"></div>
+                                    <div class="period-grid period-head" style="grid-row: 1" role="row">
+                                        <div v-for="row in group.rows" :key="row.rowId" class="matrix-cell" role="columnheader">{{ row.periodKey || '最新值' }}</div>
+                                    </div>
+                                    <template v-for="(target, targetIndex) in result.targets" :key="target.targetCode">
+                                        <div
+                                            class="fixed-target matrix-cell target-cell"
+                                            :class="{ 'matrix-stripe': targetIndex % 2 }"
+                                            :style="{ gridRow: targetIndex + 2 }"
+                                            role="rowheader"
+                                        >
+                                            <div>{{ target.targetName || target.targetCode }}</div>
+                                            <small>{{ target.targetCode }}</small>
+                                        </div>
+                                        <div
+                                            class="period-grid"
+                                            :class="{ 'matrix-stripe': targetIndex % 2 }"
+                                            :style="{ gridRow: targetIndex + 2 }"
+                                            role="row"
+                                        >
+                                            <div
+                                                v-for="(row, periodIndex) in group.rows"
+                                                :key="row.rowId"
+                                                class="matrix-cell value-cell"
+                                                role="cell"
+                                            >
+                                                <div>{{ formatMetricValue(row.values?.[target.targetCode], row.unit, row.details?.[target.targetCode]) }}</div>
+                                                <small
+                                                    v-if="row.dataTimes?.[target.targetCode] || row.details?.[target.targetCode]?.partial || periodIndex > 0"
+                                                    class="value-meta"
+                                                >
+                                                    <span class="value-meta-line">
+                                                        <span v-if="row.dataTimes?.[target.targetCode]">
+                                                            {{ row.dataTimes?.[target.targetCode] }}
+                                                        </span>
+                                                        <span
+                                                            v-if="periodIndex > 0"
+                                                            :class="periodChangeClass(group.rows[periodIndex - 1].values?.[target.targetCode], row.values?.[target.targetCode])"
+                                                            title="相对上一观察期的数值变化率"
+                                                        >
+                                                            {{ formatPeriodChange(group.rows[periodIndex - 1].values?.[target.targetCode], row.values?.[target.targetCode]) }}
+                                                        </span>
+                                                    </span>
+                                                    <span v-if="row.details?.[target.targetCode]?.partial">（本期未完成）</span>
+                                                </small>
+                                            </div>
+                                        </div>
+                                    </template>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="comparison-evidence-bar">
+                            <strong>计算明细</strong>
+                            <div v-for="target in result.targets" :key="target.targetCode" class="target-evidence">
+                                <span>{{ target.targetName || target.targetCode }}</span>
+                                <AnalysisEvidence
+                                    :evidence-options="evidenceByTarget[target.targetCode]"
+                                    :metrics="resultCatalog"
+                                    :metadata="committed?.displayMetadata?.metadata"
+                                />
+                                <small v-if="!evidenceByTarget[target.targetCode]?.length">暂无明细</small>
+                            </div>
+                        </div>
+                    </template>
+                </div>
             </template>
         </AnalysisWorkspace>
         <MetricSelector
@@ -147,6 +231,7 @@
 <script setup lang="ts" name="appComparing">
 import AnalysisWorkspace from '/@/components/common/AnalysisWorkspace.vue';
 import AnalysisEvidence from '/@/components/common/AnalysisEvidence.vue';
+import { formatMetricValue } from '/@/types/metricUnits';
 import AnalysisExecutionControls from '/@/components/common/AnalysisExecutionControls.vue';
 import { analysisKey, copyAnalysis, useAnalysisExecution } from '../../../utils/useAnalysisExecution';
 import { computed, onMounted, onActivated, onDeactivated, onBeforeUnmount, ref, watch } from 'vue';
@@ -154,14 +239,13 @@ import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import AsOfTimePicker from '/@/components/common/AsOfTimePicker.vue';
 import MetricExpressionEditor from '/@/components/common/MetricExpressionEditor.vue';
-import { rawExpression, periodLabels, type TemporalCapabilities } from '/@/types/metricAnalysis';
-import { formatMetricValue } from '/@/types/metricUnits';
+import { rawExpression, periodLabels, reportLabels, type MetricExpression, type TemporalCapabilities } from '/@/types/metricAnalysis';
 import type { ComparisonRow } from '/@/types/comparison';
 import MetricSelector from '/@/components/common/MetricSelector.vue';
 import TargetSearchBox from '/@/components/common/TargetSearchBox.vue';
 import { querySelectableMetrics, type SelectableMetric } from '/@/api/commonSelectorApi';
 import { queryComparison, saveComparisonResult, getComparisonResult } from '/@/api/comparisonApi';
-import type { ComparisonQueryRequest, ComparisonResult, ComparisonTarget } from '/@/types/comparison';
+import type { ComparisonQueryRequest, ComparisonResult, ComparisonTarget, ComparisonMetricRow } from '/@/types/comparison';
 import type { TargetType } from '/@/types/targetScope';
 import type { TargetRef } from '/@/types/targetScope';
 
@@ -170,6 +254,7 @@ const router = useRouter();
 const targetType = ref<TargetType>((route.query.targetType as TargetType) || 'STOCK');
 const targets = ref<ComparisonTarget[]>([]);
 const searchTarget = ref<TargetRef | null>(null);
+const targetSearchBox = ref<InstanceType<typeof TargetSearchBox>>();
 const asOfTime = ref<string | null>(null);
 const metricCatalog = ref<Record<string, SelectableMetric>>({});
 let metricOptionsRequest = 0;
@@ -231,19 +316,31 @@ function resetTargets() {
     comparisonRows.value = [];
     metricDialogVisible.value = false;
     metricCatalog.value = {};
-    searchTarget.value = null;
+    resetSearch();
     void loadMetrics().catch(() => { });
 }
 
-/** 仅添加同类型且尚未存在的标的，并清理搜索选择。 */
-function addTarget(target: TargetRef) {
-    if (target.targetType !== targetType.value) return ElMessage.warning('只能添加同一标的类型');
-    if (!targets.value.some((item) => item.targetCode === target.targetCode))
-        targets.value.push({
-            targetCode: target.targetCode,
-            targetName: target.targetName,
-        });
+const canAddTarget = computed(
+    () =>
+        !!searchTarget.value &&
+        !snapshotLoading.value &&
+        searchTarget.value.targetType === targetType.value &&
+        !targets.value.some((item) => item.targetCode === searchTarget.value?.targetCode)
+);
+
+function resetSearch() {
     searchTarget.value = null;
+    targetSearchBox.value?.reset();
+}
+
+/** 只有点击添加才提交当前选择；仍保留类型和重复校验。 */
+function addTarget() {
+    const target = searchTarget.value;
+    if (!target || snapshotLoading.value) return;
+    if (target.targetType !== targetType.value) return ElMessage.warning('只能添加同一标的类型');
+    if (targets.value.some(item => item.targetCode === target.targetCode)) return ElMessage.warning('该标的已添加');
+    targets.value.push({ targetCode: target.targetCode, targetName: target.targetName });
+    resetSearch();
 }
 
 /** 按标的编码移除对比对象。 */
@@ -330,11 +427,6 @@ async function save() {
     }
 }
 
-/** 格式化本次执行的单位，避免使用后来修改的指标配置。 */
-function display(value: unknown, unit?: string, detail?: Record<string, any>) {
-    return formatMetricValue(value, unit, detail);
-}
-
 /** 将已保存请求恢复为页面配置，沿用原有数据复制及控件恢复逻辑。 */
 function hydrate(params: ComparisonQueryRequest) {
     targetType.value = params.targetType;
@@ -345,7 +437,7 @@ function hydrate(params: ComparisonQueryRequest) {
     metricCatalog.value = copyAnalysis(committed.value?.displayMetadata.metrics || {});
     comparisonRows.value = copyAnalysis(params.rows);
 
-    searchTarget.value = null;
+    resetSearch();
     metricDialogVisible.value = false;
 }
 
@@ -420,6 +512,167 @@ onDeactivated(() => {
 onBeforeUnmount(() => {
     lifecycle.cancel();
 });
+
+/** 根据已执行表达式生成简洁表头，完整口径保留在悬浮提示中。 */
+const aggregationLabels = {
+    NONE: '原始值',
+    AVG: '平均值',
+    SUM: '合计',
+    MIN: '最小值',
+    MAX: '最大值',
+    GEO_AVG: '几何均值',
+    CGR: '复合增长率',
+};
+const windowBasisLabels = {
+    REPORT_PERIOD: '报告期',
+    CALENDAR: '自然周期',
+    TRADE_BAR: '有效交易数据',
+};
+
+function metricHeader(expression: MetricExpression | undefined, metrics: Record<string, any>, fallback = '') {
+    if (!expression) {
+        const title = fallback || '未记录指标';
+        return { title, subtitle: '', tooltip: title };
+    }
+
+    const aggregation = expression.aggregation;
+    const period = aggregation.window || expression.samplePeriod;
+    const title = metrics[expression.metricCode]?.metricName || fallback || expression.metricCode;
+    const financial = expression.financial
+        ? `${reportLabels[expression.financial.reportType]} · ${expression.financial.valueMode === 'QUARTER' ? '当季值' : '报告值'}`
+        : '';
+    const window = aggregation.window
+        ? `近${aggregation.window.length}${periodLabels[aggregation.window.unit]}`
+        : '';
+    const mode = aggregation.geometricMode === 'VALUE' ? '正值' : aggregation.geometricMode === 'GROWTH_FACTOR' ? '增长因子' : '';
+    const rate = aggregation.rateBasis === 'ANNUALIZED' ? '年化' : aggregation.rateBasis === 'PER_PERIOD' ? '每期' : '';
+    const subtitle = [
+        financial,
+        window + aggregationLabels[aggregation.method],
+        mode,
+        rate,
+        !aggregation.window && period ? periodLabels[period.unit] : '',
+    ]
+        .filter(Boolean)
+        .join(' · ');
+    const basis = period ? windowBasisLabels[period.basis] : '';
+    return {
+        title,
+        subtitle,
+        tooltip: `${title}（${expression.metricCode}）｜${[subtitle, basis].filter(Boolean).join('｜')}`,
+    };
+}
+
+interface ComparisonGroup {
+    key: string;
+    name: string;
+    expression?: MetricExpression;
+    rows: ComparisonMetricRow[];
+}
+/** 根据已执行项目归集各观察期，避免相同指标的不同表达式被合并。 */
+const groups = computed(() => {
+    const grouped = new Map<string, ComparisonGroup>();
+    const projects = committed.value?.request.rows || [];
+
+    for (const project of projects) {
+        grouped.set(project.rowId, {
+            key: project.rowId,
+            name: project.expression.metricCode,
+            expression: project.expression,
+            rows: [],
+        });
+    }
+    for (const row of result.value.rows) {
+        // V2 返回项目 ID 与观察期拼接的行标识，同时兼容原始项目 ID。
+        const project = projects.find(
+            (item) => row.rowId === item.rowId || row.rowId.startsWith(`${item.rowId}:`)
+        );
+        const key = project?.rowId || row.rowId;
+        if (!grouped.has(key)) {
+            grouped.set(key, { key, name: row.metricName, rows: [] });
+        }
+        grouped.get(key)!.rows.push(row);
+    }
+    // 各指标项目内部按观察期升序排列，不修改原始结果。
+    return [...grouped.values()]
+        .filter((group) => group.rows.length)
+        .map((group) => ({
+            ...group,
+            rows: [...group.rows].sort((left, right) => {
+                if (!left.periodKey) return right.periodKey ? 1 : 0;
+                if (!right.periodKey) return -1;
+                return left.periodKey.localeCompare(right.periodKey, undefined, { numeric: true });
+            }),
+        }));
+});
+/** 使用原始数值计算相对上一观察期的变化率。 */
+function periodChange(previous: unknown, current: unknown): number | null {
+    const toNumber = (value: unknown): number | null => {
+        if (typeof value !== 'number' && typeof value !== 'string') return null;
+        if (typeof value === 'string' && !value.trim()) return null;
+        const number = Number(value);
+        return Number.isFinite(number) ? number : null;
+    };
+
+    const previousValue = toNumber(previous);
+    const currentValue = toNumber(current);
+    if (previousValue === null || currentValue === null || previousValue === 0) return null;
+
+    const change = ((currentValue - previousValue) / Math.abs(previousValue)) * 100;
+    return Number.isFinite(change) ? change : null;
+}
+
+/** 保留两位小数，并避免显示负零。 */
+function formatPeriodChange(previous: unknown, current: unknown): string {
+    const change = periodChange(previous, current);
+    if (change === null) return '—';
+
+    const rounded = Number(change.toFixed(2));
+    return `${rounded > 0 ? '+' : ''}${rounded.toFixed(2)}%`;
+}
+
+function periodChangeClass(previous: unknown, current: unknown): string {
+    const change = periodChange(previous, current);
+    const rounded = change === null ? 0 : Number(change.toFixed(2));
+    return rounded > 0 ? 'period-change-up' : rounded < 0 ? 'period-change-down' : '';
+}
+
+const maxPeriods = computed(() => Math.max(1, ...groups.value.map((group) => group.rows.length)));
+const resultHeaders = computed(() =>
+    Object.fromEntries(
+        groups.value.map((group) => [
+            group.key,
+            metricHeader(group.expression, resultCatalog.value, group.name),
+        ])
+    )
+);
+
+/** 每个标的保留各指标及观察期对应的原始证据。 */
+const evidenceByTarget = computed(() =>
+    Object.fromEntries(
+        result.value.targets.map((target) => [
+            target.targetCode,
+            groups.value.flatMap((group) => {
+                const header = resultHeaders.value[group.key];
+
+                return group.rows.flatMap((row, index) => {
+                    const analysis = row.analysis?.[target.targetCode];
+                    if (!analysis) {
+                        return [];
+                    }
+
+                    return [
+                        {
+                            key: `${group.key}:${index}:${row.rowId}`,
+                            label: `${header.title}｜${header.subtitle || '原始值'}｜${row.periodKey || '最新值'}`,
+                            analysis,
+                        },
+                    ];
+                });
+            }),
+        ])
+    )
+);
 </script>
 
 <style scoped>
@@ -471,7 +724,12 @@ onBeforeUnmount(() => {
     font-size: inherit;
 }
 
-.aw-split > aside {
+/* 仅扩大对比页面的标的配置区。 */
+.comparison-config {
+    grid-template-columns: 320px minmax(0, 1fr);
+}
+
+.comparison-config > aside {
     border-right: 1px solid var(--el-border-color-lighter);
     padding-right: 12px;
 }
@@ -481,4 +739,165 @@ onBeforeUnmount(() => {
     color: var(--el-text-color-secondary);
     font-size: 0.93em;
 }
+/* 搜索框与添加按钮保持同一行。 */
+.target-add-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: nowrap;
+}
+
+.target-add-row > :first-child {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+.target-add-row > .el-button {
+    flex: 0 0 auto;
+    margin: 0;
+}
+
+.comparison-result {
+    min-width: 0;
+}
+
+.comparison-scroll {
+    overflow-x: auto;
+    max-width: 100%;
+}
+
+.comparison-matrix {
+    --metric-width: 180px;
+    --target-width: 150px;
+    width: 100%;
+    min-width: calc(var(--metric-width) + var(--target-width) + var(--period-min-total));
+    border-top: 1px solid var(--el-border-color-lighter);
+    border-left: 1px solid var(--el-border-color-lighter);
+}
+
+.comparison-block {
+    display: grid;
+    grid-template-columns: var(--metric-width) var(--target-width) minmax(0, 1fr);
+}
+
+.matrix-cell {
+    box-sizing: border-box;
+    padding: 10px 12px;
+    border-right: 1px solid var(--el-border-color-lighter);
+    border-bottom: 1px solid var(--el-border-color-lighter);
+    min-width: 0;
+    min-height: 48px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    overflow-wrap: anywhere;
+    background: var(--matrix-bg, var(--el-bg-color));
+}
+
+.fixed-metric {
+    grid-column: 1;
+    position: sticky;
+    left: 0;
+    z-index: 3;
+    text-align: center;
+    align-items: center;
+}
+
+.fixed-target {
+    grid-column: 2;
+    position: sticky;
+    left: var(--metric-width);
+    z-index: 2;
+    text-align: left;
+    box-shadow: 3px 0 5px -4px var(--el-text-color-secondary);
+}
+
+.period-grid {
+    grid-column: 3;
+    display: grid;
+    grid-template-columns: repeat(var(--period-count), minmax(0, 1fr));
+    min-width: 0;
+}
+
+.period-heading {
+    grid-column: 3;
+    align-items: center;
+    text-align: center;
+}
+
+.matrix-heading,
+.period-head {
+    --matrix-bg: var(--el-fill-color-light);
+    font-weight: 600;
+}
+
+.matrix-heading {
+    color: var(--el-text-color-secondary);
+}
+
+.period-head {
+    text-align: center;
+}
+
+.matrix-stripe {
+    --matrix-bg: var(--el-fill-color-lighter);
+}
+
+.metric-group {
+    --matrix-bg: var(--el-bg-color);
+}
+
+.value-cell {
+    text-align: center;
+    align-items: center;
+    font-variant-numeric: tabular-nums;
+}
+
+/* 日期及变化率继承结果区 small 的字体和字号。 */
+.value-meta-line {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    white-space: nowrap;
+}
+
+.period-change-up {
+    color: #d94b4b;
+}
+
+.period-change-down {
+    color: #169b62;
+}
+
+@media (max-width: 680px) {
+    .comparison-config {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+.comparison-evidence-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px 20px;
+    margin-top: 12px;
+}
+
+.target-evidence {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+@media (max-width: 600px) {
+    .comparison-matrix {
+        --metric-width: 115px;
+        --target-width: 105px;
+    }
+    .matrix-cell {
+        padding: 8px 6px;
+    }
+}
+
 </style>

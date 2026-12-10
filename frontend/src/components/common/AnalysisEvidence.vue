@@ -1,6 +1,12 @@
 <template>
-	<el-button v-if="analysis" link type="primary" @click="open = true">查看计算明细</el-button>
+	<el-button v-if="analysis || evidenceOptions?.length" link type="primary" @click="open = true">查看计算明细</el-button>
 	<el-dialog v-model="open" title="本次计算明细" width="85%" append-to-body>
+		<div v-if="evidenceOptions?.length" class="comparison-evidence-picker">
+			<span>指标及观察期</span>
+			<el-select v-model="selectedEvidence" style="width: min(520px, 100%)">
+				<el-option v-for="item in evidenceOptions" :key="item.key" :label="item.label" :value="item.key" />
+			</el-select>
+		</div>
 		<p v-if="conditions.length">判断结果：{{ truth(analysis?.groupTruth) }}</p>
 		<p>以下数据来自本次执行，展开明细不会重新取数。</p>
 		<el-table :data="expressions" border>
@@ -67,34 +73,81 @@
 	</el-dialog>
 </template>
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { formatMetricValue } from '/@/types/metricUnits';
 
-const props = defineProps<{ analysis?: Record<string, any>; metrics?: Record<string, any>; metadata?: Record<string, any> }>();
+const props = defineProps<{
+	analysis?: Record<string, any>;
+	metrics?: Record<string, any>;
+	metadata?: Record<string, any>;
+	evidenceOptions?: { key: string; label: string; analysis: Record<string, any> }[];
+}>();
+
+const selectedEvidence = ref('');
+watch(
+	() => props.evidenceOptions,
+	(options) => {
+		if (!options?.some((item) => item.key === selectedEvidence.value)) {
+			selectedEvidence.value = options?.[0]?.key || '';
+		}
+	},
+	{ immediate: true }
+);
+
+const analysis = computed(
+	() => props.evidenceOptions?.find((item) => item.key === selectedEvidence.value)?.analysis || props.analysis
+);
 const open = ref(false);
 // 只展开同次执行保存的数据，不通过指标接口补查最新值。
 const expressions = computed(() =>
-	Object.entries(props.analysis?.expressionValues || {}).map(([id, value]) => ({ id, ...props.metadata?.expressions?.[id], ...(value as Record<string, any>) }))
+	Object.entries(analysis.value?.expressionValues || {}).map(([id, value]) => ({ id, ...props.metadata?.expressions?.[id], ...(value as Record<string, any>) }))
 );
-const conditions = computed(() =>
-	Object.entries(props.analysis?.conditionResults || {}).map(([id, value], index) => {
+interface ConditionResult {
+	id: string;
+	position: number;
+	truth?: string;
+	matchedCount?: number;
+	expectedCount?: number;
+	points: Record<string, any>[];
+}
+
+const conditions = computed<ConditionResult[]>(() =>
+	Object.entries(analysis.value?.conditionResults || {}).map(([id, value], index) => {
 		const definition = props.metadata?.conditions?.[id] || {};
-		const points = (props.analysis?.observationPoints?.[id] || []).map((point: Record<string, any>) => ({
+		const points = (analysis.value?.observationPoints?.[id] || []).map((point: Record<string, any>) => ({
 			...point,
 			leftValue: {
 				...props.metadata?.expressions?.[definition.leftExpressionId],
-				...(point.leftValueRef ? props.analysis?.expressionValues?.[point.leftValueRef] : point.leftValue),
+				...(point.leftValueRef ? analysis.value?.expressionValues?.[point.leftValueRef] : point.leftValue),
 			},
 			rightValue: {
 				...props.metadata?.expressions?.[definition.rightExpressionId],
-				...(point.rightValueRef ? props.analysis?.expressionValues?.[point.rightValueRef] : point.rightValue || definition.rightConstant),
+				...(point.rightValueRef ? analysis.value?.expressionValues?.[point.rightValueRef] : point.rightValue || definition.rightConstant),
 			},
 		}));
-		return { id, position: index + 1, ...(value as Record<string, any>), points };
+		const condition = value as Record<string, any>;
+
+		return {
+			id,
+			position: index + 1,
+			...condition,
+			truth: condition.truth,
+			matchedCount: condition.matchedCount,
+			expectedCount: condition.expectedCount,
+			points,
+		};
 	})
 );
 const inputSeries = computed(() =>
-	Object.entries(props.analysis?.inputSeries || {}).map(([id, value]) => ({ id, ...props.metadata?.series?.[id], ...(value as Record<string, any>) }))
+	Object.entries(analysis.value?.inputSeries || {}).map(([id, value]) => {
+		const series = { ...props.metadata?.series?.[id], ...(value as Record<string, any>) };
+		return {
+			id,
+			...series,
+			metricCode: series.metricCode as string,
+			points: series.points as Record<string, any>[],
+		};
+	})
 );
 
 /** 指标名称随执行结果冻结，避免修改配置后把旧结果误标为新名称。 */
@@ -102,14 +155,14 @@ function metricName(code: string): string {
 	return (
 		props.metrics?.[code]?.metricName ||
 		props.metadata?.metrics?.[code]?.metricName ||
-		props.analysis?.evidence?.dependencies?.find((item: any) => item.metricCode === code)?.capabilities?.metricName ||
+		analysis.value?.evidence?.dependencies?.find((item: any) => item.metricCode === code)?.capabilities?.metricName ||
 		code
 	);
 }
 
 /** 输入数据使用来源单位，复合增长等输出单位不影响原始输入的显示。 */
 function formatInput(value: unknown, code: string): string {
-	const dependency = props.analysis?.evidence?.dependencies?.find((item: any) => item.metricCode === code);
+	const dependency = analysis.value?.evidence?.dependencies?.find((item: any) => item.metricCode === code);
 	const capabilities = props.metadata?.metrics?.[code] || dependency?.capabilities || {};
 	return formatMetricValue(value, capabilities.outputUnit, capabilities);
 }
@@ -141,3 +194,12 @@ function statusText(value?: string): string {
 	);
 }
 </script>
+<style scoped>
+.comparison-evidence-picker {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 10px;
+	margin-bottom: 12px;
+}
+</style>
