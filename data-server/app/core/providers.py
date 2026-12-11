@@ -243,7 +243,7 @@ class TuShareProviderAsync:
         """申万行业分类数据"""
         return settings.TU_PRO.index_classify(level=level, src=src)
     
-    async def index_member_all(self, l3_code: str = '', is_new: str = 'Y') -> pd.DataFrame:
+    async def index_member_all(self, l1_code: str = '', l2_code: str = '', l3_code: str = '', is_new: str = 'Y') -> pd.DataFrame:
         """申万行业成分构成（分级）数据"""
         return settings.TU_PRO.index_member_all(l3_code=l3_code, is_new=is_new)
 
