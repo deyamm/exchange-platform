@@ -320,6 +320,23 @@ async def get_target_industry_detail(
     return await service.get_target_industry_detail(full_symbol=full_symbol, trade_date=trade_date)
 
 
+@router.get(
+    "/index-constituent-codes",
+    response_model=list[str],
+    summary="获取指数当前全部成分股代码",
+    description="供 Java 板块范围解析使用，直接返回股票代码列表，不分页；发布方和层级暂不参与筛选。",
+)
+async def get_index_constituent_codes(
+    index_code: str = Query(..., alias="indexCode", min_length=1, pattern=r"\S", description="指数代码"),
+    publisher_code: str = Query("SW", alias="publisherCode", description="发布方代码，暂保留"),
+    level: int = Query(1, description="行业层级，暂保留"),
+    service: IndexService = Depends(get_index_service),
+):
+    return await service.get_index_constituent_codes(
+        index_code=index_code, publisher_code=publisher_code, level=level,
+    )
+
+
 # /api/v1/data-analytics/index-detail
 @router.get(
     "/index-detail",

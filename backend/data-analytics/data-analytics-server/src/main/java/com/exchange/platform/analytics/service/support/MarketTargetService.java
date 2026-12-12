@@ -30,6 +30,7 @@ import com.exchange.platform.analytics.service.MasterDataService;
 import com.exchange.platform.common.core.enums.MarketAssetType;
 import com.exchange.platform.common.core.exception.BusinessException;
 import com.exchange.platform.common.core.page.PageResult;
+import com.exchange.platform.data.client.DataServiceClient;
 
 /** 市场业务的标的查询与范围解析；主数据统一经 queryPublished 读取。 */
 @Service
@@ -39,12 +40,14 @@ public class MarketTargetService {
     private final MasterDataService masterDataService;
     private final TargetGroupMapper targetGroupMapper;
     private final WatchTargetMapper watchTargetMapper;
+    private final DataServiceClient dataServiceClient;
 
     public MarketTargetService(MasterDataService masterDataService, TargetGroupMapper targetGroupMapper,
-            WatchTargetMapper watchTargetMapper) {
+            WatchTargetMapper watchTargetMapper, DataServiceClient dataServiceClient) {
         this.masterDataService = masterDataService;
         this.targetGroupMapper = targetGroupMapper;
         this.watchTargetMapper = watchTargetMapper;
+        this.dataServiceClient = dataServiceClient;
     }
 
     /** 业务标的契约，不改变通用主数据的逻辑字段名。 */
@@ -81,8 +84,12 @@ public class MarketTargetService {
                 .filter(target -> StringUtils.hasText(target.targetCode())).distinct().toList();
         }
         if ("BOARD".equals(kind)) {
-            // 行业成分解析方式尚待确定，当前仅提供 BOARD 可选项。
-            return List.of();
+            List<String> stockCodes = new ArrayList<>();
+            for (String indexCode : values) {
+                stockCodes.addAll(dataServiceClient.getIndexConstituentCodes(
+                    indexCode, scope.industryPublisherCode(), scope.industryLevel()));
+            }
+            return findByCodes(type, stockCodes);
         }
         Map<String, List<Object>> filters = switch (kind) {
             case "ALL" -> Map.of();

@@ -32,6 +32,7 @@ import com.exchange.platform.analytics.utils.masterdata.MasterDataStore;
 import com.exchange.platform.common.core.enums.MarketAssetType;
 import com.exchange.platform.common.core.exception.BusinessException;
 import com.exchange.platform.common.core.page.PageResult;
+import com.exchange.platform.data.client.DataServiceClient;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.exchange.platform.analytics.api.response.ComparisonResultView;
 import com.exchange.platform.analytics.api.response.RankingResultView;
@@ -43,7 +44,8 @@ class MarketTargetServiceTest {
     private final MasterDataService masterData = mock(MasterDataService.class);
     private final TargetGroupMapper groups = mock(TargetGroupMapper.class);
     private final WatchTargetMapper watches = mock(WatchTargetMapper.class);
-    private final MarketTargetService market = new MarketTargetService(masterData, groups, watches);
+    private final DataServiceClient dataClient = mock(DataServiceClient.class);
+    private final MarketTargetService market = new MarketTargetService(masterData, groups, watches, dataClient);
     private final List<PublishedMasterDataQueryRequest> queries = new ArrayList<>();
 
     @BeforeEach
@@ -103,14 +105,31 @@ class MarketTargetServiceTest {
     }
 
     @Test
-    void boardResolutionIsDeferredAndOnlySwLevelOneIsAccepted() {
-        TargetScopeRequest scope = new TargetScopeRequest(MarketAssetType.STOCK, "BOARD", List.of("801010.SI"), "SW", 1);
-        assertTrue(market.resolveScope(MarketAssetType.STOCK, scope).isEmpty());
-        verify(masterData, never()).queryPublished(any());
+    void boardResolutionCombinesConstituentsAndOnlySwLevelOneIsAccepted() {
+        when(dataClient.getIndexConstituentCodes("801010.SI", "SW", 1)).thenReturn(List.of("000001.SZ", "000002.SZ"));
+        when(dataClient.getIndexConstituentCodes("801020.SI", "SW", 1)).thenReturn(List.of("000002.SZ", "600000.SH"));
+        TargetScopeRequest scope = new TargetScopeRequest(MarketAssetType.STOCK, "BOARD",
+                List.of(" 801010.SI ", "801020.SI", "801010.SI"), "SW", 1);
+        assertEquals(List.of(
+                new MarketTargetService.TargetRef(MarketAssetType.STOCK, "000001.SZ", "名称000001.SZ"),
+                new MarketTargetService.TargetRef(MarketAssetType.STOCK, "000002.SZ", "名称000002.SZ"),
+                new MarketTargetService.TargetRef(MarketAssetType.STOCK, "600000.SH", "名称600000.SH")),
+                market.resolveScope(MarketAssetType.STOCK, scope));
+        verify(dataClient).getIndexConstituentCodes("801010.SI", "SW", 1);
+        verify(dataClient).getIndexConstituentCodes("801020.SI", "SW", 1);
+        assertEquals(List.of("000001.SZ", "000002.SZ", "600000.SH"), queries.get(0).inFilters().get("assetCode"));
         for (TargetScopeRequest invalid : List.of(new TargetScopeRequest(MarketAssetType.STOCK, "BOARD", List.of("A"), "SW", 2),
                 new TargetScopeRequest(MarketAssetType.STOCK, "BOARD", List.of("A"), "EM", 1))) {
             assertThrows(BusinessException.class, () -> market.validateScope(MarketAssetType.STOCK, invalid));
         }
+    }
+
+    @Test
+    void boardWithoutConstituentsReturnsEmptyTargets() {
+        when(dataClient.getIndexConstituentCodes("801010.SI", "SW", 1)).thenReturn(List.of());
+        TargetScopeRequest scope = new TargetScopeRequest(MarketAssetType.STOCK, "BOARD", List.of("801010.SI"), "SW", 1);
+        assertTrue(market.resolveScope(MarketAssetType.STOCK, scope).isEmpty());
+        verify(masterData, never()).queryPublished(any());
     }
 
     @Test
@@ -184,7 +203,7 @@ class MarketTargetServiceTest {
         when(batches.selectList(any())).thenReturn(List.of());
         MasterDataStore store = mock(MasterDataStore.class);
         MasterDataServiceImpl generic = new MasterDataServiceImpl(batches, null, new MasterDataTypeRegistry(), store, null);
-        MarketTargetService service = new MarketTargetService(generic, groups, watches);
+        MarketTargetService service = new MarketTargetService(generic, groups, watches, dataClient);
         assertThrows(BusinessException.class,
                 () -> service.resolveScope(MarketAssetType.STOCK, all(MarketAssetType.STOCK)));
         assertThrows(BusinessException.class, () -> service.findByCodes(MarketAssetType.INDEX, List.of("A")));

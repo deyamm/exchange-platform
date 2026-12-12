@@ -245,7 +245,7 @@ class TuShareProviderAsync:
     
     async def index_member_all(self, l1_code: str = '', l2_code: str = '', l3_code: str = '', is_new: str = 'Y') -> pd.DataFrame:
         """申万行业成分构成（分级）数据"""
-        return settings.TU_PRO.index_member_all(l3_code=l3_code, is_new=is_new)
+        return settings.TU_PRO.index_member_all(l1_code=l1_code, l2_code=l2_code, l3_code=l3_code, is_new=is_new)
 
     async def sw_daily(self, ts_code: str = '', trade_date: str = '', start_date: str = '', end_date: str = '') -> pd.DataFrame:
         """申万行业日线行情数据"""

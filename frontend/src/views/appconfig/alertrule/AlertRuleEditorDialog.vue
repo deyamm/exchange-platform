@@ -21,8 +21,8 @@
                 <span v-else>请选择一个数值指标</span>
                 <el-button link type="primary" @click="metricDialogVisible = true">选择指标</el-button>
             </el-form-item>
-            <el-form-item label="指标分类">{{ categoryText }}（继承指标）</el-form-item>
-            <el-form-item label="适用标的类型">{{ typeText }}（继承指标）</el-form-item>
+            <el-form-item label="指标分类">{{ categoryText }}</el-form-item>
+            <el-form-item label="适用标的类型">{{ typeText }}</el-form-item>
             <el-form-item label="触发条件">
                 <MetricConditionEditor v-model="definition" :target-type="conditionTargetType" lock-left-metric />
             </el-form-item>

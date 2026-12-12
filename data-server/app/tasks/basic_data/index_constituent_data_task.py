@@ -90,6 +90,7 @@ class IndexConstituentDataTask(BaseCollectTask):
                 raise RuntimeError(f"指数 {ts_code} 未返回成分股，保留旧数据")
             if any(row["index_code"] != ts_code for row in records):
                 raise RuntimeError(f"指数 {ts_code} 返回了其他指数的数据")
+            logger.info("采集普通指数成分股完成: %s, 记录数=%s", ts_code, len(records))
             yield records
             await asyncio.sleep(1)
 
@@ -111,6 +112,7 @@ class IndexConstituentDataTask(BaseCollectTask):
                 raise RuntimeError(f"申万行业 {l1_code} 达到接口上限，需细分查询")
             if not df["l1_code"].eq(l1_code).all():
                 raise RuntimeError(f"申万一级行业 {l1_code} 返回范围异常")
+            logger.info("采集申万行业成分股完成: %s, 记录数=%s", l1_code, len(df))
             df = df.melt(
                 id_vars=["ts_code", "in_date"],
                 value_vars=["l1_code", "l2_code", "l3_code"],

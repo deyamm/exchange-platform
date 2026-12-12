@@ -79,6 +79,19 @@ class IndexService:
         self.finance_repo = FinanceDataRepo(finance_conn)
         self.redis_client = redis_client
 
+    async def get_index_constituent_codes(
+        self,
+        index_code: str,
+        publisher_code: str = "SW",
+        level: int = 1,
+    ) -> List[str]:
+        """读取指数当前全部成分股代码；发布方和层级暂保留，不参与查询。
+
+        成分表只存最新快照，无需按交易日筛选或展开行业层级。
+        """
+        rows = await self.basic_repo.get_index_components(index_code.strip())
+        return [row["stock_code"] for row in rows]
+
     async def get_index_detail(
         self,
         full_symbol: str,

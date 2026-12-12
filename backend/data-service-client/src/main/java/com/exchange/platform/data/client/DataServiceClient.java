@@ -28,6 +28,14 @@ import com.exchange.platform.data.client.dto.MetricValue;
     path = "/api/v1"
 )
 public interface DataServiceClient {
+    /** 读取指定指数当前全部成分股代码，不分页。 */
+    @GetMapping("/data-analytics/index-constituent-codes")
+    List<String> getIndexConstituentCodes(
+        @RequestParam("indexCode") String indexCode,
+        @RequestParam("publisherCode") String publisherCode,
+        @RequestParam("level") Integer level
+    );
+
     /** 将服务端编译的 V2 计划交给统一 Python 计算路径，返回值保留十进制字符串及证据。 */
     @PostMapping("/data-analytics/metric-analysis/evaluate")
     Map<String, Object> evaluateMetricAnalysis(@RequestBody Map<String, Object> plan);
