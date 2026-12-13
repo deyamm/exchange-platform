@@ -13,7 +13,7 @@ export interface TargetRef {
     targetName: string;
 }
 
-export type StockScopeType = 'ALL' | 'BOARD' | 'WATCH_GROUP';
+export type StockScopeType = 'ALL' | 'BOARD' | 'INDEX' | 'WATCH_GROUP';
 export type IndexScopeType = 'ALL' | 'INDEX_TYPE' | 'PUBLISHER' | 'MARKET' | 'WATCH_GROUP';
 export type TargetScopeType = StockScopeType | IndexScopeType;
 
@@ -33,10 +33,12 @@ export interface TargetScopeOption {
     name: string;
     publisherCode?: string | null;
     level?: number | null;
+    indexCategory?: string | null;
 }
 
 export interface TargetScopeOptions {
     board: TargetScopeOption[];
+    index: TargetScopeOption[];
     watchGroup: TargetScopeOption[];
     indexType: TargetScopeOption[];
     publisher: TargetScopeOption[];
@@ -45,6 +47,7 @@ export interface TargetScopeOptions {
 export const STOCK_SCOPE_TYPE_OPTIONS: Array<{ label: string; value: StockScopeType }> = [
     { label: '全部股票', value: 'ALL' },
     { label: '板块', value: 'BOARD' },
+    { label: '指数', value: 'INDEX' },
     { label: '关注分组', value: 'WATCH_GROUP' },
 ];
 

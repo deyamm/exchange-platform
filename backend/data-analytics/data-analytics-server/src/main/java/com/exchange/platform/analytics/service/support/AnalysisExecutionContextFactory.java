@@ -35,6 +35,7 @@ public class AnalysisExecutionContextFactory {
                     List<String> values = scope.scopeValues() == null ? List.<String>of() : scope.scopeValues();
                     Map<String, List<TargetScopeOptionView>> lists = Map.of(
                         "board", options.getBoard() == null ? List.<TargetScopeOptionView>of() : options.getBoard(),
+                        "index", options.getIndex() == null ? List.<TargetScopeOptionView>of() : options.getIndex(),
                         "watchGroup", options.getWatchGroup() == null ? List.<TargetScopeOptionView>of() : options.getWatchGroup(),
                         "indexType", options.getIndexType() == null ? List.<TargetScopeOptionView>of() : options.getIndexType(),
                         "publisher", options.getPublisher() == null ? List.<TargetScopeOptionView>of() : options.getPublisher());
@@ -47,6 +48,7 @@ public class AnalysisExecutionContextFactory {
             metadata.put("scopeName", switch (scope.scopeType()) {
                 case "ALL" -> scope.targetType() == MarketAssetType.STOCK ? "全部股票" : "全部指数";
                 case "BOARD" -> "板块";
+                case "INDEX" -> "指数";
                 case "WATCH_GROUP" -> "关注分组";
                 case "INDEX_TYPE" -> "指数类型";
                 default -> "发布方";

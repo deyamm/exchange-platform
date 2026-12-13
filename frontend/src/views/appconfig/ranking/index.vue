@@ -242,6 +242,7 @@
             :target-type="targetType"
             :value="scope"
             :board-options="scopeOptions.board"
+            :index-options="scopeOptions.index"
             :watch-group-options="scopeOptions.watchGroup"
             :index-type-options="scopeOptions.indexType"
             :index-publisher-options="scopeOptions.publisher"
@@ -288,6 +289,7 @@ let optionsRequest = 0;
 const scope = ref<TargetScope>(emptyTargetScope('STOCK'));
 const scopeOptions = ref<TargetScopeOptions>({
     board: [],
+    index: [],
     watchGroup: [],
     indexType: [],
     publisher: [],

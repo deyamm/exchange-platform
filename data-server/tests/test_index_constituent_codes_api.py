@@ -44,6 +44,16 @@ class IndexConstituentCodesApiTest(unittest.TestCase):
         self.assertEqual(response.json(), [])
         self.conn.execute.assert_awaited_once()
 
+    def test_non_industry_index_returns_constituents_without_industry_dimensions(self):
+        self.conn.execute.return_value = [
+            SimpleNamespace(_mapping={"index_code": "000300.SH", "stock_code": code})
+            for code in ("000001.SZ", "000002.SZ")
+        ]
+        response = self.client.get("/api/v1/data-analytics/index-constituent-codes", params={"indexCode": "000300.SH"})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json(), ["000001.SZ", "000002.SZ"])
+        self.assertEqual(self.conn.execute.call_args.args[1], {"index_code": "000300.SH"})
+
 
 if __name__ == "__main__":
     unittest.main()

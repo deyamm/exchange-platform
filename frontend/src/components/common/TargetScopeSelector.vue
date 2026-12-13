@@ -25,6 +25,12 @@
                         </el-select>
                     </el-form-item>
                 </template>
+                <el-form-item v-if="draft.scopeType === 'INDEX'" label="指数分类">
+                    <el-select v-model="indexCategory" clearable placeholder="全部分类">
+                        <el-option v-for="item in indexCategories" :key="item.code" :label="item.name"
+                            :value="item.code" />
+                    </el-select>
+                </el-form-item>
                 <el-form-item :label="optionLabel">
                     <el-input v-model="keyword" clearable placeholder="搜索名称" />
                 </el-form-item>
@@ -72,12 +78,14 @@ const props = withDefaults(defineProps<{
     value?: TargetScope;
     /** 页面传入的已发布主数据选项，组件不固化板块或指数枚举。 */
     boardOptions?: TargetScopeOption[];
+    indexOptions?: TargetScopeOption[];
     watchGroupOptions?: TargetScopeOption[];
     indexTypeOptions?: TargetScopeOption[];
     indexPublisherOptions?: TargetScopeOption[];
 }>(), {
     value: undefined,
     boardOptions: () => [],
+    indexOptions: () => [],
     watchGroupOptions: () => [],
     indexTypeOptions: () => [],
     indexPublisherOptions: () => [],
@@ -90,9 +98,11 @@ const emit = defineEmits<{
 
 const draft = reactive<TargetScope>(emptyTargetScope(props.targetType));
 const keyword = ref('');
+const indexCategory = ref('');
 const loading = ref(false);
 const loadedOptions = reactive<TargetScopeOptions>({
     board: [],
+    index: [],
     watchGroup: [],
     indexType: [],
     publisher: []
@@ -103,6 +113,8 @@ const availableScopeTypes = computed(() => scopeTypeOptions(props.targetType));
 const optionKey = computed<keyof TargetScopeOptions | undefined>(() => {
     if (draft.scopeType === 'BOARD') 
         return 'board';
+    if (draft.scopeType === 'INDEX')
+        return 'index';
     if (draft.scopeType === 'WATCH_GROUP') 
         return 'watchGroup';
     if (draft.scopeType === 'INDEX_TYPE') 
@@ -114,6 +126,7 @@ const optionKey = computed<keyof TargetScopeOptions | undefined>(() => {
 const optionLabel = computed(() => ({
     ALL: '全部',
     BOARD: '行业指数',
+    INDEX: '指数',
     WATCH_GROUP: '关注分组',
     INDEX_TYPE: '指数类型',
     PUBLISHER: '发布方',
@@ -124,6 +137,8 @@ const activeOptions = computed<TargetScopeOption[]>(() => {
     switch (optionKey.value) {
         case 'board':
             return props.boardOptions.length ? props.boardOptions : loadedOptions.board;
+        case 'index':
+            return props.indexOptions.filter((item) => item.indexCategory?.toUpperCase() !== 'INDUSTRY');
         case 'watchGroup':
             return props.watchGroupOptions.length ? props.watchGroupOptions : loadedOptions.watchGroup;
         case 'indexType':
@@ -136,12 +151,20 @@ const activeOptions = computed<TargetScopeOption[]>(() => {
 });
 // 当前发布的申万行业主数据均为一级行业。
 const industryLevels = [1];
+const indexCategories = computed(() => {
+    const categories = new Set(activeOptions.value.map((item) => item.indexCategory).filter(Boolean));
+    return [...categories].map((code) => ({
+        code: code!,
+        name: props.indexTypeOptions.find((item) => item.code === code)?.name || code!,
+    }));
+});
 const filteredOptions = computed(() => {
     const normalizedKeyword = keyword.value.trim().toLowerCase();
     return activeOptions.value.filter((item) => {
         const matchesIndustryDimension = draft.scopeType !== 'BOARD'
             || (item.publisherCode === draft.industryPublisherCode && item.level === draft.industryLevel);
         return matchesIndustryDimension
+            && (draft.scopeType !== 'INDEX' || !indexCategory.value || item.indexCategory === indexCategory.value)
             && (!normalizedKeyword || item.name.toLowerCase().includes(normalizedKeyword));
     });
 });
@@ -162,6 +185,7 @@ function resetDraft() {
     draft.industryPublisherCode = next.scopeType === 'BOARD' ? 'SW' : undefined;
     draft.industryLevel = next.scopeType === 'BOARD' ? 1 : undefined;
     keyword.value = '';
+    indexCategory.value = '';
 }
 
 async function loadOptions() {
@@ -187,6 +211,7 @@ function handleScopeTypeChange(scopeType: TargetScopeType) {
     draft.industryPublisherCode = scopeType === 'BOARD' ? 'SW' : undefined;
     draft.industryLevel = scopeType === 'BOARD' ? 1 : undefined;
     keyword.value = '';
+    indexCategory.value = '';
 }
 
 function handleConfirm() {

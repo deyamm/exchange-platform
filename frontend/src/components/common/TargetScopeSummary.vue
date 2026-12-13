@@ -24,6 +24,7 @@ const targetTypeName = computed(() => ASSET_TYPE_TEXT[props.scope.targetType]);
 const scopeLabel = computed(() => ({
     ALL: '全部',
     BOARD: '板块',
+    INDEX: '指数',
     WATCH_GROUP: '关注分组',
     INDEX_TYPE: '类型',
     PUBLISHER: '发布方',
@@ -32,6 +33,7 @@ const scopeLabel = computed(() => ({
 
 const currentOptions = computed(() => {
     if (props.scope.scopeType === 'BOARD') return props.options.board || [];
+    if (props.scope.scopeType === 'INDEX') return props.options.index || [];
     if (props.scope.scopeType === 'WATCH_GROUP') return props.options.watchGroup || [];
     if (props.scope.scopeType === 'INDEX_TYPE') return props.options.indexType || [];
     if (props.scope.scopeType === 'PUBLISHER' || props.scope.scopeType === 'MARKET') return props.options.publisher || [];

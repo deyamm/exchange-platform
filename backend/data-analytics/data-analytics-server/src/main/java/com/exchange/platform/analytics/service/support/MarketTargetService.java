@@ -83,11 +83,12 @@ public class MarketTargetService {
                 .map(watch -> new TargetRef(type, watch.getTargetCode(), watch.getTargetName()))
                 .filter(target -> StringUtils.hasText(target.targetCode())).distinct().toList();
         }
-        if ("BOARD".equals(kind)) {
+        if ("BOARD".equals(kind) || "INDEX".equals(kind)) {
             List<String> stockCodes = new ArrayList<>();
             for (String indexCode : values) {
                 stockCodes.addAll(dataServiceClient.getIndexConstituentCodes(
-                    indexCode, scope.industryPublisherCode(), scope.industryLevel()));
+                    indexCode, "BOARD".equals(kind) ? scope.industryPublisherCode() : null,
+                    "BOARD".equals(kind) ? scope.industryLevel() : null));
             }
             return findByCodes(type, stockCodes);
         }
@@ -108,7 +109,7 @@ public class MarketTargetService {
         }
         String kind = normalizedScope(scope.scopeType());
         Set<String> supported = type == MarketAssetType.STOCK
-            ? Set.of("ALL", "BOARD", "WATCH_GROUP")
+            ? Set.of("ALL", "BOARD", "INDEX", "WATCH_GROUP")
             : Set.of("ALL", "INDEX_TYPE", "PUBLISHER", "WATCH_GROUP");
         if (!supported.contains(kind)) {
             throw new BusinessException(40001, "标的类型不支持该范围类型：" + scope.scopeType());
@@ -136,8 +137,18 @@ public class MarketTargetService {
             ? queryAll(MasterDataType.MARKET_ASSET_INDEX, Map.of("publisherCode", "SW"), Map.of()).stream()
                 .map(row -> new TargetScopeOptionView(text(row, "assetCode"), text(row, "assetName"), "SW", 1)).toList()
             : List.of());
-        view.setIndexType(type == MarketAssetType.INDEX ? Arrays.stream(IndexCategory.values())
-            .map(item -> new TargetScopeOptionView(item.getValue(), item.getName())).toList() : List.of());
+        view.setIndex(type == MarketAssetType.STOCK
+            ? queryAll(MasterDataType.MARKET_ASSET_INDEX, Map.of(), Map.of()).stream()
+                .filter(row -> !IndexCategory.INDUSTRY.getValue().equalsIgnoreCase(text(row, "indexCategory")))
+                .map(row -> {
+                    TargetScopeOptionView option = new TargetScopeOptionView(text(row, "assetCode"), text(row, "assetName"));
+                    option.setIndexCategory(text(row, "indexCategory"));
+                    return option;
+                }).toList()
+            : List.of());
+        view.setIndexType(Arrays.stream(IndexCategory.values())
+            .filter(item -> type == MarketAssetType.INDEX || item != IndexCategory.INDUSTRY)
+            .map(item -> new TargetScopeOptionView(item.getValue(), item.getName())).toList());
         view.setPublisher(type == MarketAssetType.INDEX ? Arrays.stream(PublisherCode.values())
             .map(item -> new TargetScopeOptionView(item.getValue(), item.getName())).toList() : List.of());
         return view;

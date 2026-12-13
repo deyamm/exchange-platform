@@ -95,13 +95,62 @@ class MarketTargetServiceTest {
         assertEquals(2105, options.getBoard().size());
         assertTrue(options.getBoard().stream().allMatch(o -> "SW".equals(o.getPublisherCode()) && o.getLevel() == 1));
         assertTrue(queries.stream().allMatch(q -> q.typeCode() == MasterDataType.MARKET_ASSET_INDEX
-                && q.equalsFilters().equals(Map.of("publisherCode", "SW"))));
+                && (q.equalsFilters().equals(Map.of("publisherCode", "SW")) || q.equalsFilters().isEmpty())));
         assertTrue(options.getPublisher().isEmpty());
         TargetScopeOptionsView indexOptions = market.getScopeOptions(MarketAssetType.INDEX);
         assertFalse(indexOptions.getPublisher().isEmpty());
         JsonNode json = new ObjectMapper().valueToTree(indexOptions);
         assertTrue(json.has("publisher"));
         assertFalse(json.has("market"));
+    }
+
+    @Test
+    void indexOptionsExcludeIndustryAndCarryCategoriesFromAllPages() {
+        List<Map<String, Object>> rows = IntStream.range(0, 205).mapToObj(i -> Map.<String, Object>of(
+                "assetCode", "I" + i, "assetName", "指数" + i,
+                "indexCategory", i == 0 ? "INDUSTRY" : i % 2 == 0 ? "SIZE" : "THEMATIC")).toList();
+        doAnswer(call -> {
+            PublishedMasterDataQueryRequest request = call.getArgument(0);
+            queries.add(request);
+            int start = Math.min((request.pageNo() - 1) * request.pageSize(), rows.size());
+            int end = Math.min(start + request.pageSize(), rows.size());
+            return new PageResult<>(request.pageNo(), request.pageSize(), rows.size(), rows.subList(start, end));
+        }).when(masterData).queryPublished(any());
+        TargetScopeOptionsView options = market.getScopeOptions(MarketAssetType.STOCK);
+        assertEquals(204, options.getIndex().size());
+        assertTrue(options.getIndex().stream().noneMatch(item -> "INDUSTRY".equals(item.getIndexCategory())));
+        assertEquals("I204", options.getIndex().get(203).getCode());
+        assertEquals("SIZE", options.getIndex().get(203).getIndexCategory());
+        assertTrue(options.getIndexType().stream().anyMatch(item -> "SIZE".equals(item.getCode())));
+        assertTrue(options.getIndexType().stream().noneMatch(item -> "INDUSTRY".equals(item.getCode())));
+        assertEquals(2, queries.stream().filter(q -> q.equalsFilters().isEmpty()).count());
+    }
+
+    @Test
+    void indexResolutionCombinesConstituentsWithoutIndustryDimensionsAndDeduplicates() {
+        when(dataClient.getIndexConstituentCodes("000300.SH", null, null))
+                .thenReturn(List.of("000001.SZ", "000002.SZ"));
+        when(dataClient.getIndexConstituentCodes("000905.SH", null, null))
+                .thenReturn(List.of("000002.SZ", "600000.SH"));
+        TargetScopeRequest scope = new TargetScopeRequest(MarketAssetType.STOCK, "INDEX",
+                List.of(" 000300.SH ", "000905.SH", "000300.SH"), null, null);
+        assertEquals(List.of("000001.SZ", "000002.SZ", "600000.SH"),
+                market.resolveScope(MarketAssetType.STOCK, scope).stream().map(MarketTargetService.TargetRef::targetCode).toList());
+        verify(dataClient).getIndexConstituentCodes("000300.SH", null, null);
+        verify(dataClient).getIndexConstituentCodes("000905.SH", null, null);
+        assertEquals(List.of("000001.SZ", "000002.SZ", "600000.SH"), queries.get(0).inFilters().get("assetCode"));
+        assertThrows(BusinessException.class, () -> market.validateScope(MarketAssetType.STOCK,
+                new TargetScopeRequest(MarketAssetType.STOCK, "INDEX", List.of(), null, null)));
+        assertThrows(BusinessException.class, () -> market.validateScope(MarketAssetType.INDEX,
+                new TargetScopeRequest(MarketAssetType.INDEX, "INDEX", List.of("000300.SH"), null, null)));
+    }
+
+    @Test
+    void indexWithoutConstituentsReturnsEmptyTargets() {
+        when(dataClient.getIndexConstituentCodes("000300.SH", null, null)).thenReturn(List.of());
+        assertTrue(market.resolveScope(MarketAssetType.STOCK,
+                new TargetScopeRequest(MarketAssetType.STOCK, "INDEX", List.of("000300.SH"), null, null)).isEmpty());
+        verify(masterData, never()).queryPublished(any());
     }
 
     @Test

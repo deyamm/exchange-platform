@@ -186,6 +186,7 @@
             :target-type="targetType"
             :value="scope"
             :board-options="scopeOptions.board"
+            :index-options="scopeOptions.index"
             :watch-group-options="scopeOptions.watchGroup"
             :index-type-options="scopeOptions.indexType"
             :index-publisher-options="scopeOptions.publisher"
@@ -226,6 +227,7 @@ let scopeOptionsRequest = 0;
 const scope = ref<TargetScope>(emptyTargetScope(targetType.value));
 const scopeOptions = ref<TargetScopeOptions>({
     board: [],
+    index: [],
     watchGroup: [],
     indexType: [],
     publisher: [],
@@ -303,6 +305,7 @@ async function changeTargetType() {
     scope.value = emptyTargetScope(targetType.value);
     scopeOptions.value = {
         board: [],
+        index: [],
         watchGroup: [],
         indexType: [],
         publisher: [],
