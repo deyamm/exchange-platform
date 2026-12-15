@@ -96,7 +96,7 @@ function harness(kind, overrides = {}) {
 	const scope = vue.effectScope();
 	const s = scope.run(() =>
 		load(
-			`src/views/appconfig/${isFiltering ? 'filtering' : 'ranking'}/index.vue`,
+			`src/views/appconfig/${isFiltering ? 'filtering/filtering.vue' : 'ranking/index.vue'}`,
 			{
 				'/@/router': { router },
 				'/@/router/index': { router },
@@ -121,7 +121,7 @@ function harness(kind, overrides = {}) {
         ${
 					isFiltering
 						? 'conditionGroups, handleSortChange, defaultSort, resultTable, changeTargetType, resultMetricCodes, sortMetricCode, sortDirection, toRequest'
-						: 'rules, topN, resetPage, resultRules, copyRule, filterGroups'
+						: 'rules, topN, resetPage, resultRules, filterGroups'
 				} };`
 		)
 	);
