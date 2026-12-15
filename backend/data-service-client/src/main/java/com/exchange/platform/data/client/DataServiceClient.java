@@ -64,7 +64,7 @@ public interface DataServiceClient {
      * POST /api/v1/collection-task/task-runs/execute
      */
     @PostMapping("/collection-task/task-runs/execute")
-    TaskExecuteResult executeTaskRun(@RequestBody TaskRunExecuteRequest executeRequest);
+    TaskExecuteResult executeTaskRunByServer(@RequestBody TaskRunExecuteRequest executeRequest);
 
     /**
      * GET /api/v1/data-analytics/market-overview?tradeDate=xxx

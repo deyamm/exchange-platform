@@ -200,7 +200,7 @@ public class ExecutionServiceImpl extends ServiceImpl<TaskRunMapper, TaskRun> im
         TaskRunExecuteRequest executeRequest = buildExecuteRequest(taskRun, snapshot);
         TaskExecuteResult executeResult;
         try {
-            executeResult = dataServiceClient.executeTaskRun(executeRequest);
+            executeResult = dataServiceClient.executeTaskRunByServer(executeRequest);
             // 设置开始时间，更改为任务执行层立刻返回的状态（RUNNING）
             taskRun.setRunStatus(RunStatus.valueOf(executeResult.status()));
             taskRun.setStartTime(java.time.LocalDateTime.now());
