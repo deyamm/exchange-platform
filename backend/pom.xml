@@ -25,6 +25,9 @@
         <module>data-collection/data-collection-api</module>
         <module>data-collection/data-collection-client</module>
         <module>data-collection/data-collection-server</module>
+        <module>invest-research/invest-research-api</module>
+        <module>invest-research/invest-research-client</module>
+        <module>invest-research/invest-research-server</module>
         <module>data-service-client</module>
         <module>gateway-server</module>
     </modules>
@@ -77,6 +80,18 @@
             <dependency>
                 <groupId>com.exchange.platform</groupId>
                 <artifactId>data-analytics-client</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>com.exchange.platform</groupId>
+                <artifactId>invest-research-api</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>com.exchange.platform</groupId>
+                <artifactId>invest-research-client</artifactId>
                 <version>${project.version}</version>
             </dependency>
 

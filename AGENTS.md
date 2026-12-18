@@ -1,31 +1,105 @@
-## GitNexus Code Intelligence
+# AGENTS.md
 
-This repository uses GitNexus through an HTTP MCP server running in Docker.
+## 1. 项目及工作模式
 
-### Mandatory workflow
+本项目 exchange-platform 为个人辅助交易平台，包含数据采集（M）、数据应用与分析（A）、资产组合（P）、投资策略（S）、回测（B）、模拟账户与持仓（H）六个业务域。
 
-1. Before exploring unfamiliar code, check the GitNexus index and bind to the correct repository.
-2. Use GitNexus `query` to locate relevant functions, classes, modules, and execution flows.
-3. Use GitNexus `context` to inspect callers and dependencies before editing important symbols.
-4. Use GitNexus `impact` before refactoring public interfaces or shared services.
-5. Use GitNexus `trace` when investigating cross-module execution paths.
-6. After editing, use `detect_changes` to inspect affected code and validate with actual tests.
-7. Check index freshness. Do not trust stale graph results without verification.
+采用 Codex 多窗口串行开发模式，同一时间只允许一个活动开发任务及一个负责修改仓库的窗口。
 
-### Docker execution rules
+以仓库持久化文件、实际代码及测试作为工作依据，不依赖历史聊天记录。
 
-* GitNexus runs inside Docker, not directly on the Ubuntu host.
-* Prefer the configured GitNexus HTTP MCP server for code intelligence.
-* Do not run `npx gitnexus`, `gitnexus` or `.gitnexus/run.cjs` directly on the host.
-* When a GitNexus skill instructs running `node .gitnexus/run.cjs ...`, use the host wrapper `gitnexus-docker ...` instead.
-* Do not run multiple index writers against the same repository.
-* Do not automatically rebuild an index during another active analysis.
-* If Docker execution or MCP access fails, report the failure instead of silently assuming the index is valid.
+未经授权不得扩大任务范围、启动其他业务任务或覆盖已有成果。
 
-### Development practices
+## 2. 项目知识导航
 
-* Preserve existing project architecture unless changes are required.
-* Keep changes focused and review cross-module effects.
-* Never treat knowledge graph results as proof of runtime correctness.
-* Run appropriate tests before considering a change complete.
-* Never expose credentials, secrets or sensitive configuration files.
+| 路径                | 用途              |
+| ----------------- | --------------- |
+| docs/baseline/    | 正式需求及技术设计       |
+| docs/bootstrap/   | 工程基线及已有成果核验     |
+| docs/standards/   | 架构及代码开发规范       |
+| docs/context/     | 项目、业务、架构及依赖认知   |
+| docs/knowledge/   | 模块、公共能力及业务流程知识  |
+| docs/development/ | 开发路线、任务、状态及问题管理 |
+| docs/contracts/   | 接口及数据契约         |
+| docs/decisions/   | 已确认的重要技术决策      |
+| docs/acceptance/  | 必要验收证据          |
+
+新窗口优先读取 PROJECT.md、development/INDEX.md、CURRENT.md 及当前任务文件。
+
+其他知识按照任务需要加载，不默认读取全部文档。
+
+正式需求及设计用于确定目标行为，实际代码及测试用于确认当前实现。发现冲突时不得擅自改变正式业务设计。
+
+## 3. 开发流程
+
+项目 Skills 位于 .agents/skills/：
+
+* project-start：窗口启动、上下文加载及任务恢复。
+* task-development：任务分析、规划、复用、实施及测试。
+* task-review：独立审查、集成验证及验收。
+* task-closeout：成果沉淀、状态更新及窗口交接。
+
+普通开发：
+
+project-start → task-development → task-closeout
+
+需要独立审查或集成验收时，按任务要求执行 task-review。
+
+恢复已有任务时，不重复生成仍然有效的实施计划。
+
+任务类型、状态、切换及完成条件以 docs/development/INDEX.md 为准。
+
+## 4. 核心开发约束
+
+* 遵守 docs/standards/ 中适用的开发规范。
+* 保持业务模块职责、数据归属及独立运行能力。
+* 优先复用已有公共能力，避免重复实现及过度抽象。
+* 保持公共接口及数据契约兼容。
+* 保持 Java、Python 及前端工程职责边界。
+* 保证业务状态、版本、时间语义及计算口径正确。
+* 回测与日常运行可以复用计算能力，但不得共享应隔离的业务状态。
+* 不进行无关重构，不擅自引入重要框架及基础设施。
+* 重大业务、架构、公共契约及计算规则变更需要明确授权。
+* 使用项目已有测试及构建工具，不虚构测试结果。
+* 区分代码实现、独立验证、集成验证及业务验收。
+
+具体业务规则以正式需求、技术设计及契约为准。
+
+## 5. GitNexus 及成果复用
+
+涉及代码认知及修改时，核验 GitNexus 索引及 MCP 可用性。
+
+新增实现前，优先检查 knowledge/capabilities/INDEX.md、相关模块知识及实际代码。
+
+按照直接复用、兼容扩展、新增建设的顺序进行判断。
+
+修改公共接口、共享能力及关键业务实现前进行必要影响分析。
+
+GitNexus 用于辅助代码定位、调用关系及影响分析，不能替代实际代码、正式设计及运行验证。
+
+优先使用已有 GitNexus 专用 Skills，不重复定义工具操作流程。
+
+索引不可用时记录限制，并根据实际代码判断是否能够安全继续。
+
+GitNexus 当前为 Docker 部署，使用时参考 docs/standards/gitnexus.md。
+
+## 6. 成果沉淀及窗口交接
+
+窗口结束前执行 task-closeout。
+
+根据实际成果增量更新：
+
+* 当前任务文件。
+* STATUS.md、CURRENT.md 及相关 ISSUES。
+* 受影响的模块、公共能力及业务流程知识。
+* 必要契约、决策及验收证据。
+
+只更新实际发生变化的内容，不重复维护动态信息，不保存无长期价值的过程日志。
+
+任务未完成时记录检查点、剩余工作、验证状态、未提交修改及下一步工作。
+
+遵守 Git 管理规范，保护已有修改，按授权提交并核验 GitNexus 索引。
+
+不得将部分任务完成标记为整个模块完成，不得将未验证结果标记为通过。
+
+确保下一窗口能够仅依据仓库成果继续工作。

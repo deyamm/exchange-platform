@@ -1,0 +1,55 @@
+server:
+  port: ${INVEST_RESEARCH_PORT:8083}
+
+spring:
+  application:
+    name: invest-research
+  mvc:
+    pathmatch:
+      matching-strategy: ANT_PATH_MATCHER
+  datasource:
+    dynamic:
+      primary: sys_invest_research
+      strict: false
+      grace-destroy: true
+      datasource:
+        sys_invest_research:
+          url: ${INVEST_RESEARCH_DB_URL:jdbc:mysql://localhost:3306/sys_invest_research?serverTimezone=GMT%2B8}
+          username: ${INVEST_RESEARCH_DB_USERNAME:root}
+          password: ${INVEST_RESEARCH_DB_PASSWORD:}
+          driver-class-name: com.mysql.cj.jdbc.Driver
+
+  redis:
+    host: ${INVEST_RESEARCH_REDIS_HOST:127.0.0.1}
+    port: ${INVEST_RESEARCH_REDIS_PORT:6379}
+    password: ${INVEST_RESEARCH_REDIS_PASSWORD:}
+    database: ${INVEST_RESEARCH_REDIS_DATABASE:1}
+    timeout: 3000ms
+    lettuce:
+      pool:
+        max-active: 8
+        max-idle: 8
+        min-idle: 0
+        max-wait: 3000ms
+
+  cache:
+    type: redis
+    redis:
+      time-to-live: 60000ms
+      cache-null-values: false
+
+  flyway:
+    enabled: true
+    url: ${spring.datasource.dynamic.datasource.sys_invest_research.url}
+    user: ${spring.datasource.dynamic.datasource.sys_invest_research.username}
+    password: ${spring.datasource.dynamic.datasource.sys_invest_research.password}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+    validate-on-migrate: true
+
+mybatis-plus:
+  mapper-locations: classpath:/mapper/**/*.xml
+  type-aliases-package: com.exchange.platform.research.entity
+  configuration:
+    default-enum-type-handler: com.baomidou.mybatisplus.core.handlers.MybatisEnumTypeHandler
