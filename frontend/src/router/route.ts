@@ -48,6 +48,22 @@ export const dynamicRoutes: Array<RouteRecordRaw> = [
 		},
 		children: [
 			{
+				path: '/portfolio',
+				name: 'portfolioMaster',
+				component: () => import('../views/portfolio/PortfolioPage.vue'),
+				// 研究主档沿用现有前端菜单入口，不缓存编辑会话。
+				meta: {
+					title: '组合主档管理',
+					isLink: '',
+					isHide: false,
+					isKeepAlive: false,
+					isAffix: false,
+					isIframe: false,
+					roles: ['admin', 'common'],
+					icon: 'ele-Folder',
+				},
+			},
+			{
 				path: '/masterData',
 				name: 'masterData',
 				// 该父级只承载两张只读页面；使用通用 router-view，不耦合采集配置子系统。

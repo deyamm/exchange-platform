@@ -32,6 +32,8 @@
 
 ## 3. 开发流程
 
+仅明确提出依照 AGENTS.md 执行的任务时，才允许使用 AGENTS.md 中的开发流程。
+
 项目 Skills 位于 .agents/skills/：
 
 * project-start：窗口启动、上下文加载及任务恢复。
