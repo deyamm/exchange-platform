@@ -112,7 +112,7 @@
 | A-15 | A | 应用查询与追溯 | 数据来源与计算依据查询 | 来源说明、实际数据日期、输入数据和计算明细 | [模块知识](../knowledge/modules/A/A-15.md) |
 | P-01 | P | 组合配置管理 | 组合主档管理 | 组合基础信息、分类、投资目标、比较基准、状态管理 | FR-P-01：[需求][投需]；[研究主档实现](../knowledge/modules/P/P-01.md)；[复用边界](../knowledge/capabilities/investment-reuse-map.md) |
 | P-02 | P | 组合配置管理 | 资产配置管理 | 资产范围、候选标的、准入排除、资产比例、配置约束 | FR-P-02：[需求][投需]；[当前范围实现](../knowledge/modules/P/P-02.md)；[复用边界](../knowledge/capabilities/investment-reuse-map.md) |
-| P-03 | P | 组合配置管理 | 组合构建 | 标的选择、权重分配、构建确认、配置版本 | FR-P-03：[需求][投需]；[复用边界](../knowledge/capabilities/investment-reuse-map.md) |
+| P-03 | P | 组合配置管理 | 组合构建 | 标的选择、权重分配、构建确认、配置版本 | FR-P-03：[需求][投需]；[模块知识](../knowledge/modules/P/P-03.md)（当前仅D1-G3纯计算）；[复用边界](../knowledge/capabilities/investment-reuse-map.md) |
 | P-04 | P | 组合运行管理 | 组合持仓管理 | 目标持仓、模拟实际持仓、偏离分析、持仓快照 | FR-P-04：[需求][投需]；[复用边界](../knowledge/capabilities/investment-reuse-map.md) |
 | P-05 | P | 组合运行管理 | 组合调仓管理 | 调仓规则、条件判断、目标更新、调仓方案及记录 | FR-P-05：[需求][投需]；[复用边界](../knowledge/capabilities/investment-reuse-map.md) |
 | P-06 | P | 组合分析管理 | 组合绩效分析 | 组合净值、收益率、基准比较、历史回撤 | FR-P-06：[需求][投需]；[复用边界](../knowledge/capabilities/investment-reuse-map.md) |

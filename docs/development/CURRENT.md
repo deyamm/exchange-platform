@@ -6,43 +6,50 @@
 
 | 字段 | 内容 |
 |---|---|
-| 阶段位置 | D1-G1研究主档、D1-G2当前候选范围与静态约束已交付；D0/D1均未判全阶段完成 |
+| 阶段位置 | D1-G1研究主档、G2当前范围/静态约束及G3纯权重已交付；D0/D1均未判全阶段完成 |
 | 当前活动开发 / 执行任务 | 无；本次授权任务已收尾 |
-| 上一完成任务 | [TASK-P-02-001：D1-G2，P-02候选范围与静态约束](tasks/P/TASK-P-02-001.md) / MODULE / DONE；编号沿用用户指定，功能归属P-02 |
-| 有效阶段规划 | [D1功能组及集成安排](plans/D1.md)；原规划日期/基线保留，当前实际状态见本文件、STATUS及任务 |
-| 模块结论 | P-01、P-02整体均PARTIAL；P-03等仍NOT_STARTED，不以本任务完成代表模块或阶段完成 |
-| 下一建议 | [TASK-P-03-001：D1-G3首用权重与硬约束计算](tasks/P/TASK-P-03-001.md) / PLANNED；只建档，未启动、未授权实施 |
+| 上一完成任务 | [TASK-P-03-001：D1-G3首用权重与硬约束](tasks/P/TASK-P-03-001.md) / MODULE / DONE |
+| 有效阶段规划 | [D1功能组及集成安排](plans/D1.md)；沿用有效计划，未更改ROADMAP或阶段归属 |
+| 模块结论 | P-01/02/03整体均PARTIAL；P-04等尚未开始；G3独立通过不等于P-03真实业务集成、全模块或D1完成 |
+| 下一建议 | [TASK-P-03-002：D1-G4手工预览与确认版本](tasks/P/TASK-P-03-002.md) / PLANNED；仅建档，未启动、未授权实施 |
 
-## 2. 实际交付与验证
+## 2. 本次实际交付与验证
 
-本次先完成project-start和TASK建档，再执行task-development、必要测试/自检及task-closeout。实现股票/现金资产配置、全市场/交易所/手工/指数/申万一级行业/关注分组候选、多来源联合去重及逐来源实际成员、指定股票排除、目标比例/区间、单股票/行业上限、数量及最低现金静态校验；前端由`/portfolio`主档列表进入资产配置。
+已执行project-start、task-development、必要测试/自检及task-closeout。新增Python纯计算入口`app.service.investment.portfolio_weights.calculate_weights`及局部Pydantic输入输出，支持固定绝对、固定相对、等权、评分、市值五方式；统一校验范围/重复身份、总仓位/资金、股票/现金区间、单股票/实际SW1行业、正权重只数和现金。
 
-research拥有当前配置及保存时范围证据，GET读取原证据不重算；PUT重新解析后以主档行锁/世代复核和独立配置revision/CAS原子保存。停用保留可读，现金独立模式不依赖S/H或发布股票。直接复用CAP-01/02，CAP-03新增严格api/client与Python实际行业层级读取；保持旧A范围/成分接口行为，无analytics-server依赖或跨库访问。入口及规则见[P-02知识](../knowledge/modules/P/P-02.md)、[契约](../contracts/portfolio-asset-allocation.md)。
+输入Decimal、精确有理运算、18位确定性余数表示；精确值与输出都检查硬约束，容差为零。绝对模式保留原值，不归一化；负/缺失/全零依据、未知行业、超限及不可表示的正权重显式失败。保留完整输入、精确权重/现金及规则依据，不持有P/S/H状态，不读数据库、缓存、网络或时钟。
 
-本任务范围内：独立验证PASSED、真实集成PASSED、业务场景自验PASSED。Java36项、前端状态11项、Python新旧接口9项、隔离真实集成16项（含原主档及本任务两个真实浏览器场景）无跳过通过；前端build、旧指数选择器浏览器1项、提醒逻辑13项通过。完整场景覆盖来源SQL/发布HTTP/跨页/无效引用、静态冲突及失败保留、并发首次保存/编辑、停用与重启/清缓存原证据保留、全现金及页面操作。早期准备/代码/协议失败和最终修复通过分别记录于[验收证据](../acceptance/TASK-P-02-001.md)，不隐藏失败。
+复用G2比例/范围/约束语义和既有Pydantic/unittest工具方式，正式记录[CAP-13](../knowledge/capabilities/portfolio-weight-calculation.md#cap-13)。未修改旧业务代码，未新增Java、HTTP路由、页面或数据库。实际入口与边界见[P-03知识](../knowledge/modules/P/P-03.md)、[纯计算契约](../contracts/portfolio-weight-calculation.md)。
 
-没有独立task-review，全D1最终独立验收仍后续串行执行；本次没有权重算法、指标复杂准入、评分/市值输入、不可变配置/目标版本、目标/实际持仓或交易。当前范围证据不冒充历史有效性；生产采集发布闭环、市场覆盖、全登录/layout、多用户权限和容量未由本任务证明。
+最终在`data-server`用Python 3.11.15/Pydantic 2.13.2执行`-m unittest tests.test_portfolio_weights tests.test_expression_evaluator -q`：退出码0，48项通过（新增28、旧表达式20），无skip或超时。黄金算例、全部硬约束、精度/错误/空/零、JSON、并发/确定性及输入不变均覆盖。首次余数用例输入错误已更正并保留说明，见[证据](../acceptance/TASK-P-03-001.md)。
+
+G3独立计算及协议验证PASSED、自检完成；没有独立task-review，也没有真实Java/Python HTTP、主数据行业映射、预览确认事务或完整业务验收。这些按原范围留G4/G7/G8，不能将纯函数测试写为真实集成通过。P-03整体独立验证PARTIAL、真实集成NOT_RUN、完整业务验收NOT_RUN。
 
 ## 3. 剩余工作与下一项
 
-本任务无剩余阻塞。P-02尚缺D1-G6指标准入及适用排除，最终行业归属及权重数值约束留G3；G4再建不可变配置/目标确认版本，G5再查目标历史。不能因先完成静态配置取消这些D1功能组。
+本任务无剩余阻塞。P-02仍缺G6指标准入及适用排除；P-03仍缺G4手工预览/确认/不可变资产与构建配置/目标版本，G7真实评分/市值及D7策略接入；P-04当前/历史目标查询留G5；全D1独立验收留G8。
 
-建议下一授权执行TASK-P-03-001：按D1-G3落实Python纯权重及硬约束计算。先复核本次范围/约束契约，明确精度/舍入/容差和未知行业等详细输入；五种分配方式用确定性数据独立验证，真实评分/市值来源适配仍为G7。若首用能力需独立任务，按INDEX先留P-03检查点再串行切换，不提前建设通用计算平台。该任务仅按本次建档授权创建，收到新实施授权前不得启动。
+下一项建议TASK-P-03-002已按用户要求生成TASK但不启动。收到新授权后，先project-start复核实际HEAD、本次未提交成果与有效G4计划，核验真实选中成员SW1行业的受控来源，再落实固定绝对/相对/等权的真实Java→Python、页面预览及MySQL原子确认/不可变版本。不得复制算法、伪造行业或提前建设G7/D7功能。
 
-ISSUE-003的当前配置持久化及ISSUE-016的本次实际Python来源SQL/HTTP链已有证据，广义版本/运行/历史数据/部署门槛仍OPEN。ISSUE-017当前是部分必要测试仍被忽略及新成果未提交，旧“正式docs全部未跟踪”已由4161b64纠正；ISSUE-019图/FTS恢复可用但MCP旧提交/异常图及预算限制保留。ISSUE-010等权限/历史输入门槛按首次使用保留。
+ISSUE-003的不可变版本/确认事务需G4详细落实；ISSUE-016其他环境、ISSUE-010权限及历史输入门槛按首用保留。ISSUE-017仍有旧G2被忽略测试，本次新增Python测试普通status可见但未提交；ISSUE-019实际工具异常补证后仍OPEN。不把尚待开发的正常功能登记成新缺陷。
 
 ## 4. Git及必须保护的成果
 
-分支master，HEAD `4161b640d78310be603cba85c782354ea5701a8f`；起始工作区/暂存区干净。上一任务成果已由用户提交，不沿用旧CURRENT的e72c560加未提交描述。本次没有暂存、提交或推送；本次全部变化按`git status --short --untracked-files=all`及验收记录保护。
+分支master，HEAD `1d0d1265baf1076ccb6c25e639bfa30b50c231d2`；起始暂存区和工作区干净。G2成果已由92468e1及其后acceptance位置调整提交，不沿用旧CURRENT的4161b64加未提交G2描述。本次没有暂存、提交、推送或修改忽略规则。
 
-源码范围：analytics-api/client/server的严格投资范围DTO/入口/Service及Jackson依赖；DataServiceClient只读新增方法；research-api配置DTO/依赖、research-server的Controller/接口及实现/实体/Mapper/Validator/局部Advice/Flyway V2；Python既有路由与IndexService新增严格当前成分出口；前端portfolio页及新配置弹窗/API/types。
+必须保护的新增Python文件：
 
-文档范围：本任务及下一建议任务、P-02模块知识、资产配置契约与验收；STATUS/CURRENT/相关ISSUES、CAP-01/02/03知识及PROJECT/BUSINESS导航。正式需求、ROADMAP、D1原规划、AGENTS/Skills、忽略规则没有修改。
+* `data-server/app/schemas/portfolio_weights.py`
+* `data-server/app/service/investment/__init__.py`
+* `data-server/app/service/investment/portfolio_weights.py`
+* `data-server/tests/test_portfolio_weights.py`
 
-被既有规则忽略而必须额外保护的7个测试/驱动：新增InvestmentScopeServiceTest、AssetAllocationServiceTest、test_asset_allocation_integration.py、investment_scope_server.py、asset-allocation.test.cjs、asset-allocation.browser.cjs，以及适配修改的test_portfolio_integration.py；完整路径见验收证据。新增data-server/tests/test_investment_constituent_api.py普通status可见。基线已有85份docs跟踪，新docs尚未提交；忽略项跨克隆限制仍存在，不以普通status当全部测试交付清单。
+新增文档为纯权重契约、P-03模块知识、CAP-13能力知识、G3验证证据及TASK-P-03-002；修改文档为TASK-P-03-001、STATUS/CURRENT/相关ISSUES、能力INDEX、P-02关联说明和BUSINESS导航。全部本次成果普通`git status --short --untracked-files=all`可见；不能仅凭`git diff --stat`遗漏未跟踪新实现。原有G2被忽略测试清单继续按G2证据保护。
 
 ## 5. 工具与进程
 
-GitNexus已绑定exchange-platform，MCP及Docker wrapper均可用。完成最终源码的单写入器index-only/pdg刷新和detect_changes，索引基线4161b64，graph/FTS available、runner current；图谱只辅助定位，MCP长连接暂报旧提交、部分异常符号、动态HTTP/跨语言字段和流程预算限制已由源码及真实测试补核。最终收尾另核对工作区索引内容；不以detect_changes的低风险或0受影响流程证明新增代码无影响。
+GitNexus绑定exchange-platform，MCP及Docker wrapper可用；已单写入器刷新到当前HEAD并覆盖新增模型/计算/测试，graph/FTS available、runner current。内容漂移需与当前源码/文档对照，不将旧MCP提交提示当当前源码事实。
 
-本任务测试/构建及索引流程结束后交接，自有MySQL/Redis/Python/Java/Chrome/Vite均已逆序清理，无本任务遗留业务进程。最终临时证据目录`/tmp/portfolio-integration-m0s3sopb`，MySQL自有数据目录已移除；长期摘要和复现入口保存在验收文档，不依赖临时目录恢复。
+query/context有异常关系；新函数context精确定位但incoming混入无关Vue。detect_changes仅识别已跟踪文档，漏新Python文件并报告939无关流程/critical；不采纳该风险分级，实际diff/import/文本调用检索及48项测试补核，ISSUE-019保持OPEN。图谱不能替代运行验证。
+
+本次没有启动业务服务或外部依赖；测试子进程和索引进程完成后交接，不留本任务业务/测试进程。长期验证摘要及复现命令在G3证据，不依赖/tmp临时日志恢复。

@@ -10,6 +10,8 @@ GitNexus：显式绑定 `exchange-platform`（Docker `/workspace`），2026-12-1
 
 2026-12-19 D1-G2增量：[TASK-P-02-001](../../development/tasks/P/TASK-P-02-001.md)直接复用CAP-01/02，兼容扩展CAP-03严格投资当前范围出口；没有新增能力编号或提前实现权重/指标能力。具体边界见身份专项及P-02知识。
 
+2026-12-19 D1-G3增量：[TASK-P-03-001](../../development/tasks/P/TASK-P-03-001.md)在P-03首用新增CAP-13纯权重/硬约束，五模式及完整规则共用无状态入口。只有独立计算与模型协议验证，无HTTP或确认持久化；未建设通用投资平台或其他阶段功能。
+
 ## 能力目录
 
 每项专项说明均记录名称/业务语义、实际入口、归属、已有调用方、输入输出/约束、对应测试、后续场景及复用建议。
@@ -28,6 +30,7 @@ GitNexus：显式绑定 `exchange-platform`（Docker `/workspace`），2026-12-1
 | [CAP-10](execution-version-result.md#cap-10) | 字段/模板版本与运行快照 | DataType/Task/Execution/DatasetServiceImpl | M-01/03/05/07 | 参考分层、扩展历史依赖；无统一不可变版本库 |
 | [CAP-11](execution-version-result.md#cap-11) | 标签、提醒及计算依据 | TagService、专用 Writer、消息/证据组件 | A-05/06/A-14/A-15 | 当前标的查询/展示复用；任务标签另有语义 |
 | [CAP-12](metric-temporal-screening.md#cap-12) | 详情指标/图表/区间表现 | indicator/chart/performance_utils、TargetEcharts | A-08/A-09 展示工具 | 图表局部复用；绩效仅参考、占位不复用 |
+| [CAP-13](portfolio-weight-calculation.md#cap-13) | 纯权重与硬约束 | calculate_weights、WeightRequest/WeightResult | Python / P-03首用 | 五方式及范围/仓位/单股/行业/只数/现金直接复用；实际HTTP/版本与数据源在后续首接 |
 
 ## 复用建议的含义
 

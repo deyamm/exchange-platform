@@ -46,13 +46,13 @@ UNKNOWN 表示未能确认该维度的历史完整证据；PARTIAL 仅表示已�
 
 ## 4. 新增投资模块 P/S/B/H
 
-初始按[任务核验记录](tasks/common/TASK-KNW-001.md#3-现状复用及影响分析)检查实际工程，未找到对应实体、业务服务、页面或迁移；invest-research 仅有工程骨架，通用选择/计算能力及工程目录不计为投资模块部分实现。2026-12-18的D1规划只建立首项任务；2026-12-19授权TASK-P-01-001后，P-01研究主档已实现，其他投资模块未开始。前置问题通过路线的阶段门槛引用，不把全部规划功能登记成问题或统一标 BLOCKED。
+初始按[任务核验记录](tasks/common/TASK-KNW-001.md#3-现状复用及影响分析)检查实际工程，未找到对应实体、业务服务、页面或迁移；当时invest-research仅有工程骨架，通用选择/计算能力及工程目录不计为投资模块部分实现。2026-12-18的D1规划只建立首项任务；2026-12-19先后交付P-01研究主档、P-02当前范围/静态约束及P-03纯权重，当前范围及剩余功能如下表，不能沿用初始“其他投资模块未开始”结论。前置问题通过路线的阶段门槛引用，不把全部规划功能登记成问题或统一标 BLOCKED。
 
 | 模块编号 | 模块名称 | 实现状态 | 独立验证 | 集成验证 | 业务验收 | 阻塞 | 最近任务 | 证据或剩余范围 |
 |---|---|---|---|---|---|---|---|---|
 | P-01 | 组合主档管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-P-01-001](tasks/P/TASK-P-01-001.md)（DONE） | [P-01知识](../knowledge/modules/P/P-01.md)、[真实证据](../acceptance/TASK-P-01-001.md)；D1研究主档及本任务三维场景通过；整个模块仍缺真实配置版本/目标历史联验及D7策略/账户关联，未做全模块独立验收 |
-| P-02 | 资产配置管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-P-02-001](tasks/P/TASK-P-02-001.md)（DONE） | [P-02知识](../knowledge/modules/P/P-02.md)、[真实证据](../acceptance/TASK-P-02-001.md)；D1-G2候选/排除/比例及静态冲突范围通过；仍缺G6指标准入/适用排除，最终权重/行业数值校验归G3，未验全模块/D1 |
-| P-03 | 组合构建 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | FR-P-03；[覆盖及前置](ROADMAP.md#coverage) |
+| P-02 | 资产配置管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-P-02-001](tasks/P/TASK-P-02-001.md)（DONE） | [P-02知识](../knowledge/modules/P/P-02.md)、[真实证据](../acceptance/TASK-P-02-001.md)；D1-G2候选/排除/比例及静态冲突范围通过；仍缺G6指标准入/适用排除，G3已提供最终权重/行业纯校验但尚未接业务确认链，未验全模块/D1 |
+| P-03 | 组合构建 | PARTIAL | PARTIAL | NOT_RUN | NOT_RUN | NONE | [TASK-P-03-001](tasks/P/TASK-P-03-001.md)（DONE） | [P-03知识](../knowledge/modules/P/P-03.md)、[证据](../acceptance/TASK-P-03-001.md)；仅D1-G3五种纯权重/完整硬约束，28项独立及20项旧回归通过；G4预览确认/版本、G7真实评分市值及D7策略接入未建，未做真实业务集成/完整验收 |
 | P-04 | 组合持仓管理 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | FR-P-04；[覆盖及前置](ROADMAP.md#coverage) |
 | P-05 | 组合调仓管理 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | FR-P-05；[覆盖及前置](ROADMAP.md#coverage) |
 | P-06 | 组合绩效分析 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | FR-P-06；[覆盖及前置](ROADMAP.md#coverage) |
@@ -83,7 +83,7 @@ UNKNOWN 表示未能确认该维度的历史完整证据；PARTIAL 仅表示已�
 
 ## 5. 公共能力建设及验证状态
 
-本表采用同一实现枚举；已有 CAP 的 PARTIAL 相对于目录中已说明的能力范围/限制，局部可直接复用不代表整项平台完成。未来能力未建编号，以名称管理，成为实际能力时按原目录分配编号，不占用 CAP-13 等虚构编号。详细职责、入口及接口仍归 [能力目录](../knowledge/capabilities/INDEX.md)。
+本表采用同一实现枚举；已有 CAP 的 PARTIAL 相对于目录中已说明的能力范围/限制，局部可直接复用不代表整项平台完成。未来能力未建编号时以名称管理，不预占编号；本次首建的CAP-13只覆盖实际已交付的纯权重契约。详细职责、入口及接口仍归 [能力目录](../knowledge/capabilities/INDEX.md)。
 
 | 能力编号或名称 | 实现状态 | 验证状态 | 最近任务 | 问题编号 | 证据入口及限制 |
 |---|---|---|---|---|---|
@@ -99,7 +99,7 @@ UNKNOWN 表示未能确认该维度的历史完整证据；PARTIAL 仅表示已�
 | CAP-10 字段/模板版本与运行快照 | PARTIAL | PARTIAL | — | ISSUE-002/012 | [版本](../knowledge/capabilities/execution-version-result.md#cap-10)；局部下游契约证据，非不可变代码/依赖库 |
 | CAP-11 标签、提醒及计算依据 | PARTIAL | FAILED | — | ISSUE-009 | [依据](../knowledge/capabilities/execution-version-result.md#cap-11)；局部通过与 TagIntegration 错误并存 |
 | CAP-12 详情指标/图表/区间表现 | PARTIAL | UNKNOWN | — | ISSUE-005/015 | [详情工具](../knowledge/capabilities/metric-temporal-screening.md#cap-12)；图表可局部用，价格表现/占位不构成绩效 |
-| 权重与硬约束计算 | NOT_STARTED | NOT_RUN | — | — | 投资技术设计 §10；P-03 首用，范围见 ROADMAP |
+| CAP-13 纯权重与硬约束计算 | IMPLEMENTED | PASSED | [TASK-P-03-001](tasks/P/TASK-P-03-001.md) | — | [能力知识](../knowledge/capabilities/portfolio-weight-calculation.md#cap-13)；仅五模式纯计算契约范围，28项独立通过；旧表达式20项回归通过，无旧实际消费者；G4/G7业务HTTP及确认集成仍NOT_RUN，非P-03业务完成 |
 | 统一成交、核算及估值内核 | NOT_STARTED | NOT_RUN | — | ISSUE-004 | 投资技术设计 §11；H 首用、B 共享，状态隔离 |
 | 不可变策略/实现/运行构建 | NOT_STARTED | NOT_RUN | — | ISSUE-002 | 投资技术设计 §3/7；S 发布及运行首用 |
 | 统一策略 Runner/SDK 与可靠事件提交 | NOT_STARTED | NOT_RUN | — | ISSUE-003 | 投资技术设计 §4～6/12；S-06 首用 |
@@ -115,8 +115,10 @@ UNKNOWN 表示未能确认该维度的历史完整证据；PARTIAL 仅表示已�
 
 2026-12-18的[D1规划](plans/D1.md)确立功能组安排并仅为首个任务建档，规划本身未提升业务状态。2026-12-19 [TASK-P-01-001](tasks/P/TASK-P-01-001.md)完成研究主档：JUnit 8项、前端状态6项、真实隔离集成8项（含浏览器1项）通过，构建及必要旧使用方回归通过。ISSUE-003的主档设计/持久化与ISSUE-016的隔离MySQL/Flyway/Redis/analytics/research/gateway链已有本范围证据；不覆盖后续版本/运行、生产数据发布、部署容量或其他D0子项。**D0全阶段及D1全阶段均未判完成**；P-01仍为PARTIAL，其余P/S/B/H未提升，docs共享限制仍在（ISSUE-017）。
 
-2026-12-19 D1-G2：[TASK-P-02-001](tasks/P/TASK-P-02-001.md)交付当前资产配置、严格完整范围及静态规则。Java36项、前端状态11项、Python新旧接口9项、真实隔离集成16项（含两项实际页面）及必要旧回归通过，见[证据](../acceptance/TASK-P-02-001.md)。P-02仍PARTIAL，P-03尚未开始；D1全阶段未完成。下一建议TASK-P-03-001只建档PLANNED，未启动。
+2026-12-19 D1-G2：[TASK-P-02-001](tasks/P/TASK-P-02-001.md)交付当前资产配置、严格完整范围及静态规则。Java36项、前端状态11项、Python新旧接口9项、真实隔离集成16项（含两项实际页面）及必要旧回归通过，见[证据](../acceptance/TASK-P-02-001.md)。P-02仍PARTIAL；当时P-03尚未开始，下一建议TASK-P-03-001仅建档。其后G3已授权交付，见下条；D1全阶段仍未完成。
 
-本次GitNexus MCP可调用，Docker index-only/pdg更新到4161b64，graph/FTS available、runner current；精确源码及真实测试补核长连接旧提交/异常符号/流程预算等限制（ISSUE-019）。正式docs已由4161b64跟踪，部分必要测试仍被忽略，ISSUE-017按剩余范围保留OPEN。
+G2交付时GitNexus MCP可调用，Docker index-only/pdg更新到4161b64，graph/FTS available、runner current；精确源码及真实测试补核长连接旧提交/异常符号/流程预算等限制（ISSUE-019）。正式docs已由4161b64跟踪，部分必要测试仍被忽略，ISSUE-017按剩余范围保留OPEN。
+
+2026-12-19 D1-G3：[TASK-P-03-001](tasks/P/TASK-P-03-001.md)完成五种纯权重及完整硬约束，新建CAP-13；最终48项unittest通过（本次28、旧表达式20），无跳过。仅纯计算及Pydantic/JSON契约，未新增HTTP/Java/页面/持久化；P-03为PARTIAL，真实业务集成与完整验收未执行，D1未完成。下一建议[TASK-P-03-002](tasks/P/TASK-P-03-002.md)已建档PLANNED，未启动。工具刷新到实际HEAD 1d0d126但异常关系/detect_changes漏新文件仍需源码补核；见[证据](../acceptance/TASK-P-03-001.md)。
 
 阶段通过条件由 ROADMAP 定义，当前工作由 CURRENT 维护；不另存阶段进度百分比。只有对应阶段范围、能力、必要验证、无阻断问题及知识追溯均满足时才能判断阶段完成。状态更新须引用实际任务/证据；代码变化影响旧结论时先撤回其有效通过结论并注明待重验原因，不沿用旧 PASSED。
