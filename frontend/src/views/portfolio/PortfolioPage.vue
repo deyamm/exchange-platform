@@ -14,7 +14,7 @@
 				</div>
 			</template>
 			<el-alert
-				title="研究组合可独立维护，无需策略或账户；可维护候选范围及资产约束；当前尚无已确认目标。"
+				title="研究组合可独立维护，无需策略或账户；可维护范围与约束，手工预览并显式确认理论目标。"
 				type="info"
 				:closable="false"
 				show-icon
@@ -136,18 +136,22 @@
 				</el-table-column>
 				<el-table-column
 					label="操作"
-					width="290"
+					width="370"
 					fixed="right"
 				>
 					<template #default="{ row }">
 						<el-button
 							link
 							type="primary"
+							data-testid="portfolio-build"
+							:disabled="row.status !== 'ENABLED'"
+							@click="buildId = row.id; buildOpen = true"
+						>手工构建</el-button>
+						<el-button
+							link
+							type="primary"
 							data-testid="portfolio-allocation"
-							@click="
-								allocationId = row.id;
-								allocationOpen = true;
-							"
+							@click="openAllocation(row.id)"
 							>资产配置</el-button
 						>
 						<el-button
@@ -185,6 +189,12 @@
 				@size-change="search"
 			/>
 		</el-card>
+		<PortfolioBuildDialog
+			:open="buildOpen"
+			:portfolio-id="buildId"
+			@close="buildOpen = false"
+			@confirmed="fetchData"
+		/>
 		<AssetAllocationDialog
 			:open="allocationOpen"
 			:portfolio-id="allocationId"
@@ -242,10 +252,13 @@ import { getPortfolio, queryPortfolios, setPortfolioStatus } from '/@/api/portfo
 import { PORTFOLIO_CATEGORIES, portfolioCategoryLabel, type Portfolio, type PortfolioQuery } from '/@/types/portfolio';
 import PortfolioFormDialog from './PortfolioFormDialog.vue';
 import AssetAllocationDialog from './AssetAllocationDialog.vue';
+import PortfolioBuildDialog from './PortfolioBuildDialog.vue';
 
 // 组合主档页面：查询、编辑和详情分别维护请求世代，避免迟到响应覆盖新上下文。
 
 const allocationOpen = ref(false);
+const buildOpen = ref(false);
+const buildId = ref<number | null>(null);
 const allocationId = ref<number | null>(null);
 const query = reactive<PortfolioQuery>({ keyword: '', category: '', status: '', pageNo: 1, pageSize: 20 });
 const rows = ref<Portfolio[]>([]);

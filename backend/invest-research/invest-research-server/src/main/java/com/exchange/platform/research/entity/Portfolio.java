@@ -10,7 +10,7 @@ import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
 /**
- * 研究组合主档持久化实体，仅保存身份、属性、基准快照及启停状态。
+ * 研究组合主档和当前确认引用；配置版本与目标明细使用独立不可变记录。
  */
 @Data
 @TableName("portfolio")
@@ -31,6 +31,11 @@ public class Portfolio {
      * 主档并发控制号，不是资产配置或目标版本。
      */
     private Long revision;
+
+    /** 显式确认产生的不可变资产配置版本及当前目标；与主档CAS独立。 */
+    private Long currentConfigVersion;
+    private Long currentTargetId;
+    private Long targetGeneration;
 
     @TableField(fill = FieldFill.INSERT)
     private LocalDateTime createdAt;

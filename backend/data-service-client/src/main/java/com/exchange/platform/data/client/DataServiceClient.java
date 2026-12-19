@@ -28,6 +28,10 @@ import com.exchange.platform.data.client.dto.MetricValue;
     path = "/api/v1"
 )
 public interface DataServiceClient {
+    /** 手工组合计算：可信范围/约束来自Java，实际SW1行业由Python读取。 */
+    @PostMapping("/investment/portfolio-weights/manual")
+    Map<String, Object> calculateManualPortfolio(@RequestBody Map<String, Object> input);
+
     /** 读取指定指数当前全部成分股代码，不分页。 */
     @GetMapping("/data-analytics/index-constituent-codes")
     List<String> getIndexConstituentCodes(

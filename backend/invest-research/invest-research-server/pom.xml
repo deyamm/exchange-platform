@@ -13,6 +13,10 @@
 
     <dependencies>
         <dependency>
+            <groupId>com.exchange.platform</groupId>
+            <artifactId>data-service-client</artifactId>
+        </dependency>
+        <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
             <scope>test</scope>

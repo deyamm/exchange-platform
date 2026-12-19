@@ -166,3 +166,5 @@ GitNexus 通过 **Docker 内 HTTP MCP** 提供动态定位、上下文、trace/i
 [投技]: ../baseline/planned/投资研究与管理技术设计说明书_V1.0.md
 
 
+
+2026-12-19 D1-G4增量：[P-03手工预览/确认](../knowledge/modules/P/P-03.md)真实消费Python纯权重和实际SW1行业，research原子持久化不可变配置/目标及当前引用。当前/历史完整目标查看留G5，模块与D1均未完成，验证见[G4证据](../acceptance/TASK-P-03-002.md)。

@@ -30,7 +30,7 @@ GitNexus：显式绑定 `exchange-platform`（Docker `/workspace`），2026-12-1
 | [CAP-10](execution-version-result.md#cap-10) | 字段/模板版本与运行快照 | DataType/Task/Execution/DatasetServiceImpl | M-01/03/05/07 | 参考分层、扩展历史依赖；无统一不可变版本库 |
 | [CAP-11](execution-version-result.md#cap-11) | 标签、提醒及计算依据 | TagService、专用 Writer、消息/证据组件 | A-05/06/A-14/A-15 | 当前标的查询/展示复用；任务标签另有语义 |
 | [CAP-12](metric-temporal-screening.md#cap-12) | 详情指标/图表/区间表现 | indicator/chart/performance_utils、TargetEcharts | A-08/A-09 展示工具 | 图表局部复用；绩效仅参考、占位不复用 |
-| [CAP-13](portfolio-weight-calculation.md#cap-13) | 纯权重与硬约束 | calculate_weights、WeightRequest/WeightResult | Python / P-03首用 | 五方式及范围/仓位/单股/行业/只数/现金直接复用；实际HTTP/版本与数据源在后续首接 |
+| [CAP-13](portfolio-weight-calculation.md#cap-13) | 纯权重与硬约束 | calculate_weights、WeightRequest/WeightResult | Python / P-03首用 | 五方式及范围/仓位/单股/行业/只数/现金直接复用；G4真实HTTP/实际行业/确认链已首接，G7评分/市值来源待接 |
 
 ## 复用建议的含义
 
@@ -50,3 +50,5 @@ GitNexus：显式绑定 `exchange-platform`（Docker `/workspace`），2026-12-1
 M 知识输入：[03-01 公共候选](../modules/M/03-01-common-capabilities.md)、[03-02 公共候选](../modules/M/03-02-common-capabilities.md)、[03-03 公共候选](../modules/M/03-03-common-capabilities.md)。A 知识输入：[03-04](../modules/A/03-04-common-capabilities.md)、[03-05](../modules/A/03-05-common-capabilities.md)、[03-06](../modules/A/03-06-common-capabilities.md)。规划输入：[需求 V1.0](../../baseline/planned/投资研究与管理需求规格说明书_V1.0.md)、[技术设计 V1.0](../../baseline/planned/投资研究与管理技术设计说明书_V1.0.md)。
 
 源码是当前实现依据，planned 类/路由是未来契约；GitNexus 有 DI lower-bound、跨语言 HTTP 和动态注册边界，不以“无调用边”证明无消费者。没有改公共接口或重构服务，因此本次不需要修改前的 impact，也没有触发索引重建。`docs/` 受既有 `.gitignore` 忽略；这些文档保留在工作区，未改忽略规则、未强制暂存或提交。
+
+2026-12-19 D1-G4增量：[TASK-P-03-002](../../development/tasks/P/TASK-P-03-002.md)直接消费CAP-13纯内核，兼容扩展CAP-03实际SW1归属适配和既有DataServiceClient；不新增能力编号、不把P域版本当通用公共版本库。

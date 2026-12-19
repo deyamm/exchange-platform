@@ -1,6 +1,6 @@
 # 研究组合主档契约（D1）
 
-日期：2026-12-19。实现任务：[TASK-P-01-001](../development/tasks/P/TASK-P-01-001.md)。适用当前研究主档，不包含资产配置、目标版本、策略或账户关联。
+日期：2026-12-19。实现任务：[TASK-P-01-001](../development/tasks/P/TASK-P-01-001.md)。适用研究主档；资产配置及构建确认各自有独立契约，不包含策略或账户关联。
 
 ## 1. 服务与身份
 
@@ -46,4 +46,4 @@ PortfolioView：`id/portfolioCode/portfolioName/description/category/investmentO
 | 44902 | 编码重复 |
 | 44503 | 基准发布数据不可用或不完整 |
 
-没有多用户归属及权限平台新增，不将 token/请求号视为已完成授权或写幂等。无资产配置、目标确认、交易、持仓、绩效接口。后续关联/版本功能进入各自阶段时需兼容本契约，不能把当前 null 展示当作已完成全 P-01。
+没有多用户归属及权限平台新增，不将 token/请求号视为已完成授权或写幂等。当前配置和目标确认分别见[资产配置](portfolio-asset-allocation.md)及[手工构建](portfolio-build.md)；本契约不定义交易、实际持仓或绩效。后续关联/版本功能进入各自阶段时需兼容本契约，currentConfigVersion由G4显式确认引用不可变资产配置版本，未确认仍null；不能把该增量视作全P-01完成。

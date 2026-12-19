@@ -16,10 +16,10 @@ public final class PortfolioConverter {
     }
 
     /**
-     * 生成当前研究模式视图；尚未实现的关联及配置版本保持为空。
+     * 生成研究模式视图，配置版本仅取显式确认后的不可变引用。
      */
     public static PortfolioView toView(Portfolio p) {
-        // revision 仅用于主档并发控制，不能作为尚未产生的配置版本返回。
+        // revision 仅用于主档并发控制，与配置版本和目标世代分离。
         return new PortfolioView(
                 p.getId(),
                 p.getPortfolioCode(),
@@ -34,8 +34,8 @@ public final class PortfolioConverter {
                 p.getRevision(),
                 null,
                 null,
-                null,
-                "研究组合可独立维护；未关联策略和模拟账户，尚无资产配置版本及已确认目标。",
+                p.getCurrentConfigVersion(),
+                "研究组合可独立维护；未关联策略和模拟账户，可手工预览并显式确认理论目标。",
                 p.getCreatedAt(),
                 p.getUpdatedAt());
     }

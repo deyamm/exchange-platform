@@ -19,6 +19,8 @@
 2026-12-19 D1-G2新增[P-02当前范围消费者](../modules/P/P-02.md)：`InvestmentScopeClient → InvestmentScopeController/ServiceImpl`为严格投资出口，完整遍历发布股票，联合去重并保留逐来源成员；所有来源和排除逐一验证，启用关注组的全部组内记录不额外按watchStatus过滤。INDEX/BOARD经DataServiceClient新增只读方法调用Python`investment-constituent-codes`；IndexService使用真实基础身份及申万分类表确认SW1，不再让旧接口未使用的publisher/level变成假依据。旧MarketTargetService及旧成分路由保持原行为；A域行业选项的层级标记仅供选择展示，投资保存仍以实际来源层级为准，非SW1会明确拒绝。新契约见[资产配置](../../contracts/portfolio-asset-allocation.md)，真实隔离SQL/HTTP及回归结果见[验证](../../acceptance/TASK-P-02-001.md)。当前成员读取不等于历史成员能力或生产数据覆盖；research只保存自身当前配置及当次成员证据，不跨库访问analytics或来源表。
 
 
+2026-12-19 D1-G4：`app.service.investment.manual_preview`复用BasicDataRepo现有SW层级和股票三级成分批量读取，严格核对完整股票代码、最新非未来日期、唯一实际成员及已发布SW三级→一级父链。缺失/歧义不采用展示别名/首项兜底，不把BOARD来源当实际归属；每个正权重必须有实际SW1行业。既有IndexService展示及A成分接口行为不变。行业SQL Decimal证据以字符串保存，由research通过既有客户端实际消费，不跨域直接读库。全现金不查询行业行；仅当前态观测、不提供历史可见性。详见[契约](../../contracts/portfolio-build.md)、[验证证据](../../acceptance/TASK-P-03-002.md)。
+
 <a id="cap-04"></a>
 ## CAP-04 Dataset 元数据与受控行读取
 

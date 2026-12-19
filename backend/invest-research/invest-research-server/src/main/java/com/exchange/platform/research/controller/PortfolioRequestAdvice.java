@@ -17,7 +17,8 @@ import com.exchange.platform.common.server.support.RequestIdHolder;
  * 仅处理本模块的绑定错误，沿用公共业务异常及字段校验异常协议。
  */
 @Order(Ordered.HIGHEST_PRECEDENCE)
-@RestControllerAdvice(assignableTypes = {PortfolioController.class, AssetAllocationController.class})
+@RestControllerAdvice(assignableTypes = {PortfolioController.class, AssetAllocationController.class,
+        PortfolioBuildController.class})
 public class PortfolioRequestAdvice {
 
     /**

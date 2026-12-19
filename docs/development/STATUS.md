@@ -50,9 +50,9 @@ UNKNOWN 表示未能确认该维度的历史完整证据；PARTIAL 仅表示已�
 
 | 模块编号 | 模块名称 | 实现状态 | 独立验证 | 集成验证 | 业务验收 | 阻塞 | 最近任务 | 证据或剩余范围 |
 |---|---|---|---|---|---|---|---|---|
-| P-01 | 组合主档管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-P-01-001](tasks/P/TASK-P-01-001.md)（DONE） | [P-01知识](../knowledge/modules/P/P-01.md)、[真实证据](../acceptance/TASK-P-01-001.md)；D1研究主档及本任务三维场景通过；整个模块仍缺真实配置版本/目标历史联验及D7策略/账户关联，未做全模块独立验收 |
-| P-02 | 资产配置管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-P-02-001](tasks/P/TASK-P-02-001.md)（DONE） | [P-02知识](../knowledge/modules/P/P-02.md)、[真实证据](../acceptance/TASK-P-02-001.md)；D1-G2候选/排除/比例及静态冲突范围通过；仍缺G6指标准入/适用排除，G3已提供最终权重/行业纯校验但尚未接业务确认链，未验全模块/D1 |
-| P-03 | 组合构建 | PARTIAL | PARTIAL | NOT_RUN | NOT_RUN | NONE | [TASK-P-03-001](tasks/P/TASK-P-03-001.md)（DONE） | [P-03知识](../knowledge/modules/P/P-03.md)、[证据](../acceptance/TASK-P-03-001.md)；仅D1-G3五种纯权重/完整硬约束，28项独立及20项旧回归通过；G4预览确认/版本、G7真实评分市值及D7策略接入未建，未做真实业务集成/完整验收 |
+| P-01 | 组合主档管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-P-01-001](tasks/P/TASK-P-01-001.md)（DONE） | [P-01知识](../knowledge/modules/P/P-01.md)、[真实证据](../acceptance/TASK-P-01-001.md)；D1研究主档及本任务三维场景通过；G4真实配置版本/确认联验已通过；仍缺G5完整目标历史查看及D7策略/账户关联，未做全模块独立验收 |
+| P-02 | 资产配置管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-P-02-001](tasks/P/TASK-P-02-001.md)（DONE） | [P-02知识](../knowledge/modules/P/P-02.md)、[真实证据](../acceptance/TASK-P-02-001.md)；D1-G2候选/排除/比例及静态冲突范围通过；仍缺G6指标准入/适用排除，G3最终权重/行业纯校验已由G4实际接入确认链，未验全模块/D1 |
+| P-03 | 组合构建 | PARTIAL | PARTIAL | PARTIAL | NOT_RUN | NONE | [TASK-P-03-002](tasks/P/TASK-P-03-002.md)（DONE） | [P-03知识](../knowledge/modules/P/P-03.md)、[G4证据](../acceptance/TASK-P-03-002.md)；G3纯计算及G4三模式真实HTTP/实际行业/手工预览确认/不可变配置目标已交付，Java40/Python67/真实集成28（含3条页面）通过；G7真实评分市值和D7策略仍未建，全模块/全D1验收未完成 |
 | P-04 | 组合持仓管理 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | FR-P-04；[覆盖及前置](ROADMAP.md#coverage) |
 | P-05 | 组合调仓管理 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | FR-P-05；[覆盖及前置](ROADMAP.md#coverage) |
 | P-06 | 组合绩效分析 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | FR-P-06；[覆盖及前置](ROADMAP.md#coverage) |
@@ -99,7 +99,7 @@ UNKNOWN 表示未能确认该维度的历史完整证据；PARTIAL 仅表示已�
 | CAP-10 字段/模板版本与运行快照 | PARTIAL | PARTIAL | — | ISSUE-002/012 | [版本](../knowledge/capabilities/execution-version-result.md#cap-10)；局部下游契约证据，非不可变代码/依赖库 |
 | CAP-11 标签、提醒及计算依据 | PARTIAL | FAILED | — | ISSUE-009 | [依据](../knowledge/capabilities/execution-version-result.md#cap-11)；局部通过与 TagIntegration 错误并存 |
 | CAP-12 详情指标/图表/区间表现 | PARTIAL | UNKNOWN | — | ISSUE-005/015 | [详情工具](../knowledge/capabilities/metric-temporal-screening.md#cap-12)；图表可局部用，价格表现/占位不构成绩效 |
-| CAP-13 纯权重与硬约束计算 | IMPLEMENTED | PASSED | [TASK-P-03-001](tasks/P/TASK-P-03-001.md) | — | [能力知识](../knowledge/capabilities/portfolio-weight-calculation.md#cap-13)；仅五模式纯计算契约范围，28项独立通过；旧表达式20项回归通过，无旧实际消费者；G4/G7业务HTTP及确认集成仍NOT_RUN，非P-03业务完成 |
+| CAP-13 纯权重与硬约束计算 | IMPLEMENTED | PASSED | [TASK-P-03-002](tasks/P/TASK-P-03-002.md) | — | [能力知识](../knowledge/capabilities/portfolio-weight-calculation.md#cap-13)；五模式纯计算保持边界，G4三模式实际Java/Python与严格行业/确认首接通过，见[G4证据](../acceptance/TASK-P-03-002.md)；G7真实评分市值未接，不等于P-03模块完成 |
 | 统一成交、核算及估值内核 | NOT_STARTED | NOT_RUN | — | ISSUE-004 | 投资技术设计 §11；H 首用、B 共享，状态隔离 |
 | 不可变策略/实现/运行构建 | NOT_STARTED | NOT_RUN | — | ISSUE-002 | 投资技术设计 §3/7；S 发布及运行首用 |
 | 统一策略 Runner/SDK 与可靠事件提交 | NOT_STARTED | NOT_RUN | — | ISSUE-003 | 投资技术设计 §4～6/12；S-06 首用 |
@@ -122,3 +122,5 @@ G2交付时GitNexus MCP可调用，Docker index-only/pdg更新到4161b64，graph
 2026-12-19 D1-G3：[TASK-P-03-001](tasks/P/TASK-P-03-001.md)完成五种纯权重及完整硬约束，新建CAP-13；最终48项unittest通过（本次28、旧表达式20），无跳过。仅纯计算及Pydantic/JSON契约，未新增HTTP/Java/页面/持久化；P-03为PARTIAL，真实业务集成与完整验收未执行，D1未完成。下一建议[TASK-P-03-002](tasks/P/TASK-P-03-002.md)已建档PLANNED，未启动。工具刷新到实际HEAD 1d0d126但异常关系/detect_changes漏新文件仍需源码补核；见[证据](../acceptance/TASK-P-03-001.md)。
 
 阶段通过条件由 ROADMAP 定义，当前工作由 CURRENT 维护；不另存阶段进度百分比。只有对应阶段范围、能力、必要验证、无阻断问题及知识追溯均满足时才能判断阶段完成。状态更新须引用实际任务/证据；代码变化影响旧结论时先撤回其有效通过结论并注明待重验原因，不沿用旧 PASSED。
+
+2026-12-19 D1-G4：[TASK-P-03-002](tasks/P/TASK-P-03-002.md) DONE，交付三模式手工实际预览、严格SW1行业和不可变版本/目标原子确认。Java40、Python67、原前端状态11、真实隔离集成28项（含3条实际浏览器）通过，eslint/Vite通过；详见[G4证据](../acceptance/TASK-P-03-002.md)。P-03仍PARTIAL，D1未完成，G5/G6/G7/G8及D7剩余边界保持。下一建议TASK-P-04-001只建档PLANNED，未启动；活动任务无。
