@@ -16,6 +16,9 @@
 
 2026-12-19实际使用方：[P-01研究主档](../modules/P/P-01.md)通过既有[MasterDataClient](../../../backend/data-analytics/data-analytics-client/src/main/java/com/exchange/platform/analytics/client/MasterDataClient.java)的publishedRows精确读取MARKET_ASSET_INDEX，research只依赖analytics-api/client，不跨库或依赖其server。非空基准必须完整编码且唯一匹配，保存服务端名称快照；清除/不设置基准不访问远程。隔离发布消费态下真实HTTP、错误资产类型/缺失/未发布拒绝及重启后快照保留通过，见[验证](../../acceptance/TASK-P-01-001.md)。未修改CAP-03实现，不证明采集发布生产闭环、全部范围解析或历史成员能力；P-02范围读取仍需按其首用契约适配。
 
+2026-12-19 D1-G2新增[P-02当前范围消费者](../modules/P/P-02.md)：`InvestmentScopeClient → InvestmentScopeController/ServiceImpl`为严格投资出口，完整遍历发布股票，联合去重并保留逐来源成员；所有来源和排除逐一验证，启用关注组的全部组内记录不额外按watchStatus过滤。INDEX/BOARD经DataServiceClient新增只读方法调用Python`investment-constituent-codes`；IndexService使用真实基础身份及申万分类表确认SW1，不再让旧接口未使用的publisher/level变成假依据。旧MarketTargetService及旧成分路由保持原行为；A域行业选项的层级标记仅供选择展示，投资保存仍以实际来源层级为准，非SW1会明确拒绝。新契约见[资产配置](../../contracts/portfolio-asset-allocation.md)，真实隔离SQL/HTTP及回归结果见[验证](../../acceptance/TASK-P-02-001.md)。当前成员读取不等于历史成员能力或生产数据覆盖；research只保存自身当前配置及当次成员证据，不跨库访问analytics或来源表。
+
+
 <a id="cap-04"></a>
 ## CAP-04 Dataset 元数据与受控行读取
 

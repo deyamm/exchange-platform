@@ -18,6 +18,9 @@
 
 2026-12-19使用方增量：[P-01研究主档](../modules/P/P-01.md)实际复用ApiResponse/PageResult、业务/校验异常、审计/分页装配及http.ts；未修改公共实现。真实隔离research/MySQL/Flyway/网关/浏览器链通过，字段绑定格式错误只在本模块Advice补齐。证据见[TASK-P-01-001](../../acceptance/TASK-P-01-001.md)；仅提升该消费场景的验证证据，不证明完整鉴权、幂等或其他模块验收。
 
+2026-12-19 D1-G2：[P-02资产配置](../modules/P/P-02.md)沿用同一响应、异常和http.ts，新增本模块配置入口；未知配置字段在新接口范围内拒绝，不全局改变旧请求绑定。配置并发号与请求追踪/主档号分开，未将requestId当幂等业务键。
+
+
 <a id="cap-02"></a>
 ## CAP-02 前端选择、表达式编辑与分析工作区
 
@@ -33,3 +36,5 @@
 证据延伸：[M 基础协议候选](../modules/M/03-01-common-capabilities.md)、[A 前端候选](../modules/A/03-04-common-capabilities.md)、[A-13 回看](../modules/A/A-13.md)。
 
 2026-12-19使用方增量：P-01的PortfolioFormDialog直接复用TargetSearchBox（target-type=INDEX），沿用完整targetCode及props/events，未改共享组件。实际页面经真实analytics搜索、网关及research保存验证通过；旧target-scope-index浏览器回归通过。主档自身以请求序号/草稿隔离保护列表和弹窗，不复用不匹配的分析执行上下文。结果见[本次证据](../../acceptance/TASK-P-01-001.md)，不提升其他表达式/工作区的完整验证结论。
+
+2026-12-19 D1-G2前端使用增量：AssetAllocationDialog直接复用TargetSearchBox(STOCK)及TargetScopeSelector；范围选项由完整A域出口传入，避免把单页关注组选项当全量。业务草稿和已保存范围证据隔离，完整成员本地分页展示；没有修改公共组件或把投资状态放入分析工作区。测试及旧指数选择回归见[TASK-P-02-001](../../acceptance/TASK-P-02-001.md)。

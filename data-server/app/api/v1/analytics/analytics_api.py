@@ -337,6 +337,23 @@ async def get_index_constituent_codes(
     )
 
 
+@router.get(
+    "/investment-constituent-codes", response_model=list[str],
+    summary="投资专用严格当前成分读取",
+)
+async def get_investment_constituent_codes(
+    index_code: str = Query(..., alias="indexCode", min_length=1, max_length=64),
+    publisher_code: str | None = Query(None, alias="publisherCode"),
+    level: int | None = Query(None),
+    service: IndexService = Depends(get_index_service),
+):
+    """保留旧成分出口兼容性；无效真实身份或行业维度返回明确客户端错误。"""
+    try:
+        return await service.get_investment_constituent_codes(index_code, publisher_code, level)
+    except ValueError as failure:
+        raise HTTPException(status_code=400, detail=str(failure)) from failure
+
+
 # /api/v1/data-analytics/index-detail
 @router.get(
     "/index-detail",

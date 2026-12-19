@@ -92,6 +92,30 @@ class IndexService:
         rows = await self.basic_repo.get_index_components(index_code.strip())
         return [row["stock_code"] for row in rows]
 
+    async def get_investment_constituent_codes(
+        self, index_code: str, publisher_code: str | None = None, level: int | None = None,
+    ) -> List[str]:
+        """严格读取投资当前范围，不沿用旧接口忽略行业维度的行为。
+
+        仅提供当前成员，不声称具有历史有效性。层级来自实际申万分类表，
+        每个请求均要求真实完整指数身份，不能用名称别名或前端标记替代。
+        """
+        code = index_code.strip()
+        basic = await self.basic_repo.get_index_basic_detail(code)
+        if not basic or basic.get("full_symbol") != code:
+            raise ValueError("指数来源身份不存在")
+        if publisher_code is not None or level is not None:
+            if publisher_code != "SW" or level != 1:
+                raise ValueError("当前行业范围仅支持申万一级")
+            rows = await self.basic_repo.get_sw_industry_level_rows()
+            matching = [row for row in rows if row.get("index_code") == code]
+            if len(matching) != 1 or str(matching[0].get("level")).upper() != "L1":
+                raise ValueError("行业实际层级与申万一级引用不符")
+        rows = await self.basic_repo.get_index_components(code)
+        if not rows or any(not row.get("stock_code") for row in rows):
+            raise ValueError("指数当前成员为空或缺少完整股票编码")
+        return sorted({row["stock_code"] for row in rows})
+
     async def get_index_detail(
         self,
         full_symbol: str,

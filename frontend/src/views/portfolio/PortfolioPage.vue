@@ -14,7 +14,7 @@
 				</div>
 			</template>
 			<el-alert
-				title="研究组合可独立维护，无需策略或账户；当前尚无资产配置及已确认目标。"
+				title="研究组合可独立维护，无需策略或账户；可维护候选范围及资产约束；当前尚无已确认目标。"
 				type="info"
 				:closable="false"
 				show-icon
@@ -136,10 +136,20 @@
 				</el-table-column>
 				<el-table-column
 					label="操作"
-					width="210"
+					width="290"
 					fixed="right"
 				>
 					<template #default="{ row }">
+						<el-button
+							link
+							type="primary"
+							data-testid="portfolio-allocation"
+							@click="
+								allocationId = row.id;
+								allocationOpen = true;
+							"
+							>资产配置</el-button
+						>
 						<el-button
 							link
 							type="primary"
@@ -175,6 +185,11 @@
 				@size-change="search"
 			/>
 		</el-card>
+		<AssetAllocationDialog
+			:open="allocationOpen"
+			:portfolio-id="allocationId"
+			@close="allocationOpen = false"
+		/>
 		<PortfolioFormDialog
 			:open="editorOpen"
 			:form-data="editing"
@@ -213,9 +228,7 @@
 						{{ detail.currentConfigVersion ?? '尚未生成' }}
 					</el-descriptions-item>
 					<el-descriptions-item label="能力说明">{{ detail.capabilityDescription }}</el-descriptions-item>
-					<el-descriptions-item label="创建 / 更新时间">
-						{{ detail.createdAt }} / {{ detail.updatedAt }}
-					</el-descriptions-item>
+					<el-descriptions-item label="创建 / 更新时间"> {{ detail.createdAt }} / {{ detail.updatedAt }} </el-descriptions-item>
 				</el-descriptions>
 			</div>
 		</el-dialog>
@@ -228,9 +241,12 @@ import { ElMessage, ElMessageBox } from 'element-plus';
 import { getPortfolio, queryPortfolios, setPortfolioStatus } from '/@/api/portfolioApi';
 import { PORTFOLIO_CATEGORIES, portfolioCategoryLabel, type Portfolio, type PortfolioQuery } from '/@/types/portfolio';
 import PortfolioFormDialog from './PortfolioFormDialog.vue';
+import AssetAllocationDialog from './AssetAllocationDialog.vue';
 
 // 组合主档页面：查询、编辑和详情分别维护请求世代，避免迟到响应覆盖新上下文。
 
+const allocationOpen = ref(false);
+const allocationId = ref<number | null>(null);
 const query = reactive<PortfolioQuery>({ keyword: '', category: '', status: '', pageNo: 1, pageSize: 20 });
 const rows = ref<Portfolio[]>([]);
 const total = ref(0);
@@ -271,6 +287,12 @@ async function fetchData() {
 			loading.value = false;
 		}
 	}
+}
+
+/** 以稳定组合身份打开独立资产配置编辑会话。 */
+function openAllocation(id: number) {
+	allocationId.value = id;
+	allocationOpen.value = true;
 }
 
 /** 从业务错误中读取提示，网络等未知失败使用当前操作的默认文案。 */
@@ -361,11 +383,9 @@ async function toggle(row: Portfolio) {
 	}
 	busyIds.add(row.id);
 	try {
-		await ElMessageBox.confirm(
-			`${row.status === 'ENABLED' ? '停用' : '启用'}组合“${row.portfolioName}”？停用会保留已有记录。`,
-			'确认状态变更',
-			{ type: 'warning' }
-		);
+		await ElMessageBox.confirm(`${row.status === 'ENABLED' ? '停用' : '启用'}组合“${row.portfolioName}”？停用会保留已有记录。`, '确认状态变更', {
+			type: 'warning',
+		});
 		if (disposed) {
 			return;
 		}

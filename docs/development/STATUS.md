@@ -51,7 +51,7 @@ UNKNOWN 表示未能确认该维度的历史完整证据；PARTIAL 仅表示已�
 | 模块编号 | 模块名称 | 实现状态 | 独立验证 | 集成验证 | 业务验收 | 阻塞 | 最近任务 | 证据或剩余范围 |
 |---|---|---|---|---|---|---|---|---|
 | P-01 | 组合主档管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-P-01-001](tasks/P/TASK-P-01-001.md)（DONE） | [P-01知识](../knowledge/modules/P/P-01.md)、[真实证据](../acceptance/TASK-P-01-001.md)；D1研究主档及本任务三维场景通过；整个模块仍缺真实配置版本/目标历史联验及D7策略/账户关联，未做全模块独立验收 |
-| P-02 | 资产配置管理 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | FR-P-02；[覆盖及前置](ROADMAP.md#coverage) |
+| P-02 | 资产配置管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-P-02-001](tasks/P/TASK-P-02-001.md)（DONE） | [P-02知识](../knowledge/modules/P/P-02.md)、[真实证据](../acceptance/TASK-P-02-001.md)；D1-G2候选/排除/比例及静态冲突范围通过；仍缺G6指标准入/适用排除，最终权重/行业数值校验归G3，未验全模块/D1 |
 | P-03 | 组合构建 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | FR-P-03；[覆盖及前置](ROADMAP.md#coverage) |
 | P-04 | 组合持仓管理 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | FR-P-04；[覆盖及前置](ROADMAP.md#coverage) |
 | P-05 | 组合调仓管理 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | FR-P-05；[覆盖及前置](ROADMAP.md#coverage) |
@@ -87,9 +87,9 @@ UNKNOWN 表示未能确认该维度的历史完整证据；PARTIAL 仅表示已�
 
 | 能力编号或名称 | 实现状态 | 验证状态 | 最近任务 | 问题编号 | 证据入口及限制 |
 |---|---|---|---|---|---|
-| CAP-01 工程基础协议与追踪 | UNVERIFIED | PARTIAL | [TASK-P-01-001](tasks/P/TASK-P-01-001.md) | ISSUE-010 | [工程能力](../knowledge/capabilities/engineering-and-frontend.md#cap-01)；研究主档统一响应/校验/分页/装配真实链通过，无完整鉴权/幂等证明 |
-| CAP-02 前端选择、表达式与工作区 | PARTIAL | PARTIAL | [TASK-P-01-001](tasks/P/TASK-P-01-001.md) | ISSUE-009 | [前端能力](../knowledge/capabilities/engineering-and-frontend.md#cap-02)；研究主档指数选择实际页面及旧指数范围回归通过，其余表达式/工作区局限不变 |
-| CAP-03 标的身份与范围 | PARTIAL | PARTIAL | [TASK-P-01-001](tasks/P/TASK-P-01-001.md) | ISSUE-001 | [身份/范围](../knowledge/capabilities/identity-and-dataset.md#cap-03)；发布指数基准及门禁真实消费链通过，生产发布/完整范围和历史成员未补齐 |
+| CAP-01 工程基础协议与追踪 | UNVERIFIED | PARTIAL | [TASK-P-02-001](tasks/P/TASK-P-02-001.md) | ISSUE-010 | [工程能力](../knowledge/capabilities/engineering-and-frontend.md#cap-01)；研究主档/资产配置统一响应/校验/装配真实链通过，无完整鉴权/幂等证明 |
+| CAP-02 前端选择、表达式与工作区 | PARTIAL | PARTIAL | [TASK-P-02-001](tasks/P/TASK-P-02-001.md) | ISSUE-009 | [前端能力](../knowledge/capabilities/engineering-and-frontend.md#cap-02)；研究主档/资产配置复用选择器、草稿/证据隔离及真实页面、旧指数范围回归通过，其余表达式/工作区局限不变 |
+| CAP-03 标的身份与范围 | PARTIAL | PARTIAL | [TASK-P-02-001](tasks/P/TASK-P-02-001.md) | ISSUE-001 | [身份/范围](../knowledge/capabilities/identity-and-dataset.md#cap-03)；新增严格投资当前范围api/client及Python实际行业维度校验，G2真实SQL/HTTP与旧调用方回归通过；生产发布和历史成员仍未补齐 |
 | CAP-04 Dataset 元数据与标准行 | PARTIAL | PARTIAL | — | ISSUE-001 | [Dataset](../knowledge/capabilities/identity-and-dataset.md#cap-04)；SQLite/元数据局部证据，非历史内容版本 |
 | CAP-05 单位能力、表达式与求值 | PARTIAL | PARTIAL | — | ISSUE-008/001 | [求值](../knowledge/capabilities/metric-temporal-screening.md#cap-05)；Decimal/三态局部通过，混合逻辑待确认、历史输入待补证 |
 | CAP-06 时间、日历与调度表达 | PARTIAL | PARTIAL | — | ISSUE-001/012 | [时间](../knowledge/capabilities/metric-temporal-screening.md#cap-06)；日历窗口可复用，cron 非交易日历 |
@@ -115,6 +115,8 @@ UNKNOWN 表示未能确认该维度的历史完整证据；PARTIAL 仅表示已�
 
 2026-12-18的[D1规划](plans/D1.md)确立功能组安排并仅为首个任务建档，规划本身未提升业务状态。2026-12-19 [TASK-P-01-001](tasks/P/TASK-P-01-001.md)完成研究主档：JUnit 8项、前端状态6项、真实隔离集成8项（含浏览器1项）通过，构建及必要旧使用方回归通过。ISSUE-003的主档设计/持久化与ISSUE-016的隔离MySQL/Flyway/Redis/analytics/research/gateway链已有本范围证据；不覆盖后续版本/运行、生产数据发布、部署容量或其他D0子项。**D0全阶段及D1全阶段均未判完成**；P-01仍为PARTIAL，其余P/S/B/H未提升，docs共享限制仍在（ISSUE-017）。
 
-本窗口无可调用GitNexus MCP，Docker wrapper可用；index-only/pdg刷新后索引e72c560、contentDrift=current、runner current，FTS仍unavailable/build-failed。工具限制见ISSUE-019；实际测试及源码核验独立于图谱结论。
+2026-12-19 D1-G2：[TASK-P-02-001](tasks/P/TASK-P-02-001.md)交付当前资产配置、严格完整范围及静态规则。Java36项、前端状态11项、Python新旧接口9项、真实隔离集成16项（含两项实际页面）及必要旧回归通过，见[证据](../acceptance/TASK-P-02-001.md)。P-02仍PARTIAL，P-03尚未开始；D1全阶段未完成。下一建议TASK-P-03-001只建档PLANNED，未启动。
+
+本次GitNexus MCP可调用，Docker index-only/pdg更新到4161b64，graph/FTS available、runner current；精确源码及真实测试补核长连接旧提交/异常符号/流程预算等限制（ISSUE-019）。正式docs已由4161b64跟踪，部分必要测试仍被忽略，ISSUE-017按剩余范围保留OPEN。
 
 阶段通过条件由 ROADMAP 定义，当前工作由 CURRENT 维护；不另存阶段进度百分比。只有对应阶段范围、能力、必要验证、无阻断问题及知识追溯均满足时才能判断阶段完成。状态更新须引用实际任务/证据；代码变化影响旧结论时先撤回其有效通过结论并注明待重验原因，不沿用旧 PASSED。

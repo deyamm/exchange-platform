@@ -92,6 +92,8 @@ AGENTS.md                         现有全局指令
 
 2026-12-19实现增量：[P-01研究主档](../knowledge/modules/P/P-01.md)在现有invest-research/MySQL/Flyway中提供主档API和`/portfolio`页面，复用analytics-client验证可选发布指数。仅研究模式，无S/H/配置目标版本；[契约](../contracts/portfolio-master.md)、[隔离真实验证](../acceptance/TASK-P-01-001.md)及最新状态见Development，不外推为全投资域完成。
 
+2026-12-19 D1-G2增量：[P-02当前范围及静态约束](../knowledge/modules/P/P-02.md)提供候选/排除、配置及来源证据；CAP-03新增严格投资范围api/client和Python实际行业层级校验，旧A接口兼容。指标准入、权重及不可变目标仍待后续任务，验证见对应任务证据。
+
 ## 5. 运行及开发环境概览
 
 前端开发由 Vite 将 /api 代理至网关，网关按 analytics/collection 路由到两个 Java 服务；Java 内部通过 client/Feign 调采集元数据和 Python，Python 采集完成回调 Java。具体职责/图见 [ARCHITECTURE](ARCHITECTURE.md#current)。

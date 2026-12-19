@@ -36,6 +36,13 @@ public interface DataServiceClient {
         @RequestParam("level") Integer level
     );
 
+    /** 投资专用当前成分出口；行业引用严格验证真实发布方和层级，不改变旧解析契约。 */
+    @GetMapping("/data-analytics/investment-constituent-codes")
+    List<String> getInvestmentConstituentCodes(
+            @RequestParam("indexCode") String indexCode,
+            @RequestParam(value = "publisherCode", required = false) String publisherCode,
+            @RequestParam(value = "level", required = false) Integer level);
+
     /** 将服务端编译的 V2 计划交给统一 Python 计算路径，返回值保留十进制字符串及证据。 */
     @PostMapping("/data-analytics/metric-analysis/evaluate")
     Map<String, Object> evaluateMetricAnalysis(@RequestBody Map<String, Object> plan);

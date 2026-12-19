@@ -50,7 +50,7 @@
 - **核心职责/对象：** Portfolio、资产配置及约束、目标持仓/目标快照、构建确认、调仓方案及记录；实际成交持仓的事实归 H，P 负责关联和对比。
 - **上游/下游：** 使用 M/A 标的、数据和计算；策略模式可消费 S-07 决策；模拟投资模式与 H 专属账户协作。输出目标、调仓意图及组合分析。
 - **独立场景/边界：** 研究组合可无策略、无账户；策略模型组合形成理论目标；模拟投资组合关联一个专属日常模拟账户，策略关联可选。权重建议不是成交事实，不能由配置确认直接变更持仓。
-- **详细入口：** [投资需求][投需] §8.8/10.1～10.3/11、[技术设计][投技] §10/13/14；[30 模块复用映射](../knowledge/capabilities/investment-reuse-map.md)；2026-12-19新增[P-01研究主档实现知识](../knowledge/modules/P/P-01.md)，其他P模块仍按目标设计定位。
+- **详细入口：** [投资需求][投需] §8.8/10.1～10.3/11、[技术设计][投技] §10/13/14；[30 模块复用映射](../knowledge/capabilities/investment-reuse-map.md)；2026-12-19新增[P-01研究主档实现知识](../knowledge/modules/P/P-01.md)，本次新增[P-02候选范围与静态约束](../knowledge/modules/P/P-02.md)，其余P模块仍按目标设计定位。
 
 ### S：投资策略管理（目标设计）
 
@@ -111,7 +111,7 @@
 | A-14 | A | 应用查询与追溯 | 提醒与标签来源查询 | 最近提醒、标签来源、判断依据和状态 | [模块知识](../knowledge/modules/A/A-14.md) |
 | A-15 | A | 应用查询与追溯 | 数据来源与计算依据查询 | 来源说明、实际数据日期、输入数据和计算明细 | [模块知识](../knowledge/modules/A/A-15.md) |
 | P-01 | P | 组合配置管理 | 组合主档管理 | 组合基础信息、分类、投资目标、比较基准、状态管理 | FR-P-01：[需求][投需]；[研究主档实现](../knowledge/modules/P/P-01.md)；[复用边界](../knowledge/capabilities/investment-reuse-map.md) |
-| P-02 | P | 组合配置管理 | 资产配置管理 | 资产范围、候选标的、准入排除、资产比例、配置约束 | FR-P-02：[需求][投需]；[复用边界](../knowledge/capabilities/investment-reuse-map.md) |
+| P-02 | P | 组合配置管理 | 资产配置管理 | 资产范围、候选标的、准入排除、资产比例、配置约束 | FR-P-02：[需求][投需]；[当前范围实现](../knowledge/modules/P/P-02.md)；[复用边界](../knowledge/capabilities/investment-reuse-map.md) |
 | P-03 | P | 组合配置管理 | 组合构建 | 标的选择、权重分配、构建确认、配置版本 | FR-P-03：[需求][投需]；[复用边界](../knowledge/capabilities/investment-reuse-map.md) |
 | P-04 | P | 组合运行管理 | 组合持仓管理 | 目标持仓、模拟实际持仓、偏离分析、持仓快照 | FR-P-04：[需求][投需]；[复用边界](../knowledge/capabilities/investment-reuse-map.md) |
 | P-05 | P | 组合运行管理 | 组合调仓管理 | 调仓规则、条件判断、目标更新、调仓方案及记录 | FR-P-05：[需求][投需]；[复用边界](../knowledge/capabilities/investment-reuse-map.md) |
