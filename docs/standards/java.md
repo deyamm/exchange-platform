@@ -2,8 +2,8 @@
 
 ## 1. 文档信息
 
-- 规范标识：JAVA；版本：1.1；规则更新日期：2026-12-19（Asia/Shanghai）。
-- 核验代码基线：master@c2b3c62e80eda157b1694cbae0e4a5e77fef7f19。
+- 规范标识：JAVA；版本：1.1；规则更新日期：2026-12-20（Asia/Shanghai）。
+- 核验代码基线：master@cbecc5c00e86cd8b2f4d48905f9731debad49b3a。
 - 适用范围：backend/ 的 Java 17、Spring Boot 2.7.18、Spring Cloud 2021.0.9、MyBatis-Plus 业务工程。
 - 文档状态：正式规范；仅“已生效”规则约束适用的新开发/本次修改，待确认规则不具强制效力；不要求追溯改造全部历史代码。
 - 主要依据见第 5 节；级别、来源、设计文件状态及冲突处理统一见 [INDEX](INDEX.md)。
@@ -14,7 +14,7 @@
 
 ## 3. 已有工程实践
 
-Maven 聚合 common-core/common-service-starter、采集和分析 api/client/server、data-service-client 与 gateway 共 10 模块。成熟入口以 Controller 接请求、Service 编排、Mapper 数据访问，DTO/record/View 与 Entity 分开，并通过 converter 做映射。存在 Java 编译、JUnit 单元和需显式启用的临时 MySQL/Redis 集成测试。
+Maven 聚合 common-core/common-service-starter、采集/分析/投资研究各自的 api/client/server、data-service-client 与 gateway 共 13 模块。投资研究目前为工程骨架及少量 DTO；M/A 成熟入口以 Controller 接请求、Service 编排、Mapper 数据访问，DTO/record/View 与 Entity 分开，并通过 converter 做映射。存在 Java 编译、JUnit 单元和需显式启用的临时 MySQL/Redis 集成测试，历史结果不代表当前 13 模块全部验证通过。
 
 ## 4. 开发规范
 
@@ -24,7 +24,7 @@ Maven 聚合 common-core/common-service-starter、采集和分析 api/client/ser
 - 规则级别：MUST。
 - 规则来源：现有成熟实践。
 - 生效状态：已生效。
-- 规则内容：复用 com.exchange.platform 下所属 analytics/collection/common/data.client 包；对外请求/响应及枚举在所属 -api，Feign 在 -client，Controller/Service/Mapper/Entity/Converter 在 -server。新增重要共享符号先核对 GitNexus context 与源码调用方，跨模块依赖方向遵循 [ARCH-004](architecture.md#arch-004)。
+- 规则内容：复用 com.exchange.platform 下所属 analytics/collection/research/common/data.client 包；对外请求/响应及枚举在所属 -api，Feign 在 -client，Controller/Service/Mapper/Entity/Converter 在 -server。新增重要共享符号先核对 GitNexus context 与源码调用方，跨模块依赖方向遵循 [ARCH-004](architecture.md#arch-004)。
 - 适用范围：新增类、包和共享符号修改。
 - 参考依据：[E1](#java-e1)、[E2](#java-e2)。
 
@@ -126,7 +126,7 @@ Maven 聚合 common-core/common-service-starter、采集和分析 api/client/ser
 - 生效状态：待确认。
 - 规则内容：投资事件提交、账户并发版本、执行租约和任务重试的具体接口及事务实现待详细设计；不引入未经确认的全局分布式事务、统一锁服务或所有表乐观锁字段。
 - 适用范围：后续投资任务及账户提交。
-- 参考依据：[E12](#java-e12) §2.2/5.7/11/15/17.3；JAVA-Q1。
+- 参考依据：[E12](#java-e12) §4.3.2、§5.2、§6～7、§9、§12；JAVA-Q1。
 
 <a id="java-012"></a>
 ### JAVA-012：可读格式与显式局部类型
@@ -173,11 +173,11 @@ Maven 聚合 common-core/common-service-starter、采集和分析 api/client/ser
 <a id="java-e11"></a>
 - E11：[统一异常处理](../../backend/common/common-service-starter/src/main/java/com/exchange/platform/common/server/advice/GlobalExceptionHandler.java) — 既有错误转换，printStackTrace 为历史差异。
 <a id="java-e12"></a>
-- E12：[投资技术设计](../baseline/planned/投资研究与管理技术设计说明书_V1.0.md) — 规划对象和事务/并发边界，未落地。
+- E12：[投资研究与管理概要设计 V1.0](../baseline/planned/投资研究与管理概要设计说明_V1.0.md) — 目标对象归属、可信计划、事务和并发边界；不表示相关业务服务已落地。
 
 参考入口用于理解对应场景，不代表整个文件的每种历史写法都被推荐。
 
-## 6. 历史差异及例外
+## 6. 当前实现边界
 
 - 既有 CollectionTaskServiceImpl 中存在通用 RuntimeException、同号模板版本更新及删除引用保护不足，不能作为成熟版本规范。
 - 部分 DTO 注解与 Controller 校验触发不一致；日志有完整请求、统一异常有 printStackTrace；本次不修复。

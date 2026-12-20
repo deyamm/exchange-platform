@@ -38,7 +38,7 @@
 
 输入知识覆盖 [M-01～04 候选](../modules/M/03-01-common-capabilities.md)、[M-05～07 候选](../modules/M/03-02-common-capabilities.md)、[M-08～09 候选](../modules/M/03-03-common-capabilities.md)、[A-01～06 候选](../modules/A/03-04-common-capabilities.md)、[A-07～12 候选](../modules/A/03-05-common-capabilities.md)、[A-13～15 候选](../modules/A/03-06-common-capabilities.md)及其模块正文、问题记录。旧知识是定位线索；当前源码、路由、测试文件优先用于确认实现存在与边界。
 
-规划依据为实际存在的[需求规格](../../baseline/planned/投资研究与管理需求规格说明书_V1.0.md)及[概要设计](../../baseline/planned/投资研究与管理概要设计说明_V1.0.md)。该目录本次只发现这两份文件；部分旧规范引用的独立《投资研究与管理技术设计说明书》当前不存在，不将其类名、表结构或接口作为已确认实现。当前 PROJECT、development/INDEX/CURRENT 也已删除，本任务不恢复它们。
+投资复用分析以[需求规格 V1.0](../../baseline/planned/投资研究与管理需求规格说明书_V1.0.md)和[概要设计 V1.0](../../baseline/planned/投资研究与管理概要设计说明_V1.0.md)为准。两份文件定义的投资业务模块和目标机制不代表当前已实现；具体能力仍需核对源码、数据覆盖及运行验证。项目级导航见 [Context PROJECT](../../context/PROJECT.md)，目标业务模块入口见 [Context BUSINESS](../../context/BUSINESS.md)。
 
 GitNexus 绑定 `exchange-platform`（容器路径 `/workspace`），初始索引落后一个提交，已串行执行 `gitnexus-docker analyze --index-only --pdg`。源码核验所用索引提交与上述 HEAD 一致，时间 `2026-12-20T09:13:30.743Z`（北京时间 17:13:30），核验时 status 为 `up-to-date`、contentDrift 为 `current`，graph/FTS available，vector unavailable。MCP `list_repos`、context 资源、query、符号 context 及采集执行流程资源可用。此处时间是源码分析证据快照；新增本目录文档也会触发内容漂移，不能据此认定业务源码有变化。
 
@@ -59,4 +59,4 @@ GitNexus 绑定 `exchange-platform`（容器路径 `/workspace`），初始索�
 
 新增实现前先按能力语义检索本目录，再读所属专项和源码；能力变化只更新对应条目，保留稳定编号。新场景不得省略资产类型、历史时点、来源绑定、结果完整性、状态归属及测试边界。只有真实实现和调用出现后才将缺口转为已有能力，不以设计章节或字段命名代替交付。
 
-本次7份新增文档可被 Git 正常识别为未跟踪文件，未修改忽略规则、暂存或提交；旧 bootstrap 报告中“整个 docs 被忽略”的记录不适用于当前基线。Git diff/detect_changes 对未跟踪文档的空结果不能替代文件核验。
+正式设计、规范和知识已纳入 Git。新增文件按 [Git 规范](../../standards/git.md#git-011) 核对跟踪及忽略状态；Git diff/detect_changes 对未跟踪文档的空结果不能替代文件核验。

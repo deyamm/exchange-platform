@@ -2,8 +2,8 @@
 
 ## 1. 文档信息
 
-- 规范标识：API；版本：1.0；核验日期：2026-12-16（Asia/Shanghai）。
-- 核验代码基线：master@c2b3c62e80eda157b1694cbae0e4a5e77fef7f19。
+- 规范标识：API；版本：1.0；核验日期：2026-12-20（Asia/Shanghai）。
+- 核验代码基线：master@cbecc5c00e86cd8b2f4d48905f9731debad49b3a。
 - 适用范围：Vue↔Java、Java 模块之间及 Java↔Python 的 HTTP/JSON 交换契约。
 - 文档状态：正式规范；仅“已生效”规则约束适用的新开发/本次修改，待确认规则不具强制效力；不要求追溯改造全部历史代码。
 - 主要依据见第 5 节；级别、来源、设计文件状态及冲突处理统一见 [INDEX](INDEX.md)。
@@ -65,8 +65,8 @@ Java 对外使用 ApiResponse(code/message/data/requestId/timestamp) 和 PageRes
 - 规则来源：现有成熟实践。
 - 生效状态：已生效。
 - 规则内容：现有统一时间分析按 Asia/Shanghai 本地无偏移日期时间交换，日期为日期语义；不得直接混入 Z/偏移值。asOf/effectiveAsOfTime 是可见边界，executedAt 是执行时间，数据时间/报告期/公告可见时间各自保留。现有省略 asOf 的实时入口可用上海当前时间；历史任务必须显式给逻辑时钟，不能走实时兜底。仅公告日期按现有内核次日零点可见，不自行改成当天可见。
-- 适用范围：统一时间分析；历史调用适用已确认设计 §9。
-- 参考依据：[E7](#api-e7)、[E8](#api-e8) §9；[PY-004](python.md#py-004)。
+- 适用范围：统一时间分析；历史调用按投资概要中的状态及时点设计扩展。
+- 参考依据：[E7](#api-e7)、[E8](#api-e8) §4.3、§5～7、§9；[PY-004](python.md#py-004)。
 
 <a id="api-006"></a>
 ### API-006：数值与空值交换
@@ -114,9 +114,9 @@ Java 对外使用 ApiResponse(code/message/data/requestId/timestamp) 和 PageRes
 - 规则级别：MUST。
 - 规则来源：已确认设计约束。
 - 生效状态：已生效。
-- 规则内容：策略执行固定发布版本、实现摘要、依赖及计划版本；回测只接环境参数，不覆盖策略参数。TARGET/HOLD/NO_DECISION/FAILED 各自表达：只有有效 TARGET 的显式空目标表示清仓；失败、未知、保持不得映射为空目标。运行实例、事件和尝试身份分开，过期结果不得覆盖新状态。这里的名称为规划契约，当前没有对应运行 API。
+- 规则内容：策略执行固定发布版本、实现及依赖，回测只接环境参数，不覆盖策略参数。投资决策区分有效配置、保持配置、无有效决策、失败；清仓应表达为有效配置中的全现金配置，失败、未知、保持不得转换为清仓。运行实例、事件和回测尝试身份分开，过期结果不得覆盖新状态。以上为概要设计 §9.5 的业务语义，具体接口字段及枚举按正式契约维护，当前没有对应运行 API。
 - 适用范围：后续策略/回测接口。
-- 参考依据：[E8](#api-e8) §4/5/15。
+- 参考依据：[E8](#api-e8) §4～7、§9、§12。
 
 <a id="api-011"></a>
 ### API-011：兼容性与契约证据同步
@@ -155,7 +155,7 @@ Java 对外使用 ApiResponse(code/message/data/requestId/timestamp) 和 PageRes
 <a id="api-e7"></a>
 - E7：[Python 表达式](../../data-server/app/service/analytics/expression_evaluator.py) — normalized/visible_time/三态、计算版本。
 <a id="api-e8"></a>
-- E8：[投资技术设计](../baseline/planned/投资研究与管理技术设计说明书_V1.0.md) — 规划执行计划、决策及历史时点。
+- E8：[投资研究与管理概要设计 V1.0](../baseline/planned/投资研究与管理概要设计说明_V1.0.md) — 目标执行计划、投资决策、历史时点及模块协作；不表示对应接口已实现。
 <a id="api-e9"></a>
 - E9：[内部分析模型](../../data-server/app/schemas/analytics/metric_analysis.py) — InternalModel、AnalysisBinding、MetricCapabilities、额外字段拒绝。
 <a id="api-e10"></a>
@@ -165,7 +165,7 @@ Java 对外使用 ApiResponse(code/message/data/requestId/timestamp) 和 PageRes
 
 参考入口用于理解对应场景，不代表整个文件的每种历史写法都被推荐。
 
-## 6. 历史差异及例外
+## 6. 当前实现边界
 
 - ApiResponse.timestamp 使用 LocalDateTime.now()，不是已验证全服务统一时区的实现；API-005 只规定已核验的统一时间分析及明确采用此协议的接口。
 - 普通分页 records 与分析 rows 并存；Python 裸响应与 Java 包装并存，应保留契约适配。

@@ -2,8 +2,8 @@
 
 ## 1. 文档信息
 
-- 规范标识：FE；版本：1.1；规则更新日期：2026-12-19（Asia/Shanghai）。
-- 核验代码基线：master@c2b3c62e80eda157b1694cbae0e4a5e77fef7f19。
+- 规范标识：FE；版本：1.1；规则更新日期：2026-12-20（Asia/Shanghai）。
+- 核验代码基线：master@cbecc5c00e86cd8b2f4d48905f9731debad49b3a。
 - 适用范围：frontend/ 中的 Vue 业务页面、公共组件、TypeScript、API 适配、导航及图表。
 - 文档状态：正式规范；仅“已生效”规则约束适用的新开发/本次修改，待确认规则不具强制效力；不要求追溯改造全部历史代码。
 - 主要依据见第 5 节；级别、来源、设计文件状态及冲突处理统一见 [INDEX](INDEX.md)。
@@ -134,9 +134,9 @@
 - 规则级别：MUST。
 - 规则来源：已确认设计约束。
 - 生效状态：已生效。
-- 规则内容：策略被自定义接管的阶段显示说明，其他阶段保留适用配置；回测入口只显示已发布策略及环境参数，逻辑摘要只读。组合目标与实际持仓、策略建议与成交分别展示；代码删除显示有效引用及历史影响，不提供设计范围外在线编辑器。
+- 规则内容：阶段组合型策略按四阶段模板配置和展示；完整实现型策略选择一个完整策略模板，不强制展示四阶段中间配置。回测入口只显示已发布策略及环境参数，逻辑摘要只读。独立组合的配置/调仓记录、策略投资决策、账户调仓方案与实际成交/持仓分别展示；代码制品页展示版本引用状态，不提供在线代码编辑器。
 - 适用范围：后续投资相关页面，当前不表示已有。
-- 参考依据：[E11](#fe-e11) §16。
+- 参考依据：[E11](#fe-e11) §5.3.2、§6、§10；[FE-010](#fe-010)。
 
 <a id="fe-013"></a>
 ### FE-013：组件、脚本、样式格式与必要注释
@@ -157,7 +157,7 @@
 <a id="fe-e3"></a>
 - E3：[主题表单](../../frontend/src/views/collectionconfig/datatopic/DataTopicFormDialog.vue) — 弹窗表单与 props/emits；目录编码历史实现不是并发编号标准。
 <a id="fe-e4"></a>
-- E4：[前端公共能力目录](../knowledge/capabilities/engineering-and-frontend.md) — CAP-02，组件清单、当前消费者及适用限制。
+- E4：[前端公共能力目录](../knowledge/capabilities/engineering-and-frontend.md) — CAP-21～24，组件清单、当前消费者及适用限制。
 <a id="fe-e5"></a>
 - E5：[分析执行 Composable](../../frontend/src/utils/useAnalysisExecution.ts) — 草稿复制、sequence、V2 commit、作用域清理。
 <a id="fe-e6"></a>
@@ -171,11 +171,11 @@
 <a id="fe-e10"></a>
 - E10：[公共图表](../../frontend/src/components/common/TargetEcharts.vue) — ResizeObserver、resize、dispose 和 loading。
 <a id="fe-e11"></a>
-- E11：[投资技术设计](../baseline/planned/投资研究与管理技术设计说明书_V1.0.md) — §16 的规划交互要求。
+- E11：[投资研究与管理概要设计 V1.0](../baseline/planned/投资研究与管理概要设计说明_V1.0.md) — §5.3.2、§6、§10 的目标交互及对象边界。
 
 参考入口用于理解对应场景，不代表整个文件的每种历史写法都被推荐。
 
-## 6. 历史差异及例外
+## 6. 当前实现边界
 
 - PascalCase 组件与 index.vue/compare.vue 混用，旧 any、Promise<T>|any 和较大页面存在；新增代码遵循明确类型和就近组织，不全量改名。
 - utils/http.ts 的错误分支存在状态码/错误体判断差异；不能视为已完成登录鉴权验收。

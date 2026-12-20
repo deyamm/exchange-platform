@@ -2,8 +2,8 @@
 
 ## 1. 文档信息
 
-- 规范标识：GIT；版本：1.0；核验日期：2026-12-16（Asia/Shanghai）。
-- 核验代码基线：master@c2b3c62e80eda157b1694cbae0e4a5e77fef7f19。
+- 规范标识：GIT；版本：1.1；规则更新日期：2026-12-20（Asia/Shanghai）。
+- 核验代码基线：master@cbecc5c00e86cd8b2f4d48905f9731debad49b3a。
 - 适用范围：单仓库、单工作区、多 Codex 窗口串行任务的版本、变更保护、基线及交接。
 - 文档状态：正式规范；仅“已生效”规则约束适用的新开发/本次修改，待确认规则不具强制效力；不要求追溯改造全部历史代码。
 - 主要依据见第 5 节；级别、来源、设计文件状态及冲突处理统一见 [INDEX](INDEX.md)。
@@ -14,7 +14,7 @@
 
 ## 3. 已有工程实践
 
-当前分支 master，核验 HEAD 为 c2b3c62；近期提交有中文业务摘要及测试/文档调整，没有强制 Conventional Commits 的证据。根 .gitignore 忽略 docs/ 和部分测试，.gitnexus/ 通过既有本地忽略机制管理。任务开始存在三份 docs/plans 已跟踪删除，本次保留；普通 status 不能发现忽略文档和本地测试。
+当前分支 master；正式需求、设计、规范及知识文档已纳入 Git。根 .gitignore 的文档规则仅排除 docs/文档，部分测试仍通过白名单管理，.gitnexus/ 通过既有忽略机制管理。跟踪范围以 git ls-files 与 git check-ignore 为准；普通 status 不能显示被忽略的本地成果。近期提交有中文业务摘要，没有强制 Conventional Commits 的依据。
 
 ## 4. 开发规范
 
@@ -74,7 +74,7 @@
 - 规则级别：SHOULD。
 - 规则来源：新增规范建议。
 - 生效状态：已生效。
-- 规则内容：同一任务将实现、必要测试/契约和受影响知识的有效更新一并交付；有提交授权时尽量同一逻辑提交，无法纳入的本地/被忽略成果明确列出。不能因 docs/ 被忽略就称文档已进入版本库，也不为本次任务擅自改 .gitignore 或强制暂存所有本地资料。
+- 规则内容：同一任务将实现、必要测试/契约和受影响知识的有效更新一并交付；有提交授权时尽量同一逻辑提交，无法纳入的本地/被忽略成果明确列出。文件存在不等于已经跟踪或提交；不擅自改 .gitignore 或强制暂存所有本地资料。
 - 适用范围：业务变化与文档交接。
 - 参考依据：[E2](#git-e2)、[E3](#git-e3)、[API-011](api.md#api-011)。
 
@@ -123,8 +123,8 @@
 
 - 规则级别：SHOULD。
 - 规则来源：新增规范建议。
-- 生效状态：待确认。
-- 规则内容：建议将 docs/standards 的正式规范及必要知识/测试通过最小忽略例外纳入版本管理，排除其他本地文档和敏感项；具体路径白名单、设计副本维护源与后续提交授权另确认，本次不修改忽略规则或暂存。
+- 生效状态：已生效；依据当前仓库已跟踪的正式设计、规范和知识目录。
+- 规则内容：延续正式设计、规范、Context 与必要知识的 Git 跟踪；测试按现有共享范围管理。新增交付文件需核对跟踪与忽略状态，排除敏感项及生成缓存。扩大测试白名单或调整忽略策略按具体任务授权处理；本规则不授予提交或推送权限。
 - 适用范围：规范成果长期共享。
 - 参考依据：[E3](#git-e3)、[E4](#git-e4) §8；GIT-Q1。
 
@@ -135,31 +135,23 @@
 <a id="git-e2"></a>
 - E2：[工程基线](../bootstrap/BASELINE.md) — 历史工作区及忽略资料盘点，不替代当前 status。
 <a id="git-e3"></a>
-- E3：[根 .gitignore](../../.gitignore) — docs、部分测试与本地/敏感配置忽略。
+- E3：[根 .gitignore](../../.gitignore) — docs/文档、部分测试与本地/敏感配置忽略；已跟踪范围另查 git ls-files。
 <a id="git-e4"></a>
 - E4：[认知环境说明](../bootstrap/CODE_INTELLIGENCE.md) — Docker、单写入器、index-only、测试覆盖和生成内容管理。
 
 启动时已有只读入口：`git rev-parse --show-toplevel`、`git branch --show-current`、`git rev-parse HEAD`、`git status --short`、`git diff --stat`、`git diff --cached --stat`、`git log -6 --oneline`。忽略原因用 `git check-ignore -v <目标路径>`，但判断已跟踪状态还要用 `git ls-files`。这些检查不修改索引或工作区。
 
-本次起始已跟踪删除：
+## 6. 当前适用边界
 
-- docs/plans/2026-11-24-gitnexus-plan-published-master-data-detail.md
-- docs/plans/2026-12-02-gitnexus-plan-shared-temporal-metric-conditions.md
-- docs/plans/2026-12-04-gitnexus-plan-simplify-metric-temporal-capabilities.md
-
-这三项为用户原有状态，本次不恢复/暂存；路径仅记录删除状态，不链接不存在的文件。
-
-## 6. 历史差异及例外
-
-- docs/ 全局忽略，新正式规范普通 status 不显示；部分测试亦忽略。纳入 Git 的治理目标尚未实施。
+- 正式文档已跟踪；部分测试仍被忽略，交接时不能只凭文件在本机存在判断其他窗口可取得。
 - .gitnexus 的忽略包含本机 .git/info/exclude，不保证 clone 后自动复现；本次不修改 Git 管理配置。
 - 提交历史以中文摘要为主，未发现强制分支命名/提交前缀或 CI 门禁；不虚构已有流程。
 - 多窗口串行所有权目前靠任务与交接约定，不宣称已有锁服务、自动 checkpoints 或 hooks。
 
-## 7. 待确认事项
+## 7. 跟踪范围核验
 
 <a id="git-q1"></a>
-- **GIT-Q1**：是否放行并跟踪 docs/standards、知识/设计输入与必要测试，以及本次 10 份文件的提交安排待确认（GIT-011）。影响 clone 后可得性和串行交接；建议只加入审核后的白名单，不开放整个 docs，本次不提交。
+- **GIT-Q1（已核验）**：正式设计、规范与知识已进入版本管理，按 GIT-011 维护。新增共享测试范围及提交动作由对应任务授权决定，不作为项目级未决业务或架构问题。
 
 ## 8. 规范维护要求
 
