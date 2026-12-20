@@ -1,0 +1,62 @@
+# 项目公共能力目录
+
+核验日期：2026-12-20（Asia/Shanghai）；源码基线：`master@6b64c1b243bb2c648234b6b3c5e00f64ec2a0aae`。
+
+本目录汇总 M、A 已有实现的跨模块复用价值，不改变代码归属，也不表示这些实现已经抽取为公共服务。公共技术层可直接依赖；业务域内的能力应通过所属服务/API 或只读适配使用，不跨域写表。P/S/B/H 是本次复用分析的目标业务，不据规划文档宣称功能已实现。
+
+## 1. 如何选择复用方式
+
+| 建议 | 含义 |
+| --- | --- |
+| 直接复用 | 调用现有入口，保持其输入输出、业务语义及限制；不等于已完成新业务集成验收 |
+| 兼容扩展 | 主体语义可保留，但新场景有明确缺口；后续单独立项补齐契约、调用方验证及测试 |
+| 仅参考设计 | 可借鉴实现模式，现有对象、状态或计算口径不适合作为新业务能力直接调用 |
+| 不应复用 | 会混淆事实归属、历史时点、资金状态或结果完整性；明确禁止的用法见各条目 |
+
+同一实现可以在不同场景适用不同建议。表内“已有调用方”只列实际定位到的代表性消费者，不承诺静态图覆盖全部动态调用；“后续场景”均为候选。专项说明逐项记录入口、归属、调用方、输入输出、约束、测试与建议。
+
+## 2. 能力导航
+
+| 类别 | 编号、能力及专项入口 | 主要提供层/模块 | 面向新增业务的判断 |
+| --- | --- | --- | --- |
+| 工程基础 | [CAP-01 HTTP、错误与分页](engineering-and-frontend.md#cap-01)、[CAP-02 持久化接入与业务编号](engineering-and-frontend.md#cap-02) | common-core/common-service-starter、前端工具、client | 直接复用基础协议；请求编号不是事务幂等 |
+| 标的身份 | [CAP-03 标的查询与范围](identity-and-dataset.md#cap-03) | A/support/MarketTargetService | 当前查询直接复用；历史成员及可交易能力需扩展 |
+| Dataset 数据访问 | [CAP-04 元数据绑定与标准行读取](identity-and-dataset.md#cap-04) | M-07、A/masterdata、Python | 当前态受控读取可复用；不承诺数据内容版本 |
+| 主数据发布 | [CAP-05 发布、标准化与查询](identity-and-dataset.md#cap-05) | A 主数据技术能力 | 直接复用发布查询；历史版本选择需扩展 |
+| 指标配置 | [CAP-06 来源、类型、单位与计算能力](metrics-and-temporal.md#cap-06) | A-03、analytics-api/support | 复用已有语义，按能力拒绝不支持的计算 |
+| 指标计算与时间表达式 | [CAP-07 可信计划和求值](metrics-and-temporal.md#cap-07)、[CAP-08 时间轴与交易日历](metrics-and-temporal.md#cap-08) | A 统一分析、Python Evaluator、已发布日历 | 直接复用计算；09:15 生效及历史时钟尚有缺口 |
+| 筛选、排行与对比 | [CAP-09 分析业务编排](metrics-and-temporal.md#cap-09) | A-10/11/12 | 交互分析可复用；策略不能以页面页或默认 TopN 代替完整输入 |
+| 采集流水线 | [CAP-10 模板/handler 注册](execution-and-lifecycle.md#cap-10)、[CAP-11 转换与清洗](execution-and-lifecycle.md#cap-11)、[CAP-12 物理写入及建表](execution-and-lifecycle.md#cap-12) | M-01/03/06、Python pipeline | 新采集任务可用；不作为策略插件、规则仓库或账本 |
+| 任务执行与追溯 | [CAP-13 运行及回调](execution-and-lifecycle.md#cap-13)、[CAP-14 调度及动态参数](execution-and-lifecycle.md#cap-14)、[CAP-15 监控聚合](execution-and-lifecycle.md#cap-15) | M-05～09 | 采集内按现有约束复用；投资运行仅参考并补建状态机制 |
+| 版本与结果管理 | [CAP-16 定义版本](execution-and-lifecycle.md#cap-16)、[CAP-17 执行上下文](execution-and-lifecycle.md#cap-17)、[CAP-18 临时缓存](execution-and-lifecycle.md#cap-18)、[CAP-19 持久快照](execution-and-lifecycle.md#cap-19) | M 定义、A-10～13 | 分清版本号、执行证据、缓存和原结果；不存在统一不可变版本服务 |
+| 规则、标签与提交复核 | [CAP-20 评估提交及来源](execution-and-lifecycle.md#cap-20) | A-05/06/14 | 现有提醒/标的标签直接复用；账户提交、回测结果标签仅参考 |
+| 前端交互与展示 | [CAP-21 标的组件](engineering-and-frontend.md#cap-21)、[CAP-22 指标编辑器](engineering-and-frontend.md#cap-22)、[CAP-23 执行与证据](engineering-and-frontend.md#cap-23)、[CAP-24 图表与行情表现](engineering-and-frontend.md#cap-24) | frontend/common/utils，A-07～15/Python utils | 复用组件与交互协议；行情展示算法不能直接作投资绩效内核 |
+
+新增业务逐模块入口：[投资复用映射](investment-reuse-map.md)（P 7、S 7、B 6、H 9，共 29 个模块）；实施前置缺口及验证条件：[REUSE_GAP_ANALYSIS](../../bootstrap/REUSE_GAP_ANALYSIS.md)。这些建议不构成开发排期或架构改造授权。
+
+## 3. 证据与核验边界
+
+输入知识覆盖 [M-01～04 候选](../modules/M/03-01-common-capabilities.md)、[M-05～07 候选](../modules/M/03-02-common-capabilities.md)、[M-08～09 候选](../modules/M/03-03-common-capabilities.md)、[A-01～06 候选](../modules/A/03-04-common-capabilities.md)、[A-07～12 候选](../modules/A/03-05-common-capabilities.md)、[A-13～15 候选](../modules/A/03-06-common-capabilities.md)及其模块正文、问题记录。旧知识是定位线索；当前源码、路由、测试文件优先用于确认实现存在与边界。
+
+规划依据为实际存在的[需求规格](../../baseline/planned/投资研究与管理需求规格说明书_V1.0.md)及[概要设计](../../baseline/planned/投资研究与管理概要设计说明_V1.0.md)。该目录本次只发现这两份文件；部分旧规范引用的独立《投资研究与管理技术设计说明书》当前不存在，不将其类名、表结构或接口作为已确认实现。当前 PROJECT、development/INDEX/CURRENT 也已删除，本任务不恢复它们。
+
+GitNexus 绑定 `exchange-platform`（容器路径 `/workspace`），初始索引落后一个提交，已串行执行 `gitnexus-docker analyze --index-only --pdg`。源码核验所用索引提交与上述 HEAD 一致，时间 `2026-12-20T09:13:30.743Z`（北京时间 17:13:30），核验时 status 为 `up-to-date`、contentDrift 为 `current`，graph/FTS available，vector unavailable。MCP `list_repos`、context 资源、query、符号 context 及采集执行流程资源可用。此处时间是源码分析证据快照；新增本目录文档也会触发内容漂移，不能据此认定业务源码有变化。
+
+本次 query 检索了 MarketTargetService、MetricAnalysisService、DatasetRowReader、ExecutionServiceImpl；context 核对了 executeTaskRun、统一分析 evaluate 与 AnalysisSnapshotStore。采集流程资源及1跳 trace 对应 Java 执行服务到 DataServiceClient.executeTaskRunByServer；实际 Feign、FastAPI 和 Registry 用源码补齐。部分 query 定义名称/行号异常，重载符号与流程资源须消歧；统一分析 context 明确 lower-bound，索引生成仍有入口/分支预算截断。调用方按源码中的接收者、注入、import 和路由核验，不能用图上的空调用或自动社区名称断言业务归属。
+
+测试项是当前仓库可定位的验证入口，条目明确专用、邻接或缺失。本次不重跑业务测试、不连接生产数据库/第三方源、不触发采集/调度；旧模块记录的通过、失败与超时不升级为本次通过。此次交付的验证是文档链接、能力字段、29 模块映射、源码入口及静态调用证据核对，未进行运行集成或业务验收。
+
+## 4. 未提升为通用能力的业务对象
+
+| 对象 | 保留边界的理由 |
+| --- | --- |
+| [M-02 数据主题](../modules/M/M-02.md) | 是采集业务目录及编码前缀归集，删除/历史引用保护不完整；不能直接作为全项目安全目录或版本服务 |
+| [A-01 应用场景](../modules/A/A-01.md) | 现有消费者是视图配置的场景选择，未形成动态页面/路由注册能力；CRUD 仅作同类设计参考 |
+| [A-02 关注关系](../modules/A/A-02.md) | 可作为当前 WATCH_GROUP 范围（CAP-03），不能替代组合成员、已发布证券或实际持仓；保存是期望组集合替换 |
+| [A-04 视图配置](../modules/A/A-04.md) | 未发现展示页消费，前后端字段契约有错位；不作为已建动态视图平台，分析 viewState 另归 CAP-19 |
+
+## 5. 维护方式
+
+新增实现前先按能力语义检索本目录，再读所属专项和源码；能力变化只更新对应条目，保留稳定编号。新场景不得省略资产类型、历史时点、来源绑定、结果完整性、状态归属及测试边界。只有真实实现和调用出现后才将缺口转为已有能力，不以设计章节或字段命名代替交付。
+
+本次7份新增文档可被 Git 正常识别为未跟踪文件，未修改忽略规则、暂存或提交；旧 bootstrap 报告中“整个 docs 被忽略”的记录不适用于当前基线。Git diff/detect_changes 对未跟踪文档的空结果不能替代文件核验。
