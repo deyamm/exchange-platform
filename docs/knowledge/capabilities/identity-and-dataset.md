@@ -33,7 +33,7 @@
 | M 入口 | [DatasetServiceImpl](../../../backend/data-collection/data-collection-server/src/main/java/com/exchange/platform/collection/service/impl/DatasetServiceImpl.java)：目录、详情、元数据、指标配置/执行视图及 registerSuccessfulRun；[DataCollectionClient](../../../backend/data-collection/data-collection-client/src/main/java/com/exchange/platform/collection/client/feign/DataCollectionClient.java) |
 | A 入口 | [CollectionDatasetMetadataClient](../../../backend/data-analytics/data-analytics-server/src/main/java/com/exchange/platform/analytics/client/CollectionDatasetMetadataClient.java)；[DatasetRowReader](../../../backend/data-analytics/data-analytics-server/src/main/java/com/exchange/platform/analytics/service/masterdata/DatasetRowReader.java) 的 read/readAll；[UnifiedDatasetRowReader](../../../backend/data-analytics/data-analytics-server/src/main/java/com/exchange/platform/analytics/service/masterdata/UnifiedDatasetRowReader.java) |
 | Python 入口 | [DatasetReadService](../../../data-server/app/service/analytics/dataset_read_service.py) 的 query_rows/query_dataset_values；内部路由见 [analytics_api](../../../data-server/app/api/v1/analytics/analytics_api.py) |
-| 数据归属 | M 拥有 Dataset 主档、逻辑结构及映射；A 拥有指标定义/主数据绑定，不改写来源 Dataset；Python 负责受控只读 I/O |
+| 数据归属 | M 拥有 Dataset 主档、逻辑结构及映射；A 拥有指标定义/主数据绑定，不改写来源 Dataset；Java 负责策略可信计划，Python 负责按计划受控只读 I/O |
 | 已有调用方 | 指标配置与 MetricAnalysisService 使用元数据 client；MasterDataPublishExecutor、MarketOverviewServiceImpl 指数基础浏览使用 DatasetRowReader；Python analytics 内部行/值接口使用 DatasetReadService |
 | 输入输出 | 配置视图：编码→标准字段/类型/元数据；执行视图：编码→物理绑定及逻辑字段映射。DatasetReadRequest 含逻辑字段、filters、assetCodes、from/to、orderBy、pageNo/pageSize，返回标准字段 Map 列表；readAll 自动翻页，单页上限 2000，无 total |
 | 对应测试 | [DatasetTemporalMetadataTest](../../../backend/data-collection/data-collection-server/src/test/java/com/exchange/platform/collection/service/DatasetTemporalMetadataTest.java) 覆盖结构化元数据和执行绑定；[test_dataset_read_service.py](../../../data-server/tests/test_dataset_read_service.py) 覆盖行/值读取、参数与标识符；[MetricReaderMySqlTest](../../../backend/data-analytics/data-analytics-server/src/test/java/com/exchange/platform/analytics/service/MetricReaderMySqlTest.java) 是需隔离 MySQL 的读取集成入口；[dataset-metric-metadata.test.cjs](../../../frontend/tests/dataset-metric-metadata.test.cjs) 是表单邻接测试 |
@@ -61,6 +61,8 @@ flowchart TD
 - SUCCESS 后登记资产与 Python 物理写入不同事务；登记失败不等于物理数据未写入。目录中存在 Dataset 不证明数据质量合格、历史内容冻结或每次运行有独立切片。M-08 原始数据浏览未因此自动接通。
 
 **后续场景与建议**：S 的可信数据依赖、P 的行情来源、H 的估值数据、B 的数据准备应优先沿本能力**直接复用**逻辑标识与绑定；历史可见性计算使用 [CAP-07/08](metrics-and-temporal.md)。跨库/跨批内容版本、水位和大集合流式读取需**兼容扩展**。**不应复用**当前态 readAll 当历史范围版本，也不让新页面绕过 M 的映射管理直连物理库。
+
+策略模板中的可复用标量指标引用 A-03 `AppMetric`；Tushare 关系/事件数据仍走 Python `ts_provider`，不能伪装成当前 `AppMetric` 的直接来源。策略版本须冻结数据绑定、时间规则和计算定义，P/H 状态由所属业务服务提供。
 
 <a id="cap-05"></a>
 ## CAP-05：主数据发布、值标准化与已发布查询

@@ -243,9 +243,9 @@ class TuShareProviderAsync:
         """申万行业分类数据"""
         return settings.TU_PRO.index_classify(level=level, src=src)
     
-    async def index_member_all(self, l1_code: str = '', l2_code: str = '', l3_code: str = '', is_new: str = 'Y') -> pd.DataFrame:
+    async def index_member_all(self, l1_code: str = '', l2_code: str = '', l3_code: str = '', is_new: str = 'Y', ts_code: str = '') -> pd.DataFrame:
         """申万行业成分构成（分级）数据"""
-        return settings.TU_PRO.index_member_all(l1_code=l1_code, l2_code=l2_code, l3_code=l3_code, is_new=is_new)
+        return settings.TU_PRO.index_member_all(l1_code=l1_code, l2_code=l2_code, l3_code=l3_code, is_new=is_new, ts_code=ts_code)
 
     async def sw_daily(self, ts_code: str = '', trade_date: str = '', start_date: str = '', end_date: str = '') -> pd.DataFrame:
         """申万行业日线行情数据"""
@@ -254,7 +254,32 @@ class TuShareProviderAsync:
     async def trade_cal(self, exchange: str = 'SSE', start_date: str = '', end_date: str = '', is_open: str = '') -> pd.DataFrame:
         """获取交易日历数据"""
         return settings.TU_PRO.trade_cal(exchange=exchange, start_date=start_date, end_date=end_date, is_open=is_open)
-    
+
+    async def dividend(self, ts_code: str = '', ann_date: str = '', record_date = '', ex_date = '', imp_ann_date = '', div_proc = '') -> pd.DataFrame:
+        """个股分红数据
+        
+        Args:
+            ts_code (str): 股票代码
+            ann_date (str): 公告日期
+            record_date (str): 股权登记日
+            ex_date (str): 除权除息日
+            imp_ann_date (str): 实施公告日
+            div_proc (str): 实施进度
+        """
+        return settings.TU_PRO.dividend(ts_code=ts_code, ann_date=ann_date, record_date=record_date, ex_date=ex_date, imp_ann_date=imp_ann_date, div_proc=div_proc)
+
+    async def suspend_d(self, ts_code: str = '', trade_date: str = '', start_date: str = '', end_date: str = '', suspend_type: str = '') -> pd.DataFrame:
+        """个股停复牌数据
+        
+        Args:
+            ts_code (str): 股票代码
+            trade_date (str): 交易日期
+            start_date (str): 开始日期
+            end_date (str): 结束日期
+            suspend_type (str): 停复牌类型，S：停牌，R：复牌，默认全部
+        """
+        return settings.TU_PRO.suspend_d(ts_code=ts_code, trade_date=trade_date, start_date=start_date, end_date=end_date, suspend_type=suspend_type)
+
 
 ts_provider = TuShareProviderAsync()
 ak_provider = AkShareProvider()

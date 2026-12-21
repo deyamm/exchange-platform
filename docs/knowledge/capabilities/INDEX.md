@@ -4,7 +4,11 @@
 
 本目录汇总 M、A 已有实现的跨模块复用价值，不改变代码归属，也不表示这些实现已经抽取为公共服务。公共技术层可直接依赖；业务域内的能力应通过所属服务/API 或只读适配使用，不跨域写表。P/S/B/H 是本次复用分析的目标业务，不据规划文档宣称功能已实现。
 
+另收录 [P/S/B/H 业务数据读取指引](PSBH_DATA_REQUIREMENTS.md)（来源映射更新于 2026-12-21）：维护用户已选的主数据、Dataset、Tushare 来源及实际字段，属于开发输入，不表示新增数据服务已实现。
+
 ## 1. 如何选择复用方式
+
+开发 P/S/B/H 涉及业务取数时，先读[数据指引的按任务导航](PSBH_DATA_REQUIREMENTS.md#navigation)、[统一读取规则](PSBH_DATA_REQUIREMENTS.md#read-rules)和[策略数据执行边界](PSBH_DATA_REQUIREMENTS.md#strategy-boundary)，再加载对应 BD 条目；从模块反查见[29 模块数据映射](PSBH_DATA_REQUIREMENTS.md#modules)。字段、单位与来源以该指引核对，已有能力的实现边界仍查下表专项。
 
 | 建议 | 含义 |
 | --- | --- |
@@ -23,6 +27,7 @@
 | 标的身份 | [CAP-03 标的查询与范围](identity-and-dataset.md#cap-03) | A/support/MarketTargetService | 当前查询直接复用；历史成员及可交易能力需扩展 |
 | Dataset 数据访问 | [CAP-04 元数据绑定与标准行读取](identity-and-dataset.md#cap-04) | M-07、A/masterdata、Python | 当前态受控读取可复用；不承诺数据内容版本 |
 | 主数据发布 | [CAP-05 发布、标准化与查询](identity-and-dataset.md#cap-05) | A 主数据技术能力 | 直接复用发布查询；历史版本选择需扩展 |
+| 投资业务数据来源 | [P/S/B/H 数据指引及 BD-01～20](PSBH_DATA_REQUIREMENTS.md#catalog) | 已选主数据、Dataset；Python ts_provider | 固定来源、保留标准/原始字段；按条目核对覆盖与时间限制，不新增 CAP 编号 |
 | 指标配置 | [CAP-06 来源、类型、单位与计算能力](metrics-and-temporal.md#cap-06) | A-03、analytics-api/support | 复用已有语义，按能力拒绝不支持的计算 |
 | 指标计算与时间表达式 | [CAP-07 可信计划和求值](metrics-and-temporal.md#cap-07)、[CAP-08 时间轴与交易日历](metrics-and-temporal.md#cap-08) | A 统一分析、Python Evaluator、已发布日历 | 直接复用计算；09:15 生效及历史时钟尚有缺口 |
 | 筛选、排行与对比 | [CAP-09 分析业务编排](metrics-and-temporal.md#cap-09) | A-10/11/12 | 交互分析可复用；策略不能以页面页或默认 TopN 代替完整输入 |

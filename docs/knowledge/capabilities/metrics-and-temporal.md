@@ -1,6 +1,6 @@
 # 指标、时间表达式与筛选排行
 
-基线及验证口径见 [INDEX](INDEX.md)。共同原则是前端提交业务表达式，Java 绑定可信来源与能力，Python 计算；下游业务消费同次返回的值与证据，不再各自实现一份窗口算法。
+基线及验证口径见 [INDEX](INDEX.md)。共同原则是前端提交业务表达式，Java 绑定并冻结可信来源与能力，Python 按计划读取和计算；下游业务消费同次返回的值与证据，不再各自实现一份窗口算法。S/B 的数据执行沿用该边界：策略不能直连数据库或 Tushare，Java 不把大批明细绕回自身解析。
 
 <a id="cap-06"></a>
 ## CAP-06：指标定义、单位和时间能力
@@ -9,7 +9,7 @@
 - **实际入口**：[AppMetricServiceImpl](../../../backend/data-analytics/data-analytics-server/src/main/java/com/exchange/platform/analytics/service/impl/AppMetricServiceImpl.java)、[MetricUnitPolicy](../../../backend/data-analytics/data-analytics-api/src/main/java/com/exchange/platform/analytics/api/support/MetricUnitPolicy.java)、[MetricAggregationPolicy](../../../backend/data-analytics/data-analytics-api/src/main/java/com/exchange/platform/analytics/api/support/MetricAggregationPolicy.java)、[MetricCapabilityResolver](../../../backend/data-analytics/data-analytics-server/src/main/java/com/exchange/platform/analytics/service/support/MetricCapabilityResolver.java)。
 - **已有调用方**：指标维护/选择，规则条件，筛选/排行/对比统一分析计划；前端表达式编辑器消费 capabilities。
 - **输入输出**：AppMetric + MetricDatasetExecutionView→dataType、semanticType、methods、geometricModes、inputScale、outputUnit、displayUnit/displayScale、periods/reportTypes/defaultPeriod 等只读能力；temporal() 将逻辑时间字段映射到物理 period/available/version 列。
-- **关键约束**：来源字段类型从 Dataset 获取；单位用 CNY、PERCENT、RATIO 等协议编码，不将展示 `%` 当源单位编码。输入倍率以十进制字符串传递，PERCENT 源值×0.01 进入比例计算，展示转换与常量必须一致。FINANCIAL 的报告类型与可用时间控制采样；缺少时间映射或不支持的周期拒绝，不任意扩大能力。指标主档是当前配置，不是不可变指标版本仓库。
+- **关键约束**：来源字段类型从 Dataset 获取；单位用 CNY、PERCENT、RATIO 等协议编码，不将展示 `%` 当源单位编码。输入倍率以十进制字符串传递，PERCENT 源值×0.01 进入比例计算，展示转换与常量必须一致。FINANCIAL 的报告类型与可用时间控制采样；财务 Dataset 的 `availableTimeColumn` 统一绑定 `ann_date`，按该日 `00:00:00` 可见，不能使用次日零点或报告期末；缺少时间映射或不支持的周期拒绝，不任意扩大能力。指标主档是当前配置，不是不可变指标版本仓库。
 - **对应测试**：[MetricAnalysisServiceTest](../../../backend/data-analytics/data-analytics-server/src/test/java/com/exchange/platform/analytics/service/MetricAnalysisServiceTest.java) 的 coarsePolicyAndRightDependenciesAreCollected/能力拒绝等；[DatasetTemporalMetadataTest](../../../backend/data-collection/data-collection-server/src/test/java/com/exchange/platform/collection/service/DatasetTemporalMetadataTest.java)；[temporal-metric.test.cjs](../../../frontend/tests/temporal-metric.test.cjs)；[dataset-metric-metadata.test.cjs](../../../frontend/tests/dataset-metric-metadata.test.cjs)。其中不是所有文件均为策略发布语义测试。
 - **后续场景与建议**：S-02/03 的指标引用、S-05/B-02 时点计算依赖**直接复用**现有解析；发布版本固化完整依赖、增加资产/周期做**兼容扩展**。**不应复用**当前指标编码作为完整历史计算版本保证。
 
@@ -18,7 +18,7 @@
 
 | 要素 | 当前事实 |
 | --- | --- |
-| 语义与归属 | Java 的 A/support 编译计划、复核响应；Python 受控读取与有限表达式计算。不是账户或业务结果提交服务 |
+| 语义与归属 | Java 的 A/support 编译并冻结计划、复核响应；Python 按计划受控读取与有限表达式计算。不是账户或业务结果提交服务 |
 | Java 入口 | [MetricValueQueryServiceImpl](../../../backend/data-analytics/data-analytics-server/src/main/java/com/exchange/platform/analytics/service/impl/MetricValueQueryServiceImpl.java) → [MetricAnalysisService](../../../backend/data-analytics/data-analytics-server/src/main/java/com/exchange/platform/analytics/service/support/MetricAnalysisService.java) 的 compileDefinition/evaluate → [DataServiceClient.evaluateMetricAnalysis](../../../backend/data-service-client/src/main/java/com/exchange/platform/data/client/DataServiceClient.java) |
 | Python 入口 | [metric_analysis_api](../../../data-server/app/api/v1/metric_analysis_api.py) → [MetricAnalysisService](../../../data-server/app/service/analytics/metric_analysis_service.py) → [Evaluator](../../../data-server/app/service/analytics/expression_evaluator.py)；请求模型见 [metric_analysis.py](../../../data-server/app/schemas/analytics/metric_analysis.py) |
 | 已有调用方 | A-10 ScreeningServiceImpl、A-11 RankingServiceImpl、A-12 ComparisonServiceImpl、提醒/标签评估和指标值查询 |
@@ -30,8 +30,8 @@
 关键使用约束：
 
 1. 两端版本为 `temporal-v4-report-series`；Java 每批至多 200 个目标，同次固定截止时间、计划及执行身份。Java 验证 schemaVersion、planHash、计算版本、目标/表达式完整性和证据引用；不能只检查 HTTP 200。
-2. Python 按 Dataset 独立查询，在内存按目标汇合；不是任意跨表 SQL 引擎，也不是通过 DatasetReadService 代理。schema 白名单和合法标识符必须保持，映射由受信服务构造。
-3. 财务按报告期、公告/可用时间、修订标识选择可见记录；UNKNOWN、空值、非法计算、零/false 语义不同，不能统一补零。条件组实际 AND 优先于 OR；新业务若需要其他逻辑必须显式定义协议，不能根据旧文字顺序自行改算。
+2. Python 按 Dataset 独立查询，在内存按目标汇合；不是任意跨表 SQL 引擎，也不是通过 DatasetReadService 代理。schema 白名单和合法标识符必须保持，映射由受信服务构造。Tushare 只能由 Python `ts_provider` 获取。
+3. 财务按报告期、公告/可用时间、修订标识选择可见记录；公告日字段对应的 `00:00:00` 即可见边界，不使用次日零点。UNKNOWN、空值、非法计算、零/false 语义不同，不能统一补零。条件组实际 AND 优先于 OR；新业务若需要其他逻辑必须显式定义协议，不能根据旧文字顺序自行改算。
 4. 当前配置：4 个异步工作槽、执行超时 60 秒、输入点上限 100000、响应点上限 10000；超限失败而非成功截断。它们是代码限额，不是吞吐或容量验收结果，Feign/部署超时需集成验证。
 5. planHash 和 inputFingerprint 用于计划/输入一致性核验，不代表多 Dataset、跨批读取处于同一数据库快照；也不固定指标主档、历史范围或源数据内容。重新计算不保证恢复原结果。
 
@@ -44,7 +44,7 @@
 - **实际入口**：Java [MetricAnalysisService](../../../backend/data-analytics/data-analytics-server/src/main/java/com/exchange/platform/analytics/service/support/MetricAnalysisService.java) 的 validateWindow、日历/readRange 编译；Python [Evaluator](../../../data-server/app/service/analytics/expression_evaluator.py) 的 load_sources/series/evaluate_compiled、[datetime_utils](../../../data-server/app/utils/datetime_utils.py) 的 validate_calendar/resolve_trade_date/get_previous_trade_date；前端表达式类型与组件见 [CAP-22](engineering-and-frontend.md#cap-22)。
 - **已有调用方**：统一分析的筛选/排行/对比/提醒/标签；股票、指数、市场详情使用 resolve_trade_date；采集调度的 cron 不属于这套时间表达式。
 - **输入输出**：samplePeriod、aggregation、financial、observation 等结构加 asOf/calendar/来源可见记录→按轴对齐的原值、聚合值、条件及证据；日历读取 cal_date/is_open/pretrade_date，缺失或前一交易日链不合法则失败。
-- **关键约束**：CALENDAR/TRADE_BAR/REPORT_PERIOD 不能互换。财务按能力声明的报告类型与年度轴取样，不拼装旧连续季度轴；严格观察 ALL 不能跳过未知期间。详情 resolve_trade_date 未指定日期用 17:30 收盘就绪口径，显式日期保持原义但仍先查日历；它不是 09:15 配置生效窗口，也不保证该日有行情。日历发布与校验不能替代历史成分、公司行为及价格就绪事实。
+- **关键约束**：CALENDAR/TRADE_BAR/REPORT_PERIOD 不能互换。财务按能力声明的报告类型与年度轴取样，公告日当天 `00:00:00` 起可见，不拼装旧连续季度轴；严格观察 ALL 不能跳过未知期间。详情 resolve_trade_date 未指定日期用 17:30 收盘就绪口径，显式日期保持原义但仍先查日历；它不是 09:15 配置生效窗口，也不保证该日有行情。日历发布与校验不能替代历史成分、公司行为及价格就绪事实。
 - **对应测试**：[MetricAnalysisCalendarTest](../../../backend/data-analytics/data-analytics-server/src/test/java/com/exchange/platform/analytics/service/MetricAnalysisCalendarTest.java)、[TradeCalendarMasterDataTest](../../../backend/data-analytics/data-analytics-server/src/test/java/com/exchange/platform/analytics/service/TradeCalendarMasterDataTest.java)、[test_expression_evaluator.py](../../../data-server/tests/test_expression_evaluator.py)、[test_metric_analysis_service.py](../../../data-server/tests/test_metric_analysis_service.py)。这些覆盖窗口、修订、日历及可见性，不覆盖 planned 的 09:15 生效/成交闭环。
 - **后续场景与建议**：S 条件与 B 预热/历史指标沿 CAP-07 **直接复用**；P-03/H-09 生效窗口、B-02 历史事件时钟、H-04 公司行为先后序需**兼容扩展或新增建设**。**不应复用**工作日 cron、当前日期默认值或详情 17:30 判定替代历史逻辑时钟。
 
