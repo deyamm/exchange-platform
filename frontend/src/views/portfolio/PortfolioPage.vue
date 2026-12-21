@@ -1,168 +1,425 @@
 <template>
-    <div class="portfolio-page">
-        <el-card shadow="never">
-            <div class="toolbar">
-                <div><h2>自定义组合</h2><p>独立维护组合身份；成分、发布和理论净值将在后续功能组接入。</p></div>
-                <el-button type="primary" @click="openCreate">新建组合</el-button>
-            </div>
-            <el-form inline @submit.prevent="search">
-                <el-form-item label="名称或编码"><el-input v-model="filters.keyword" clearable @keyup.enter="search" /></el-form-item>
-                <el-form-item label="资产类别"><el-select v-model="filters.assetType" clearable><el-option v-for="item in capabilities" :key="item.assetType" :label="item.displayName" :value="item.assetType" /></el-select></el-form-item>
-                <el-form-item label="状态"><el-select v-model="filters.status" clearable><el-option label="草稿" value="DRAFT" /><el-option label="已归档" value="ARCHIVED" /></el-select></el-form-item>
-                <el-form-item><el-button @click="search">查询</el-button></el-form-item>
-            </el-form>
-            <el-alert v-if="loadError" type="error" :closable="false" :title="loadError" />
-            <el-table v-loading="loading" :data="rows" row-key="id" empty-text="尚无自定义组合">
-                <el-table-column prop="code" label="编码" min-width="150" />
-                <el-table-column prop="name" label="名称" min-width="160" />
-                <el-table-column label="资产类别" min-width="140"><template #default="{ row }">{{ categoryText(row.assetTypes) }}</template></el-table-column>
-                <el-table-column label="成员数量" width="100"><template #default="{ row }">{{ row.memberCount }}</template></el-table-column>
-                <el-table-column label="最新净值" min-width="170"><template #default="{ row }">{{ row.latestNavDate || '暂无' }} · {{ row.netValue ?? row.valuationUnavailableReason }}</template></el-table-column>
-                <el-table-column label="状态" width="100"><template #default="{ row }">{{ row.status === 'DRAFT' ? '草稿' : '已归档' }}</template></el-table-column>
-                <el-table-column label="操作" width="310" fixed="right"><template #default="{ row }">
-                    <el-button link type="primary" @click="openDetail(row)">详情</el-button>
-                    <el-button v-if="row.capabilities.canEdit" link type="primary" @click="openEdit(row)">编辑</el-button>
-                    <el-button v-if="row.capabilities.canCopy" link type="primary" @click="openCopy(row)">复制</el-button>
-                    <el-button v-if="row.capabilities.canArchive" link type="warning" @click="archive(row)">归档</el-button>
-                    <el-button v-if="row.capabilities.canDelete" link type="danger" @click="remove(row)">删除</el-button>
-                </template></el-table-column>
-            </el-table>
-            <el-pagination v-model:current-page="pageNo" v-model:page-size="pageSize" class="pagination" :total="total" :page-sizes="[10, 20, 50, 100]" layout="total, sizes, prev, pager, next" @current-change="load" @size-change="resize" />
-        </el-card>
+  <div class="portfolio-page">
+    <el-card shadow="never">
+      <div class="toolbar">
+        <div>
+          <h2>自定义组合</h2>
+          <p>独立维护组合身份；成分、发布和理论净值将在后续功能组接入。</p>
+        </div>
+        <el-button type="primary" @click="openCreate">新建组合</el-button>
+      </div>
+      <el-form inline @submit.prevent="search">
+        <el-form-item label="名称或编码">
+          <el-input v-model="filters.keyword" clearable @keyup.enter="search" />
+        </el-form-item>
+        <el-form-item label="资产类别">
+          <el-select v-model="filters.assetType" clearable>
+            <el-option
+              v-for="item in capabilities"
+              :key="item.assetType"
+              :label="item.displayName"
+              :value="item.assetType"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="状态">
+          <el-select v-model="filters.status" clearable>
+            <el-option label="草稿" value="DRAFT" />
+            <el-option label="已归档" value="ARCHIVED" />
+          </el-select>
+        </el-form-item>
+        <el-form-item><el-button @click="search">查询</el-button></el-form-item>
+      </el-form>
+      <el-alert v-if="loadError" type="error" :closable="false" :title="loadError" />
+      <el-table v-loading="loading" :data="rows" row-key="id" empty-text="尚无自定义组合">
+        <el-table-column prop="code" label="编码" min-width="150" />
+        <el-table-column prop="name" label="名称" min-width="160" />
+        <el-table-column label="资产类别" min-width="140">
+          <template #default="{ row }">{{ categoryText(row.assetTypes) }}</template>
+        </el-table-column>
+        <el-table-column label="成员数量" width="100">
+          <template #default="{ row }">{{ row.memberCount }}</template>
+        </el-table-column>
+        <el-table-column label="最新净值" min-width="170">
+          <template #default="{ row }">
+            {{ row.latestNavDate || '暂无' }} · {{ row.netValue ?? row.valuationUnavailableReason }}
+          </template>
+        </el-table-column>
+        <el-table-column label="状态" width="100">
+          <template #default="{ row }">{{ row.status === 'DRAFT' ? '草稿' : '已归档' }}</template>
+        </el-table-column>
+        <el-table-column label="操作" width="310" fixed="right">
+          <template #default="{ row }">
+            <el-button link type="primary" @click="openDetail(row)">详情</el-button>
+            <el-button
+              v-if="row.capabilities.canEdit"
+              link
+              type="primary"
+              @click="openEdit(row)"
+            >编辑</el-button>
+            <el-button
+              v-if="row.capabilities.canCopy"
+              link
+              type="primary"
+              @click="openCopy(row)"
+            >复制</el-button>
+            <el-button
+              v-if="row.capabilities.canArchive"
+              link
+              type="warning"
+              @click="archive(row)"
+            >归档</el-button>
+            <el-button
+              v-if="row.capabilities.canDelete"
+              link
+              type="danger"
+              @click="remove(row)"
+            >删除</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <el-pagination
+        v-model:current-page="pageNo"
+        v-model:page-size="pageSize"
+        class="pagination"
+        :total="total"
+        :page-sizes="[10, 20, 50, 100]"
+        layout="total, sizes, prev, pager, next"
+        @current-change="load"
+        @size-change="resize"
+      />
+    </el-card>
 
-        <el-dialog v-model="dialogOpen" :title="dialogTitle" width="620px" destroy-on-close>
-            <el-form ref="formRef" :model="form" :rules="rules" label-width="100px">
-                <el-form-item v-if="dialogMode !== 'edit'" label="组合编码" prop="code"><el-input v-model="form.code" maxlength="64" :disabled="dialogMode === 'edit'" /></el-form-item>
-                <el-form-item label="组合名称" prop="name"><el-input v-model="form.name" maxlength="100" /></el-form-item>
-                <el-form-item label="说明" prop="description"><el-input v-model="form.description" type="textarea" maxlength="1000" show-word-limit :disabled="dialogMode === 'copy'" /></el-form-item>
-                <el-form-item label="资产类别"><el-select v-model="form.assetTypes" multiple clearable placeholder="不限定" style="width:100%" :disabled="dialogMode === 'copy'"><el-option v-for="item in supportedCapabilities" :key="item.assetType" :label="item.displayName" :value="item.assetType" /></el-select><small>股票与指数不可混选；留空表示暂不限定类别。</small></el-form-item>
-                <el-form-item label="可选基准"><el-select v-model="form.benchmark" filterable remote clearable reserve-keyword :remote-method="searchBenchmarks" :loading="benchmarkLoading" value-key="targetCode" placeholder="输入指数代码或名称" :disabled="dialogMode === 'copy'"><el-option v-for="item in benchmarkOptions" :key="item.targetCode" :label="`${item.targetCode} ${item.targetName}`" :value="item" /></el-select></el-form-item>
-            </el-form>
-            <template #footer><el-button @click="dialogOpen = false">取消</el-button><el-button type="primary" :loading="saving" @click="save">保存</el-button></template>
-        </el-dialog>
-    </div>
+    <el-dialog v-model="dialogOpen" :title="dialogTitle" width="620px" destroy-on-close>
+      <el-form ref="formRef" :model="form" :rules="rules" label-width="100px">
+        <el-form-item v-if="dialogMode !== 'edit'" label="组合编码" prop="code">
+          <el-input v-model="form.code" maxlength="64" :disabled="dialogMode === 'edit'" />
+        </el-form-item>
+        <el-form-item label="组合名称" prop="name">
+          <el-input v-model="form.name" maxlength="100" />
+        </el-form-item>
+        <el-form-item label="说明" prop="description">
+          <el-input
+            v-model="form.description"
+            type="textarea"
+            maxlength="1000"
+            show-word-limit
+            :disabled="dialogMode === 'copy'"
+          />
+        </el-form-item>
+        <el-form-item label="资产类别">
+          <el-select
+            v-model="form.assetTypes"
+            multiple
+            clearable
+            placeholder="不限定"
+            style="width: 100%"
+            :disabled="dialogMode === 'copy'"
+          >
+            <el-option
+              v-for="item in supportedCapabilities"
+              :key="item.assetType"
+              :label="item.displayName"
+              :value="item.assetType"
+            />
+          </el-select>
+          <small>股票与指数不可混选；留空表示暂不限定类别。</small>
+        </el-form-item>
+        <el-form-item label="可选基准">
+          <el-select
+            v-model="form.benchmark"
+            filterable
+            remote
+            clearable
+            reserve-keyword
+            :remote-method="searchBenchmarks"
+            :loading="benchmarkLoading"
+            value-key="targetCode"
+            placeholder="输入指数代码或名称"
+            :disabled="dialogMode === 'copy'"
+          >
+            <el-option
+              v-for="item in benchmarkOptions"
+              :key="item.targetCode"
+              :label="`${item.targetCode} ${item.targetName}`"
+              :value="item"
+            />
+          </el-select>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="dialogOpen = false">取消</el-button>
+        <el-button type="primary" :loading="saving" @click="save">保存</el-button>
+      </template>
+    </el-dialog>
+  </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
-import { useRoute } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
-import type { FormInstance, FormRules } from 'element-plus'
-import { archivePortfolio, copyPortfolio, createPortfolio, deletePortfolio, getPortfolio, queryPortfolioCapabilities, queryPortfolioPage, searchPortfolioBenchmarks, updatePortfolio } from '/@/api/portfolio/portfolioApi'
-import type { PortfolioAssetCapability, PortfolioBenchmark, PortfolioSaveRequest, PortfolioView } from '/@/types/portfolio'
+import { computed, onMounted, reactive, ref } from 'vue';
+import { useRouter } from 'vue-router';
+import { useRoute } from 'vue-router';
+import { ElMessage, ElMessageBox } from 'element-plus';
+import type { FormInstance, FormRules } from 'element-plus';
+import {
+  archivePortfolio,
+  copyPortfolio,
+  createPortfolio,
+  deletePortfolio,
+  getPortfolio,
+  queryPortfolioCapabilities,
+  queryPortfolioPage,
+  searchPortfolioBenchmarks,
+  updatePortfolio,
+} from '/@/api/portfolio/portfolioApi';
+import type {
+  PortfolioAssetCapability,
+  PortfolioBenchmark,
+  PortfolioSaveRequest,
+  PortfolioView,
+} from '/@/types/portfolio';
 
 /** G1主档页仅提交可编辑副本，成员/发布/净值均不造假。 */
-const router = useRouter()
-const route = useRoute()
-const rows = ref<PortfolioView[]>([])
-const capabilities = ref<PortfolioAssetCapability[]>([])
-const loading = ref(false)
-const saving = ref(false)
-const loadError = ref('')
-const total = ref(0)
-const pageNo = ref(1)
-const pageSize = ref(20)
-const serial = ref(0)
-const filters = reactive({ keyword: '', assetType: undefined as string | undefined, status: undefined as string | undefined })
-const dialogOpen = ref(false)
-const dialogMode = ref<'create' | 'edit' | 'copy'>('create')
-const source = ref<PortfolioView | null>(null)
-const formRef = ref<FormInstance>()
-const form = reactive({ code: '', name: '', description: '', assetTypes: [] as string[], benchmark: null as PortfolioBenchmark | null })
-const benchmarkOptions = ref<Array<{ targetCode: string; targetName: string }>>([])
-const benchmarkLoading = ref(false)
-const supportedCapabilities = computed(() => capabilities.value.filter((item) => item.portfolioSupported))
-const dialogTitle = computed(() => ({ create: '新建自定义组合', edit: '编辑组合基础信息', copy: '复制为新自定义组合' })[dialogMode.value])
+const router = useRouter();
+const route = useRoute();
+const rows = ref<PortfolioView[]>([]);
+const capabilities = ref<PortfolioAssetCapability[]>([]);
+const loading = ref(false);
+const saving = ref(false);
+const loadError = ref('');
+const total = ref(0);
+const pageNo = ref(1);
+const pageSize = ref(20);
+const serial = ref(0);
+const filters = reactive({
+  keyword: '',
+  assetType: undefined as string | undefined,
+  status: undefined as string | undefined,
+});
+const dialogOpen = ref(false);
+const dialogMode = ref<'create' | 'edit' | 'copy'>('create');
+const source = ref<PortfolioView | null>(null);
+const formRef = ref<FormInstance>();
+const form = reactive({
+  code: '',
+  name: '',
+  description: '',
+  assetTypes: [] as string[],
+  benchmark: null as PortfolioBenchmark | null,
+});
+const benchmarkOptions = ref<Array<{ targetCode: string; targetName: string }>>([]);
+const benchmarkLoading = ref(false);
+const supportedCapabilities = computed(() =>
+  capabilities.value.filter((item) => item.portfolioSupported),
+);
+const dialogTitle = computed(
+  () =>
+    ({ create: '新建自定义组合', edit: '编辑组合基础信息', copy: '复制为新自定义组合' })[
+      dialogMode.value
+    ],
+);
 const rules: FormRules = {
-    code: [{ required: true, message: '请输入组合编码', trigger: 'blur' }, { pattern: /^[A-Za-z0-9_-]{1,64}$/, message: '仅允许1至64位字母、数字、下划线和连字符', trigger: 'blur' }],
-    name: [{ required: true, whitespace: true, message: '请输入组合名称', trigger: 'blur' }, { max: 100, message: '组合名称不能超过100字符', trigger: 'blur' }],
-    description: [{ max: 1000, message: '说明不能超过1000字符', trigger: 'blur' }],
-}
+  code: [
+    { required: true, message: '请输入组合编码', trigger: 'blur' },
+    {
+      pattern: /^[A-Za-z0-9_-]{1,64}$/,
+      message: '仅允许1至64位字母、数字、下划线和连字符',
+      trigger: 'blur',
+    },
+  ],
+  name: [
+    { required: true, whitespace: true, message: '请输入组合名称', trigger: 'blur' },
+    { max: 100, message: '组合名称不能超过100字符', trigger: 'blur' },
+  ],
+  description: [{ max: 1000, message: '说明不能超过1000字符', trigger: 'blur' }],
+};
 
 /** 拉取能力与列表；序号使条件切换后的迟到响应失效。 */
 async function load() {
-    const current = ++serial.value
-    loading.value = true
-    loadError.value = ''
-    try {
-        const page = await queryPortfolioPage({ ...filters, pageNo: pageNo.value, pageSize: pageSize.value })
-        if (current !== serial.value) return
-        rows.value = page.records || []
-        total.value = page.total || 0
-    } catch (error) {
-        if (current === serial.value) loadError.value = error instanceof Error ? error.message : '组合列表加载失败'
-    } finally {
-        if (current === serial.value) loading.value = false
-    }
+  const current = ++serial.value;
+  loading.value = true;
+  loadError.value = '';
+  try {
+    const page = await queryPortfolioPage({
+      ...filters,
+      pageNo: pageNo.value,
+      pageSize: pageSize.value,
+    });
+    if (current !== serial.value) return;
+    rows.value = page.records || [];
+    total.value = page.total || 0;
+  } catch (error) {
+    if (current === serial.value)
+      loadError.value = error instanceof Error ? error.message : '组合列表加载失败';
+  } finally {
+    if (current === serial.value) loading.value = false;
+  }
 }
 
 /** 查询条件改变返回第一页。 */
-function search() { pageNo.value = 1; void load() }
-/** 修改每页条数后重新取数。 */
-function resize() { pageNo.value = 1; void load() }
-/** 类别为空明示未限定。 */
-function categoryText(types: string[]) { return types.length ? types.join('、') : '不限定' }
-/** 展开主档详情。 */
-function openDetail(row: PortfolioView) { void router.push(`/portfolio/${encodeURIComponent(row.id)}`) }
-/** 初始化新建编辑副本。 */
-function openCreate() { begin('create', null) }
-/** 编辑只从原对象复制字段到表单。 */
-function openEdit(row: PortfolioView) { begin('edit', row) }
-/** 复制仅复制当前主档基础信息。 */
-function openCopy(row: PortfolioView) { begin('copy', row) }
-function begin(mode: 'create' | 'edit' | 'copy', row: PortfolioView | null) {
-    dialogMode.value = mode
-    source.value = row
-    Object.assign(form, { code: mode === 'create' ? '' : `${row?.code || ''}-COPY`, name: mode === 'edit' ? row?.name || '' : `${row?.name || ''}（副本）`, description: row?.description || '', assetTypes: [...(row?.assetTypes || [])], benchmark: row?.benchmark ? { ...row.benchmark } : null })
-    benchmarkOptions.value = form.benchmark ? [form.benchmark] : []
-    dialogOpen.value = true
+function search() {
+  pageNo.value = 1;
+  void load();
 }
+
+/** 修改每页条数后重新取数。 */
+function resize() {
+  pageNo.value = 1;
+  void load();
+}
+
+/** 类别为空明示未限定。 */
+function categoryText(types: string[]) {
+  return types.length ? types.join('、') : '不限定';
+}
+
+/** 展开主档详情。 */
+function openDetail(row: PortfolioView) {
+  void router.push(`/portfolio/${encodeURIComponent(row.id)}`);
+}
+
+/** 初始化新建编辑副本。 */
+function openCreate() {
+  begin('create', null);
+}
+
+/** 编辑只从原对象复制字段到表单。 */
+function openEdit(row: PortfolioView) {
+  begin('edit', row);
+}
+
+/** 复制仅复制当前主档基础信息。 */
+function openCopy(row: PortfolioView) {
+  begin('copy', row);
+}
+
+function begin(mode: 'create' | 'edit' | 'copy', row: PortfolioView | null) {
+  dialogMode.value = mode;
+  source.value = row;
+  Object.assign(form, {
+    code: mode === 'create' ? '' : `${row?.code || ''}-COPY`,
+    name: mode === 'edit' ? row?.name || '' : `${row?.name || ''}（副本）`,
+    description: row?.description || '',
+    assetTypes: [...(row?.assetTypes || [])],
+    benchmark: row?.benchmark ? { ...row.benchmark } : null,
+  });
+  benchmarkOptions.value = form.benchmark ? [form.benchmark] : [];
+  dialogOpen.value = true;
+}
+
 /** 查询A已发布指数候选，不吞掉选定身份以外的行情/绩效。 */
 async function searchBenchmarks(keyword: string) {
-    if (!keyword.trim()) { benchmarkOptions.value = []; return }
-    benchmarkLoading.value = true
-    try { benchmarkOptions.value = await searchPortfolioBenchmarks(keyword.trim()) }
-    finally { benchmarkLoading.value = false }
+  if (!keyword.trim()) {
+    benchmarkOptions.value = [];
+    return;
+  }
+  benchmarkLoading.value = true;
+  try {
+    benchmarkOptions.value = await searchPortfolioBenchmarks(keyword.trim());
+  } finally {
+    benchmarkLoading.value = false;
+  }
 }
+
 /** 保存创建/编辑/复制；服务端仍复核所有规则与状态。 */
 async function save() {
-    if (!formRef.value) return
-    await formRef.value.validate()
-    saving.value = true
-    try {
-        const base: PortfolioSaveRequest = { code: form.code.trim().toUpperCase(), name: form.name.trim(), description: form.description.trim() || null, assetTypes: [...form.assetTypes] as PortfolioSaveRequest['assetTypes'], benchmark: form.benchmark }
-        if (dialogMode.value === 'edit' && source.value) await updatePortfolio(source.value.id, { ...base, code: source.value.code, version: source.value.version })
-        else if (dialogMode.value === 'copy' && source.value) await copyPortfolio(source.value.id, { code: base.code, name: base.name, version: source.value.version })
-        else await createPortfolio(base)
-        ElMessage.success(dialogMode.value === 'copy' ? '已复制为新草稿' : '组合主档已保存')
-        dialogOpen.value = false
-        await load()
-    } catch { /* HTTP 层已显示业务错误；保留编辑副本供用户修正。 */ }
-    finally { saving.value = false }
+  if (!formRef.value) return;
+  await formRef.value.validate();
+  saving.value = true;
+  try {
+    const base: PortfolioSaveRequest = {
+      code: form.code.trim().toUpperCase(),
+      name: form.name.trim(),
+      description: form.description.trim() || null,
+      assetTypes: [...form.assetTypes] as PortfolioSaveRequest['assetTypes'],
+      benchmark: form.benchmark,
+    };
+    if (dialogMode.value === 'edit' && source.value)
+      await updatePortfolio(source.value.id, {
+        ...base,
+        code: source.value.code,
+        version: source.value.version,
+      });
+    else if (dialogMode.value === 'copy' && source.value)
+      await copyPortfolio(source.value.id, {
+        code: base.code,
+        name: base.name,
+        version: source.value.version,
+      });
+    else await createPortfolio(base);
+    ElMessage.success(dialogMode.value === 'copy' ? '已复制为新草稿' : '组合主档已保存');
+    dialogOpen.value = false;
+    await load();
+  } catch {
+    /* HTTP 层已显示业务错误；保留编辑副本供用户修正。 */
+  } finally {
+    saving.value = false;
+  }
 }
+
 /** 后端状态守卫是最终依据。 */
 async function archive(row: PortfolioView) {
-    try { await ElMessageBox.confirm(`归档组合“${row.name}”？归档后将保留查询及复制能力。`, '归档确认'); await archivePortfolio(row.id, row.version); ElMessage.success('组合已归档'); await load() } catch { /* 取消或错误不改变列表状态。 */ }
+  try {
+    await ElMessageBox.confirm(`归档组合“${row.name}”？归档后将保留查询及复制能力。`, '归档确认');
+    await archivePortfolio(row.id, row.version);
+    ElMessage.success('组合已归档');
+    await load();
+  } catch {
+    /* 取消或错误不改变列表状态。 */
+  }
 }
+
 /** 仅删除未发布主档。 */
 async function remove(row: PortfolioView) {
-    try { await ElMessageBox.confirm(`删除组合“${row.name}”？此操作不可恢复。`, '删除确认', { type: 'warning' }); await deletePortfolio(row.id, row.version); ElMessage.success('组合已删除'); await load() } catch { /* 取消或错误不改变列表状态。 */ }
+  try {
+    await ElMessageBox.confirm(`删除组合“${row.name}”？此操作不可恢复。`, '删除确认', {
+      type: 'warning',
+    });
+    await deletePortfolio(row.id, row.version);
+    ElMessage.success('组合已删除');
+    await load();
+  } catch {
+    /* 取消或错误不改变列表状态。 */
+  }
 }
+
 onMounted(async () => {
-    try {
-        capabilities.value = await queryPortfolioCapabilities()
-        await load()
-        const editId = typeof route.query.edit === 'string' ? route.query.edit : ''
-        if (editId) openEdit(await getPortfolio(editId))
-    } catch { loadError.value = '组合能力暂不可用' }
-})
+  try {
+    capabilities.value = await queryPortfolioCapabilities();
+    await load();
+    const editId = typeof route.query.edit === 'string' ? route.query.edit : '';
+    if (editId) openEdit(await getPortfolio(editId));
+  } catch {
+    loadError.value = '组合能力暂不可用';
+  }
+});
 </script>
 
 <style scoped>
-.portfolio-page { padding: 18px; }
-.toolbar { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 18px; }
-.toolbar h2 { margin: 0 0 6px; color: var(--el-text-color-primary); }
-.toolbar p, small { margin: 0; color: var(--el-text-color-secondary); }
-.pagination { justify-content: flex-end; margin-top: 18px; }
+.portfolio-page {
+  padding: 18px;
+}
+
+.toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 18px;
+}
+
+.toolbar h2 {
+  margin: 0 0 6px;
+  color: var(--el-text-color-primary);
+}
+
+.toolbar p,
+small {
+  margin: 0;
+  color: var(--el-text-color-secondary);
+}
+
+.pagination {
+  justify-content: flex-end;
+  margin-top: 18px;
+}
 </style>
