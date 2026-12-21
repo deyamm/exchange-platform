@@ -1,0 +1,25 @@
+package com.exchange.platform.research.mapper;
+
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
+import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.exchange.platform.research.entity.Portfolio;
+
+/** 主档行锁与明确的可空字段替换，避免默认NOT_NULL策略阻止清空。 */
+public interface PortfolioMapper extends BaseMapper<Portfolio> {
+
+    /** 在本地事务中串行化同一主档的修改、复制及生命周期动作。 */
+    @Select("SELECT * FROM research_portfolio WHERE id = #{id} FOR UPDATE")
+    Portfolio lockById(@Param("id") String id);
+
+    /** 显式替换全部基础字段并提升版本；业务编码和身份保持稳定。 */
+    @Update("""
+        UPDATE research_portfolio SET name=#{p.name}, description=#{p.description},
+            asset_types=#{p.assetTypes}, benchmark_code=#{p.benchmarkCode},
+            benchmark_name=#{p.benchmarkName}, status=#{p.status},
+            version=version+1, updated_at=#{p.updatedAt}
+        WHERE id=#{p.id} AND version=#{p.version}
+        """)
+    int replace(@Param("p") Portfolio portfolio);
+}

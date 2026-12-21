@@ -1,6 +1,6 @@
 # 模块及公共能力状态基线
 
-初始核验：2026-12-20（Asia/Shanghai），`master@49fd66c1ad0c0d2b4f88ff4fbc6f62dc64879d90`。状态模型见 [INDEX](INDEX.md#state-model)，规划归属见 [ROADMAP](ROADMAP.md#coverage)。本文件唯一维护当前建设与验证状态，不复制任务实施方案。
+初始核验：2026-12-20（Asia/Shanghai），`master@49fd66c1ad0c0d2b4f88ff4fbc6f62dc64879d90`。D1相关事实增量核验：2026-12-21，`master@35574dc80dc78953f1faffa9119eeb07f28782cf`，见[TASK-KNW-002](plans/TASK-KNW-002.md)；仅静态核验，未重跑业务测试。状态模型见 [INDEX](INDEX.md#state-model)，规划归属见 [ROADMAP](ROADMAP.md#coverage)。本文件唯一维护当前建设与验证状态，不复制任务实施方案。
 
 ## 1. 证据口径
 
@@ -15,7 +15,7 @@ FAILED 保留已知失败/错误，包含旧夹具失配，须结合问题归因
 | [A 配置记录](../knowledge/modules/A/03-04-issues.md) | 规则/范围/计算局部通过；临时 MySQL 18项中16通过2错误，浏览器早期超时 |
 | [A 分析记录](../knowledge/modules/A/03-05-issues.md) | Java30项、Python36项局部通过；Node旧契约失败、HTTP/服务超时 |
 | [A 查询记录](../knowledge/modules/A/03-06-issues.md) | MySQL快照1项、Redis4项隔离组件通过；完整HTTP/页面/授权链未验 |
-| [P-01现状](../knowledge/modules/P/P-01.md)、[research目录](../../backend/invest-research/) | 本次重查全目录：启动骨架及3个 Portfolio DTO，无业务Controller/Service/Mapper/Entity/迁移；前端及Python未发现投资业务入口 |
+| [research目录](../../backend/invest-research/)、[D1源码增量核验](plans/TASK-KNW-002.md) §4～5 | 2026-12-21重查：只有启动骨架，无业务Controller/Service/Mapper/Entity/迁移；旧3个Portfolio DTO及P-01知识文件已删除。前端/Python未检出组合业务入口；target/class/pyc及旧报告不能作为实现证据 |
 
 ## 2. 全部业务模块（53项，17个子系统）
 
@@ -59,8 +59,8 @@ FAILED 保留已知失败/错误，包含旧夹具失配，须结合问题归因
 
 | 模块编号 | 模块名称 | 实现状态 | 独立验证 | 集成验证 | 业务验收 | 阻塞 | 最近任务 | 证据或剩余范围 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| P-01 | 组合基础管理 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 保留已有工程/DTO准备；正式5项业务功能尚无实现；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
-| P-02 | 组合配置管理 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
+| P-01 | 组合基础管理 | PARTIAL | PARTIAL | PARTIAL | NOT_RUN | BLOCKED | [TASK-P-01-001](tasks/P/TASK-P-01-001.md)（G1实施） | G1主档/API/Flyway/页面已实现；隔离HTTP+MySQL/Redis测试通过。真实A基准查询及浏览器交互未验证（ISSUE-012），P-01任务PAUSED；P-02成员、P-03发布及P-04估值未建，策略/账户来源留阶段7；模块未完成 |
+| P-02 | 组合配置管理 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | [TASK-P-02-001](tasks/P/TASK-P-02-001.md)（PLANNED，未启动） | D1 G2任务已生成，等待G1真实基准契约/交互验证完成及后续授权 |
 | P-03 | 组合发布与调仓 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
 | P-04 | 组合净值与快照 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
 | P-05 | 组合结构分析 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
@@ -104,7 +104,7 @@ FAILED 保留已知失败/错误，包含旧夹具失配，须结合问题归因
 | H-07 | 账户收益分析 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
 | H-08 | 多账户资产汇总 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
 
-P/S/B/H 共29模块均经实际目录、路由/API及核心类检索后判定业务 NOT_STARTED，并非按业务域统一推定。P-01 的 DTO 和 research 启动配置保留为工程准备，不能当作已交付的组合创建、策略关联或账户视图功能。历史提交标题曾提及 TASK-P-01-001，当前任务文件不可得，不恢复其完成声明或复用其编号。
+P/S/B/H 共29模块的原始 NOT_STARTED 判定依据见TASK-KNW-001；本次只对D1相关工程补核，不声称重验全部模块。research启动配置仍仅是工程准备，P-01旧DTO已删除，不能当作已交付的组合创建、策略关联或账户视图。历史4161b64确有TASK-P-01-001任务文件，当前树已无该文件，不恢复其完成声明或复用编号；本次正式首任务使用002。
 
 ## 3. 已有公共能力（24项）
 
@@ -159,9 +159,10 @@ P/S/B/H 共29模块均经实际目录、路由/API及核心类检索后判定业
 
 | 成果 | 当前状态及证据 |
 | --- | --- |
-| 工程/知识/公共能力/Standards/Context | 文件与前期静态核验记录存在，入口见 [PROJECT](../context/PROJECT.md)；业务验证范围以上表为准 |
-| research工程准备 | 骨架及Portfolio DTO存在，未认定业务实现 |
+| 工程/知识/公共能力/Standards/Context | 文件与前期静态核验记录存在，入口见 [PROJECT](../context/PROJECT.md)；部分旧导航指向已删除P-01知识/DTO，见ISSUE-015；业务验证范围以上表为准 |
+| research工程准备 | 当前仅骨架、配置及POM；旧Portfolio DTO已删除，迁移目录仍为空，未认定业务实现 |
 | Development | 本次交付及实际验证见 [TASK-KNW-001](tasks/common/TASK-KNW-001.md) |
-| AGENTS / 项目Skills | 实际文件已存在；与本次Development模型衔接待核验，ISSUE-015 |
+| AGENTS / 项目Skills | TASK-KNW-002已逐份静态核对与INDEX单任务/授权/交接的衔接，未发现立项必须先改写的冲突；实际开发/审查/交接闭环尚未运行验证，ISSUE-015 |
+| D0出口 / D1任务规划 | D0主要管理与工程准备已有，失时导航/首业务隔离环境与详细契约未全部验证，不声明D0完整验收；D1规划与首任务已形成，见[TASK-KNW-002](plans/TASK-KNW-002.md)，不代表业务启动或验证通过 |
 
 不另维护阶段百分比。阶段是否完成按 ROADMAP 门槛及本表证据推导；当前唯一任务及下一步只读 CURRENT。发现验证失效时保留历史任务证据，将对应当前维度调整为 NOT_RUN（明确待复验）或已知 FAILED；不得删除既有失败以获取通过状态。

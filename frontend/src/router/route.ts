@@ -133,6 +133,18 @@ export const dynamicRoutes: Array<RouteRecordRaw> = [
 				},
 			},
 			{
+				path: '/portfolio',
+				name: 'portfolio',
+				component: () => import('/@/views/portfolio/PortfolioPage.vue'),
+				meta: { title: '自定义组合', isLink: '', isHide: false, isKeepAlive: false, isAffix: false, isIframe: false, roles: ['admin', 'common'], icon: 'ele-PieChart' },
+			},
+			{
+				path: '/portfolio/:id',
+				name: 'portfolioDetail',
+				component: () => import('/@/views/portfolio/PortfolioDetailPage.vue'),
+				meta: { title: '组合详情', isLink: '', isHide: true, isKeepAlive: false, isAffix: false, isIframe: false, roles: ['admin', 'common'], icon: 'ele-Document' },
+			},
+			{
 				path: '/datasource',
 				name: 'dataSource',
 				component: () => import('/@/views/datasource/DataSourcePage.vue'),

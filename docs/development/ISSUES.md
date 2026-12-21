@@ -7,7 +7,7 @@
 | 问题编号 | 类型 | 严重程度 | 问题描述 | 影响范围 / 阻塞条件 | 状态 | 关联任务 | 依据及处理条件 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | ISSUE-001 | DATA_GAP | HIGH | 历史成员、数据内容版本及披露/修订覆盖不足；当前范围不能回填历史 | S-03/05、B、历史 P/H；阻止无可信输入的历史执行 | OPEN | 未立项 | [GAP-01](../bootstrap/REUSE_GAP_ANALYSIS.md)、[CAP-03～08](../knowledge/capabilities/INDEX.md)；按来源/区间补证并验证缺失失败 |
-| ISSUE-002 | CAPABILITY_GAP | HIGH | 身份查询不包含完整投资环境能力；缺统一生效窗口、参考价与公司行为数据口径验证 | P-01～04、H-03/04/09、S/B；相关任务 READY 前需落实适用部分 | OPEN | 未立项 | GAP-02/05、投资概要 §6.3～6.4/6.8；按首次使用分段补齐，见下文 |
+| ISSUE-002 | CAPABILITY_GAP | HIGH | 身份查询不包含完整投资环境能力；缺统一生效窗口、参考价与公司行为数据口径验证 | P-01～04、H-03/04/09、S/B；相关任务启动前需明确适用建设/验证方案，使用前补齐对应能力 | OPEN | [TASK-P-01-001](tasks/P/TASK-P-01-001.md)（类别子范围） | GAP-02/05、投资概要 §6.3～6.4/6.8；[D1规划](plans/TASK-KNW-002.md)按G1类别、G2权重、G3生效、G4数据/计算分段，未建能力不冒报通过 |
 | ISSUE-003 | CAPABILITY_GAP | HIGH | 不可变模板/策略/制品依赖、统一 Runner、可靠事件尚待建设 | S、B、P/H 策略模式 | OPEN | 未立项 | GAP-03/04/06；不是本次缺陷修复，按 ROADMAP 阶段3～5建设并验证 |
 | ISSUE-004 | SECURITY | HIGH | 自定义代码缺少已验证的进程、权限、数据及资源隔离边界 | S-04/05、自定义策略的 P/H/B 场景；隔离验收前不得开放执行 | OPEN | 未立项 | [SEC-007](../standards/security.md#sec-007)、概要 §6.6；真实隔离专项验证后按范围关闭 |
 | ISSUE-005 | CAPABILITY_GAP | HIGH | 统一成交、账户核算、净值与绩效内核尚缺；行情展示算法不满足投资口径 | P-02/04～07、H、B-03～05、S 仓位 | OPEN | 未立项 | GAP-07/08、[投资复用映射](../knowledge/capabilities/investment-reuse-map.md)；首次使用建设独立计算，H 拥有账务 |
@@ -17,13 +17,14 @@
 | ISSUE-009 | DEFECT | MEDIUM | 既有页面与服务契约存在静态缺口：视图字段、追溯 URL/字段、监控筛选等 | A-01/04、M-08/09；阻止相关页面闭环验收 | OPEN | 未立项 | [A 配置 I-02～04](../knowledge/modules/A/03-04-issues.md)、[M 查询 E-02～09](../knowledge/modules/M/03-03-issues.md)；隔离 HTTP/页面复现、修复与回归 |
 | ISSUE-010 | DECISION | HIGH | A 条件组的设计顺序合并与实际 AND 优先语义不一致 | A-10/11、S 复用条件语义；阻止该语义未经确认进入新发布契约 | OPEN | 未立项 | [A 分析 I-11](../knowledge/modules/A/03-05-issues.md)；记录权威业务解释并补反例验证，不在管理文件改算法 |
 | ISSUE-011 | SECURITY | HIGH | 现有缓存/历史结果与部分来源无用户维度，模板鉴权入口不能证明全平台对象授权 | A-06/13及新 S/B/H 结果；共享使用与部署开放前核验 | OPEN | 未立项 | [A 查询 I-03](../knowledge/modules/A/03-06-issues.md)、[安全规范](../standards/security.md) SEC-Q1；明确身份、对象授权及隔离验证 |
-| ISSUE-012 | ENVIRONMENT | MEDIUM | 当前真实服务、迁移、数据质量及跨语言 HTTP 验收环境未核验；部分测试被忽略 | 全平台真实集成及交接可复现性 | OPEN | 未立项 | [TEST-Q1/Q2](../standards/testing.md)、[Git 共享策略](../standards/git.md#git-011)；明确隔离 fixture、现有解释器及共享测试范围，不连接真实业务库填表 |
+| ISSUE-012 | ENVIRONMENT | MEDIUM | 真实服务/跨服务HTTP及端到端交互验证环境未完整核验；隔离MySQL/Redis fixture可运行，但真实A已发布基准查询和浏览器回归尚未验证 | P-01 G1任务完成门槛及后续D1真实集成；不影响已完成的独立组合主档代码实现 | OPEN | [TASK-P-01-001](tasks/P/TASK-P-01-001.md) | [TEST-Q1/Q2](../standards/testing.md)、[G1隔离集成](tasks/P/TASK-P-01-001.md#verification)；提供/启动隔离A服务并验证真实Feign查询，再补页面关键操作浏览器验收；不连接业务库或把Mock视为集成通过 |
 | ISSUE-013 | DECISION | MEDIUM | 投资物理部署、制品存储及持久化详细方案未定 | 首个投资任务详细设计、S-04、账户事务 | OPEN | 未立项 | [ARCH-Q1](../standards/architecture.md#arch-q1)、API/DB/SEC 待确认项；沿既有分层形成具体方案，重要选型确认后生效 |
 | ISSUE-014 | DECISION | MEDIUM | M/A 设计分别为 review/draft，完整性验收与修订权威源需明确 | M/A 剩余功能及最终验收；不否定源码可证实的已有能力 | OPEN | 未立项 | [ARCH-Q2](../standards/architecture.md#arch-q2)、[PROJECT 输入](../context/PROJECT.md#evidence)；确认有效设计来源及变更依据 |
-| ISSUE-015 | TECH_DEBT | LOW | 旧 Context 仍将 Development 描述为空；AGENTS/Skills 已存在但未按新管理模型验证衔接 | 新窗口导航和基础体系阶段退出 | OPEN | TASK-KNW-001 | [PROJECT §5](../context/PROJECT.md#navigation)、[现有 AGENTS](../../AGENTS.md)、[项目 Skills](../../.agents/skills/)；本次只记录，后续授权任务增量对齐并验证 |
-| ISSUE-016 | DECISION | MEDIUM | 独立组合先行、账户随后以及安全扩展先于完整回测为建议排期，正式设计未给出固定开发顺序 | ROADMAP 阶段1～9启动；不影响本次管理体系交付 | OPEN | TASK-KNW-001 | 概要 §5.2/6.6～6.8 与 [ROADMAP](ROADMAP.md)；业务开发前确认优先级，保留 H-07/H-09 等必要前置 |
+| ISSUE-015 | TECH_DEBT | LOW | Context仍将Development描述为空，部分导航/旧STATUS引用已删除P-01知识和DTO；流程静态衔接已有补证，真实任务闭环待验证 | 影响导航可信度及D0完整退出，不阻止已补核输入的D1规划 | OPEN | [TASK-KNW-002](plans/TASK-KNW-002.md)（核验） | 已静态核对AGENTS及4 Skills与INDEX衔接，未发现立项冲突；本次修正CURRENT/STATUS失时事实，其他知识导航未授权维护，剩余见下文 |
+| ISSUE-016 | DECISION | MEDIUM | 后续阶段顺序仍为建议排期；用户已明确本次规划D1，未授权业务开发或确认所有后续顺序 | D1规划可开展；首任务待开发授权，阶段2～9优先级仍待各自启动确认 | OPEN | [TASK-KNW-002](plans/TASK-KNW-002.md) | 2026-12-21用户要求以ROADMAP D1范围规划；本次不调整阶段目标，保留H-07/H-09等必要前置，不以D1规划授权外推后续业务 |
 | ISSUE-017 | TECH_DEBT | MEDIUM | 结果留存/规模、A 详情占位和来源诊断仍有缺口 | A-07～09/13～15、未来 S/B/H 查询 | OPEN | 未立项 | [A 分析 I-01～10/14](../knowledge/modules/A/03-05-issues.md)、[A 查询 I-01～09](../knowledge/modules/A/03-06-issues.md)、GAP-09；按调用场景补证，任务修复与结果规模验证 |
-| ISSUE-018 | ENVIRONMENT | LOW | 索引刷新后 MCP 符号查询仍附旧 staleness，流程资源返回 not found | 代码图证据可信范围；不阻塞源码可核验的文档任务 | OPEN | TASK-KNW-001 | wrapper status 与 context 资源已是 HEAD，query/context 仍提示 behind；见实际任务核验记录。后续先复查服务缓存，不将图缺边当无依赖 |
+| ISSUE-018 | ENVIRONMENT | LOW | 索引刷新后MCP符号查询仍附旧staleness；历史流程资源not found | 代码图证据可信范围；不阻塞源码可核验的文档任务 | OPEN | TASK-KNW-001、[TASK-KNW-002](plans/TASK-KNW-002.md) | 2026-12-21wrapper已到35574dc且contentDrift=current/runner=current；MCP query/context仍behind并返旧文档路径，源码补核；未重跑历史流程资源，不虚称恢复 |
+| ISSUE-019 | DATA_GAP | HIGH | P-04正式范围含拆股，但当前指定dividend来源未提供可确认的独立拆股倍数字段，完整事件覆盖未证明 | G4/P-04及D1完整数据/业务验收；不阻止G1主档开发规划，也不自动阻止适用算法的独立实现 | OPEN | [TASK-KNW-002](plans/TASK-KNW-002.md)发现；G4尚未立项 | [数据指引BD-11](../knowledge/capabilities/PSBH_DATA_REQUIREMENTS.md#bd-11)、投资需求§10.1.2.2.6；核验来源能否表达独立拆股，不能覆盖则提交明确来源/契约或正式范围处理供授权，不静默换源/忽略。真实事件与价值守恒、重复/更正/缺失拒绝验证后按范围关闭 |
 
 ## 2. 重要事项处理边界
 
@@ -35,7 +36,11 @@ ISSUE-004/013：当前 Registry、BackgroundTasks 或静态 Python 检查不构�
 
 ISSUE-010/014：反例 `A OR B AND C`，当 A=TRUE、B=C=FALSE 时，顺序左合并为 FALSE，实际优先级计算为 TRUE。当前不能凭 management 文档改变已有 DSL 或正式设计；后续复用任务需确认语义及旧配置兼容安排。关闭需权威确认记录、契约/设计同步及对应反例回归。
 
-ISSUE-015/016：本任务不改其他知识体系，不重写已存在的 AGENTS/Skills。下一建设事项应为核验并对齐它们及失时导航，不应再次从零生成；业务任务仍须授权。开发顺序可以调整，必要依赖和29模块功能覆盖不可丢失。确认事项分别由相应后续任务承接，不能把基础体系未衔接误报为所有业务模块当前 BLOCKED。
+ISSUE-015/016（2026-12-21增量）：TASK-KNW-002已核验AGENTS及4项目Skills与INDEX的启动/授权/单任务/交接静态衔接，并修正CURRENT/STATUS已失时的工作区、DTO及知识入口事实。PROJECT/BUSINESS/DEPENDENCIES/能力复用映射等处仍有旧P-01知识链接及Development为空描述，本次不扩展修改其他知识；后续按授权对齐，并在真实开发/审查/交接中验证后再判断ISSUE-015关闭。用户已明确选D1作本次规划，不再把“只能先重建AGENTS/Skills”作为当前动作；首个业务实现及后续阶段仍须各自授权，不能以静态衔接通过宣称D0整体验收。
+
+ISSUE-012/013的D1门槛：现有Java17/Maven3/Node可执行、research POM/迁移目录/网关路由可复用；未连接数据库、启动服务或验证迁移。系统python3实际3.8.10，不等同设计3.11，P-04前须选定已有适用环境。P-01授权后首步明确局部API/状态操作表/物理模型及隔离fixture；普通设计细节在任务内确定，重大架构/契约变化仍需确认，不提前引入新基础设施。环境真正阻止下一动作时才标相应任务BLOCKED，不因尚未执行业务验收全局阻塞。
+
+ISSUE-019：独立拆股与已确认的送转比例不能擅自等同；保留P-04算法独立验证与真实来源覆盖两个维度。缺口不应通过忽略事件、把空查询解释为无事件或用当前复权价格代替来关闭。未获得覆盖或正式范围处理时，P-04/D1不得宣称完整验收；后续H/B适用来源也应继承该限制，但本次不为它们创建任务。
 
 ## 3. 维护约定
 
