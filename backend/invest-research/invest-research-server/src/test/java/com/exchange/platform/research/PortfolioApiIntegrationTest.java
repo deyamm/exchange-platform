@@ -1,6 +1,7 @@
 package com.exchange.platform.research;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.net.ServerSocket;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -105,6 +106,9 @@ class PortfolioApiIntegrationTest {
     void clear() throws Exception {
         try (Connection connection = DriverManager.getConnection(SERVICES.portfolioJdbcUrl(), "root", "");
                 Statement statement = connection.createStatement()) {
+            statement.executeUpdate("DELETE FROM research_account_reservation");
+            statement.executeUpdate("DELETE FROM research_account_event");
+            statement.executeUpdate("DELETE FROM research_account");
             statement.executeUpdate("DELETE FROM research_portfolio_valuation_attempt");
             statement.executeUpdate("DELETE FROM research_portfolio_snapshot");
             statement.executeUpdate("DELETE FROM research_portfolio_configuration_member");
@@ -1019,6 +1023,404 @@ class PortfolioApiIntegrationTest {
         assertThat(index.calculationProperty()).isEqualTo("INDICATOR");
     }
 
+    /** H账户资金测试通过实际生产Service及真实Feign，初始和流水均在隔离MySQL提交。 */
+    @Autowired
+    private com.exchange.platform.research.service.AccountService accountService;
+
+    /** H真实HTTP→Python份额→隔离SQL的1000+200-300及冻结释放已知预期。 */
+    @Test
+    void accountCashFlowsAreAtomicIdempotentAndReconciled() {
+        com.exchange.platform.research.api.response.AccountView initial = hCreate("h-cash", "1000.00", null);
+        assertThat(initial.cash()).isEqualTo("1000.00");
+        assertThat(initial.shares()).isEqualTo("1000.000000000000000000");
+        assertThat(hCreate("h-cash", "1000.00", null)).isEqualTo(initial);
+        com.exchange.platform.research.api.response.AccountView deposited = accountService.cashFlow(initial.id(),
+            hFlow("deposit", "DEPOSIT", "200.00"));
+        assertThat(accountService.cashFlow(initial.id(), hFlow("deposit", "DEPOSIT", "200.00"))).isEqualTo(deposited);
+        assertThatThrownBy(() -> accountService.cashFlow(initial.id(), hFlow("deposit", "DEPOSIT", "201.00")))
+            .isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class);
+        accountService.cashFlow(initial.id(), hFlow("withdraw", "WITHDRAW", "300.00"));
+        com.exchange.platform.research.api.response.AccountView reserved = accountService.reserve(initial.id(), "reserve", "order-1", "100.00");
+        assertThat(reserved.cash()).isEqualTo("900.00");
+        assertThat(reserved.available()).isEqualTo("800.00");
+        assertThat(accountService.reserve(initial.id(), "reserve", "order-1", "100.00")).isEqualTo(reserved);
+        assertThatThrownBy(() -> accountService.status(initial.id(),
+            new com.exchange.platform.research.api.request.AccountStatusRequest(reserved.version(), false)))
+            .isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class);
+        com.exchange.platform.research.api.response.AccountView released = accountService.release(initial.id(), "release", "order-1");
+        assertThat(accountService.release(initial.id(), "release", "order-1")).isEqualTo(released);
+        assertThat(released.available()).isEqualTo("900.00");
+        assertThat(released.shares()).isEqualTo("900.000000000000000000");
+        assertThat(accountService.reconcile(initial.id()).consistent()).isTrue();
+        assertThat(SERVICES.portfolioJdbc().queryForObject("SELECT SUM(cash_delta) FROM research_account_event WHERE account_id=?",
+            java.math.BigDecimal.class, initial.id())).isEqualByComparingTo("900.00");
+        assertThat(accountService.ledger(initial.id(), 1, 2).total()).isEqualTo(5);
+        assertThat(accountService.ledger(initial.id(), 1, 2).records()).hasSize(2);
+    }
+
+    /** 真实行锁保证并发超额出金最多合法请求成功。 */
+    @Test
+    void concurrentAccountWithdrawalsAndRepeatedEventsAreSafe() throws Exception {
+        String id = hCreate("h-concurrent", "1000.00", null).id();
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(8);
+        try {
+            List<java.util.concurrent.Future<Boolean>> requests = new java.util.ArrayList<>();
+            for (int i = 0; i < 8; i++) {
+                int index = i;
+                requests.add(pool.submit(() -> {
+                    try {
+                        accountService.cashFlow(id, hFlow("parallel-" + index, "WITHDRAW", "200.00"));
+                        return true;
+                    } catch (com.exchange.platform.common.core.exception.BusinessException rejected) {
+                        return false;
+                    }
+                }));
+            }
+            int succeeded = 0;
+            for (java.util.concurrent.Future<Boolean> request : requests) {
+                if (request.get()) {
+                    succeeded++;
+                }
+            }
+            assertThat(succeeded).isEqualTo(5);
+            assertThat(accountService.get(id).cash()).isEqualTo("0.00");
+            assertThat(accountService.get(id).shares()).isEqualTo("0.000000000000000000");
+            assertThat(accountService.ledger(id, 1, 20).total()).isEqualTo(6);
+            accountService.cashFlow(id, hFlow("reopen", "DEPOSIT", "50.00"));
+            assertThat(accountService.get(id).segment()).isEqualTo(2);
+            assertThat(accountService.reconcile(id).consistent()).isTrue();
+            List<java.util.concurrent.Future<com.exchange.platform.research.api.response.AccountView>> duplicates = new java.util.ArrayList<>();
+            for (int i = 0; i < 8; i++) {
+                duplicates.add(pool.submit(() -> accountService.cashFlow(id, hFlow("same-event", "DEPOSIT", "1.00"))));
+            }
+            for (java.util.concurrent.Future<com.exchange.platform.research.api.response.AccountView> duplicate : duplicates) {
+                assertThat(duplicate.get().cash()).isEqualTo("51.00");
+            }
+            assertThat(accountService.get(id).cash()).isEqualTo("51.00");
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    /** 基准真实A查询切片、基础编辑清空、历史归属及HTTP越界拒绝。 */
+    @Test
+    void accountIdentityStatusBenchmarkAndHistoricalIsolation() {
+        com.exchange.platform.research.api.response.AccountView account = hCreate("h-index", "0.00", "000300.SH");
+        assertThat(account.benchmark().targetName()).isEqualTo("沪深300");
+        assertThat(http.postForObject(accountUrl(""), Map.of("eventId", "invalid-index", "code", "INVALID-INDEX",
+            "name", "无效基准", "initialCash", "1.00", "benchmarkCode", "DOES-NOT-EXIST"), ApiResponse.class).code())
+            .isEqualTo(40001);
+        com.exchange.platform.research.api.response.AccountView updated = accountService.update(account.id(),
+            new com.exchange.platform.research.api.request.AccountUpdateRequest(account.version(), "新名称", null, null));
+        assertThat(updated.benchmark()).isNull();
+        assertThat(accountService.get(account.id()).name()).isEqualTo("新名称");
+        assertThatThrownBy(() -> accountService.update(account.id(),
+            new com.exchange.platform.research.api.request.AccountUpdateRequest(account.version(), "旧更新", null, null)))
+            .isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class);
+        accountService.status(account.id(), new com.exchange.platform.research.api.request.AccountStatusRequest(updated.version(), false));
+        assertThatThrownBy(() -> accountService.cashFlow(account.id(), hFlow("disabled-deposit", "DEPOSIT", "1.00")))
+            .isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class);
+        com.exchange.platform.research.service.AccountService.HistoricalContext context =
+            new com.exchange.platform.research.service.AccountService.HistoricalContext("task-1", "attempt-1",
+                java.time.OffsetDateTime.parse("2020-01-02T09:15:00+08:00"));
+        com.exchange.platform.research.api.request.AccountCreateRequest init =
+            new com.exchange.platform.research.api.request.AccountCreateRequest("history-init", "HISTORY", "历史", null, "1000.00", null);
+        com.exchange.platform.research.api.response.AccountView historical = accountService.initializeHistorical(context, init);
+        assertThat(accountService.initializeHistorical(context, init)).isEqualTo(historical);
+        assertThat(historical.managementMode()).isEqualTo("STRATEGY");
+        assertThat(accountService.page(1, 20).records()).extracting("id").doesNotContain(historical.id());
+        assertThat(accountService.historical(context, historical.id()).cash()).isEqualTo("1000.00");
+        assertThatThrownBy(() -> accountService.historical(new com.exchange.platform.research.service.AccountService.HistoricalContext(
+            "task-1", "attempt-2", context.businessTime()), historical.id())).isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class);
+        assertThat(http.getForObject(accountUrl("/" + historical.id()), ApiResponse.class).code()).isEqualTo(40401);
+        assertThat(http.postForObject(accountUrl("/" + historical.id() + "/cash-flows"),
+            hFlow("no-history-deposit", "DEPOSIT", "1.00"), ApiResponse.class).code()).isEqualTo(40401);
+        assertThat(accountService.get(account.id()).status()).isEqualTo("DISABLED");
+    }
+
+    /** MySQL触发器在余额回写后故障，主档/流水/份额/预留必须一起回滚。 */
+    @Test
+    void accountDatabaseFailuresRollbackEveryFactAndCanRetry() {
+        org.springframework.jdbc.core.JdbcTemplate db = SERVICES.portfolioJdbc();
+        db.execute("CREATE TRIGGER h_event_fail BEFORE INSERT ON research_account_event FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='injected ledger failure'");
+        try {
+            ApiResponse<?> failed = http.postForObject(accountUrl(""), Map.of("eventId", "rollback-create", "code", "ROLLBACK", "name", "失败", "initialCash", "1000.00"), ApiResponse.class);
+            assertThat(failed.code()).isNotZero();
+            assertThat(db.queryForObject("SELECT COUNT(*) FROM research_account", Integer.class)).isZero();
+        } finally {
+            db.execute("DROP TRIGGER h_event_fail");
+        }
+        String id = hCreate("h-rollback", "1000.00", null).id();
+        db.execute("CREATE TRIGGER h_event_fail BEFORE INSERT ON research_account_event FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='injected ledger failure'");
+        try {
+            assertThatThrownBy(() -> accountService.cashFlow(id, hFlow("rollback-flow", "DEPOSIT", "200.00")))
+                .isInstanceOf(org.springframework.dao.DataAccessException.class);
+            assertThatThrownBy(() -> accountService.reserve(id, "rollback-reserve", "reservation", "100.00"))
+                .isInstanceOf(org.springframework.dao.DataAccessException.class);
+            assertThat(accountService.get(id).cash()).isEqualTo("1000.00");
+            assertThat(accountService.get(id).frozen()).isEqualTo("0.00");
+            assertThat(db.queryForObject("SELECT COUNT(*) FROM research_account_reservation", Integer.class)).isZero();
+            assertThat(accountService.ledger(id, 1, 20).total()).isEqualTo(1);
+        } finally {
+            db.execute("DROP TRIGGER h_event_fail");
+        }
+        accountService.cashFlow(id, hFlow("rollback-flow", "DEPOSIT", "200.00"));
+        assertThat(accountService.get(id).cash()).isEqualTo("1200.00");
+        assertThat(accountService.reconcile(id).consistent()).isTrue();
+    }
+
+    /** 实际预留结算保持份额，不伪装外部出金；后续资金流须等真实证券估值。 */
+    @Test
+    void accountSettlementDoesNotRedeemSharesOrPermitCashValuationFallback() {
+        String id = hCreate("h-settle", "1000.00", null).id();
+        accountService.reserve(id, "reserve-1", "order-1", "100.00");
+        com.exchange.platform.research.api.response.AccountView settled = accountService.settle(id, "settle-1", "order-1", "80.00");
+        assertThat(settled.cash()).isEqualTo("920.00");
+        assertThat(settled.frozen()).isEqualTo("0.00");
+        assertThat(settled.shares()).isEqualTo("1000.000000000000000000");
+        assertThat(accountService.settle(id, "settle-1", "order-1", "80.00")).isEqualTo(settled);
+        assertThatThrownBy(() -> accountService.release(id, "late-release", "order-1"))
+            .isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class);
+        assertThatThrownBy(() -> accountService.cashFlow(id, hFlow("after-settle", "DEPOSIT", "10.00")))
+            .isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class);
+        assertThat(accountService.reconcile(id).consistent()).isTrue();
+    }
+
+    /** 金额和初始事件只接受精确文本，拒绝无效域及非外部现金流类型。 */
+    @Test
+    void accountInvalidMoneyEventsAndOverflowLeaveNoLedger() {
+        String id = hCreate("h-invalid", "1.00", null).id();
+        for (String amount : List.of("0", "-1", "1.001", "NaN", "Infinity", "1e2", "", "99999999999999999")) {
+            assertThat(http.postForObject(accountUrl("/" + id + "/cash-flows"),
+                hFlow("bad-amount", "DEPOSIT", amount), ApiResponse.class).code()).isNotZero();
+        }
+        assertThat(http.postForObject(accountUrl("/" + id + "/cash-flows"), hFlow("dividend", "DIVIDEND", "1.00"), ApiResponse.class).code()).isEqualTo(40001);
+        assertThat(http.postForObject(accountUrl("/" + id + "/cash-flows"), hFlow("insufficient", "WITHDRAW", "1.01"), ApiResponse.class).code()).isEqualTo(40001);
+        assertThat(accountService.ledger(id, 1, 20).total()).isEqualTo(1);
+        assertThat(accountService.get(id).cash()).isEqualTo("1.00");
+        String maximum = hCreate("h-maximum", "9999999999999999.99", null).id();
+        assertThat(http.postForObject(accountUrl("/" + maximum + "/cash-flows"),
+            hFlow("overflow", "DEPOSIT", "0.01"), ApiResponse.class).code()).isEqualTo(40001);
+        assertThat(accountService.get(maximum).cash()).isEqualTo("9999999999999999.99");
+        assertThat(accountService.ledger(maximum, 1, 20).total()).isEqualTo(1);
+    }
+
+    /** 真实Chrome→Vite→生产Gateway→H→Python→MySQL，重载后核对同一原账。 */
+    @Test
+    void accountBrowserUsesGatewayAndReloadsOriginalLedger() throws Exception {
+        Path gatewayJar = Path.of("../../gateway-server/target/gateway-server-1.0.0-SNAPSHOT.jar").toAbsolutePath().normalize();
+        assertThat(gatewayJar).exists();
+        int gatewayPort = SERVICES.freePort();
+        Path gatewayLog = SERVICES.directory.resolve("h-gateway.log");
+        ProcessBuilder gatewayBuilder = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+            "-jar", gatewayJar.toString(), "--server.address=127.0.0.1", "--server.port=" + gatewayPort, "--logging.level.root=ERROR");
+        gatewayBuilder.environment().put("RESEARCH_SERVICE_URL", "http://127.0.0.1:" + port);
+        Process gateway = gatewayBuilder.redirectErrorStream(true).redirectOutput(gatewayLog.toFile()).start();
+        try {
+            boolean ready = false;
+            for (int attempt = 0; attempt < 200 && gateway.isAlive(); attempt++) {
+                try {
+                    if (http.getForEntity("http://127.0.0.1:" + gatewayPort + "/actuator/health", String.class).getStatusCodeValue() == 200) {
+                        ready = true;
+                        break;
+                    }
+                } catch (org.springframework.web.client.ResourceAccessException ignored) {
+                    // 等待本次独立Gateway进程绑定临时端口。
+                }
+                Thread.sleep(100);
+            }
+            assertThat(ready).as(Files.readString(gatewayLog)).isTrue();
+            Path result = SERVICES.directory.resolve("h-browser-result.json");
+            Path log = SERVICES.directory.resolve("h-browser.log");
+            ProcessBuilder browserBuilder = new ProcessBuilder("node", "--test", "tests/account-gateway.browser.cjs")
+                .directory(Path.of("../../../frontend").toAbsolutePath().normalize().toFile())
+                .redirectErrorStream(true).redirectOutput(log.toFile());
+            browserBuilder.environment().put("ACCOUNT_GATEWAY_URL", "http://127.0.0.1:" + gatewayPort);
+            browserBuilder.environment().put("ACCOUNT_E2E_RESULT_FILE", result.toString());
+            Process browser = browserBuilder.start();
+            try {
+                assertThat(browser.waitFor(110, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+                assertThat(browser.exitValue()).as(Files.readString(log)).isZero();
+            } finally {
+                if (browser.isAlive()) {
+                    browser.descendants().forEach(ProcessHandle::destroyForcibly);
+                    browser.destroyForcibly().waitFor();
+                }
+            }
+            Map<?, ?> visible = objectMapper.readValue(Files.readString(result), Map.class);
+            String id = ((Map<?, ?>) visible.get("account")).get("id").toString();
+            assertThat(SERVICES.portfolioJdbc().queryForObject("SELECT cash FROM research_account WHERE id=?",
+                java.math.BigDecimal.class, id)).isEqualByComparingTo("900.00");
+            assertThat(SERVICES.portfolioJdbc().queryForObject("SELECT COUNT(*) FROM research_account_event WHERE account_id=?",
+                Integer.class, id)).isEqualTo(3);
+            assertThat(accountService.get(id).benchmark()).isNull();
+            assertThat(accountService.reconcile(id).consistent()).isTrue();
+        } finally {
+            gateway.destroy();
+            if (!gateway.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)) {
+                gateway.destroyForcibly().waitFor();
+            }
+        }
+    }
+
+    /** Python实际HTTP不可用不留下半笔初始资金/流水，同键恢复后可提交。 */
+    @Test
+    void accountCalculationHttpFailureRollsBackCreationAndCashFlow() throws Exception {
+        String id = hCreate("h-http-failure", "1000.00", null).id();
+        Path flag = SERVICES.directory.resolve("h-fail");
+        Files.writeString(flag, "503");
+        try {
+            assertThatThrownBy(() -> accountService.cashFlow(id, hFlow("unavailable", "DEPOSIT", "200.00")))
+                .isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class);
+            ApiResponse<?> response = http.postForObject(accountUrl(""), Map.of("eventId", "failed-create",
+                "code", "HTTP-FAILED", "name", "失败", "initialCash", "1000.00"), ApiResponse.class);
+            assertThat(response.code()).isEqualTo(50301);
+            assertThat(SERVICES.portfolioJdbc().queryForObject("SELECT COUNT(*) FROM research_account WHERE code='HTTP-FAILED'",
+                Integer.class)).isZero();
+            assertThat(accountService.get(id).cash()).isEqualTo("1000.00");
+            assertThat(accountService.ledger(id, 1, 20).total()).isEqualTo(1);
+        } finally {
+            Files.deleteIfExists(flag);
+        }
+        accountService.cashFlow(id, hFlow("unavailable", "DEPOSIT", "200.00"));
+        assertThat(accountService.get(id).cash()).isEqualTo("1200.00");
+    }
+
+    /** 并发同一初始化最终只建一个账户，日常HTTP拒绝自证历史归属和JSON数字。 */
+    @Test
+    void accountConcurrentInitializationAndUnauthorizedFieldsAreRejected() throws Exception {
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(4);
+        try {
+            List<java.util.concurrent.Future<ApiResponse>> requests = new java.util.ArrayList<>();
+            for (int i = 0; i < 4; i++) {
+                requests.add(pool.submit(() -> http.postForObject(accountUrl(""), Map.of("eventId", "h-concurrent-create",
+                    "code", "H-CREATE-RACE", "name", "创建竞争", "initialCash", "1000.00"), ApiResponse.class)));
+            }
+            for (java.util.concurrent.Future<ApiResponse> request : requests) {
+                assertThat(request.get().code()).isZero();
+            }
+            assertThat(SERVICES.portfolioJdbc().queryForObject("SELECT COUNT(*) FROM research_account WHERE code='H-CREATE-RACE'",
+                Integer.class)).isEqualTo(1);
+            assertThat(SERVICES.portfolioJdbc().queryForObject("SELECT COUNT(*) FROM research_account_event", Integer.class)).isEqualTo(1);
+        } finally {
+            pool.shutdownNow();
+        }
+        for (String field : List.of("ownerId", "accountType", "managementMode", "taskId", "cash", "shares")) {
+            assertThat(http.postForObject(accountUrl(""), Map.of("eventId", "bad-field", "code", "FORGED", "name", "越界",
+                "initialCash", "1.00", field, "FORGED"), ApiResponse.class).code()).isEqualTo(40001);
+        }
+        assertThat(http.postForObject(accountUrl(""), Map.of("eventId", "bad-number", "code", "NUMERIC", "name", "数值",
+            "initialCash", 1.01), ApiResponse.class).code()).isEqualTo(40001);
+    }
+
+    /** 真实A响应中的重复身份及HTTP故障不能写入伪基准；无基准不调用A。 */
+    @Test
+    void accountBenchmarkAmbiguityAndUnavailableRollBackEdits() {
+        com.exchange.platform.research.api.response.AccountView account = hCreate("h-benchmark", "100.00", "000300.SH");
+        org.springframework.jdbc.core.JdbcTemplate db = SERVICES.analyticsJdbc();
+        db.execute("ALTER TABLE md_market_asset_index DROP INDEX uk_md_stock_business_key");
+        try {
+            db.update("INSERT INTO md_market_asset_index(asset_code,asset_name) VALUES ('000300.SH','重复身份')");
+            assertThat(http.postForObject(accountUrl(""), Map.of("eventId", "duplicate-index", "code", "DUPLICATE-INDEX",
+                "name", "重复", "initialCash", "1.00", "benchmarkCode", "000300.SH"), ApiResponse.class).code()).isEqualTo(40001);
+            assertThatThrownBy(() -> accountService.update(account.id(),
+                new com.exchange.platform.research.api.request.AccountUpdateRequest(account.version(), "不可保存", null, "000300.SH")))
+                .isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class);
+            assertThat(accountService.get(account.id())).isEqualTo(account);
+        } finally {
+            db.update("DELETE FROM md_market_asset_index WHERE asset_name='重复身份'");
+            db.execute("ALTER TABLE md_market_asset_index ADD UNIQUE KEY uk_md_stock_business_key(asset_code)");
+        }
+        AnalyticsQuerySlice.failRequests = true;
+        int calls = AnalyticsQuerySlice.requestCount.get();
+        try {
+            String independent = hCreate("h-without-a", "50.00", null).id();
+            accountService.cashFlow(independent, hFlow("without-a", "DEPOSIT", "10.00"));
+            assertThat(AnalyticsQuerySlice.requestCount.get()).isEqualTo(calls);
+            assertThat(http.postForObject(accountUrl(""), Map.of("eventId", "a-unavailable", "code", "A-FAILED",
+                "name", "不可用", "initialCash", "1.00", "benchmarkCode", "000300.SH"), ApiResponse.class).code()).isEqualTo(50301);
+            assertThatThrownBy(() -> accountService.update(account.id(),
+                new com.exchange.platform.research.api.request.AccountUpdateRequest(account.version(), "不可保存", null, "000300.SH")))
+                .isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class);
+            assertThat(accountService.get(account.id())).isEqualTo(account);
+            assertThat(SERVICES.portfolioJdbc().queryForObject(
+                "SELECT COUNT(*) FROM research_account WHERE code IN ('A-FAILED','DUPLICATE-INDEX')", Integer.class)).isZero();
+        } finally {
+            AnalyticsQuerySlice.failRequests = false;
+        }
+    }
+
+    /** 同预留并发幂等；释放与结算竞争只能有一笔终态事实。 */
+    @Test
+    void accountConcurrentReservationsAndFinalizationAreSerialized() throws Exception {
+        String id = hCreate("h-reservation-race", "1000.00", null).id();
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(8);
+        try {
+            List<java.util.concurrent.Future<com.exchange.platform.research.api.response.AccountView>> requests = new java.util.ArrayList<>();
+            for (int i = 0; i < 8; i++) {
+                requests.add(pool.submit(() -> accountService.reserve(id, "same-reserve", "order-race", "100.00")));
+            }
+            for (java.util.concurrent.Future<com.exchange.platform.research.api.response.AccountView> request : requests) {
+                assertThat(request.get().frozen()).isEqualTo("100.00");
+            }
+            java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+            List<java.util.concurrent.Future<Boolean>> completions = new java.util.ArrayList<>();
+            for (int i = 0; i < 8; i++) {
+                int index = i;
+                completions.add(pool.submit(() -> {
+                    start.await();
+                    try {
+                        if (index % 2 == 0) {
+                            accountService.release(id, "release-" + index, "order-race");
+                        } else {
+                            accountService.settle(id, "settle-" + index, "order-race", "80.00");
+                        }
+                        return true;
+                    } catch (com.exchange.platform.common.core.exception.BusinessException rejected) {
+                        return false;
+                    }
+                }));
+            }
+            start.countDown();
+            int succeeded = 0;
+            for (java.util.concurrent.Future<Boolean> completion : completions) {
+                if (completion.get()) {
+                    succeeded++;
+                }
+            }
+            assertThat(succeeded).isEqualTo(1);
+            assertThat(accountService.get(id).frozen()).isEqualTo("0.00");
+            assertThat(accountService.get(id).cash()).isIn("1000.00", "920.00");
+            assertThat(accountService.get(id).shares()).isEqualTo("1000.000000000000000000");
+            assertThat(accountService.ledger(id, 1, 20).total()).isEqualTo(3);
+            assertThat(accountService.reconcile(id).consistent()).isTrue();
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    /** 日常主档HTTP辅助，返回真实服务写入结果。 */
+    private com.exchange.platform.research.api.response.AccountView hCreate(String code, String initial, String benchmark) {
+        Map<String, Object> request = new java.util.HashMap<>(Map.of("eventId", "create-" + code,
+            "code", code, "name", code, "initialCash", initial));
+        if (benchmark != null) {
+            request.put("benchmarkCode", benchmark);
+        }
+        ApiResponse<?> response = http.postForObject(accountUrl(""), request, ApiResponse.class);
+        assertThat(response.code()).as(response.message()).isZero();
+        return objectMapper.convertValue(response.data(), com.exchange.platform.research.api.response.AccountView.class);
+    }
+
+    /** 固定已知输入，避免期望值镜像实现算法。 */
+    private com.exchange.platform.research.api.request.AccountCashFlowRequest hFlow(String event, String direction, String amount) {
+        return new com.exchange.platform.research.api.request.AccountCashFlowRequest(event, direction, amount, "资金测试");
+    }
+
+    /** H接口路径不复用P主档路径。 */
+    private String accountUrl(String suffix) {
+        return "http://127.0.0.1:" + port + "/api/v1/research/accounts" + suffix;
+    }
+
     /** 只使用测试进程的动态端口。 */
     private String url(String suffix) {
         return "http://localhost:" + port + "/api/v1/research/portfolios" + suffix;
@@ -1048,6 +1450,24 @@ class PortfolioApiIntegrationTest {
     @MapperScan(basePackageClasses = MdSyncBatchMapper.class)
     @Import({MasterDataController.class, MasterDataServiceImpl.class, MasterDataTypeRegistry.class, MasterDataStore.class})
     static class AnalyticsQuerySlice {
+        private static volatile boolean failRequests;
+        private static final java.util.concurrent.atomic.AtomicInteger requestCount = new java.util.concurrent.atomic.AtomicInteger();
+
+        /** 仅测试边界注入HTTP失败；正常请求仍执行生产Controller/Service/Mapper。 */
+        @Bean
+        org.springframework.boot.web.servlet.FilterRegistrationBean<javax.servlet.Filter> accountDependencyFailureFilter() {
+            org.springframework.boot.web.servlet.FilterRegistrationBean<javax.servlet.Filter> registration =
+                new org.springframework.boot.web.servlet.FilterRegistrationBean<>();
+            registration.setFilter((request, response, chain) -> {
+                requestCount.incrementAndGet();
+                if (failRequests) {
+                    ((javax.servlet.http.HttpServletResponse) response).sendError(503);
+                } else {
+                    chain.doFilter(request, response);
+                }
+            });
+            return registration;
+        }
         @Bean
         SourceBindingService sourceBindingService() { return org.mockito.Mockito.mock(SourceBindingService.class); }
         @Bean

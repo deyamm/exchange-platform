@@ -1,0 +1,25 @@
+package com.exchange.platform.research.mapper;
+
+import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.exchange.platform.research.entity.Account;
+
+/** H所属表访问；事务与业务规则由Service负责。 */
+public interface AccountMapper extends BaseMapper<Account> {
+    /** 单账户数据库行锁，串行化现金/预留/状态和份额提交。 */
+    @org.apache.ibatis.annotations.Select("SELECT * FROM research_account WHERE id=#{id} FOR UPDATE")
+    Account lockById(String id);
+
+    /** 当前读用于创建唯一键冲突后安全读取先提交的原结果。 */
+    @org.apache.ibatis.annotations.Select("SELECT * FROM research_account WHERE owner_id=#{owner} "
+        + "AND account_type=#{type} AND create_event_id=#{event} FOR UPDATE")
+    Account lockCreation(@org.apache.ibatis.annotations.Param("owner") String owner,
+        @org.apache.ibatis.annotations.Param("type") String type,
+        @org.apache.ibatis.annotations.Param("event") String event);
+
+    /** 显式支持清除可选基准/说明，不受默认NOT_NULL字段策略影响。 */
+    @org.apache.ibatis.annotations.Update("UPDATE research_account SET name=#{name}, description=#{description}, "
+        + "benchmark_code=#{benchmarkCode}, benchmark_name=#{benchmarkName}, status=#{status}, "
+        + "cash=#{cash}, frozen=#{frozen}, shares=#{shares}, segment=#{segment}, valuation_kind=#{valuationKind}, "
+        + "version=#{version}, business_time=#{businessTime}, updated_at=#{updatedAt} WHERE id=#{id}")
+    int replace(Account account);
+}

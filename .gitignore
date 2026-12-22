@@ -120,6 +120,7 @@ frontend/tests/*
 !frontend/tests/portfolio-configuration.browser.cjs
 !frontend/tests/portfolio-valuation.browser.cjs
 !frontend/tests/portfolio-gateway.browser.cjs
+!frontend/tests/account-gateway.browser.cjs
 
 npm-debug.log*
 yarn-debug.log*

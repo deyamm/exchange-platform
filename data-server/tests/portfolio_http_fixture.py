@@ -39,6 +39,20 @@ providers.ts_provider = FixtureProvider()
 
 # 只装载本次生产路由，避免注册采集任务及默认Redis生命周期。
 from app.api.v1.portfolio_valuation_api import router  # noqa: E402
+from app.api.v1.account_cash_flow_api import router as account_router  # noqa: E402
 
 app = FastAPI()
 app.include_router(router, prefix="/api/v1")
+app.include_router(account_router, prefix="/api/v1")
+
+
+@app.middleware("http")
+async def account_failure_fixture(request, call_next):
+    """仅测试时模拟份额服务不可用，生产纯计算路由保持真实。"""
+    if (
+        request.url.path.startswith("/api/v1/research/account-cash-flow/")
+        and (DIRECTORY / "h-fail").exists()
+    ):
+        from fastapi.responses import JSONResponse
+        return JSONResponse(status_code=503, content={"detail": "injected unavailable"})
+    return await call_next(request)

@@ -67,3 +67,5 @@ GitNexus 绑定 `exchange-platform`（容器路径 `/workspace`），初始索�
 正式设计、规范和知识已纳入 Git。新增文件按 [Git 规范](../../standards/git.md#git-011) 核对跟踪及忽略状态；Git diff/detect_changes 对未跟踪文档的空结果不能替代文件核验。
 
 2026-12-22实际消费增量：[P-04](../modules/P/P-04.md)已直接复用CAP-04的M元数据/受控Dataset读取、CAP-05/08已发布身份及日历、既有ts_provider分红送转与停牌解释；DataServiceClient仅新增独立估值方法。理论Decimal价值链及修订快照归P，不登记为已集成H/B的通用账户能力；CAP-19仅参考原结果模式。任务内真实HTTP/隔离SQL与外部源fixture边界见[TASK-P-04-001](../../development/tasks/P/TASK-P-04-001.md#verification)，不覆盖本目录原核验的全域限制。
+
+2026-12-22 H首次使用增量：[H-01](../modules/H/H-01.md)/[H-02](../modules/H/H-02.md)已直接复用CAP-01/02、MasterDataClient已发布INDEX查询与DataServiceClient传输；首次建设H域内资金事务/预留幂等及Python纯现金份额计算，入口和限制见[H资金契约](../../contracts/h-account-funds.md)。实际消费者为G1初始及外部资金流，没有将P理论状态或app_result复用为H账本。仅为目标账户核算/现金流能力的首个子范围，暂不登记为完整通用CAP；证券估值、成交/权益、快照及收益在后续任务消费时补齐并验证。

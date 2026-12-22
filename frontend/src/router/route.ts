@@ -133,6 +133,12 @@ export const dynamicRoutes: Array<RouteRecordRaw> = [
 				},
 			},
 			{
+				path: '/account',
+				name: 'account',
+				component: () => import('/@/views/account/AccountPage.vue'),
+				meta: { title: '模拟账户', isLink: '', isHide: false, isKeepAlive: false, isAffix: false, isIframe: false, roles: ['admin', 'common'], icon: 'ele-Wallet' },
+			},
+			{
 				path: '/portfolio',
 				name: 'portfolio',
 				component: () => import('/@/views/portfolio/PortfolioPage.vue'),

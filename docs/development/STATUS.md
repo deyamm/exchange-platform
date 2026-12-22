@@ -98,8 +98,8 @@ FAILED 保留已知失败/错误，包含旧夹具失配，须结合问题归因
 
 | 模块编号 | 模块名称 | 实现状态 | 独立验证 | 集成验证 | 业务验收 | 阻塞 | 最近任务 | 证据或剩余范围 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| H-01 | 账户管理 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
-| H-02 | 资金管理 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
+| H-01 | 账户管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-H-01-001](tasks/H/TASK-H-01-001.md#verification) | G1日常自定义账户/编辑/启停、可选基准和历史初始化隔离已实现并有任务内规则/真实HTTP/SQL/Chrome证据；策略模式/实例守卫及账户组合派生未建，G2补证券状态守卫；[模块知识](../knowledge/modules/H/H-01.md) |
+| H-02 | 资金管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-H-01-001](tasks/H/TASK-H-01-001.md#verification) | G1初始/外部资金流、内部预留/释放/结算、流水核对和纯现金份额已实现；真实事务/并发/故障及最终同义金额浏览器用例通过，任务内独立审查通过；真实成交/分红/证券估值与历史交易消费未接，非完整模块验收；[模块知识](../knowledge/modules/H/H-02.md) |
 | H-03 | 模拟交易管理 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
 | H-04 | 公司行为管理 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
 | H-09 | 账户投资执行管理 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
@@ -143,13 +143,13 @@ P/S/B/H 共29模块的原始 NOT_STARTED 判定依据见TASK-KNW-001；后续仅
 
 新增目标能力尚无正式编号，用名称纳管，不把 GAP/ISSUE 编号当 CAP 编号。实际首次立项时检索目录，只有确认新增并同步知识后才分配新 CAP 编号。
 
-| 能力名称（待建设） | 实现状态 | 验证状态 | 最近任务 | 问题编号 | 证据 / 首次使用规划 |
+| 目标能力名称 | 实现状态 | 验证状态 | 最近任务 | 问题编号 | 证据 / 首次使用规划 |
 | --- | --- | --- | --- | --- | --- |
 | 投资环境资产能力 | NOT_STARTED | NOT_RUN | — | ISSUE-002 | 概要§4.4；阶段1 P-01/02，兼容扩展CAP-03 |
 | 交易日生效窗口、参考价及权益数据适配 | PARTIAL | PARTIAL | [TASK-P-04-001](tasks/P/TASK-P-04-001.md) | ISSUE-002 | P-03真实A日历/09:15与G4前收盘/参考价、分红送转适配及任务内HTTP已实现验证；外部源覆盖和后续H真实接入未验，不预建跨域服务 |
 | 十进制权重、理论估值及公司行为计算 | PARTIAL | PARTIAL | [TASK-P-04-001](tasks/P/TASK-P-04-001.md) | ISSUE-005 | P-02精确规则、P-04 Decimal理论净值/分红送转/漂移/等权及修订已实现并通过任务内独立/真实服务切片验证；非H通用账户内核，未来H首次消费再核边界 |
-| 模拟成交及统一账户核算 | NOT_STARTED | NOT_RUN | — | ISSUE-005 | 概要§6.8；阶段2 H-02～06 |
-| 账户净值、现金流调整及收益计算 | NOT_STARTED | NOT_RUN | — | ISSUE-005 | 概要§6.8.3；阶段2 H-07 |
+| 模拟成交及统一账户核算 | PARTIAL | PARTIAL | [TASK-H-01-001](tasks/H/TASK-H-01-001.md#verification) | ISSUE-005 | H资金/预留事务及事件原响应首次建设并验证，证券成交/权益/持仓与日终未建；[资金知识](../knowledge/modules/H/H-02.md)，G2继续兼容扩展 |
+| 账户净值、现金流调整及收益计算 | PARTIAL | PARTIAL | [TASK-H-01-001](tasks/H/TASK-H-01-001.md#verification) | ISSUE-005 | 仅G1纯现金份额/现金流前估值原依据及断段已实现/验证；证券估值、正式净值/收益及基准比较未建，不提升H-07状态 |
 | 不可变版本及代码制品引用 | NOT_STARTED | NOT_RUN | — | ISSUE-003 | 概要§6.5～6.6；阶段3 S-04→02→03 |
 | 历史时点成员与内容可见性扩展 | NOT_STARTED | NOT_RUN | — | ISSUE-001 | 概要§6.7；阶段3声明/校验、阶段4可信历史输入 |
 | 统一策略Runner、事件证据和实例隔离 | NOT_STARTED | NOT_RUN | — | ISSUE-003 | 概要§6.5；阶段4 S-05/06 |
@@ -164,10 +164,10 @@ P/S/B/H 共29模块的原始 NOT_STARTED 判定依据见TASK-KNW-001；后续仅
 | 成果 | 当前状态及证据 |
 | --- | --- |
 | 工程/知识/公共能力/Standards/Context | 文件与前期静态核验记录存在，入口见 [PROJECT](../context/PROJECT.md)；部分旧导航指向已删除P-01知识/DTO，见ISSUE-015；业务验证范围以上表为准 |
-| research工程准备 | G1/G2/G3/G4已落地主档/草稿/配置/理论估值API、事务、V1～V4迁移及页面；任务内运行证据见各任务；TASK-INT-001已通过真实UI→Gateway→隔离P/M/A/Python→原快照SQL回看及独立复审；live及完整采集发布未验 |
+| research工程准备 | D1 G1～G4已落地P主档/草稿/配置/理论估值，D2/G1新增H资金API/事务、V5迁移及页面；任务内运行证据见各任务；TASK-INT-001已通过真实UI→Gateway→隔离P/M/A/Python→原快照SQL回看及独立复审；live及完整采集发布未验 |
 | Development | 本次交付及实际验证见 [TASK-KNW-001](tasks/common/TASK-KNW-001.md) |
 | AGENTS / 项目Skills | TASK-KNW-002已逐份静态核对与INDEX单任务/授权/交接的衔接，未发现立项必须先改写的冲突；实际开发/审查/交接闭环尚未运行验证，ISSUE-015 |
 | D0出口 / D1任务规划 | D0完整出口仍待相关导航/详细契约处理；D1的TASK-INT-001及其隔离适用真实集成场景已完成并通过独立复审。来源live/完整M发布边界见TASK-REV-001建议文件；均不外推整模块/阶段或后续功能 |
-| D2任务规划 | 2026-12-22基于master@8bd323a完成[TASK-KNW-003](plans/TASK-KNW-003.md)规划及文档静态核验；[TASK-H-01-001](tasks/H/TASK-H-01-001.md)仅PLANNED待开发授权。用户本轮跳过TASK-REV-001，不改变D1未验限制；H模块及目标能力仍NOT_STARTED/NOT_RUN，ISSUE-020在后续权益使用前解决 |
+| D2规划及G1交付 | [TASK-KNW-003](plans/TASK-KNW-003.md)为有效规划；用户已授权并实现[TASK-H-01-001](tasks/H/TASK-H-01-001.md)，任务内证据见§12，H整模块仍PARTIAL。下一建议[TASK-H-03-001](tasks/H/TASK-H-03-001.md)仅生成未启动，ISSUE-020在G2权益完整交付前解决；不改变D1/live未验限制 |
 
 不另维护阶段百分比。阶段是否完成按 ROADMAP 门槛及本表证据推导；当前唯一任务及下一步只读 CURRENT。发现验证失效时保留历史任务证据，将对应当前维度调整为 NOT_RUN（明确待复验）或已知 FAILED；不得删除既有失败以获取通过状态。

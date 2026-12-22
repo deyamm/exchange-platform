@@ -10,3 +10,6 @@ router.include_router(collection_task_router)
 
 router.include_router(analytics_router)
 router.include_router(portfolio_valuation_router)
+
+from .account_cash_flow_api import router as account_cash_flow_router
+router.include_router(account_cash_flow_router)
