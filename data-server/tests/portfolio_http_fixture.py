@@ -32,7 +32,10 @@ class FixtureProvider:
 
     async def suspend_d(self, **kwargs):
         """缺失行情只能得到解释，不能由停牌fixture生成估值价。"""
-        return pd.DataFrame([{"suspend_type": "S", "suspend_timing": None}])
+        status = json.loads((DIRECTORY / "suspensions.json").read_text())
+        return pd.DataFrame([item for item in status if item["ts_code"] == kwargs.get("ts_code")
+                             and item["trade_date"] == kwargs.get("trade_date")],
+                            columns=["ts_code", "trade_date", "suspend_type"])
 
 
 providers.ts_provider = FixtureProvider()
@@ -40,10 +43,12 @@ providers.ts_provider = FixtureProvider()
 # 只装载本次生产路由，避免注册采集任务及默认Redis生命周期。
 from app.api.v1.portfolio_valuation_api import router  # noqa: E402
 from app.api.v1.account_cash_flow_api import router as account_router  # noqa: E402
+from app.api.v1.account_calculation_api import router as calculation_router  # noqa: E402
 
 app = FastAPI()
 app.include_router(router, prefix="/api/v1")
 app.include_router(account_router, prefix="/api/v1")
+app.include_router(calculation_router, prefix="/api/v1")
 
 
 @app.middleware("http")
@@ -55,4 +60,10 @@ async def account_failure_fixture(request, call_next):
     ):
         from fastapi.responses import JSONResponse
         return JSONResponse(status_code=503, content={"detail": "injected unavailable"})
+    if (
+        request.url.path.startswith("/api/v1/research/accounting/")
+        and (DIRECTORY / "h-securities-fail").exists()
+    ):
+        from fastapi.responses import JSONResponse
+        return JSONResponse(status_code=503, content={"detail": "injected securities calculation unavailable"})
     return await call_next(request)

@@ -48,6 +48,12 @@ import com.exchange.platform.research.api.response.PortfolioDraftView;
 import com.exchange.platform.research.api.response.PortfolioValuationRunView;
 import com.exchange.platform.research.api.response.PortfolioValuationStateView;
 import com.exchange.platform.research.api.response.PortfolioSnapshotView;
+import com.exchange.platform.research.api.request.AccountOrderRequest;
+import com.exchange.platform.research.api.response.AccountOrderPreviewView;
+import com.exchange.platform.research.api.response.AccountOrderView;
+import com.exchange.platform.research.api.response.AccountPositionView;
+import com.exchange.platform.research.api.response.AccountCorporateActionView;
+import com.exchange.platform.research.service.AccountOrderService;
 
 /** 隔离 MySQL/Redis 与真实 HTTP 服务验证迁移、唯一约束、事务、分页和生命周期。 */
 @SpringBootTest(classes = InvestResearchApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -76,6 +82,9 @@ class PortfolioApiIntegrationTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private AccountOrderService accountOrders;
 
     @LocalServerPort
     private int port;
@@ -107,6 +116,9 @@ class PortfolioApiIntegrationTest {
         try (Connection connection = DriverManager.getConnection(SERVICES.portfolioJdbcUrl(), "root", "");
                 Statement statement = connection.createStatement()) {
             statement.executeUpdate("DELETE FROM research_account_reservation");
+            statement.executeUpdate("DELETE FROM research_account_action");
+            statement.executeUpdate("DELETE FROM research_account_order");
+            statement.executeUpdate("DELETE FROM research_account_position");
             statement.executeUpdate("DELETE FROM research_account_event");
             statement.executeUpdate("DELETE FROM research_account");
             statement.executeUpdate("DELETE FROM research_portfolio_valuation_attempt");
@@ -1186,6 +1198,294 @@ class PortfolioApiIntegrationTest {
         assertThat(accountService.reconcile(id).consistent()).isTrue();
     }
 
+    /** G2委托真实MySQL预留/取消及隔离HTTP查询。 */
+    @Test
+    void accountOrderPreviewSubmissionAndCancelUseActualCashReservation() {
+        String id = hCreate("h-order", "1000.00", null).id();
+        AccountOrderRequest request = hOrder(id, "order-event", "600000.SH", "BUY", "10", accountService.get(id).version());
+        AccountOrderPreviewView preview = accountOrders.preview(id, request);
+        assertThat(preview.effectiveDate()).isEqualTo("2026-12-17");
+        assertThat(preview.referencePrice()).isEqualTo("10.000000000000000000");
+        assertThat(preview.requiredCash()).isEqualTo("100.00");
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(4);
+        AccountOrderView pending;
+        try {
+            List<java.util.concurrent.Future<AccountOrderView>> submits = new java.util.ArrayList<>();
+            for (int i = 0; i < 4; i++) submits.add(pool.submit(() -> accountOrders.submit(id, request)));
+            pending = submits.get(0).get();
+            for (var submit : submits) assertThat(submit.get()).isEqualTo(pending);
+        } catch (Exception failure) {
+            throw new AssertionError(failure);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(pending.status()).isEqualTo("PENDING");
+        assertThat(accountService.get(id).frozen()).isEqualTo("100.00");
+        assertThat(SERVICES.portfolioJdbc().queryForObject("SELECT COUNT(*) FROM research_account_order WHERE account_id=?",
+            Integer.class, id)).isEqualTo(1);
+        assertThatThrownBy(() -> accountOrders.submit(id,
+            hOrder(id, "order-event", "600000.SH", "BUY", "11", accountService.get(id).version())))
+            .isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class);
+        assertThat(accountOrders.cancel(id, "order-event").status()).isEqualTo("CANCELLED");
+        assertThat(accountService.get(id).frozen()).isEqualTo("0.00");
+        assertThat(accountService.reconcile(id).consistent()).isTrue();
+        assertThat(accountOrders.orders(id, 1, 20).records()).singleElement().extracting(AccountOrderView::status).isEqualTo("CANCELLED");
+    }
+
+    /** 09:15为包含端点；周末和发布日历休市日期均顺延到首个真实开市日。 */
+    @Test
+    void accountOrderWindowUsesCutoverEndpointAndPublishedHolidayCalendar() {
+        String id = hCreate("h-window", "1000.00", null).id();
+        TIME.set(java.time.Instant.parse("2026-12-17T01:15:00Z"));
+        AccountOrderPreviewView atCutover = accountOrders.preview(id,
+            hOrder(id, "cutover-next-day", "600000.SH", "BUY", "1", accountService.get(id).version()));
+        assertThat(atCutover.effectiveDate()).isEqualTo("2026-12-18");
+        TIME.set(java.time.Instant.parse("2026-12-19T02:00:00Z"));
+        AccountOrderPreviewView weekend = accountOrders.preview(id,
+            hOrder(id, "weekend-next-open", "600000.SH", "BUY", "1", accountService.get(id).version()));
+        assertThat(weekend.effectiveDate()).isEqualTo("2026-12-22");
+    }
+
+    /** 预览确认绑定生效日/行情；09:15跨日后旧确认不得静默提交。 */
+    @Test
+    void accountOrderRejectsPreviewWhenEffectiveDateChanges() {
+        String id = hCreate("h-preview-confirm", "1000.00", null).id();
+        TIME.set(java.time.Instant.parse("2026-12-17T01:14:00Z"));
+        long version = accountService.get(id).version();
+        AccountOrderRequest request = hOrder(id, "preview-confirm", "600000.SH", "BUY", "1", version);
+        AccountOrderPreviewView preview = accountOrders.preview(id, request);
+        assertThat(preview.effectiveDate()).isEqualTo("2026-12-17");
+        TIME.set(java.time.Instant.parse("2026-12-17T01:15:00Z"));
+        AccountOrderRequest confirmed = new AccountOrderRequest("preview-confirm", "600000.SH", "BUY", "1", version,
+            preview.fingerprint());
+        assertThatThrownBy(() -> accountOrders.submit(id, confirmed))
+            .isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class)
+            .hasMessageContaining("重新预览");
+        assertThat(accountOrders.orders(id, 1, 20).total()).isZero();
+    }
+
+    /** 同一生效日先卖后买；尚未到账的卖出回款可以支撑买单实际预留与成交。 */
+    @Test
+    void accountSameDaySellFundsLaterBuyAfterCutover() {
+        String id = hCreate("h-sell-buy", "100.00", null).id();
+        AccountOrderView seed = accountOrders.submit(id,
+            hOrder(id, "seed-position", "600000.SH", "BUY", "10", accountService.get(id).version()));
+        assertThat(seed.effectiveDate()).isEqualTo("2026-12-17");
+        TIME.set(java.time.Instant.parse("2026-12-17T01:15:00Z"));
+        assertThat(accountOrders.processDueOrders()).isEqualTo(1);
+        assertThat(accountService.get(id).cash()).isEqualTo("0.00");
+
+        TIME.set(java.time.Instant.parse("2026-12-17T01:16:00Z"));
+        AccountOrderView sell = accountOrders.submit(id,
+            hOrder(id, "sell-before-buy", "600000.SH", "SELL", "10", accountService.get(id).version()));
+        AccountOrderView buy = accountOrders.submit(id,
+            hOrder(id, "buy-after-sell", "600000.SH", "BUY", "10", accountService.get(id).version()));
+        assertThat(buy.reservedCash()).isEqualTo("0.00");
+        TIME.set(java.time.Instant.parse("2026-12-18T01:15:00Z"));
+        assertThat(accountOrders.processDueOrders()).isEqualTo(2);
+        assertThat(accountOrders.orders(id, 1, 20).records()).filteredOn(order ->
+            List.of("sell-before-buy", "buy-after-sell").contains(order.eventId()))
+            .extracting(AccountOrderView::status).containsOnly("FILLED");
+        assertThat(accountService.get(id).cash()).isEqualTo("0.00");
+        assertThat(accountOrders.positions(id, 1, 20).records()).singleElement()
+            .extracting(AccountPositionView::quantity).isEqualTo("10.000000000000000000");
+        assertThat(accountService.reconcile(id).consistent()).isTrue();
+    }
+
+    /** 自动同步已到期委托会推进版本；旧预览版本必须被拒，不能静默基于新账提交。 */
+    @Test
+    void accountOrderRejectsStaleVersionAfterSynchronizingDueOrders() {
+        String id = hCreate("h-stale-version", "1000.00", null).id();
+        accountOrders.submit(id, hOrder(id, "first-due", "600000.SH", "BUY", "1", accountService.get(id).version()));
+        long previewVersion = accountService.get(id).version();
+        TIME.set(java.time.Instant.parse("2026-12-17T01:15:00Z"));
+        assertThatThrownBy(() -> accountOrders.submit(id,
+            hOrder(id, "stale-second", "600000.SH", "BUY", "1", previewVersion)))
+            .isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class)
+            .hasMessageContaining("账户已变化");
+        assertThat(accountOrders.orders(id, 1, 20).records()).extracting(AccountOrderView::eventId)
+            .containsExactly("first-due");
+        // The rejected submit rolls its synchronization back; the ordinary retry completes it.
+        assertThat(accountOrders.orders(id, 1, 20).records()).singleElement()
+            .extracting(AccountOrderView::status).isEqualTo("PENDING");
+        assertThat(accountOrders.processDueOrders()).isEqualTo(1);
+    }
+
+    /** 依赖失败保留委托和可见诊断，恢复后重试完成同一委托。 */
+    @Test
+    void accountDeferredOrderKeepsDiagnosticAndCanRetry() throws Exception {
+        String id = hCreate("h-deferred", "1000.00", null).id();
+        accountOrders.submit(id, hOrder(id, "deferred-order", "600000.SH", "BUY", "1", accountService.get(id).version()));
+        TIME.set(java.time.Instant.parse("2026-12-17T01:15:00Z"));
+        java.nio.file.Path flag = SERVICES.directory.resolve("h-securities-fail");
+        java.nio.file.Files.createFile(flag);
+        try {
+            assertThat(accountOrders.processDueOrders()).isZero();
+            AccountOrderView deferred = accountOrders.orders(id, 1, 20).records().get(0);
+            assertThat(deferred.status()).isEqualTo("PENDING");
+            assertThat(deferred.diagnostic()).isNotBlank();
+        } finally {
+            java.nio.file.Files.deleteIfExists(flag);
+        }
+        assertThat(accountOrders.processDueOrders()).isEqualTo(1);
+        AccountOrderView retried = accountOrders.orders(id, 1, 20).records().get(0);
+        assertThat(retried.status()).isEqualTo("FILLED");
+        assertThat(retried.diagnostic()).isNull();
+    }
+
+    /** 无待处理委托但已有持仓时，公司行为/估值同步失败仍出现在账户并可恢复。 */
+    @Test
+    void accountSecuritiesFailureWithoutPendingOrderHasAccountDiagnostic() throws Exception {
+        String id = hCreate("h-sync-diagnostic", "100.00", null).id();
+        accountOrders.submit(id, hOrder(id, "diagnostic-seed", "600000.SH", "BUY", "10", accountService.get(id).version()));
+        TIME.set(java.time.Instant.parse("2026-12-17T01:15:00Z"));
+        assertThat(accountOrders.processDueOrders()).isEqualTo(1);
+        assertThat(accountOrders.orders(id, 1, 20).records()).extracting(AccountOrderView::status).containsOnly("FILLED");
+        TIME.set(java.time.Instant.parse("2026-12-18T01:15:00Z"));
+        java.nio.file.Path flag = SERVICES.directory.resolve("h-securities-fail");
+        java.nio.file.Files.createFile(flag);
+        try {
+            assertThat(accountOrders.processDueOrders()).isZero();
+            assertThat(accountOrders.orders(id, 1, 20).records()).extracting(AccountOrderView::status).containsOnly("FILLED");
+            assertThat(accountService.get(id).securitiesDiagnostic()).contains("参考价或估值数据暂不可用");
+        } finally {
+            java.nio.file.Files.deleteIfExists(flag);
+        }
+        assertThat(accountOrders.processDueOrders()).isZero();
+        assertThat(accountService.get(id).securitiesDiagnostic()).isNull();
+        assertThat(accountOrders.positions(id, 1, 20).records()).singleElement()
+            .extracting(AccountPositionView::quantity).isEqualTo("10.000000000000000000");
+    }
+
+    /** 非零费用贯穿Python HTTP、预留/结算、买入成本、卖出回款及已实现盈亏。 */
+    @Test
+    void accountNonzeroFeeFlowsThroughCashAndPositionLedger() {
+        Object target = org.springframework.test.util.AopTestUtils.getTargetObject(accountOrders);
+        org.springframework.test.util.ReflectionTestUtils.setField(target, "fee", new java.math.BigDecimal("1.00"));
+        try {
+            String id = hCreate("h-fee", "1000.00", null).id();
+            AccountOrderView buy = accountOrders.submit(id,
+                hOrder(id, "fee-buy", "600000.SH", "BUY", "10", accountService.get(id).version()));
+            assertThat(buy.reservedCash()).isEqualTo("101.00");
+            TIME.set(java.time.Instant.parse("2026-12-17T01:15:00Z"));
+            assertThat(accountOrders.processDueOrders()).isEqualTo(1);
+            assertThat(accountService.get(id).cash()).isEqualTo("899.00");
+            AccountPositionView afterBuy = accountOrders.positions(id, 1, 20).records().get(0);
+            assertThat(afterBuy.averageCost()).isEqualTo("10.100000000000000000");
+
+            TIME.set(java.time.Instant.parse("2026-12-17T01:16:00Z"));
+            accountOrders.submit(id,
+                hOrder(id, "fee-sell", "600000.SH", "SELL", "5", accountService.get(id).version()));
+            TIME.set(java.time.Instant.parse("2026-12-18T01:15:00Z"));
+            assertThat(accountOrders.processDueOrders()).isEqualTo(1);
+            assertThat(accountService.get(id).cash()).isEqualTo("948.50");
+            AccountPositionView afterSell = accountOrders.positions(id, 1, 20).records().get(0);
+            assertThat(afterSell.averageCost()).isEqualTo("10.100000000000000000");
+            assertThat(afterSell.realizedPnl()).isEqualTo("-1.00");
+            assertThat(afterSell.fees()).isEqualTo("2.00");
+            assertThat(accountService.reconcile(id).consistent()).isTrue();
+        } finally {
+            org.springframework.test.util.ReflectionTestUtils.setField(target, "fee", new java.math.BigDecimal("0.00"));
+        }
+    }
+
+    /** 现金为零仍用持仓估值计算份额；缺少行情时资金和份额原事实保持不变。 */
+    @Test
+    void accountZeroCashUsesSecuritiesValueAndMissingPriceRejectsDeposit() {
+        String id = hCreate("h-zero-cash", "100.00", null).id();
+        accountOrders.submit(id, hOrder(id, "zero-cash-buy", "600000.SH", "BUY", "10", accountService.get(id).version()));
+        TIME.set(java.time.Instant.parse("2026-12-17T01:15:00Z"));
+        assertThat(accountOrders.processDueOrders()).isEqualTo(1);
+        assertThat(accountService.get(id).cash()).isEqualTo("0.00");
+        assertThat(accountService.get(id).shares()).isEqualTo("100.000000000000000000");
+
+        TIME.set(java.time.Instant.parse("2026-12-18T00:00:00Z"));
+        assertThat(accountService.cashFlow(id, hFlow("zero-cash-deposit", "DEPOSIT", "10.00")).shares())
+            .isEqualTo("109.900990099009900990");
+        var before = accountService.get(id);
+        long ledgerCount = accountService.ledger(id, 1, 100).total();
+        SERVICES.marketJdbc().update("DELETE FROM price_stock WHERE full_symbol=?", "600000.SH");
+        try {
+            assertThatThrownBy(() -> accountService.cashFlow(id, hFlow("missing-position-price", "DEPOSIT", "10.00")))
+                .isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class);
+            assertThat(accountService.get(id)).isEqualTo(before);
+            assertThat(accountService.ledger(id, 1, 100).total()).isEqualTo(ledgerCount);
+        } finally {
+            SERVICES.marketJdbc().update("INSERT INTO price_stock VALUES ('600000.SH','2026-12-16',10,10),"
+                + "('600000.SH','2026-12-17',10.1,10),('600000.SH','2026-12-18',10.201,10.1),"
+                + "('600000.SH','2026-12-22',10.201,10.201)");
+        }
+    }
+
+    /** Java→Python真实HTTP成交金额/移动成本与H行锁下的SQL持仓原账一致。 */
+    @Test
+    void accountTradeSettlementAndPositionsPersistOneAtomicResult() {
+        String id = hCreate("h-trade", "1000.00", null).id();
+        AccountOrderRequest request = hOrder(id, "trade-event", "600000.SH", "BUY", "10", accountService.get(id).version());
+        AccountOrderView pending = accountOrders.submit(id, request);
+        assertThat(pending.effectiveDate()).isEqualTo("2026-12-17");
+        TIME.set(java.time.Instant.parse("2026-12-17T01:15:00Z"));
+        assertThat(accountOrders.processDueOrders()).isEqualTo(1);
+        assertThat(accountOrders.orders(id, 1, 20).records()).singleElement()
+            .extracting(AccountOrderView::status).isEqualTo("FILLED");
+        assertThat(accountService.get(id).cash()).isEqualTo("900.00");
+        assertThat(accountService.reconcile(id).consistent()).isTrue();
+        AccountPositionView holding = accountOrders.positions(id, 1, 20).records().get(0);
+        assertThat(holding.quantity()).isEqualTo("10.000000000000000000");
+        assertThat(holding.averageCost()).isEqualTo("10.000000000000000000");
+    }
+
+    /** 已有持仓先获现金分红/送转，再卖出；外部入金按现金+证券总资产调整份额。 */
+    @Test
+    void accountCorporateActionsPrecedeSellAndCashFlowUsesTotalAssets() throws Exception {
+        Files.writeString(SERVICES.directory.resolve("events.json"), "[{\"ts_code\":\"600000.SH\",\"end_date\":\"20251231\","
+            + "\"ex_date\":\"20261218\",\"div_proc\":\"实施\",\"cash_div_tax\":\"0.5\",\"stk_div\":\"0.1\","
+            + "\"stk_bo_rate\":\"1.0\",\"stk_co_rate\":\"2.0\",\"imp_ann_date\":\"20261217\"}]");
+        TIME.set(java.time.Instant.parse("2026-12-16T07:16:00Z"));
+        String id = hCreate("h-action", "1000.00", null).id();
+        AccountOrderView buy = accountOrders.submit(id, hOrder(id, "before-ex-buy", "600000.SH", "BUY", "10", accountService.get(id).version()));
+        assertThat(buy.effectiveDate()).isEqualTo("2026-12-17");
+        TIME.set(java.time.Instant.parse("2026-12-17T01:15:00Z"));
+        assertThat(accountOrders.processDueOrders()).isEqualTo(1);
+        assertThat(accountService.get(id).cash()).isEqualTo("900.00");
+
+        TIME.set(java.time.Instant.parse("2026-12-17T01:16:00Z"));
+        AccountOrderView sell = accountOrders.submit(id, hOrder(id, "ex-date-sell", "600000.SH", "SELL", "5", accountService.get(id).version()));
+        assertThat(sell.effectiveDate()).isEqualTo("2026-12-18");
+        TIME.set(java.time.Instant.parse("2026-12-18T01:15:00Z"));
+        SERVICES.portfolioJdbc().execute("CREATE TRIGGER fail_h_action BEFORE INSERT ON research_account_action "
+            + "FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='injected H action failure'");
+        try {
+            assertThatThrownBy(() -> accountOrders.synchronize(id)).isInstanceOf(RuntimeException.class);
+            assertThat(accountService.get(id).cash()).isEqualTo("900.00");
+            assertThat(accountOrders.orders(id, 1, 20).records()).filteredOn(order -> order.eventId().equals("ex-date-sell"))
+                .singleElement().extracting(AccountOrderView::status).isEqualTo("PENDING");
+            assertThat(accountOrders.corporateActions(id, 1, 20).total()).isZero();
+            assertThat(SERVICES.portfolioJdbc().queryForObject("SELECT securities_date FROM research_account WHERE id=?",
+                java.time.LocalDate.class, id)).isEqualTo(java.time.LocalDate.parse("2026-12-17"));
+        } finally {
+            SERVICES.portfolioJdbc().execute("DROP TRIGGER fail_h_action");
+        }
+        assertThat(accountOrders.processDueOrders()).isEqualTo(1);
+        assertThat(accountOrders.orders(id, 1, 20).records()).filteredOn(order -> order.eventId().equals("ex-date-sell"))
+            .singleElement().extracting(AccountOrderView::status).isEqualTo("FILLED");
+        AccountPositionView holding = accountOrders.positions(id, 1, 20).records().get(0);
+        assertThat(holding.quantity()).isEqualTo("6.000000000000000000");
+        assertThat(holding.averageCost()).isEqualTo("9.090909090909090909");
+        assertThat(holding.marketPrice()).isEqualTo("8.727272727272727273");
+        assertThat(accountService.get(id).cash()).isEqualTo("948.64");
+        assertThat(accountOrders.corporateActions(id, 1, 20).records()).singleElement()
+            .extracting(AccountCorporateActionView::assetCode).isEqualTo("600000.SH");
+
+        TIME.set(java.time.Instant.parse("2026-12-18T01:16:00Z"));
+        var deposited = accountService.cashFlow(id, hFlow("after-ex-deposit", "DEPOSIT", "100.00"));
+        assertThat(deposited.cash()).isEqualTo("1048.64");
+        assertThat(deposited.shares()).isEqualTo("1099.900099900099900100");
+        assertThat(accountService.ledger(id, 1, 20).records()).filteredOn(row -> row.eventId().equals("after-ex-deposit"))
+            .singleElement().extracting(row -> row.calculationJson()).asString().contains("securitiesEvidence");
+        assertThat(accountService.reconcile(id).consistent()).isTrue();
+    }
+
     /** 金额和初始事件只接受精确文本，拒绝无效域及非外部现金流类型。 */
     @Test
     void accountInvalidMoneyEventsAndOverflowLeaveNoLedger() {
@@ -1211,9 +1511,12 @@ class PortfolioApiIntegrationTest {
         Path gatewayJar = Path.of("../../gateway-server/target/gateway-server-1.0.0-SNAPSHOT.jar").toAbsolutePath().normalize();
         assertThat(gatewayJar).exists();
         int gatewayPort = SERVICES.freePort();
+        int frontendPort = SERVICES.freePort();
         Path gatewayLog = SERVICES.directory.resolve("h-gateway.log");
         ProcessBuilder gatewayBuilder = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-            "-jar", gatewayJar.toString(), "--server.address=127.0.0.1", "--server.port=" + gatewayPort, "--logging.level.root=ERROR");
+            "-jar", gatewayJar.toString(), "--server.address=127.0.0.1", "--server.port=" + gatewayPort,
+            "--spring.cloud.gateway.globalcors.cors-configurations.[/**].allowedOrigins[0]=http://localhost:" + frontendPort,
+            "--logging.level.root=ERROR");
         gatewayBuilder.environment().put("RESEARCH_SERVICE_URL", "http://127.0.0.1:" + port);
         Process gateway = gatewayBuilder.redirectErrorStream(true).redirectOutput(gatewayLog.toFile()).start();
         try {
@@ -1232,13 +1535,31 @@ class PortfolioApiIntegrationTest {
             assertThat(ready).as(Files.readString(gatewayLog)).isTrue();
             Path result = SERVICES.directory.resolve("h-browser-result.json");
             Path log = SERVICES.directory.resolve("h-browser.log");
+            Path coordination = SERVICES.directory.resolve("h-browser-clock");
+            Files.createDirectories(coordination);
             ProcessBuilder browserBuilder = new ProcessBuilder("node", "--test", "tests/account-gateway.browser.cjs")
                 .directory(Path.of("../../../frontend").toAbsolutePath().normalize().toFile())
                 .redirectErrorStream(true).redirectOutput(log.toFile());
             browserBuilder.environment().put("ACCOUNT_GATEWAY_URL", "http://127.0.0.1:" + gatewayPort);
             browserBuilder.environment().put("ACCOUNT_E2E_RESULT_FILE", result.toString());
+            browserBuilder.environment().put("ACCOUNT_E2E_COORD_DIR", coordination.toString());
+            browserBuilder.environment().put("ACCOUNT_FRONTEND_PORT", Integer.toString(frontendPort));
             Process browser = browserBuilder.start();
             try {
+                Path pendingMarker = coordination.resolve("order-pending");
+                boolean pending = false;
+                for (int attempt = 0; attempt < 600 && browser.isAlive(); attempt++) {
+                    if (Files.exists(pendingMarker)) {
+                        pending = true;
+                        break;
+                    }
+                    Thread.sleep(50);
+                }
+                assertThat(pending).as("browser must submit a real pending order before clock advance; log: %s",
+                    Files.exists(log) ? Files.readString(log) : "(not created)").isTrue();
+                TIME.set(java.time.Instant.parse("2026-12-17T01:15:00Z"));
+                assertThat(accountOrders.processDueOrders()).isEqualTo(1);
+                Files.writeString(coordination.resolve("order-released"), "settled");
                 assertThat(browser.waitFor(110, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
                 assertThat(browser.exitValue()).as(Files.readString(log)).isZero();
             } finally {
@@ -1249,10 +1570,14 @@ class PortfolioApiIntegrationTest {
             }
             Map<?, ?> visible = objectMapper.readValue(Files.readString(result), Map.class);
             String id = ((Map<?, ?>) visible.get("account")).get("id").toString();
-            assertThat(SERVICES.portfolioJdbc().queryForObject("SELECT cash FROM research_account WHERE id=?",
-                java.math.BigDecimal.class, id)).isEqualByComparingTo("900.00");
             assertThat(SERVICES.portfolioJdbc().queryForObject("SELECT COUNT(*) FROM research_account_event WHERE account_id=?",
-                Integer.class, id)).isEqualTo(3);
+                Integer.class, id)).isEqualTo(5);
+            assertThat(SERVICES.portfolioJdbc().queryForObject("SELECT COUNT(*) FROM research_account_order WHERE account_id=? AND status='FILLED'",
+                Integer.class, id)).isEqualTo(1);
+            assertThat(SERVICES.portfolioJdbc().queryForObject("SELECT quantity FROM research_account_position WHERE account_id=? AND asset_code='600000.SH'",
+                java.math.BigDecimal.class, id)).isEqualByComparingTo("10.000000000000000000");
+            assertThat(SERVICES.portfolioJdbc().queryForObject("SELECT cash FROM research_account WHERE id=?",
+                java.math.BigDecimal.class, id)).isEqualByComparingTo("800.00");
             assertThat(accountService.get(id).benchmark()).isNull();
             assertThat(accountService.reconcile(id).consistent()).isTrue();
         } finally {
@@ -1400,6 +1725,11 @@ class PortfolioApiIntegrationTest {
     }
 
     /** 日常主档HTTP辅助，返回真实服务写入结果。 */
+    private AccountOrderRequest hOrder(String id, String event, String code, String side, String quantity, Long version) {
+        AccountOrderRequest input = new AccountOrderRequest(event, code, side, quantity, version);
+        return new AccountOrderRequest(event, code, side, quantity, version, accountOrders.preview(id, input).fingerprint());
+    }
+
     private com.exchange.platform.research.api.response.AccountView hCreate(String code, String initial, String benchmark) {
         Map<String, Object> request = new java.util.HashMap<>(Map.of("eventId", "create-" + code,
             "code", code, "name", code, "initialCash", initial));
@@ -1536,6 +1866,7 @@ class PortfolioApiIntegrationTest {
                 schema.execute(analyticsDataSource());
                 initializeValuationFixtures();
                 Files.writeString(directory.resolve("events.json"), "[]");
+                Files.writeString(directory.resolve("suspensions.json"), "[]");
                 pythonPort = freePort();
                 ProcessBuilder pythonBuilder = new ProcessBuilder(
                     "/home/deyam/anaconda3/envs/py311/bin/python", "-m", "uvicorn", "tests.portfolio_http_fixture:app",
@@ -1613,6 +1944,7 @@ class PortfolioApiIntegrationTest {
         /** 独立预期行情/元数据，可在测试中更正或删除以验证补算。 */
         private void resetValuationData() throws Exception {
             Files.writeString(directory.resolve("events.json"), "[]");
+            Files.writeString(directory.resolve("suspensions.json"), "[]");
             Files.writeString(directory.resolve("provider-calls.txt"), "");
             JdbcTemplate market = marketJdbc();
             market.update("DELETE FROM price_stock");

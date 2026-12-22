@@ -14,6 +14,9 @@ import com.exchange.platform.research.entity.*;
 import com.exchange.platform.research.mapper.*;
 import com.exchange.platform.research.service.AccountService;
 import com.exchange.platform.research.service.support.AccountBenchmarkResolver;
+import com.exchange.platform.research.service.support.AccountMarketData;
+import com.exchange.platform.research.service.support.PublishedTradingCalendar;
+import com.exchange.platform.research.service.support.TradingDayWindow;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
@@ -29,11 +32,18 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional(readOnly = true)
 public class AccountServiceImpl implements AccountService {
+    private record SecuritiesValuation(BigDecimal value, List<Map<String, Object>> evidence) { }
+
     private static final BigDecimal MAX_CASH = new BigDecimal("9999999999999999.99");
     private final AccountMapper accounts;
     private final AccountEventMapper events;
     private final AccountReservationMapper reservations;
+    private final AccountPositionMapper positions;
     private final AccountBenchmarkResolver benchmarks;
+    private final AccountMarketData market;
+    private final PublishedTradingCalendar calendars;
+    private final TradingDayWindow window;
+    private final org.springframework.beans.factory.ObjectProvider<com.exchange.platform.research.service.AccountOrderService> orderService;
     private final DataServiceClient python;
     private final ObjectMapper json;
     private final Clock clock;
@@ -41,13 +51,21 @@ public class AccountServiceImpl implements AccountService {
 
     /** 注入H所属表与已有只读客户端；个人归属只能来自服务器配置。 */
     public AccountServiceImpl(AccountMapper accounts, AccountEventMapper events,
-            AccountReservationMapper reservations, AccountBenchmarkResolver benchmarks,
+            AccountReservationMapper reservations, AccountPositionMapper positions,
+            AccountBenchmarkResolver benchmarks, AccountMarketData market,
+            PublishedTradingCalendar calendars, TradingDayWindow window,
+            org.springframework.beans.factory.ObjectProvider<com.exchange.platform.research.service.AccountOrderService> orderService,
             DataServiceClient python, ObjectMapper json, Clock clock,
             @Value("${account.owner-id:PERSONAL}") String owner) {
         this.accounts = accounts;
         this.events = events;
         this.reservations = reservations;
+        this.positions = positions;
         this.benchmarks = benchmarks;
+        this.market = market;
+        this.calendars = calendars;
+        this.window = window;
+        this.orderService = orderService;
         this.python = python;
         this.json = json;
         this.clock = clock;
@@ -223,8 +241,16 @@ public class AccountServiceImpl implements AccountService {
             return replay;
         }
         enabled(account);
-        if (!"CASH_ONLY".equals(account.getValuationKind())) {
+        // 延迟取得证券服务避免构造依赖环；只在非重放的证券现金流前补齐本户到期事实。
+        if ("SECURITIES".equals(account.getValuationKind())) {
+            orderService.getObject().synchronize(id);
+            account = dailyAccount(id, true);
+        }
+        if ("PENDING_SECURITIES".equals(account.getValuationKind())) {
             throw conflict("资金流前有效资产估值待确认，暂不能调整份额");
+        }
+        if (!Set.of("CASH_ONLY", "SECURITIES").contains(account.getValuationKind())) {
+            throw conflict("资金流前账户估值状态无效");
         }
         if ("WITHDRAW".equals(direction) && amount.compareTo(available(account)) > 0) {
             throw invalid("可用资金不足");
@@ -240,8 +266,11 @@ public class AccountServiceImpl implements AccountService {
             String reason, String payload, LocalDateTime time) {
         BigDecimal before = account.getCash();
         BigDecimal shares = account.getShares();
-        AccountCashFlowPlan plan = new AccountCashFlowPlan(1, "CASH_ONLY", iso(time), decimal(before),
-            shares.toPlainString(), account.getSegment(), direction, decimal(amount));
+        SecuritiesValuation valuation = "SECURITIES".equals(account.getValuationKind())
+            ? securitiesValuation(account, time) : new SecuritiesValuation(BigDecimal.ZERO, List.of());
+        BigDecimal securitiesValue = valuation.value();
+        AccountCashFlowPlan plan = new AccountCashFlowPlan(1, account.getValuationKind(), iso(time), decimal(before),
+            decimal(securitiesValue), shares.toPlainString(), account.getSegment(), direction, decimal(amount));
         AccountCashFlowResult result;
         try {
             result = python.evaluateAccountCashFlow(plan);
@@ -256,9 +285,11 @@ public class AccountServiceImpl implements AccountService {
                 throw new IllegalArgumentException("invalid calculation values");
             }
             BigDecimal afterShares = new BigDecimal(result.sharesAfter());
-            int expectedSegment = account.getSegment() + (before.signum() == 0 && after.signum() > 0 ? 1 : 0);
-            if (result.segment() != expectedSegment || afterShares.signum() == 0 != (after.signum() == 0)
-                    || result.segmentEnded() != (after.signum() == 0 && account.getSegment() > 0)) {
+            BigDecimal assetsBefore = before.add(securitiesValue);
+            BigDecimal assetsAfter = after.add(securitiesValue);
+            int expectedSegment = account.getSegment() + (assetsBefore.signum() == 0 && assetsAfter.signum() > 0 ? 1 : 0);
+            if (result.segment() != expectedSegment || afterShares.signum() == 0 != (assetsAfter.signum() == 0)
+                    || result.segmentEnded() != (assetsAfter.signum() == 0 && account.getSegment() > 0)) {
                 throw new IllegalArgumentException("invalid valuation segment");
             }
             account.setCash(after);
@@ -270,7 +301,32 @@ public class AccountServiceImpl implements AccountService {
         touch(account, time);
         return record(account, eventId, direction, null, payload, reason,
             account.getCash().subtract(before), BigDecimal.ZERO, before, shares,
-            encode(Map.of("plan", plan, "result", result)));
+            encode(Map.of("plan", plan, "result", result, "securitiesValue", decimal(securitiesValue),
+                "securitiesEvidence", valuation.evidence())));
+    }
+
+    /** 用事件时点前可见日线价格汇总现金以外资产；任一持仓缺价即拒绝资金流。 */
+    private SecuritiesValuation securitiesValuation(Account account, LocalDateTime time) {
+        var holdings = positions.selectList(new QueryWrapper<AccountPosition>().eq("account_id", account.getId()).gt("quantity", BigDecimal.ZERO));
+        if (holdings.isEmpty()) return new SecuritiesValuation(BigDecimal.ZERO, List.of());
+        var localTime = time.toInstant(ZoneOffset.UTC).atZone(TradingDayWindow.ZONE);
+        LocalDate localDate = localTime.toLocalDate();
+        LocalDate anchor = localTime.toLocalTime().isBefore(LocalTime.of(9, 15)) ? localDate.minusDays(1) : localDate;
+        var days = calendars.read(anchor, false);
+        LocalDate effective = window.lastOnOrBefore(anchor, days);
+        var day = days.get(effective);
+        if (day == null || day.previousTradingDate() == null) throw new BusinessException(50301, "资金流估值交易日链不完整");
+        BigDecimal total = BigDecimal.ZERO;
+        List<Map<String, Object>> evidence = new ArrayList<>();
+        for (AccountPosition position : holdings) {
+            boolean closed = localDate.isAfter(effective) || !localTime.toLocalTime().isBefore(LocalTime.of(15, 0));
+            var quote = market.evaluate(position.getAssetCode(), effective, day.previousTradingDate(), time.toInstant(ZoneOffset.UTC), closed);
+            String price = closed && quote.sourceDate().equals(effective) ? quote.close() : quote.referencePrice();
+            total = total.add(position.getQuantity().multiply(new BigDecimal(price)));
+            evidence.add(Map.of("assetCode", position.getAssetCode(), "quantity", position.getQuantity().toPlainString(),
+                "price", price, "sourceDate", quote.sourceDate().toString(), "market", quote));
+        }
+        return new SecuritiesValuation(total.setScale(2, java.math.RoundingMode.HALF_EVEN), List.copyOf(evidence));
     }
 
     /** {@inheritDoc} */
@@ -320,6 +376,30 @@ public class AccountServiceImpl implements AccountService {
     @Transactional(rollbackFor = Exception.class)
     public AccountView settle(String id, String eventId, String reservationId, String amount) {
         return finishReservation(id, eventId, reservationId, money(amount, true));
+    }
+
+    /** H证券回款/权益现金在账户行锁和不可变流水中一次记账。 */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AccountView creditSecurityCash(String id, String eventId, String relatedId, String amount, String eventType) {
+        Account account = dailyAccount(id, true);
+        eventId = identity(eventId);
+        relatedId = identity(relatedId);
+        if (!Set.of("TRADE_PROCEEDS", "DIVIDEND").contains(eventType)) {
+            throw invalid("不支持的证券现金事件");
+        }
+        BigDecimal value = money(amount, true);
+        String payload = encode(List.of(eventType, relatedId, decimal(value)));
+        AccountView replay = replay(id, eventId, payload);
+        if (replay != null) return replay;
+        enabled(account);
+        BigDecimal before = account.getCash();
+        if (before.add(value).compareTo(MAX_CASH) > 0) throw invalid("证券回款后现金超出上限");
+        account.setCash(before.add(value));
+        account.setValuationKind("SECURITIES");
+        touch(account, now());
+        return record(account, eventId, eventType, relatedId, payload, eventType,
+            value, BigDecimal.ZERO, before, account.getShares(), null);
     }
 
     /** 预留只能从ACTIVE进入一次终态；实际扣款不等于份额赎回。 */
@@ -476,7 +556,7 @@ public class AccountServiceImpl implements AccountService {
             account.getAccountType(), account.getManagementMode(), account.getStatus(), account.getCurrency(),
             decimal(account.getInitialCash()), decimal(account.getCash()), decimal(available(account)),
             decimal(account.getFrozen()), account.getShares().toPlainString(), account.getSegment(),
-            account.getValuationKind(), account.getVersion(), benchmark, iso(account.getBusinessTime()));
+            account.getValuationKind(), account.getSecuritiesDiagnostic(), account.getVersion(), benchmark, iso(account.getBusinessTime()));
     }
 
     /** 可用现金不会将冻结当作资金支出。 */

@@ -29,6 +29,8 @@ public interface AccountService {
     AccountView release(String id, String eventId, String reservationId);
     /** 实际成交扣款；不赎份额，并阻止继续沿用纯现金估值。 */
     AccountView settle(String id, String eventId, String reservationId, String amount);
+    /** 卖出回款/公司行为现金增加；只由H内部交易事务调用。 */
+    AccountView creditSecurityCash(String id, String eventId, String relatedId, String amount, String eventType);
     /** 仅进程内可信任务调用，普通Controller不暴露此能力。 */
     AccountView initializeHistorical(HistoricalContext context, AccountCreateRequest request);
     /** 所属任务及尝试严格匹配才能查询历史状态。 */

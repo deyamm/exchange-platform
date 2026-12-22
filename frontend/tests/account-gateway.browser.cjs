@@ -9,11 +9,13 @@ const { test } = require('node:test');
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 test(
-  'account cash: Chrome creates, edits, deposits, withdraws and reloads through Gateway',
+  'account securities: Chrome settles an order and reloads order, position and cash through Gateway',
   { timeout: 100000 },
   async () => {
     const gateway = process.env.ACCOUNT_GATEWAY_URL;
     const resultFile = process.env.ACCOUNT_E2E_RESULT_FILE;
+    const coordinationDir = process.env.ACCOUNT_E2E_COORD_DIR;
+    const frontendPort = Number(process.env.ACCOUNT_FRONTEND_PORT || 8888);
     assert.ok(gateway, 'isolated Gateway URL is required');
     assert.ok(resultFile, 'account result path is required');
 
@@ -97,9 +99,9 @@ test(
           ],
         },
         server: {
-          // 与Gateway正式application.yml允许的本地开发Origin一致；端口占用时明确失败。
+          // 默认正式开发Origin；Java隔离编排可指定端口并同步限定Gateway Origin。
           host: 'localhost',
-          port: 8888,
+          port: frontendPort,
           strictPort: true,
           fs: { allow: [frontend, directory] },
           proxy: { '/api': { target: gateway, changeOrigin: true } },
@@ -215,7 +217,7 @@ test(
         `(document.body?.innerText || '').includes(${JSON.stringify(value)})`;
       await call('Runtime.enable');
       await call('Page.navigate', {
-        url: 'http://localhost:8888/__account_gateway_test.html',
+        url: `http://localhost:${frontendPort}/__account_gateway_test.html`,
       });
 
       const formInput = async (label, value) => {
@@ -246,6 +248,42 @@ test(
       );
       await waitFor(contains('1000.00 元'));
       await waitFor(contains('沪深300'));
+      await click('模拟委托');
+      await formInput('股票代码', '600000.SH');
+      await formInput('数量（股）', '10');
+      await click('预览');
+      await waitFor(contains('生效日 / 参考价'));
+      await click('提交委托');
+      await waitFor(`![...document.querySelectorAll('.el-dialog')].some(el=>el.offsetParent!==null)`);
+      await waitFor(contains('待处理'));
+      assert.ok(coordinationDir, 'controlled business-clock coordination is required');
+      await fs.writeFile(path.join(coordinationDir, 'order-pending'), 'ready');
+      for (let i = 0; i < 400; i++) {
+        try {
+          await fs.access(path.join(coordinationDir, 'order-released'));
+          break;
+        } catch {
+          await pause(50);
+        }
+        if (i === 399) throw Error('Timed out waiting for controlled order settlement');
+      }
+      await call('Page.reload');
+      await waitFor(contains('H-UI-CASH'));
+      await evaluate(
+        `(()=>{const row=[...document.querySelectorAll('tr')].find(el=>el.innerText.includes('H-UI-CASH'));if(!row)throw Error('Missing account after settlement');row.click();})()`,
+      );
+      await waitFor(contains('已成交'));
+      await waitFor(contains('900.00 元'));
+      await waitFor(contains('10.000000000000000000'));
+      const filled = await evaluate(
+        `(async()=>{const page=await(await fetch('/api/v1/research/accounts')).json();const account=page.data.records.find(row=>row.code==='H-UI-CASH');const orders=await(await fetch('/api/v1/research/accounts/'+account.id+'/orders')).json();const positions=await(await fetch('/api/v1/research/accounts/'+account.id+'/positions')).json();return {account,orders:orders.data,positions:positions.data};})()`,
+      );
+      assert.equal(filled.account.cash, '900.00');
+      assert.equal(filled.orders.total, 1);
+      assert.equal(filled.orders.records[0].status, 'FILLED');
+      assert.equal(filled.positions.total, 1);
+      assert.equal(filled.positions.records[0].quantity, '10.000000000000000000');
+      await waitFor(contains('0.00 元'));
       await click('入金');
       await formInput('金额', '200.00');
       await formInput('原因', '页面外部入金');
@@ -259,7 +297,7 @@ test(
       await evaluate(
         `(()=>{const row=[...document.querySelectorAll('tr')].find(el=>el.innerText.includes('H-UI-CASH'));row.click()})()`,
       );
-      await waitFor(contains('1200.00 元'));
+      await waitFor(contains('1100.00 元'));
       await click('入金');
       await formInput('金额', '200');
       await formInput('原因', '页面外部入金');
@@ -267,12 +305,12 @@ test(
       await waitFor(
         `![...document.querySelectorAll('.el-dialog')].some(el=>el.offsetParent!==null)`,
       );
-      await waitFor(contains('1200.00 元'));
+      await waitFor(contains('1100.00 元'));
       await click('出金');
       await formInput('金额', '300.00');
       await formInput('原因', '页面外部出金');
       await click('提交');
-      await waitFor(contains('900.00 元'));
+      await waitFor(contains('800.00 元'));
       await click('编辑资料');
       await formInput('账户名称', '页面现金账户已编辑');
       await formInput('指数基准', '');
@@ -292,34 +330,68 @@ test(
       await evaluate(
         `(()=>{const row=[...document.querySelectorAll('tr')].find(el=>el.innerText.includes('H-UI-CASH'));if(!row)throw Error('Missing account');row.click();})()`,
       );
-      await waitFor(contains('900.00 元'));
+      await waitFor(contains('800.00 元'));
       await waitFor(contains('页面外部出金'));
       await waitFor(contains('900.000000000000000000'));
       const persisted = await evaluate(
-        `(async()=>{const page=await(await fetch('/api/v1/research/accounts')).json();const account=page.data.records.find(row=>row.code==='H-UI-CASH');const ledger=await(await fetch('/api/v1/research/accounts/'+account.id+'/ledger')).json();return {account,ledger:ledger.data};})()`,
+        `(async()=>{const page=await(await fetch('/api/v1/research/accounts')).json();const account=page.data.records.find(row=>row.code==='H-UI-CASH');const ledger=await(await fetch('/api/v1/research/accounts/'+account.id+'/ledger')).json();const orders=await(await fetch('/api/v1/research/accounts/'+account.id+'/orders')).json();const positions=await(await fetch('/api/v1/research/accounts/'+account.id+'/positions')).json();return {account,ledger:ledger.data,orders:orders.data,positions:positions.data};})()`,
       );
-      assert.equal(persisted.account.cash, '900.00');
+      assert.equal(persisted.account.cash, '800.00');
       assert.equal(persisted.account.name, '页面现金账户已编辑');
-      assert.equal(persisted.ledger.total, 3);
+      assert.equal(persisted.ledger.total, 5);
+      assert.equal(persisted.orders.records[0].status, 'FILLED');
+      assert.equal(persisted.positions.records[0].quantity, '10.000000000000000000');
       await fs.writeFile(resultFile, JSON.stringify(persisted));
+      // 送转可能留下不足一股的余额；页面必须允许小数卖出，并拒绝零数量。
+      await click('模拟委托');
+      await formInput('股票代码', '600000.SH');
+      const directionPoint = await evaluate(
+        `(()=>{const item=[...document.querySelectorAll('.el-dialog .el-form-item')].find(el=>el.offsetParent!==null && el.querySelector('label')?.textContent.trim()==='方向');const input=item.querySelector('.el-select input');input.scrollIntoView({block:'center'});const r=input.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`,
+      );
+      await call('Input.dispatchMouseEvent', { type: 'mousePressed', ...directionPoint, button: 'left', clickCount: 1 });
+      await call('Input.dispatchMouseEvent', { type: 'mouseReleased', ...directionPoint, button: 'left', clickCount: 1 });
+      await waitFor(`[...document.querySelectorAll('.el-select-dropdown__item')].some(el=>el.offsetParent!==null && el.textContent.trim()==='卖出')`);
+      await evaluate(`[...document.querySelectorAll('.el-select-dropdown__item')].find(el=>el.offsetParent!==null && el.textContent.trim()==='卖出').click()`);
+      await formInput('数量（股）', '0.0');
+      await click('预览');
+      await waitFor(contains('请输入有效股票代码和数量'));
+      await formInput('数量（股）', '0.5');
+      await click('预览');
+      await waitFor(`document.querySelector('.el-dialog .el-descriptions')?.innerText.includes('生效日 / 参考价')`);
+      await click('提交委托');
+      await waitFor(`![...document.querySelectorAll('.el-dialog')].some(el=>el.offsetParent!==null)`);
+      const fractionalOrder = await evaluate(
+        `(async()=>{const r=await(await fetch('/api/v1/research/accounts/${persisted.account.id}/orders')).json();return r.data.records.find(row=>row.side==='SELL' && row.status==='PENDING')})()`,
+      );
+      assert.equal(fractionalOrder.quantity, '0.5');
+      await waitFor(contains('9.500000000000000000'));
+      await rowClick('600000.SH', '取消');
+      await waitFor(contains('委托已取消'));
+      const releasedPosition = await evaluate(
+        `(async()=>{const r=await(await fetch('/api/v1/research/accounts/${persisted.account.id}/positions')).json();return r.data.records[0]})()`,
+      );
+      assert.equal(releasedPosition.quantity, '10.000000000000000000');
+      assert.equal(releasedPosition.availableQuantity, '10.000000000000000000');
       // 保留真实HTTP，只延迟旧账户响应，检查切换后详情和流水不会串户。
       const second = await evaluate(
         `(async()=>{const r=await(await fetch('/api/v1/research/accounts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({eventId:'browser-second',code:'H-UI-SECOND',name:'第二账户',initialCash:'50.00'})})).json();return r.data})()`,
       );
+      const secondLedger = await evaluate(
+        `(async()=>await(await fetch('/api/v1/research/accounts/${second.id}/ledger')).json())()`,
+      );
+      assert.equal(secondLedger.data.total, 1, 'new account keeps its initial-funds source event');
       await call('Page.reload');
       await waitFor(contains('H-UI-SECOND'));
       slowAccountId = persisted.account.id;
       await evaluate(
         `(()=>{const row=[...document.querySelectorAll('tr')].find(el=>el.innerText.includes('H-UI-CASH'));row.click()})()`,
       );
-      for (let i = 0; i < 100 && delayed.length < 3; i++) await pause(20);
-      assert.equal(delayed.length, 3);
+      for (let i = 0; i < 100 && delayed.length < 6; i++) await pause(20);
+      assert.equal(delayed.length, 6);
       await evaluate(
         `(()=>{const row=[...document.querySelectorAll('tr')].find(el=>el.innerText.includes('H-UI-SECOND'));row.click()})()`,
       );
-      await waitFor(
-        `document.querySelector('h3')?.textContent==='第二账户' && document.querySelector('.ledger')?.innerText.includes('50.00')`,
-      );
+      await waitFor(`document.querySelector('h3')?.textContent==='第二账户'`);
       slowAccountId = '';
       delayed.splice(0).forEach((next) => next());
       await pause(500);

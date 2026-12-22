@@ -32,6 +32,8 @@ public class Account {
     private java.math.BigDecimal shares;
     private Integer segment;
     private String valuationKind;
+    private java.time.LocalDate securitiesDate;
+    private String securitiesDiagnostic;
     private Long version;
     private java.time.LocalDateTime businessTime;
     private java.time.LocalDateTime createdAt;

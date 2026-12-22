@@ -14,9 +14,10 @@ class CashFlowPlan(BaseModel):
         alias_generator=to_camel, populate_by_name=True, extra="forbid"
     )
     schema_version: Literal[1]
-    valuation_kind: Literal["CASH_ONLY"]
+    valuation_kind: Literal["CASH_ONLY", "SECURITIES"]
     business_time: AwareDatetime
     cash_before: str
+    securities_value: str = "0.00"
     shares_before: str
     segment: int = Field(ge=0, le=2147483646)
     direction: Literal["INITIAL", "DEPOSIT", "WITHDRAW"]

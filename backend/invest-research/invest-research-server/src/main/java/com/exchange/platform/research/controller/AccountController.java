@@ -6,6 +6,7 @@ import com.exchange.platform.common.server.support.RequestIdHolder;
 import com.exchange.platform.research.api.request.*;
 import com.exchange.platform.research.api.response.*;
 import com.exchange.platform.research.service.AccountService;
+import com.exchange.platform.research.service.AccountOrderService;
 import java.util.List;
 import javax.servlet.http.HttpServletRequest;
 import javax.validation.Valid;
@@ -20,10 +21,12 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/v1/research/accounts")
 public class AccountController {
     private final AccountService service;
+    private final AccountOrderService orderService;
 
     /** Controller只绑定协议并委托本域Service事务。 */
-    public AccountController(AccountService service) {
+    public AccountController(AccountService service, AccountOrderService orderService) {
         this.service = service;
+        this.orderService = orderService;
     }
 
     /** 分页列出当前部署个人的日常账户。 */
@@ -78,5 +81,53 @@ public class AccountController {
     @GetMapping("/{id}/reconciliation")
     public ApiResponse<AccountReconciliationView> reconcile(@PathVariable String id, HttpServletRequest http) {
         return ApiResponse.success(service.reconcile(id), RequestIdHolder.getRequestId(http));
+    }
+
+    /** 按下一个09:15交易日窗口计算委托预览。 */
+    @PostMapping("/{id}/orders/preview")
+    public ApiResponse<AccountOrderPreviewView> previewOrder(@PathVariable String id,
+            @Valid @RequestBody AccountOrderRequest request, HttpServletRequest http) {
+        return ApiResponse.success(orderService.preview(id, request), RequestIdHolder.getRequestId(http));
+    }
+
+    /** 创建带真实现金/股份预留的日级待处理委托。 */
+    @PostMapping("/{id}/orders")
+    public ApiResponse<AccountOrderView> submitOrder(@PathVariable String id,
+            @Valid @RequestBody AccountOrderRequest request, HttpServletRequest http) {
+        if (request.previewFingerprint() == null || request.previewFingerprint().isBlank()) {
+            throw new com.exchange.platform.common.core.exception.BusinessException(40001, "提交前请先完成预览");
+        }
+        return ApiResponse.success(orderService.submit(id, request), RequestIdHolder.getRequestId(http));
+    }
+
+    /** 仅取消待处理委托并释放原预留。 */
+    @PostMapping("/{id}/orders/{eventId}/cancel")
+    public ApiResponse<AccountOrderView> cancelOrder(@PathVariable String id, @PathVariable String eventId,
+            HttpServletRequest http) {
+        return ApiResponse.success(orderService.cancel(id, eventId), RequestIdHolder.getRequestId(http));
+    }
+
+    /** 查询原委托/成交记录。 */
+    @GetMapping("/{id}/orders")
+    public ApiResponse<PageResult<AccountOrderView>> orders(@PathVariable String id,
+            @RequestParam(defaultValue = "1") @Min(1) int pageNo,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int pageSize, HttpServletRequest http) {
+        return ApiResponse.success(orderService.orders(id, pageNo, pageSize), RequestIdHolder.getRequestId(http));
+    }
+
+    /** 查询当前实际持仓、成本、盈亏和价格日期。 */
+    @GetMapping("/{id}/positions")
+    public ApiResponse<PageResult<AccountPositionView>> positions(@PathVariable String id,
+            @RequestParam(defaultValue = "1") @Min(1) int pageNo,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int pageSize, HttpServletRequest http) {
+        return ApiResponse.success(orderService.positions(id, pageNo, pageSize), RequestIdHolder.getRequestId(http));
+    }
+
+    /** 查询已应用公司行为与持久计算依据。 */
+    @GetMapping("/{id}/corporate-actions")
+    public ApiResponse<PageResult<AccountCorporateActionView>> corporateActions(@PathVariable String id,
+            @RequestParam(defaultValue = "1") @Min(1) int pageNo,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int pageSize, HttpServletRequest http) {
+        return ApiResponse.success(orderService.corporateActions(id, pageNo, pageSize), RequestIdHolder.getRequestId(http));
     }
 }

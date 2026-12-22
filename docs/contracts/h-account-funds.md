@@ -23,3 +23,11 @@ CNY元：严格十进制字符串，0～9999999999999999.99，最多2位小数�
 ## 模型及阶段边界
 
 V5新增research_account、research_account_event、research_account_reservation。主档保留现金/冻结/份额/净值段与修订；event同时为不可变资金流水、幂等原响应、初始/外部流前估值和份额依据；reservation表达真实预留身份与终态。无S/B/P写依赖，不建未来委托/持仓/快照/收益表。可选基准只读A的MARKET_ASSET_INDEX已发布查询，无基准无A调用。独立验证、真实依赖集成、浏览器及独立审查结论分别记录任务，不凭本契约判为通过。
+
+## G2证券账务增量
+
+V6新增`research_account_order`、`research_account_position`、`research_account_action`并在账户上保存`securities_date`。委托eventId与规范化资产/方向/数量绑定；账户版本在任何到期订单/权益同步后、创建新委托前重新核验。买单预留实际费用后的金额，卖单冻结可用数量；取消释放，拒绝/成交将对应H reservation或position及不可变H event与订单/持仓在同一账户锁/事务结算。
+
+费用配置默认`account.trade.fee=0.00`，非负且最多2位小数；G2默认全量成交，无撮合或部分成交。Python `/research/accounting/trade/evaluate`、`/corporate-action/evaluate`和`/market/evaluate`仅返回纯计算/受控读取结果；Java核对结果后写H事实。账户订单状态为PENDING/FILLED/REJECTED/CANCELLED。依赖/行情异常保持PENDING并保存diagnostic，定时重试；明确不可成交的业务结果为REJECTED且释放预留/冻结。`AccountOrderView.diagnostic`是此局部原事实查询诊断。
+
+资金流若账户valuationKind=SECURITIES，需逐持仓计算现金流前估值并在H event calculationJson内保存逐项行情与sourceDate证据。任何持仓缺价时整笔外部现金流失败，不更新现金、份额或流水；估值不按现金余额替代证券资产。BD-11事件来源本次隔离集成为JUnit fixture，真实供应商覆盖未由G2通过。

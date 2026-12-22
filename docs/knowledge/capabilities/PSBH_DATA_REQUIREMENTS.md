@@ -25,15 +25,15 @@
 
 ### 2.1 来源固定，复用已有能力
 
-每项使用下文指定的唯一来源，不自动回退到其他供应方，不因字段缺失直接改查物理表或直调 Tushare。
+每项业务数据使用下文指定的唯一来源，不自动回退到其他供应方，不因字段缺失直接改查物理表或直调 Tushare。测试通过同一读取链验证业务行为；必要时可用本地 MySQL 只读查询或供应商对照样本定位差异，核验结果须注明实际路径，不能据此改变业务来源。
 
 | 来源 | 现有入口 | 开发约束 |
 | --- | --- | --- |
 | MASTERDATA | [MasterDataClient.publishedRows](../../../backend/data-analytics/data-analytics-client/src/main/java/com/exchange/platform/analytics/client/MasterDataClient.java)；同域服务为 MasterDataService.queryPublished；HTTP 为 POST /api/v1/analytics/master-data/search | 使用已发布查询，保留标准字段。支持 equalsFilters、inFilters、关键字、排序和分页，单页最多 200；当前无通用 asOf 或日期范围操作符，长日历可分批日期 IN 或完整分页筛选 |
-| DATASET | [DatasetRowReader.read/readAll](../../../backend/data-analytics/data-analytics-server/src/main/java/com/exchange/platform/analytics/service/masterdata/DatasetRowReader.java) → UnifiedDatasetRowReader → [DataServiceClient.queryDatasetRows](../../../backend/data-service-client/src/main/java/com/exchange/platform/data/client/DataServiceClient.java) → [DatasetReadService.query_rows](../../../data-server/app/service/analytics/dataset_read_service.py) | 由已有元数据能力解析 datasetCode 与逻辑 fieldCodes，使用受控读取；不复制行情/财务 Repository 或硬编码物理库表。DatasetRowReader 在 A-server 内，跨域接入仍须通过合适服务/client，不能直接依赖 A-server 类 |
-| TUSHARE | Python [providers.py](../../../data-server/app/core/providers.py) 中的 ts_provider，即 TuShareProviderAsync；调用 await ts_provider.方法(...)，返回 pandas.DataFrame | 仅在 Python 使用该对象；所需方法缺失时在 TuShareProviderAsync 兼容补充。业务代码不自行创建 pro_api、不直接使用 settings.TU_PRO、不复制 Token 配置；本文所用四个方法在当前工作区均已存在 |
+| DATASET | [DataCollectionClient.queryMetricDatasetExecutions](../../../backend/data-collection/data-collection-client/src/main/java/com/exchange/platform/collection/client/feign/DataCollectionClient.java) 取得 M 执行绑定 → [DataServiceClient.queryDatasetRows](../../../backend/data-service-client/src/main/java/com/exchange/platform/data/client/DataServiceClient.java) → [DatasetReadService.query_rows](../../../data-server/app/service/analytics/dataset_read_service.py)；A 域内已有 [DatasetRowReader.read/readAll](../../../backend/data-analytics/data-analytics-server/src/main/java/com/exchange/platform/analytics/service/masterdata/DatasetRowReader.java) → UnifiedDatasetRowReader 封装 | 由元数据解析 datasetCode、逻辑 fieldCodes 及物理绑定后受控读取；不复制行情/财务 Repository 或硬编码物理库表。跨域复用 client 或所属域已有封装，不直接依赖 A-server 类 |
+| TUSHARE | Python [providers.py](../../../data-server/app/core/providers.py) 中的 ts_provider，即 TuShareProviderAsync；调用 await ts_provider.方法(...)，返回 pandas.DataFrame | 复用已有配置和 provider；所需方法缺失时在 TuShareProviderAsync 兼容补充。业务代码不自行创建 pro_api、不直接使用 settings.TU_PRO、不复制 Token；下述四个业务接口及测试对照所用 stock_daily 均已存在 |
 
-Dataset 请求包含 datasetCode、fieldCodes、filters、assetCodes、from、to、orderBy、pageNo、pageSize。filters 当前仅为等值，过滤字段也要进入 fieldCodes 才能生成映射；from/to 对绑定时间列按含边界比较，不能凭字段名假定它就是 trade_date 或 end_date。单页最多 2000，readAll 自动翻页但全量入内存，且不提供内容快照。当前 Python 倒序，orderBy 存在物理字段假设；跨页同日期多行的完整性必须核验，不能将当前分页视为稳定快照。
+Dataset 逻辑查询条件包含 datasetCode、fieldCodes、filters、assetCodes、from、to、orderBy、pageNo、pageSize；发给 Python 的内部请求还须带上从 M 解析出的存储类型、来源编码、库表、标的列、时间列和 physicalColumns，不能只填逻辑条件。filters 当前仅为等值，过滤字段也要进入 fieldCodes 才能生成映射；from/to 对绑定时间列按含边界比较，不能凭字段名假定它就是 trade_date 或 end_date。单页最多 2000，readAll 自动翻页但全量入内存，且不提供内容快照。当前 Python 倒序，orderBy 存在物理字段假设；跨页同日期多行的完整性必须核验，不能将当前分页视为稳定快照。
 
 现有统一指标分析有自己的受控历史读取路径，和标准行 reader 不同；两者的可见性及字段能力不能相互推定。具体入口及限制见 [CAP-04/05](identity-and-dataset.md) 和 [CAP-06～08](metrics-and-temporal.md)，不在本文件重复实现。
 
@@ -45,25 +45,106 @@ Dataset 请求包含 datasetCode、fieldCodes、filters、assetCodes、from、to
 - Tushare 请求日期为 YYYYMMDD，例如 20260101；不能照原文示例传入 2026-01-01。现有平台日期请求沿用 DTO 格式；跨语言新增记录契约须固定日期编码，保留字段名。数值使用十进制语义，百分数转换仅发生一次；DataFrame 的 NaN/NaT 转成空值，不能把缺失转为 0。
 - 下文 Dataset 字段以用户填写为基准、执行元数据为最终校验依据；采集模板的输出名、物理表列名和 Dataset 逻辑字段不是同一层。发现不一致须定位，不可任意改用某个近似字段。
 
-### 2.3 Tushare 调用与完整性
+### 2.3 调用方法与测试核验
 
-当前直接来源仅 BD-05、BD-06、BD-11、BD-12。公开页面字段已沉淀于第 4 节；开发不需要重新访问页面。四接口页面均声明至少 2000 积分，如果无权限，直接报错即可。请求达到单次行数上限时须拆分并核验完整性，不能把截断当完整结果；未确认可用的 offset/limit 参数不能擅自传入 provider。
+#### 2.3.1 已发布主数据
 
-历史查询不能依赖今日默认值。参数、区间和实际来源随运行留存；重复读取同一事件要防重，权限/网络错误不能解释为无成员、无分红或无停牌。
+Java 注入 `MasterDataClient`，调用 `publishedRows(PublishedMasterDataQueryRequest)`；同域复用 `MasterDataService.queryPublished`。HTTP 测试使用 A 服务的 `POST /api/v1/analytics/master-data/search`，例如读取指定日期的已发布交易日历：
+
+```json
+{
+  "typeCode": "MARKET_TRADE_CAL",
+  "equalsFilters": {},
+  "inFilters": {"cal_date": ["2026-07-15", "2026-07-16"]},
+  "orderBy": "cal_date",
+  "ascending": true,
+  "pageNo": 1,
+  "pageSize": 200
+}
+```
+
+读取响应的 `ApiResponse.data` 中 `PageResult.records/total`，先检查响应成功，再核对分页、日期及记录唯一性。股票、指数主数据分别使用 `MARKET_ASSET_STOCK`、`MARKET_ASSET_INDEX`，可用 `equalsFilters.assetCode` 精确查询。日历完整分页与缺日检查可复用 [PublishedTradingCalendar](../../../backend/invest-research/invest-research-server/src/main/java/com/exchange/platform/research/service/support/PublishedTradingCalendar.java)，不以直查 A 的物理表替代已发布结果。
+
+#### 2.3.2 Dataset 元数据与标准行
+
+跨域先调用 `DataCollectionClient.queryMetricDatasetExecutions(new MetricDatasetQueryRequest(List.of(datasetCode)))`，对应 M 服务 `POST /api/v1/collection/monitor/datasets/metric-execution/query`，请求体为 `{"datasetCodes":["DS_STOCK_DAILY_PRICE"]}`。校验响应成功、Dataset 唯一且启用、资产类别一致、所需逻辑字段映射及时间粒度完整后，再构造内部 `DatasetRowsQuery`。
+
+P/H 股票日线已有 [DailyPriceData.stockReads](../../../backend/invest-research/invest-research-server/src/main/java/com/exchange/platform/research/service/support/DailyPriceData.java) 完成上述绑定与请求编译，可在注入已有组件的 Java 测试或服务中直接复用：
+
+```java
+var reads = dailyPriceData.stockReads(
+    "600000.SH", List.of(LocalDate.parse("2026-07-16")));
+var rows = dataServiceClient.queryDatasetRows(reads.get(0));
+```
+
+该封装固定读取 `DS_STOCK_DAILY_PRICE` 的 `full_symbol/trade_date/close/pre_close`，要求 `trade_date` 为 `DAY/1`；按单标的、单日期等值过滤，`pageNo=1/pageSize=2` 用于发现重复，消费方仍须拒绝多行，缺行按业务规则处理。通用标准行 HTTP 入口为 Python 服务的 `POST /api/v1/data-analytics/dataset-rows/query`，返回 `DatasetRow.fields`；Python 测试也可用 `await DatasetReadService().query_rows(DatasetRowsQuery.model_validate(plan))`，其中 `plan` 必须来自已校验的 M 绑定。真实绑定构造与 reader 调用见下述核验脚本，不能用测试 fixture 的表名代替。
+
+#### 2.3.3 Tushare 接口
+
+`data-server/app/core/config.py` 已有 `TUSHARE_TOKEN` 配置，`ts_provider` 通过既有 `settings.TU_PRO` 使用它；测试直接导入 provider，无需再次提供 Token 或新建连接。Python 示例从 `data-server` 目录运行，使用项目 Python 3.11 环境，并置于 `async` 函数中；独立脚本用 `asyncio.run(main())` 启动，避免误用系统默认解释器。
+
+当前直接业务来源仍仅 BD-05、BD-06、BD-11、BD-12。公开页面字段已沉淀于第 4 节，开发不需要重新访问页面；四接口页面均声明至少 2000 积分，实际积分或接口权限不足时如实报告调用失败。请求达到单次行数上限时须拆分并核验完整性，不能把截断当完整结果；未确认可用的 offset/limit 参数不能擅自传入 provider。
 
 ```python
 from app.core.providers import ts_provider
 
-# 以下只展示已存在的方法和参数，位于 async 调用环境。
+# 以下位于 async 函数中，日期使用 YYYYMMDD。
 industry = await ts_provider.index_member_all(ts_code="000001.SZ", is_new="Y")
 weights = await ts_provider.index_weight(
     index_code="000001.SH", start_date="20260101", end_date="20260331"
 )
-dividends = await ts_provider.dividend(ts_code="000001.SZ", div_proc="实施")
+dividends = await ts_provider.dividend(ts_code="600000.SH", div_proc="实施")
 suspensions = await ts_provider.suspend_d(
-    ts_code="000001.SZ", start_date="20260101", end_date="20260131"
+    ts_code="600000.SH", trade_date="20261222"
+)
+# 测试供应商对照；BD-08 的业务读取仍走 Dataset。
+daily_check = await ts_provider.stock_daily(
+    ts_code="600000.SH", start_date="20261215", end_date="20261222"
 )
 ```
+
+`dividend(ts_code=...)` 可读取该股票的历史响应，包含不同实施进度；需要实施事件时显式指定 `div_proc="实施"` 或按业务规则筛选，不能将预案全部作为已实施事件。历史查询不能依赖今日默认值，须按计算时点核对公告与事件日期；`is_new="Y"` 只是当前行业成员示例，不代表历史成员快照。参数、区间和实际来源随运行留存，重复事件须防重。积分/接口权限不足、网络故障、执行环境限制与合法空结果应分别记录，不能把调用失败解释为无成员、无分红或无停牌。
+
+#### 2.3.4 本地 MySQL 只读对账与复现
+
+测试需要定位采集表或核对数据时，复用 [app/core/db.py](../../../data-server/app/core/db.py) 的 `exchange_data_engine`，或按已解析的 schema 调用 `get_engine_by_schema(schema_name)`；行情连接来自既有 `settings.EXCHANGE_DATA_URI`，不另写连接串。M 元数据连接复用 [M 服务配置](../../../backend/data-collection/data-collection-server/src/main/resources/application.yml) 的 `spring.datasource`；不打印配置内容、连接口令或 Token。
+
+先从 M 执行接口确认绑定；服务未启动而需要只读核验时，可参考 [verify_h_sources.py 的 load_binding](../../../data-server/tests/verify_h_sources.py)，从本地 `basic_info` 库的 `dataset`、`dataset_metadata`、`storage_mapping`、`storage_column_mapping`、`data_source_config`、`data_type_version` 读取并校验绑定。该脚本使用只读事务、参数化查询，结束时回滚并关闭连接。
+
+真实核验中，`DS_STOCK_DAILY_PRICE` 绑定为 `type_exchange_data.stock_k_daily`，四个日线逻辑字段与物理列同名；这是已核验样本的定位信息，后续仍以当前元数据为准，不能据此在业务代码硬编码。确认绑定后，可在同一 Python 3.11 环境运行以下单日只读对账示例：
+
+```python
+import asyncio
+from sqlalchemy import text
+from app.core.db import exchange_data_engine
+
+async def read_sample():
+    try:
+        async with exchange_data_engine.connect() as connection:
+            await connection.execute(text("START TRANSACTION READ ONLY"))
+            result = await connection.execute(text(
+                "SELECT full_symbol, trade_date, close, pre_close "
+                "FROM type_exchange_data.stock_k_daily "
+                "WHERE full_symbol=:code AND trade_date=:day LIMIT 2"
+            ), {"code": "600000.SH", "day": "2026-07-16"})
+            return [dict(row) for row in result.mappings()]
+    finally:
+        await exchange_data_engine.dispose()
+
+rows = asyncio.run(read_sample())
+```
+
+连接上下文退出时回滚；不再嵌套 `connection.begin()`。SQL 值使用绑定参数，库表与列标识符须由已校验元数据确定；这里的直接 SQL 只用于测试对账，业务读取仍使用 Dataset。独立异步脚本退出前释放所用引擎，避免连接跨事件循环残留。
+
+已有 [H 来源核验脚本](../../../data-server/tests/verify_h_sources.py) 串联 M 元数据、本地真实 Dataset reader、Tushare 对照及 H 生产计算路径，只读且不触发采集。当前环境可从仓库根目录执行：
+
+```bash
+cd data-server
+/home/deyam/anaconda3/envs/py311/bin/python tests/verify_h_sources.py \
+  --live --output /tmp/h-source-check.json
+```
+
+`--live` 会访问实际 MySQL 与 Tushare，不属于离线单元测试；既有脱敏结果见 [H/G2 来源样本](../../acceptance/h-g2-source-sample.json)。核验结论只覆盖所选标的、日期及接口；须分别记录本地缺行、供应商有数与业务拒绝原因，不自动从 Tushare 补价或补库，也不由少量样本推定全市场、全历史完整。
 
 <a id="strategy-boundary"></a>
 ### 2.4 策略数据执行边界

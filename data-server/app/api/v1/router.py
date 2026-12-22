@@ -13,3 +13,6 @@ router.include_router(portfolio_valuation_router)
 
 from .account_cash_flow_api import router as account_cash_flow_router
 router.include_router(account_cash_flow_router)
+
+from .account_calculation_api import router as account_calculation_router
+router.include_router(account_calculation_router)

@@ -20,6 +20,7 @@ public interface AccountMapper extends BaseMapper<Account> {
     @org.apache.ibatis.annotations.Update("UPDATE research_account SET name=#{name}, description=#{description}, "
         + "benchmark_code=#{benchmarkCode}, benchmark_name=#{benchmarkName}, status=#{status}, "
         + "cash=#{cash}, frozen=#{frozen}, shares=#{shares}, segment=#{segment}, valuation_kind=#{valuationKind}, "
+        + "securities_date=#{securitiesDate}, securities_diagnostic=#{securitiesDiagnostic}, "
         + "version=#{version}, business_time=#{businessTime}, updated_at=#{updatedAt} WHERE id=#{id}")
     int replace(Account account);
 }

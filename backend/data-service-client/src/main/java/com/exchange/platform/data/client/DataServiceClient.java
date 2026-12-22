@@ -33,6 +33,21 @@ public interface DataServiceClient {
     com.exchange.platform.data.client.dto.AccountCashFlowResult evaluateAccountCashFlow(
         @RequestBody com.exchange.platform.data.client.dto.AccountCashFlowPlan plan);
 
+    /** 计算H模拟全量成交，Python不提交账户状态。 */
+    @PostMapping("/research/accounting/trade/evaluate")
+    com.exchange.platform.data.client.dto.AccountTradeResult evaluateAccountTrade(
+        @RequestBody com.exchange.platform.data.client.dto.AccountTradePlan plan);
+
+    /** 计算H分红/送转，不包含独立拆股或数据库写入。 */
+    @PostMapping("/research/accounting/corporate-action/evaluate")
+    com.exchange.platform.data.client.dto.AccountActionResult evaluateAccountAction(
+        @RequestBody com.exchange.platform.data.client.dto.AccountActionPlan plan);
+
+    /** 读取H受控股票日线与BD-11事件并返回来源时点证据。 */
+    @PostMapping("/research/accounting/market/evaluate")
+    com.exchange.platform.data.client.dto.AccountMarketResult evaluateAccountMarket(
+        @RequestBody com.exchange.platform.data.client.dto.AccountMarketPlan plan);
+
     /** 执行P所属受信日级计划；只读数据和纯计算，不在Python提交业务状态。 */
     @PostMapping("/research/portfolio-valuation/evaluate")
     com.exchange.platform.data.client.dto.PortfolioValuationResult evaluatePortfolio(

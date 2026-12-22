@@ -1,6 +1,7 @@
 import http from '/@/utils/http';
 import type { PageResult } from '/@/types/common';
-import type { AccountLedgerView, AccountReconciliationView, AccountView } from '/@/types/account';
+import type { AccountLedgerView, AccountReconciliationView, AccountView, AccountCorporateActionView,
+  AccountOrderPreviewView, AccountOrderView, AccountPositionView } from '/@/types/account';
 
 /** 读取有界日常自定义账户列表。 */
 export function queryAccounts(pageNo = 1): Promise<PageResult<AccountView>> {
@@ -55,4 +56,28 @@ export function getAccountLedger(id: string, pageNo = 1): Promise<PageResult<Acc
 /** 对账使用服务端同一事务快照。 */
 export function reconcileAccount(id: string): Promise<AccountReconciliationView> {
   return http.get(`/api/v1/research/accounts/${encodeURIComponent(id)}/reconciliation`);
+}
+/** 依据服务端股票身份和已发布日历预览日级参考价。 */
+export function previewAccountOrder(id: string, request: { eventId: string; assetCode: string; side: 'BUY' | 'SELL'; quantity: string; version: number }): Promise<AccountOrderPreviewView> {
+  return http.post(`/api/v1/research/accounts/${encodeURIComponent(id)}/orders/preview`, request);
+}
+/** 提交持久待处理全量委托并由服务端预留现金或股份。 */
+export function submitAccountOrder(id: string, request: { eventId: string; assetCode: string; side: 'BUY' | 'SELL'; quantity: string; version: number; previewFingerprint: string }): Promise<AccountOrderView> {
+  return http.post(`/api/v1/research/accounts/${encodeURIComponent(id)}/orders`, request);
+}
+/** 取消待处理委托并释放原有预留。 */
+export function cancelAccountOrder(id: string, eventId: string): Promise<AccountOrderView> {
+  return http.post(`/api/v1/research/accounts/${encodeURIComponent(id)}/orders/${encodeURIComponent(eventId)}/cancel`);
+}
+/** 查询原委托/成交事实。 */
+export function getAccountOrders(id: string, pageNo = 1): Promise<PageResult<AccountOrderView>> {
+  return http.get(`/api/v1/research/accounts/${encodeURIComponent(id)}/orders`, { params: { pageNo, pageSize: 20 } });
+}
+/** 查询持仓数量、移动成本、盈亏及估值日期。 */
+export function getAccountPositions(id: string, pageNo = 1): Promise<PageResult<AccountPositionView>> {
+  return http.get(`/api/v1/research/accounts/${encodeURIComponent(id)}/positions`, { params: { pageNo, pageSize: 20 } });
+}
+/** 查询持久化公司行为及计算依据。 */
+export function getAccountCorporateActions(id: string, pageNo = 1): Promise<PageResult<AccountCorporateActionView>> {
+  return http.get(`/api/v1/research/accounts/${encodeURIComponent(id)}/corporate-actions`, { params: { pageNo, pageSize: 20 } });
 }

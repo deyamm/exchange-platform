@@ -29,7 +29,7 @@
 | 主数据发布 | [CAP-05 发布、标准化与查询](identity-and-dataset.md#cap-05) | A 主数据技术能力 | 直接复用发布查询；历史版本选择需扩展 |
 | 投资业务数据来源 | [P/S/B/H 数据指引及 BD-01～20](PSBH_DATA_REQUIREMENTS.md#catalog) | 已选主数据、Dataset；Python ts_provider | 固定来源、保留标准/原始字段；按条目核对覆盖与时间限制，不新增 CAP 编号 |
 | 指标配置 | [CAP-06 来源、类型、单位与计算能力](metrics-and-temporal.md#cap-06) | A-03、analytics-api/support | 复用已有语义，按能力拒绝不支持的计算 |
-| 指标计算与时间表达式 | [CAP-07 可信计划和求值](metrics-and-temporal.md#cap-07)、[CAP-08 时间轴与交易日历](metrics-and-temporal.md#cap-08) | A 统一分析、Python Evaluator、已发布日历 | 直接复用计算/日历；P-03已有09:15首用规则，H及历史时钟仍待真实接入 |
+| 指标计算与时间表达式 | [CAP-07 可信计划和求值](metrics-and-temporal.md#cap-07)、[CAP-08 时间轴与交易日历](metrics-and-temporal.md#cap-08) | A 统一分析、Python Evaluator、已发布日历 | 直接复用计算/日历；P-03已有09:15首用规则，H/G2已接入并回归；后续历史策略时钟适配仍待建 |
 | 筛选、排行与对比 | [CAP-09 分析业务编排](metrics-and-temporal.md#cap-09) | A-10/11/12 | 交互分析可复用；策略不能以页面页或默认 TopN 代替完整输入 |
 | 采集流水线 | [CAP-10 模板/handler 注册](execution-and-lifecycle.md#cap-10)、[CAP-11 转换与清洗](execution-and-lifecycle.md#cap-11)、[CAP-12 物理写入及建表](execution-and-lifecycle.md#cap-12) | M-01/03/06、Python pipeline | 新采集任务可用；不作为策略插件、规则仓库或账本 |
 | 任务执行与追溯 | [CAP-13 运行及回调](execution-and-lifecycle.md#cap-13)、[CAP-14 调度及动态参数](execution-and-lifecycle.md#cap-14)、[CAP-15 监控聚合](execution-and-lifecycle.md#cap-15) | M-05～09 | 采集内按现有约束复用；投资运行仅参考并补建状态机制 |
@@ -68,4 +68,4 @@ GitNexus 绑定 `exchange-platform`（容器路径 `/workspace`），初始索�
 
 2026-12-22实际消费增量：[P-04](../modules/P/P-04.md)已直接复用CAP-04的M元数据/受控Dataset读取、CAP-05/08已发布身份及日历、既有ts_provider分红送转与停牌解释；DataServiceClient仅新增独立估值方法。理论Decimal价值链及修订快照归P，不登记为已集成H/B的通用账户能力；CAP-19仅参考原结果模式。任务内真实HTTP/隔离SQL与外部源fixture边界见[TASK-P-04-001](../../development/tasks/P/TASK-P-04-001.md#verification)，不覆盖本目录原核验的全域限制。
 
-2026-12-22 H首次使用增量：[H-01](../modules/H/H-01.md)/[H-02](../modules/H/H-02.md)已直接复用CAP-01/02、MasterDataClient已发布INDEX查询与DataServiceClient传输；首次建设H域内资金事务/预留幂等及Python纯现金份额计算，入口和限制见[H资金契约](../../contracts/h-account-funds.md)。实际消费者为G1初始及外部资金流，没有将P理论状态或app_result复用为H账本。仅为目标账户核算/现金流能力的首个子范围，暂不登记为完整通用CAP；证券估值、成交/权益、快照及收益在后续任务消费时补齐并验证。
+2026-12-22 H首次使用增量：[H-01](../modules/H/H-01.md)/[H-02](../modules/H/H-02.md)直接复用CAP-01/02、MasterDataClient已发布身份/日历查询、DataCollectionClient受控Dataset读取与DataServiceClient；G2兼容扩展H事务并首次消费市场参考价/权益适配，新增H-03/04/05局部实现。入口、版本/资金流估值及限制见[H资金契约](../../contracts/h-account-funds.md)、[H-03](../modules/H/H-03.md)、[H-04](../modules/H/H-04.md)、[H-05](../modules/H/H-05.md)。没有将P理论状态或app_result复用为H账本；BD-11外部来源覆盖及完整浏览器业务验收仍需单独标注，不能用fixture升级通用能力状态。

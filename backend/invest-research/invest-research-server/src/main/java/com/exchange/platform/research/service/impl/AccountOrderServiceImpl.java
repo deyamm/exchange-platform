@@ -1,0 +1,626 @@
+package com.exchange.platform.research.service.impl;
+
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.exchange.platform.common.core.exception.BusinessException;
+import com.exchange.platform.common.core.page.PageResult;
+import com.exchange.platform.common.core.util.IdGenerator;
+import com.exchange.platform.data.client.DataServiceClient;
+import com.exchange.platform.data.client.dto.AccountTradePlan;
+import com.exchange.platform.data.client.dto.AccountTradeResult;
+import com.exchange.platform.data.client.dto.AccountActionPlan;
+import com.exchange.platform.data.client.dto.AccountActionResult;
+import com.exchange.platform.research.api.request.AccountOrderRequest;
+import com.exchange.platform.research.api.response.*;
+import com.exchange.platform.research.entity.*;
+import com.exchange.platform.research.mapper.*;
+import com.exchange.platform.research.service.AccountOrderService;
+import com.exchange.platform.research.service.AccountService;
+import com.exchange.platform.research.service.support.*;
+import com.exchange.platform.common.core.enums.MarketAssetType;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/** H订单/持仓事务；账户行锁串行化同户现金、订单及数量成本。 */
+@Service
+public class AccountOrderServiceImpl implements AccountOrderService {
+    private static final BigDecimal ZERO = BigDecimal.ZERO;
+    private final AccountMapper accounts;
+    private final AccountOrderMapper orders;
+    private final AccountPositionMapper positions;
+    private final AccountActionMapper actions;
+    private final AccountService accountService;
+    private final PortfolioMemberResolver stocks;
+    private final AccountMarketData market;
+    private final PublishedTradingCalendar calendars;
+    private final TradingDayWindow window;
+    private final DataServiceClient python;
+    private final ObjectMapper json;
+    private final Clock clock;
+    private final String owner;
+    private final TransactionTemplate transactions;
+    private final BigDecimal fee;
+
+    public AccountOrderServiceImpl(AccountMapper accounts, AccountOrderMapper orders,
+            AccountPositionMapper positions, AccountActionMapper actions, AccountService accountService,
+            PortfolioMemberResolver stocks, AccountMarketData market, PublishedTradingCalendar calendars,
+            TradingDayWindow window, DataServiceClient python, ObjectMapper json, Clock clock,
+            org.springframework.transaction.PlatformTransactionManager manager,
+            @Value("${account.owner-id:PERSONAL}") String owner,
+            @Value("${account.trade.fee:0.00}") String fee) {
+        this.accounts = accounts;
+        this.orders = orders;
+        this.positions = positions;
+        this.actions = actions;
+        this.accountService = accountService;
+        this.stocks = stocks;
+        this.market = market;
+        this.calendars = calendars;
+        this.window = window;
+        this.python = python;
+        this.json = json;
+        this.clock = clock;
+        this.owner = owner;
+        this.fee = new BigDecimal(fee);
+        if (this.fee.signum() < 0 || this.fee.scale() > 2) throw new IllegalArgumentException("invalid account trade fee");
+        this.transactions = new TransactionTemplate(manager);
+    }
+
+    @Override
+    public AccountOrderPreviewView preview(String accountId, AccountOrderRequest request) {
+        Account account = dailyAccount(accountId, false);
+        return preview(account, request);
+    }
+
+    private AccountOrderPreviewView preview(Account account, AccountOrderRequest request) {
+        String side = side(request.side());
+        BigDecimal quantity = quantity(request.quantity(), side);
+        String code = stockCode(request.assetCode());
+        Instant submitted = clock.instant();
+        LocalDate today = submitted.atZone(TradingDayWindow.ZONE).toLocalDate();
+        var calendar = calendars.read(today, true);
+        LocalDate effective = window.next(submitted, calendar);
+        var day = calendar.get(effective);
+        if (day == null || day.previousTradingDate() == null) throw new BusinessException(50301, "交易日历缺少前一交易日");
+        String name = stocks.resolveAt(MarketAssetType.STOCK, code, effective).assetName();
+        Instant visible = submitted;
+        var quote = market.evaluate(code, effective, day.previousTradingDate(), visible, false);
+        BigDecimal price = decimal(quote.referencePrice());
+        BigDecimal required = "BUY".equals(side) ? price.multiply(quantity).setScale(2, java.math.RoundingMode.HALF_EVEN).add(fee) : ZERO;
+        AccountPosition position = position(account.getId(), code);
+        BigDecimal availableQuantity = position == null ? ZERO : position.getQuantity().subtract(position.getFrozenQuantity());
+        if ("SELL".equals(side) && availableQuantity.compareTo(quantity) < 0) throw new BusinessException(40001, "可卖持仓不足");
+        if (required.compareTo(buyingPower(account)) > 0) throw new BusinessException(40001, "可用现金不足");
+        String priceText = quote.referencePrice();
+        String requiredText = money(required);
+        return new AccountOrderPreviewView(code, name, side, quantity.toPlainString(), effective.toString(),
+            priceText, money(fee), requiredText, money(account.getCash().subtract(account.getFrozen())),
+            availableQuantity.toPlainString(), previewFingerprint(account.getVersion(), code, side,
+                quantity.toPlainString(), effective.toString(), priceText, requiredText));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AccountOrderView submit(String accountId, AccountOrderRequest request) {
+        Account account = dailyAccount(accountId, true);
+        String eventId = identity(request.eventId());
+        String payload = encode(List.of(stockCode(request.assetCode()), side(request.side()),
+            quantity(request.quantity(), request.side()).stripTrailingZeros().toPlainString()));
+        // 当前读可观察并发先提交的原委托，避免重复创建第二个预留。
+        AccountOrder existing = orders.selectOne(new QueryWrapper<AccountOrder>().eq("account_id", accountId).eq("event_id", eventId));
+        if (existing != null) {
+            if (!payload.equals(existing.getPayload())) throw new BusinessException(40901, "同一委托身份内容不同");
+            return view(existing);
+        }
+        if (!"ENABLED".equals(account.getStatus())) throw new BusinessException(40901, "账户已停用");
+        synchronize(accountId);
+        account = dailyAccount(accountId, true);
+        if (!"ENABLED".equals(account.getStatus())) throw new BusinessException(40901, "账户已停用");
+        // synchronize may apply due orders/actions and advance the account version. Validate
+        // against that locked, current state so an old preview cannot cross the cutover.
+        if (request.version() == null || !request.version().equals(account.getVersion())) throw new BusinessException(40902, "账户已变化，请刷新后重试");
+        AccountOrderPreviewView preview = preview(account, request);
+        if (request.previewFingerprint() == null || !request.previewFingerprint().equals(preview.fingerprint())) {
+            throw new BusinessException(40902, "行情或生效日已变化，请重新预览");
+        }
+        AccountOrder order = new AccountOrder();
+        order.setId(IdGenerator.generate("HORD"));
+        order.setAccountId(accountId);
+        order.setEventId(eventId);
+        order.setPayload(payload);
+        order.setAssetCode(preview.assetCode());
+        order.setAssetName(preview.assetName());
+        order.setSide(preview.side());
+        order.setQuantity(new BigDecimal(preview.quantity()));
+        order.setStatus("PENDING");
+        order.setEffectiveDate(LocalDate.parse(preview.effectiveDate()));
+        BigDecimal reserved = new BigDecimal(preview.requiredCash()).min(account.getCash().subtract(account.getFrozen()));
+        order.setReservedCash(reserved);
+        order.setFee(fee);
+        order.setReferencePrice(new BigDecimal(preview.referencePrice()));
+        order.setPreviewJson(encode(preview));
+        order.setSubmittedAt(now());
+        try {
+            orders.insert(order);
+        } catch (DuplicateKeyException failure) {
+            AccountOrder winner = orders.selectOne(new QueryWrapper<AccountOrder>().eq("account_id", accountId).eq("event_id", eventId));
+            if (winner != null && payload.equals(winner.getPayload())) return view(winner);
+            throw new BusinessException(40901, "委托身份已经使用");
+        }
+        if ("BUY".equals(order.getSide())) {
+            if (reserved.signum() > 0) accountService.reserve(accountId, reservationEvent(eventId, "R"), order.getId(), money(reserved));
+        } else {
+            AccountPosition holding = position(accountId, order.getAssetCode());
+            holding.setFrozenQuantity(holding.getFrozenQuantity().add(order.getQuantity()));
+            positions.updateById(holding);
+        }
+        bump(accountId);
+        return view(order);
+    }
+
+    private String previewFingerprint(long version, String code, String side, String quantity,
+            String effectiveDate, String price, String requiredCash) {
+        String value = String.join("|", Long.toString(version), code, side, quantity, effectiveDate, price,
+            money(fee), requiredCash);
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return java.util.HexFormat.of().formatHex(digest);
+        } catch (java.security.NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AccountOrderView cancel(String accountId, String eventId) {
+        Account account = dailyAccount(accountId, true);
+        AccountOrder order = orders.selectOne(new QueryWrapper<AccountOrder>().eq("account_id", accountId).eq("event_id", identity(eventId)));
+        if (order == null) throw new BusinessException(40401, "委托不存在");
+        if ("CANCELLED".equals(order.getStatus())) return view(order);
+        if (!"PENDING".equals(order.getStatus())) throw new BusinessException(40901, "委托已处理，不能取消");
+        if ("BUY".equals(order.getSide())) {
+            if (order.getReservedCash().signum() > 0) accountService.release(accountId, reservationEvent(order.getEventId(), "C"), order.getId());
+        } else {
+            AccountPosition position = position(accountId, order.getAssetCode());
+            position.setFrozenQuantity(position.getFrozenQuantity().subtract(order.getQuantity()));
+            positions.updateById(position);
+        }
+        if (!clock.instant().isBefore(window.cutover(order.getEffectiveDate()))) throw new BusinessException(40901, "委托已到生效窗口，不能取消");
+        order.setStatus("CANCELLED");
+        order.setProcessedAt(now());
+        orders.updateById(order);
+        bump(accountId);
+        return view(order);
+    }
+
+    @Override
+    public PageResult<AccountOrderView> orders(String accountId, int pageNo, int pageSize) {
+        dailyAccount(accountId, false);
+        paging(pageNo, pageSize);
+        Page<AccountOrder> page = orders.selectPage(new Page<>(pageNo, pageSize),
+            new QueryWrapper<AccountOrder>().eq("account_id", accountId).orderByDesc("submitted_at", "id"));
+        return new PageResult<>(pageNo, pageSize, page.getTotal(), page.getRecords().stream().map(this::view).toList());
+    }
+
+    @Override
+    public PageResult<AccountPositionView> positions(String accountId, int pageNo, int pageSize) {
+        dailyAccount(accountId, false);
+        paging(pageNo, pageSize);
+        Page<AccountPosition> page = positions.selectPage(new Page<>(pageNo, pageSize),
+            new QueryWrapper<AccountPosition>().eq("account_id", accountId).gt("quantity", ZERO).orderByAsc("asset_code"));
+        if (page.getRecords().isEmpty()) {
+            return new PageResult<>(pageNo, pageSize, page.getTotal(), List.of());
+        }
+        Instant visibleAt = clock.instant();
+        var local = visibleAt.atZone(TradingDayWindow.ZONE);
+        LocalDate today = local.toLocalDate();
+        boolean beforeCutover = local.toLocalTime().isBefore(LocalTime.of(9, 15));
+        LocalDate anchor = beforeCutover ? today.minusDays(1) : today;
+        var calendar = calendars.read(anchor, false);
+        LocalDate effectiveDate = window.lastOnOrBefore(anchor, calendar);
+        var day = calendar.get(effectiveDate);
+        if (day == null || day.previousTradingDate() == null) throw new BusinessException(50301, "持仓估值交易日链不完整");
+        boolean useClose = beforeCutover || today.isAfter(effectiveDate)
+            || today.equals(effectiveDate) && !local.toLocalTime().isBefore(LocalTime.of(15, 0));
+        List<AccountPositionView> rows = page.getRecords().stream().map(position -> {
+            try {
+                var quote = market.evaluate(position.getAssetCode(), effectiveDate, day.previousTradingDate(),
+                    visibleAt, useClose);
+                String price = useClose && quote.sourceDate().equals(effectiveDate) ? quote.close() : quote.referencePrice();
+                BigDecimal value = position.getQuantity().multiply(decimal(price)).setScale(2, java.math.RoundingMode.HALF_EVEN);
+                BigDecimal cost = position.getQuantity().multiply(position.getAverageCost()).setScale(2, java.math.RoundingMode.HALF_EVEN);
+                return new AccountPositionView(position.getAssetCode(), position.getAssetName(), position.getQuantity().toPlainString(),
+                    position.getQuantity().subtract(position.getFrozenQuantity()).toPlainString(), position.getAverageCost().toPlainString(),
+                    money(cost), money(position.getRealizedPnl()), money(position.getFees()), price, money(value),
+                    money(value.subtract(cost)), quote.sourceDate().toString(), quote.suspended() ? "SUSPENDED_USING_LAST_CLOSE" : "VALUED");
+            } catch (RuntimeException failure) {
+                return new AccountPositionView(position.getAssetCode(), position.getAssetName(), position.getQuantity().toPlainString(),
+                    position.getQuantity().subtract(position.getFrozenQuantity()).toPlainString(), position.getAverageCost().toPlainString(),
+                    money(position.getQuantity().multiply(position.getAverageCost())), money(position.getRealizedPnl()),
+                    money(position.getFees()), null, null, null, null, "MISSING_PRICE");
+            }
+        }).toList();
+        return new PageResult<>(pageNo, pageSize, page.getTotal(), rows);
+    }
+
+    @Override
+    public PageResult<AccountCorporateActionView> corporateActions(String accountId, int pageNo, int pageSize) {
+        dailyAccount(accountId, false);
+        paging(pageNo, pageSize);
+        Page<AccountAction> page = actions.selectPage(new Page<>(pageNo, pageSize),
+            new QueryWrapper<AccountAction>().eq("account_id", accountId).orderByDesc("ex_date", "created_at"));
+        return new PageResult<>(pageNo, pageSize, page.getTotal(), page.getRecords().stream().map(action ->
+            new AccountCorporateActionView(action.getId(), action.getAssetCode(), action.getSourceKey(),
+                action.getExDate().toString(), action.getSourceJson(), action.getResultJson(), iso(action.getCreatedAt()))).toList());
+    }
+
+    @Override
+    public int processDueOrders() {
+        List<Account> candidates = accounts.selectList(new QueryWrapper<Account>().eq("owner_id", owner)
+            .eq("account_type", "DAILY").eq("management_mode", "CUSTOM"));
+        int filled = 0;
+        for (Account account : candidates) {
+            try {
+                int before = Math.toIntExact(orders.selectCount(new QueryWrapper<AccountOrder>()
+                    .eq("account_id", account.getId()).eq("status", "FILLED")));
+                transactions.executeWithoutResult(status -> synchronize(account.getId()));
+                int after = Math.toIntExact(orders.selectCount(new QueryWrapper<AccountOrder>()
+                    .eq("account_id", account.getId()).eq("status", "FILLED")));
+                filled += after - before;
+            } catch (RuntimeException failure) {
+                org.slf4j.LoggerFactory.getLogger(getClass()).warn("H account securities sync deferred for account {}: {}",
+                    account.getId(), failure.getMessage());
+                String diagnostic = failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage();
+                if (diagnostic.length() > 1000) diagnostic = diagnostic.substring(0, 1000);
+                String savedDiagnostic = diagnostic;
+                String failedAccountId = account.getId();
+                // The failed account transaction has rolled back. Save a visible, retryable
+                // diagnostic separately; a later scheduler pass may still complete the order.
+                transactions.executeWithoutResult(status -> orders.update(null, new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<AccountOrder>()
+                    .eq("account_id", failedAccountId).eq("status", "PENDING").set("diagnostic", savedDiagnostic)));
+                transactions.executeWithoutResult(status -> {
+                    Account current = accounts.lockById(failedAccountId);
+                    if (current == null) return;
+                    current.setSecuritiesDiagnostic(savedDiagnostic);
+                    accounts.replace(current);
+                });
+            }
+        }
+        return filled;
+    }
+
+    /** 单账户行锁保护完整日顺序；调用本方法的外部事务也包含最终资金流。 */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void synchronize(String accountId) {
+        Account account = dailyAccount(accountId, true);
+        if (account.getSecuritiesDiagnostic() != null) {
+            account.setSecuritiesDiagnostic(null);
+            accounts.replace(account);
+        }
+        List<AccountOrder> pending = orders.selectList(new QueryWrapper<AccountOrder>().eq("account_id", accountId)
+            .eq("status", "PENDING").orderByAsc("effective_date", "submitted_at", "id"));
+        if (pending.isEmpty() && positions.selectCount(new QueryWrapper<AccountPosition>()
+                .eq("account_id", accountId).gt("quantity", ZERO)) == 0) return;
+        LocalDate today = clock.instant().atZone(TradingDayWindow.ZONE).toLocalDate();
+        Map<LocalDate, TradingDayWindow.Day> days = calendars.read(today, false);
+        LocalDate last = window.lastOnOrBefore(today, days);
+        if (clock.instant().isBefore(window.cutover(last))) {
+            TradingDayWindow.Day day = days.get(last);
+            if (day == null || day.previousTradingDate() == null) throw new BusinessException(50301, "证券窗口日历不完整");
+            last = day.previousTradingDate();
+        }
+        LocalDate start = account.getSecuritiesDate() == null ? null : account.getSecuritiesDate().plusDays(1);
+        for (AccountOrder order : pending) {
+            if (start == null || order.getEffectiveDate().isBefore(start)) start = order.getEffectiveDate();
+        }
+        if (start == null || start.isAfter(last)) return;
+        if (java.time.temporal.ChronoUnit.DAYS.between(start, last) >= TradingDayWindow.MAX_DAYS) {
+            throw new BusinessException(50301, "证券补齐跨度超过已验证日历窗口");
+        }
+        for (LocalDate date = start; !date.isAfter(last); date = date.plusDays(1)) {
+            var day = days.get(date);
+            if (day == null) throw new BusinessException(50301, "证券补齐交易日历缺失");
+            if (!day.open()) continue;
+            account = dailyAccount(accountId, true);
+            if (account.getSecuritiesDate() == null || date.isAfter(account.getSecuritiesDate())) {
+                applyActions(account, date, day.previousTradingDate());
+            }
+            final LocalDate processingDate = date;
+            List<AccountOrder> batch = pending.stream().filter(order -> processingDate.equals(order.getEffectiveDate()))
+                .sorted(Comparator.comparingInt((AccountOrder order) -> "SELL".equals(order.getSide()) ? 0 : 1)
+                    .thenComparing(AccountOrder::getSubmittedAt).thenComparing(AccountOrder::getId)).toList();
+            for (AccountOrder order : batch) processOne(order.getId());
+            account = dailyAccount(accountId, true);
+            account.setSecuritiesDate(date);
+            accounts.replace(account);
+        }
+    }
+
+    /** 对昨日已持有数量应用当日唯一事件，不向当日新买入持仓重复派发权益。 */
+    private void applyActions(Account account, LocalDate date, LocalDate previousDate) {
+        if (previousDate == null) throw new BusinessException(50301, "公司行为缺少前一交易日");
+        List<AccountPosition> holdings = positions.selectList(new QueryWrapper<AccountPosition>()
+            .eq("account_id", account.getId()).gt("quantity", ZERO).orderByAsc("asset_code"));
+        for (AccountPosition position : holdings) {
+            var quote = market.evaluate(position.getAssetCode(), date, previousDate, window.cutover(date), false);
+            for (Map<String, Object> raw : quote.events()) {
+                String sourceKey = actionKey(position.getAssetCode(), String.valueOf(raw.get("end_date")), date);
+                AccountAction prior = actions.selectOne(new QueryWrapper<AccountAction>()
+                    .eq("account_id", account.getId()).eq("source_key", sourceKey));
+                if (prior != null) {
+                    if (!prior.getSourceJson().equals(encode(raw))) throw new BusinessException(40901, "已应用权益来源更正冲突");
+                    continue;
+                }
+                BigDecimal dividendPerShare = decimal(String.valueOf(raw.get("cash_div_tax")));
+                BigDecimal stockPerShare = decimal(String.valueOf(raw.get("stk_div")));
+                BigDecimal priorClose = decimal(quote.referencePrice())
+                    .multiply(BigDecimal.ONE.add(stockPerShare)).add(dividendPerShare)
+                    .setScale(18, java.math.RoundingMode.HALF_EVEN);
+                AccountActionPlan plan = new AccountActionPlan(1, date, position.getQuantity().toPlainString(),
+                    position.getAverageCost().toPlainString(), priorClose.toPlainString(), String.valueOf(raw.get("cash_div_tax")),
+                    String.valueOf(raw.get("stk_div")));
+                AccountActionResult result = python.evaluateAccountAction(plan);
+                if (result == null || result.schemaVersion() != 1 || !"h-accounting-v1".equals(result.calculationVersion())) {
+                    throw new BusinessException(50301, "公司行为计算版本无效");
+                }
+                BigDecimal expected = position.getQuantity().multiply(decimal(String.valueOf(raw.get("cash_div_tax"))))
+                    .setScale(2, java.math.RoundingMode.HALF_EVEN);
+                BigDecimal ratio = BigDecimal.ONE.add(decimal(String.valueOf(raw.get("stk_div"))));
+                BigDecimal expectedPosition = position.getQuantity().multiply(ratio).setScale(18, java.math.RoundingMode.HALF_EVEN);
+                BigDecimal expectedCost = position.getAverageCost().divide(ratio, 18, java.math.RoundingMode.HALF_EVEN);
+                BigDecimal expectedReference = decimal(quote.referencePrice());
+                if (decimal(result.cashCredit()).compareTo(expected) != 0
+                        || decimal(result.positionAfter()).compareTo(expectedPosition) != 0
+                        || decimal(result.averageCostAfter()).compareTo(expectedCost) != 0
+                        || decimal(result.referencePrice()).compareTo(expectedReference) != 0) {
+                    throw new BusinessException(50301, "公司行为核算结果与输入事实不一致");
+                }
+                if (expected.signum() > 0) accountService.creditSecurityCash(account.getId(), reservationEvent(sourceKey, "A"),
+                    sourceKey, money(expected), "DIVIDEND");
+                position.setQuantity(decimal(result.positionAfter()));
+                position.setAverageCost(decimal(result.averageCostAfter()));
+                positions.updateById(position);
+                AccountAction action = new AccountAction();
+                action.setId(IdGenerator.generate("HACT"));
+                action.setAccountId(account.getId());
+                action.setAssetCode(position.getAssetCode());
+                action.setSourceKey(sourceKey);
+                action.setExDate(date);
+                action.setSourceJson(encode(raw));
+                action.setResultJson(encode(Map.of("plan", plan, "result", result, "market", quote)));
+                action.setCreatedAt(now());
+                actions.insert(action);
+                bump(account.getId());
+            }
+        }
+    }
+
+    private boolean processOne(String id) {
+        AccountOrder order = orders.selectById(id);
+        if (order == null || !"PENDING".equals(order.getStatus())) return false;
+        Account account = dailyAccount(order.getAccountId(), true);
+        order = orders.selectById(id);
+        if (!"PENDING".equals(order.getStatus()) || clock.instant().isBefore(window.cutover(order.getEffectiveDate()))) return false;
+        if (!"ENABLED".equals(account.getStatus())) {
+            reject(order, position(order.getAccountId(), order.getAssetCode()));
+            return true;
+        }
+        var calendar = calendars.read(order.getEffectiveDate(), false);
+        var day = calendar.get(order.getEffectiveDate());
+        if (day == null || day.previousTradingDate() == null) throw new BusinessException(50301, "交易日历缺少前一交易日");
+        var quote = market.evaluate(order.getAssetCode(), order.getEffectiveDate(), day.previousTradingDate(),
+            window.cutover(order.getEffectiveDate()), false);
+        AccountPosition position = position(order.getAccountId(), order.getAssetCode());
+        boolean newPosition = position == null;
+        BigDecimal quantityBefore = position == null ? ZERO : position.getQuantity();
+        BigDecimal costBefore = position == null ? ZERO : position.getAverageCost();
+        BigDecimal frozenBefore = position == null ? ZERO : position.getFrozenQuantity();
+        BigDecimal available = account.getCash().subtract(account.getFrozen()).add(order.getReservedCash());
+        AccountTradePlan plan = new AccountTradePlan(1, order.getSide(), order.getQuantity().stripTrailingZeros().toPlainString(),
+            quote.referencePrice(), money(order.getFee()), money(account.getCash()), quantityBefore.toPlainString(),
+            money(available), costBefore.toPlainString());
+        AccountTradeResult result;
+        try {
+            result = python.evaluateAccountTrade(plan);
+            if (result == null || result.schemaVersion() != 1 || !"h-accounting-v1".equals(result.calculationVersion())) {
+                throw new IllegalArgumentException("invalid trade calculation result");
+            }
+            verifyTrade(plan, result);
+        } catch (RuntimeException failure) {
+            if (failure instanceof BusinessException business && business.getCode() == 50301
+                    || failure instanceof feign.FeignException remote && remote.status() != 422) {
+                throw new BusinessException(50301, "成交核算服务暂不可用，委托保留待重试");
+            }
+            reject(order, position);
+            return true;
+        }
+        String settlement = money(decimal(result.cashDelta()).abs());
+        if ("BUY".equals(order.getSide())) {
+            String reservation = order.getId();
+            if (order.getReservedCash().compareTo(decimal(settlement)) < 0) {
+                if (order.getReservedCash().signum() > 0) accountService.release(order.getAccountId(), reservationEvent(order.getEventId(), "T"), reservation);
+                reservation = order.getId() + "-F";
+                accountService.reserve(order.getAccountId(), reservationEvent(order.getEventId(), "F"), reservation, settlement);
+            }
+            accountService.settle(order.getAccountId(), reservationEvent(order.getEventId(), "S"), reservation, settlement);
+        } else {
+            if (position == null || frozenBefore.compareTo(order.getQuantity()) < 0) throw new IllegalStateException("卖出冻结份额丢失");
+            if (decimal(result.cashDelta()).signum() > 0) {
+                accountService.creditSecurityCash(order.getAccountId(), reservationEvent(order.getEventId(), "P"), order.getId(), settlement, "TRADE_PROCEEDS");
+            }
+            position.setFrozenQuantity(frozenBefore.subtract(order.getQuantity()));
+        }
+        if (position == null) {
+            position = new AccountPosition();
+            position.setId(IdGenerator.generate("HPOS"));
+            position.setAccountId(order.getAccountId());
+            position.setAssetCode(order.getAssetCode());
+            position.setAssetName(order.getAssetName());
+            position.setFrozenQuantity(ZERO);
+            position.setRealizedPnl(ZERO);
+            position.setFees(ZERO);
+            position.setQuantity(ZERO);
+            position.setAverageCost(ZERO);
+        }
+        position.setQuantity(new BigDecimal(result.positionAfter()));
+        position.setAverageCost(new BigDecimal(result.averageCostAfter()));
+        position.setRealizedPnl(position.getRealizedPnl().add(new BigDecimal(result.realizedPnl())));
+        position.setFees(position.getFees().add(order.getFee()));
+        if (newPosition) positions.insert(position); else positions.updateById(position);
+        account = dailyAccount(order.getAccountId(), true);
+        account.setValuationKind("SECURITIES");
+        account.setSecuritiesDate(order.getEffectiveDate());
+        if (accounts.replace(account) != 1) throw new IllegalStateException("证券估值状态更新失败");
+        order.setStatus("FILLED");
+        order.setDiagnostic(null);
+        order.setReferencePrice(decimal(quote.referencePrice()));
+        order.setResultJson(encode(Map.of("plan", plan, "result", result, "market", quote)));
+        order.setProcessedAt(now());
+        orders.update(null, new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<AccountOrder>()
+            .eq("id", order.getId()).set("status", "FILLED").set("diagnostic", null)
+            .set("reference_price", order.getReferencePrice()).set("result_json", order.getResultJson())
+            .set("processed_at", order.getProcessedAt()));
+        return true;
+    }
+
+    private void reject(AccountOrder order, AccountPosition position) {
+        if ("BUY".equals(order.getSide())) {
+            if (order.getReservedCash().signum() > 0) accountService.release(order.getAccountId(), reservationEvent(order.getEventId(), "X"), order.getId());
+        } else if (position != null) {
+            position.setFrozenQuantity(position.getFrozenQuantity().subtract(order.getQuantity()));
+            positions.updateById(position);
+        }
+        order.setStatus("REJECTED");
+        order.setDiagnostic("参考价、可用资产或计算服务未满足提交条件");
+        order.setProcessedAt(now());
+        orders.updateById(order);
+    }
+
+    /** Java交叉核对Python十进制结果，错误响应不能改变账本或持仓。 */
+    private void verifyTrade(AccountTradePlan plan, AccountTradeResult result) {
+        BigDecimal quantity = decimal(plan.quantity());
+        BigDecimal price = decimal(plan.price());
+        BigDecimal feeValue = decimal(plan.fee());
+        BigDecimal priorQuantity = decimal(plan.positionBefore());
+        BigDecimal priorCost = decimal(plan.averageCostBefore());
+        BigDecimal gross = quantity.multiply(price).setScale(2, java.math.RoundingMode.HALF_EVEN);
+        BigDecimal delta;
+        BigDecimal after;
+        BigDecimal cost;
+        BigDecimal realized;
+        if ("BUY".equals(plan.side())) {
+            delta = gross.add(feeValue).negate();
+            after = priorQuantity.add(quantity).setScale(18, java.math.RoundingMode.HALF_EVEN);
+            cost = priorQuantity.multiply(priorCost).add(gross).add(feeValue)
+                .divide(after, 18, java.math.RoundingMode.HALF_EVEN);
+            realized = ZERO;
+        } else {
+            delta = gross.subtract(feeValue);
+            after = priorQuantity.subtract(quantity).setScale(18, java.math.RoundingMode.HALF_EVEN);
+            cost = after.signum() == 0 ? ZERO : priorCost;
+            realized = delta.subtract(quantity.multiply(priorCost)).setScale(2, java.math.RoundingMode.HALF_EVEN);
+        }
+        if (decimal(result.grossAmount()).compareTo(gross) != 0
+                || decimal(result.cashDelta()).compareTo(delta) != 0
+                || decimal(result.positionAfter()).compareTo(after) != 0
+                || decimal(result.averageCostAfter()).compareTo(cost) != 0
+                || decimal(result.realizedPnl()).compareTo(realized) != 0) {
+            throw new BusinessException(50301, "成交计算结果与输入事实不一致");
+        }
+    }
+
+    private void paging(int pageNo, int pageSize) {
+        if (pageNo < 1 || pageSize < 1 || pageSize > 100) throw new BusinessException(40001, "分页参数不合法");
+    }
+
+    private AccountPosition position(String accountId, String code) {
+        return positions.selectOne(new QueryWrapper<AccountPosition>().eq("account_id", accountId).eq("asset_code", code));
+    }
+
+    private Account dailyAccount(String id, boolean lock) {
+        Account account = lock ? accounts.lockById(id) : accounts.selectById(id);
+        if (account == null || !owner.equals(account.getOwnerId()) || !"DAILY".equals(account.getAccountType())
+                || !"CUSTOM".equals(account.getManagementMode())) throw new BusinessException(40401, "账户不存在或不属于当前日常范围");
+        return account;
+    }
+
+    private AccountOrderView view(AccountOrder order) {
+        return new AccountOrderView(order.getId(), order.getEventId(), order.getAssetCode(), order.getAssetName(),
+            order.getSide(), order.getQuantity().stripTrailingZeros().toPlainString(), order.getStatus(), order.getEffectiveDate().toString(),
+            order.getReferencePrice().toPlainString(), money(order.getFee()), money(order.getReservedCash()),
+            order.getDiagnostic(), iso(order.getSubmittedAt()), order.getProcessedAt() == null ? null : iso(order.getProcessedAt()));
+    }
+
+    private String side(String value) {
+        if (!Set.of("BUY", "SELL").contains(value == null ? "" : value)) throw new BusinessException(40001, "交易方向不合法");
+        return value;
+    }
+    private String stockCode(String value) {
+        if (value == null || !value.matches("[0-9]{6}\\.(SH|SZ)")) throw new BusinessException(40001, "请选择有效A股代码");
+        return value;
+    }
+    private BigDecimal quantity(String value, String side) {
+        if (value == null || !value.matches("(?:0|[1-9][0-9]{0,11})(?:\\.[0-9]{1,18})?")
+                || new BigDecimal(value).signum() <= 0) throw new BusinessException(40001, "委托股数格式不合法");
+        BigDecimal quantity = new BigDecimal(value);
+        if ("BUY".equals(side) && quantity.stripTrailingZeros().scale() > 0) throw new BusinessException(40001, "买入须为整数股");
+        return quantity;
+    }
+
+    /** 待卖出回款可支持同日买入，实际执行仍校验已到帐可用现金。 */
+    private BigDecimal buyingPower(Account account) {
+        BigDecimal power = account.getCash().subtract(account.getFrozen());
+        List<AccountOrder> pending = orders.selectList(new QueryWrapper<AccountOrder>().eq("account_id", account.getId()).eq("status", "PENDING"));
+        for (AccountOrder order : pending) {
+            BigDecimal gross = order.getQuantity().multiply(order.getReferencePrice()).setScale(2, java.math.RoundingMode.HALF_EVEN);
+            if ("SELL".equals(order.getSide())) power = power.add(gross.subtract(order.getFee()));
+            else power = power.subtract(gross.add(order.getFee()).subtract(order.getReservedCash()));
+        }
+        return power;
+    }
+
+    /** 股份冻结和纯权益也提升账户修订，防止迟到的管理写入覆盖状态。 */
+    private void bump(String id) {
+        Account current = dailyAccount(id, true);
+        current.setVersion(current.getVersion() + 1);
+        current.setUpdatedAt(now());
+        accounts.replace(current);
+    }
+    private String identity(String value) {
+        if (value == null || !value.matches("[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}")) throw new BusinessException(40001, "委托身份格式不合法");
+        return value;
+    }
+    private String reservationEvent(String event, String suffix) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest((event + ":" + suffix).getBytes(StandardCharsets.UTF_8));
+            return "H" + java.util.HexFormat.of().formatHex(digest).substring(0, 63);
+        } catch (java.security.NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+    }
+    private String actionKey(String code, String endDate, LocalDate date) {
+        return reservationEvent(code + ":" + endDate + ":" + date, "E");
+    }
+    private BigDecimal decimal(String value) { return new BigDecimal(value); }
+    private String money(BigDecimal value) { return value.setScale(2, java.math.RoundingMode.HALF_EVEN).toPlainString(); }
+    private String encode(Object value) {
+        try { return json.writeValueAsString(value); }
+        catch (JsonProcessingException failure) { throw new IllegalStateException("无法保存H原响应", failure); }
+    }
+    private String iso(LocalDateTime time) { return time.atOffset(ZoneOffset.UTC).withOffsetSameInstant(ZoneOffset.ofHours(8)).toString(); }
+    private LocalDateTime now() { return LocalDateTime.ofInstant(clock.instant().truncatedTo(ChronoUnit.MILLIS), ZoneOffset.UTC); }
+}

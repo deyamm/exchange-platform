@@ -51,6 +51,7 @@
             <p>{{ selected.code }} · {{ selected.benchmark?.targetName || '未设置基准' }}</p>
           </div>
           <div class="actions">
+            <el-button type="primary" :disabled="saving || selected.status !== 'ENABLED'" @click="openOrder">模拟委托</el-button>
             <el-button :disabled="saving" @click="cashDialog('DEPOSIT')">入金</el-button
             ><el-button :disabled="saving" @click="cashDialog('WITHDRAW')">出金</el-button
             ><el-button :disabled="saving" @click="openEdit">编辑资料</el-button
@@ -73,9 +74,11 @@
           selected.segment || '未建立'
         }}</el-descriptions-item
         ><el-descriptions-item label="估值状态">{{
-          selected.valuationKind === 'CASH_ONLY' ? '纯现金估值' : '估值待确认'
+          valuationLabel(selected.valuationKind)
         }}</el-descriptions-item></el-descriptions
       >
+      <el-alert v-if="selected.securitiesDiagnostic" class="warning" type="warning" :closable="false"
+        :title="`证券同步待重试：${selected.securitiesDiagnostic}`" />
       <el-alert
         v-if="reconciliation && !reconciliation.consistent"
         class="warning"
@@ -106,6 +109,36 @@
           @current-change="refreshSelected"
         />
       </div>
+      <el-divider content-position="left">委托与持仓</el-divider>
+      <el-table :data="orderRows" row-key="id" size="small">
+        <el-table-column prop="effectiveDate" label="生效日" width="110" />
+        <el-table-column prop="assetCode" label="股票" width="120" />
+        <el-table-column label="方向 / 数量" width="130"><template #default="s">{{ s.row.side === 'BUY' ? '买入' : '卖出' }} {{ s.row.quantity }}</template></el-table-column>
+        <el-table-column prop="referencePrice" label="参考价" width="110" />
+        <el-table-column label="状态" width="100"><template #default="s">{{ orderStatus(s.row.status) }}</template></el-table-column>
+        <el-table-column prop="diagnostic" label="说明" min-width="160" />
+        <el-table-column label="操作" width="90"><template #default="s"><el-button v-if="s.row.status === 'PENDING'" link type="danger" @click="cancelOrder(s.row.eventId)">取消</el-button></template></el-table-column>
+      </el-table>
+      <div class="pager"><el-pagination v-model:current-page="orderPage" :page-size="20" :total="orderTotal" layout="total, prev, pager, next" @current-change="refreshSelected" /></div>
+      <el-table :data="positionRows" row-key="assetCode" size="small" class="ledger">
+        <el-table-column prop="assetCode" label="股票" width="120" />
+        <el-table-column prop="quantity" label="持仓数量" width="150" />
+        <el-table-column prop="availableQuantity" label="可卖数量" width="150" />
+        <el-table-column prop="averageCost" label="移动成本" width="120" />
+        <el-table-column prop="marketValue" label="市值" width="120" />
+        <el-table-column prop="unrealizedPnl" label="浮动盈亏" width="120" />
+        <el-table-column prop="valuationDate" label="价格日期" width="120" />
+        <el-table-column prop="valuationStatus" label="估值状态" min-width="150" />
+      </el-table>
+      <div class="pager"><el-pagination v-model:current-page="positionPage" :page-size="20" :total="positionTotal" layout="total, prev, pager, next" @current-change="refreshSelected" /></div>
+      <el-table :data="actionRows" row-key="id" size="small" class="ledger">
+        <el-table-column prop="exDate" label="权益日" width="120" />
+        <el-table-column prop="assetCode" label="股票" width="120" />
+        <el-table-column prop="sourceKey" label="来源事件" min-width="250" />
+        <el-table-column prop="appliedAt" label="入账时间" min-width="200" />
+        <el-table-column label="核算记录" width="110"><template #default="s"><el-popover placement="left" :width="440" trigger="click"><pre class="action-evidence">{{ s.row.resultJson }}</pre><template #reference><el-button link type="primary">查看</el-button></template></el-popover></template></el-table-column>
+      </el-table>
+      <div class="pager"><el-pagination v-model:current-page="actionPage" :page-size="20" :total="actionTotal" layout="total, prev, pager, next" @current-change="refreshSelected" /></div>
     </el-card>
     <el-dialog
       v-model="createVisible"
@@ -160,10 +193,27 @@
         ><el-button type="primary" :loading="saving" @click="submitCash">提交</el-button></template
       ></el-dialog
     >
+    <el-dialog v-model="orderVisible" title="日级模拟委托" width="480px" :close-on-click-modal="false" :show-close="!saving">
+      <el-form label-width="90px">
+        <el-form-item label="股票代码"><el-input v-model="orderForm.assetCode" :disabled="saving" placeholder="例如 600000.SH" /></el-form-item>
+        <el-form-item label="方向"><el-select v-model="orderForm.side" :disabled="saving"><el-option label="买入" value="BUY" /><el-option label="卖出" value="SELL" /></el-select></el-form-item>
+        <el-form-item label="数量（股）"><el-input v-model="orderForm.quantity" :disabled="saving" :inputmode="orderForm.side === 'BUY' ? 'numeric' : 'decimal'" /></el-form-item>
+      </el-form>
+      <el-descriptions v-if="orderPreview" :column="1" border>
+        <el-descriptions-item label="股票">{{ orderPreview.assetName }} · {{ orderPreview.assetCode }}</el-descriptions-item>
+        <el-descriptions-item label="生效日 / 参考价">{{ orderPreview.effectiveDate }} / {{ orderPreview.referencePrice }}</el-descriptions-item>
+        <el-descriptions-item label="费用 / 需占资金">{{ orderPreview.fee }} / {{ orderPreview.requiredCash }}</el-descriptions-item>
+      </el-descriptions>
+      <template #footer>
+        <el-button :disabled="saving" @click="closeOrder">关闭</el-button>
+        <el-button :loading="saving" @click="previewOrder">预览</el-button>
+        <el-button type="primary" :loading="saving" :disabled="!orderPreview" @click="submitOrder">提交委托</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue';
+import { onMounted, reactive, ref, watch } from 'vue';
 import { ElMessage } from 'element-plus';
 import {
   createAccount,
@@ -174,12 +224,27 @@ import {
   reconcileAccount,
   setAccountStatus,
   updateAccount,
+  previewAccountOrder, submitAccountOrder, cancelAccountOrder, getAccountOrders, getAccountPositions,
+  getAccountCorporateActions,
 } from '/@/api/account/accountApi';
-import type { AccountLedgerView, AccountReconciliationView, AccountView } from '/@/types/account';
+import type { AccountLedgerView, AccountReconciliationView, AccountView, AccountOrderPreviewView,
+  AccountOrderView, AccountPositionView, AccountCorporateActionView } from '/@/types/account';
 const rows = ref<AccountView[]>([]);
 const selected = ref<AccountView | null>(null);
 const ledgerRows = ref<AccountLedgerView[]>([]);
 const reconciliation = ref<AccountReconciliationView | null>(null);
+const orderRows = ref<AccountOrderView[]>([]);
+const positionRows = ref<AccountPositionView[]>([]);
+const actionRows = ref<AccountCorporateActionView[]>([]);
+const orderVisible = ref(false);
+const orderPreview = ref<AccountOrderPreviewView | null>(null);
+const orderForm = reactive({ assetCode: '', side: 'BUY' as 'BUY' | 'SELL', quantity: '' });
+const orderAccount = ref<AccountView | null>(null);
+let orderInputEpoch = 0;
+watch(() => [orderForm.assetCode, orderForm.side, orderForm.quantity], () => {
+  orderPreview.value = null;
+  orderInputEpoch++;
+});
 const pageNo = ref(1);
 const total = ref(0);
 const loading = ref(false);
@@ -199,6 +264,12 @@ const createForm = reactive({
 const cashForm = reactive({ amount: '', reason: '' });
 let selectionEpoch = 0;
 let listEpoch = 0;
+const orderPage = ref(1);
+const orderTotal = ref(0);
+const positionPage = ref(1);
+const positionTotal = ref(0);
+const actionPage = ref(1);
+const actionTotal = ref(0);
 const editing = ref<AccountView | null>(null);
 const cashAccount = ref<AccountView | null>(null);
 const ledgerPage = ref(1);
@@ -210,16 +281,25 @@ async function refreshSelected() {
   const epoch = ++selectionEpoch;
   ledgerLoading.value = true;
   try {
-    const [account, ledger, check] = await Promise.all([
+    const [account, ledger, check, orders, positions, actions] = await Promise.all([
       getAccount(id),
       getAccountLedger(id, ledgerPage.value),
       reconcileAccount(id),
+      getAccountOrders(id, orderPage.value),
+      getAccountPositions(id, positionPage.value),
+      getAccountCorporateActions(id, actionPage.value),
     ]);
     if (epoch !== selectionEpoch || selected.value?.id !== id) return;
     selected.value = account;
     ledgerRows.value = ledger.records;
     ledgerTotal.value = ledger.total;
     reconciliation.value = check;
+    orderRows.value = orders.records;
+    orderTotal.value = orders.total;
+    positionRows.value = positions.records;
+    positionTotal.value = positions.total;
+    actionRows.value = actions.records;
+    actionTotal.value = actions.total;
   } catch (failure) {
     if (epoch === selectionEpoch) ElMessage.error(message(failure));
   } finally {
@@ -248,9 +328,16 @@ async function load() {
 }
 /** 选择账户详情并绑定后续请求身份。 */
 async function selectAccount(row: AccountView) {
+  orderInputEpoch++;
+  orderVisible.value = false;
+  orderAccount.value = null;
+  orderPreview.value = null;
   selectionEpoch++;
   selected.value = row;
   ledgerPage.value = 1;
+  orderPage.value = 1;
+  positionPage.value = 1;
+  actionPage.value = 1;
   ledgerTotal.value = 0;
   ledgerRows.value = [];
   reconciliation.value = null;
@@ -364,6 +451,75 @@ async function submitCash() {
   } finally {
     saving.value = false;
   }
+}
+/** 初始化日级委托输入与预览。 */
+function openOrder() {
+  if (!selected.value || saving.value) return;
+  orderInputEpoch++;
+  Object.assign(orderForm, { assetCode: '', side: 'BUY', quantity: '' });
+  orderAccount.value = selected.value;
+  orderPreview.value = null;
+  orderVisible.value = true;
+}
+/** 同一账户/输入的预览和提交使用相同委托身份。 */
+function orderRequest(account: AccountView, previewFingerprint?: string) {
+  const payload = { account: account.id, code: orderForm.assetCode.trim().toUpperCase(), side: orderForm.side, quantity: orderForm.quantity.trim() };
+  return { eventId: pendingEvent('order', payload), assetCode: payload.code, side: payload.side,
+    quantity: payload.quantity, version: account.version, ...(previewFingerprint ? { previewFingerprint } : {}) };
+}
+async function previewOrder() {
+  const account = orderAccount.value;
+  const validQuantity = orderForm.side === 'BUY' ? /^[1-9][0-9]{0,11}$/.test(orderForm.quantity)
+    : /^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,18})?$/.test(orderForm.quantity)
+      && /[1-9]/.test(orderForm.quantity);
+  if (!account || !/^[0-9]{6}\.(SH|SZ)$/.test(orderForm.assetCode.trim().toUpperCase()) || !validQuantity) {
+    ElMessage.warning('请输入有效股票代码和数量'); return;
+  }
+  saving.value = true;
+  const request = orderRequest(account);
+  const epoch = orderInputEpoch;
+  try {
+    const preview = await previewAccountOrder(account.id, request);
+    if (epoch === orderInputEpoch && orderVisible.value && orderAccount.value?.id === account.id) orderPreview.value = preview;
+  }
+  catch (failure) { ElMessage.error(message(failure)); }
+  finally { saving.value = false; }
+}
+async function submitOrder() {
+  const account = orderAccount.value;
+  const preview = orderPreview.value;
+  if (!account || !preview || saving.value || preview.assetCode !== orderForm.assetCode.trim().toUpperCase()
+      || preview.side !== orderForm.side || preview.quantity !== orderForm.quantity.trim()) return;
+  saving.value = true;
+  const request = orderRequest(account, preview.fingerprint);
+  const eventPayload = { account: account.id, code: request.assetCode, side: request.side, quantity: request.quantity };
+  try {
+    await submitAccountOrder(account.id, request);
+    completeEvent('order', eventPayload);
+    orderVisible.value = false;
+    if (selected.value?.id === account.id) await refreshSelected();
+    ElMessage.success('委托已提交');
+  } catch (failure) { ElMessage.error(message(failure)); }
+  finally { saving.value = false; }
+}
+async function cancelOrder(event: string) {
+  if (!selected.value || saving.value) return;
+  const accountId = selected.value.id;
+  saving.value = true;
+  try { await cancelAccountOrder(accountId, event); if (selected.value?.id === accountId) await refreshSelected(); ElMessage.success('委托已取消'); }
+  catch (failure) { ElMessage.error(message(failure)); }
+  finally { saving.value = false; }
+}
+function orderStatus(status: string) {
+  return ({ PENDING: '待处理', FILLED: '已成交', REJECTED: '已拒绝', CANCELLED: '已取消' } as Record<string, string>)[status] || status;
+}
+function valuationLabel(kind: string) {
+  return ({ CASH_ONLY: '纯现金估值', SECURITIES: '现金与持仓估值', PENDING_SECURITIES: '估值待确认' } as Record<string, string>)[kind] || '估值不可用';
+}
+function closeOrder() {
+  if (saving.value) return;
+  orderInputEpoch++;
+  orderVisible.value = false;
 }
 /** 同义金额文本使用同一未决事件身份，避免模糊响应后改写小数位重复入账。 */
 function canonicalMoney(value: string) {
@@ -491,5 +647,11 @@ p {
 }
 .warning {
   margin-top: 16px;
+}
+.action-evidence {
+  max-height: 320px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 </style>
