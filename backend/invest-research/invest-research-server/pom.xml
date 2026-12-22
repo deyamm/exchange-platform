@@ -12,6 +12,20 @@
     <artifactId>invest-research-server</artifactId>
 
     <dependencies>
+        <dependency>
+            <groupId>com.exchange.platform</groupId>
+            <artifactId>data-collection-server</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.exchange.platform</groupId>
+            <artifactId>data-collection-client</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.exchange.platform</groupId>
+            <artifactId>data-service-client</artifactId>
+        </dependency>
         <!-- 仅测试装配A的真实已发布查询切片；生产research仍只依赖analytics-client。 -->
         <dependency>
             <groupId>com.exchange.platform</groupId>

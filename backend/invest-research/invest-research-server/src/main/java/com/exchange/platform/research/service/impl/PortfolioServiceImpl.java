@@ -45,12 +45,14 @@ public class PortfolioServiceImpl implements PortfolioService {
     private final PortfolioMemberResolver memberResolver;
     private final PortfolioWeightRules weights;
     private final com.exchange.platform.research.service.PortfolioConfigurationService configurations;
+    private final com.exchange.platform.research.mapper.PortfolioSnapshotMapper snapshots;
 
     /** 只注入本域持久化与已存在的只读外部适配。 */
     public PortfolioServiceImpl(PortfolioMapper mapper, PortfolioAssetPolicy assets,
             PortfolioBenchmarkResolver benchmarks, PortfolioDraftMemberMapper members,
             PortfolioMemberResolver memberResolver, PortfolioWeightRules weights,
-            com.exchange.platform.research.service.PortfolioConfigurationService configurations) {
+            com.exchange.platform.research.service.PortfolioConfigurationService configurations,
+            com.exchange.platform.research.mapper.PortfolioSnapshotMapper snapshots) {
         this.mapper = mapper;
         this.assets = assets;
         this.benchmarks = benchmarks;
@@ -58,6 +60,7 @@ public class PortfolioServiceImpl implements PortfolioService {
         this.memberResolver = memberResolver;
         this.weights = weights;
         this.configurations = configurations;
+        this.snapshots = snapshots;
     }
 
     /** {@inheritDoc} */
@@ -377,17 +380,19 @@ public class PortfolioServiceImpl implements PortfolioService {
         return new PortfolioView.Operations(mutable, own, mutable, draft && portfolio.getFixedAssetType() == null);
     }
 
-    /** 成员数取当前草稿真实事实；净值待后续估值任务接入。 */
+    /** 摘要只取最近有效原快照；失败及初始1.0均不伪装成功估值。 */
     private PortfolioView view(Portfolio portfolio) {
         List<MarketAssetType> types = types(portfolio);
         List<PortfolioDraftMember> rows = members.selectByPortfolio(portfolio.getId());
         PortfolioView.Benchmark benchmark = portfolio.getBenchmarkCode() == null ? null
             : new PortfolioView.Benchmark(MarketAssetType.INDEX, portfolio.getBenchmarkCode(), portfolio.getBenchmarkName());
+        com.exchange.platform.research.entity.PortfolioSnapshot latest = snapshots.latest(portfolio.getId());
         return new PortfolioView(portfolio.getId(), portfolio.getCode(), portfolio.getName(), portfolio.getDescription(),
             portfolio.getPortfolioType(), portfolio.getSource(), types, calculationProperty(rows, portfolio.getFixedAssetType() == null ? types
                 : List.of(MarketAssetType.valueOf(portfolio.getFixedAssetType()))),
-            benchmark, portfolio.getStatus(), portfolio.getVersion(), portfolio.getFixedAssetType(), rows.size(), null, null, null,
-            "尚无成功估值记录", operations(portfolio),
+            benchmark, portfolio.getStatus(), portfolio.getVersion(), portfolio.getFixedAssetType(), rows.size(),
+            latest == null ? null : latest.getTradeDate(), latest == null ? null : latest.getNetValue(),
+            latest == null ? null : latest.getDailyReturn(), latest == null ? "尚无成功估值记录" : null, operations(portfolio),
             portfolio.getCreatedAt().toInstant(ZoneOffset.UTC), portfolio.getUpdatedAt().toInstant(ZoneOffset.UTC));
     }
 
@@ -395,7 +400,8 @@ public class PortfolioServiceImpl implements PortfolioService {
         List<PortfolioDraftView.Member> rows = members.selectByPortfolio(portfolio.getId()).stream()
             .map(member -> new PortfolioDraftView.Member(MarketAssetType.valueOf(member.getAssetType()),
                 member.getAssetCode(), member.getAssetName(), member.getWeightRatio().movePointRight(2).toPlainString(), member.getOrderIndex())).toList();
-        MarketAssetType type = rows.isEmpty() ? (types(portfolio).isEmpty() ? null : types(portfolio).get(0))
+        MarketAssetType type = rows.isEmpty() ? (portfolio.getFixedAssetType() != null
+            ? MarketAssetType.valueOf(portfolio.getFixedAssetType()) : types(portfolio).isEmpty() ? null : types(portfolio).get(0))
             : rows.get(0).assetType();
         return weights.evaluate(portfolio.getVersion(), rows, type);
     }

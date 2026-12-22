@@ -54,6 +54,7 @@
           :initial-asset-types="memberAssetTypes"
           :editable="portfolio.capabilities.canEdit"
           :master-version="portfolio.version"
+          :latest-snapshot="latestSnapshot"
           @dirty-change="draftDirty = $event"
           @saved="refreshMaster"
         />
@@ -63,6 +64,12 @@
           :master-version="portfolio.version"
           :editable="portfolio.capabilities.canEdit"
           :draft-dirty="draftDirty"
+          @changed="refreshMaster"
+        />
+        <PortfolioValuations
+          :key="`${portfolio.id}-valuations`"
+          :portfolio-id="portfolio.id"
+          @latest="latestSnapshot = $event"
           @changed="refreshMaster"
         />
         <el-alert
@@ -86,6 +93,8 @@ import { getPortfolio } from '/@/api/portfolio/portfolioApi';
 import type { PortfolioView } from '/@/types/portfolio';
 import PortfolioDraftEditor from './PortfolioDraftEditor.vue';
 import PortfolioConfigurations from './PortfolioConfigurations.vue';
+import PortfolioValuations from './PortfolioValuations.vue';
+import type { PortfolioSnapshot } from '/@/types/portfolio';
 
 /** 稳定身份详情只展示真实主档及明确缺失的后续事实。 */
 const route = useRoute();
@@ -94,6 +103,7 @@ const portfolio = ref<PortfolioView | null>(null);
 const loading = ref(false);
 const error = ref('');
 const draftDirty = ref(false);
+const latestSnapshot = ref<PortfolioSnapshot | null>(null);
 const memberAssetTypes = computed(() =>
   (portfolio.value?.fixedAssetType
     ? [portfolio.value.fixedAssetType]
@@ -107,6 +117,7 @@ async function load() {
   const current = ++serial;
   loading.value = true;
   portfolio.value = null;
+  latestSnapshot.value = null;
   error.value = '';
   try {
     const result = await getPortfolio(String(route.params.id));

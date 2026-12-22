@@ -65,3 +65,5 @@ GitNexus 绑定 `exchange-platform`（容器路径 `/workspace`），初始索�
 新增实现前先按能力语义检索本目录，再读所属专项和源码；能力变化只更新对应条目，保留稳定编号。新场景不得省略资产类型、历史时点、来源绑定、结果完整性、状态归属及测试边界。只有真实实现和调用出现后才将缺口转为已有能力，不以设计章节或字段命名代替交付。
 
 正式设计、规范和知识已纳入 Git。新增文件按 [Git 规范](../../standards/git.md#git-011) 核对跟踪及忽略状态；Git diff/detect_changes 对未跟踪文档的空结果不能替代文件核验。
+
+2026-12-22实际消费增量：[P-04](../modules/P/P-04.md)已直接复用CAP-04的M元数据/受控Dataset读取、CAP-05/08已发布身份及日历、既有ts_provider分红送转与停牌解释；DataServiceClient仅新增独立估值方法。理论Decimal价值链及修订快照归P，不登记为已集成H/B的通用账户能力；CAP-19仅参考原结果模式。任务内真实HTTP/隔离SQL与外部源fixture边界见[TASK-P-04-001](../../development/tasks/P/TASK-P-04-001.md#verification)，不覆盖本目录原核验的全域限制。

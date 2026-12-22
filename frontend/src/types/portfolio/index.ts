@@ -5,6 +5,59 @@ export type MarketAssetType = 'STOCK' | 'INDEX' | 'FUTURE' | 'FUND' | 'BOND';
 export type PortfolioStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
 export type PortfolioMemberAssetType = 'STOCK' | 'INDEX';
 
+/** P原快照的Decimal值均为归一比例/净值文本。 */
+export interface PortfolioValuationResult {
+  tradeDate: string;
+  previousDate: string;
+  configurationId: string;
+  netValue: string;
+  dailyReturn: string;
+  cashValue: string;
+  cashWeight: string;
+  equalNetValue: string;
+  equalReturn: string | null;
+  equalObservation: boolean;
+  members: Array<{
+    assetCode: string;
+    assetName: string;
+    configuredWeight: string;
+    currentWeight: string;
+    beginValue: string;
+    endValue: string;
+    referencePrice: string;
+    close: string;
+    dailyReturn: string;
+  }>;
+  evidence: Record<string, unknown>;
+}
+
+/** 历史修订失效仍可按原身份回看。 */
+export interface PortfolioSnapshot {
+  id: string;
+  tradeDate: string;
+  revision: number;
+  configurationId: string;
+  previousSnapshotId: string | null;
+  revisesSnapshotId: string | null;
+  valid: boolean;
+  invalidatedBy: string | null;
+  revisionReason: string | null;
+  createdAt: string;
+  result: PortfolioValuationResult;
+}
+
+export interface PortfolioValuationState {
+  latest: PortfolioSnapshot | null;
+  history: PageResult<PortfolioSnapshot>;
+  lastAttempt: {
+    throughDate: string;
+    finishedAt: string;
+    calculatedDays: number;
+    complete: boolean;
+    diagnostic: string | null;
+  } | null;
+}
+
 /** Decimal字段用字符串往返，避免浏览器Number舍入后写回。 */
 export interface PortfolioDraftMember {
   assetType: PortfolioMemberAssetType;

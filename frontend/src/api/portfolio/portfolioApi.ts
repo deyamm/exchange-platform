@@ -8,7 +8,28 @@ import type {
   PortfolioPage,
   PortfolioSaveRequest,
   PortfolioView,
+  PortfolioValuationState,
 } from '/@/types/portfolio';
+
+/** 读取P保存的原结果，查询不会触发市场取数或重算。 */
+export function getPortfolioValuations(id: string, pageNo = 1): Promise<PortfolioValuationState> {
+  return http.get(`/api/v1/research/portfolios/${encodeURIComponent(id)}/valuations`, {
+    params: { pageNo, pageSize: 20 },
+  });
+}
+
+/** 顺序补算或显式修订；失败不自动重放，按结果刷新有效链。 */
+export function calculatePortfolioValuations(
+  id: string,
+  request: { throughDate: string; revisesSnapshotId?: string; reason?: string },
+): Promise<{
+  calculatedDays: number;
+  latestDate: string | null;
+  complete: boolean;
+  diagnostic: string | null;
+}> {
+  return http.post(`/api/v1/research/portfolios/${encodeURIComponent(id)}/valuations`, request);
+}
 
 /** 拉取服务端决定的组合资产能力。 */
 export function queryPortfolioCapabilities(): Promise<PortfolioAssetCapability[]> {

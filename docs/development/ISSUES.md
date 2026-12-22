@@ -24,7 +24,7 @@
 | ISSUE-016 | DECISION | MEDIUM | 后续阶段顺序仍为建议排期；用户已明确本次规划D1，未授权业务开发或确认所有后续顺序 | D1规划可开展；首任务待开发授权，阶段2～9优先级仍待各自启动确认 | OPEN | [TASK-KNW-002](plans/TASK-KNW-002.md) | 2026-12-21用户要求以ROADMAP D1范围规划；本次不调整阶段目标，保留H-07/H-09等必要前置，不以D1规划授权外推后续业务 |
 | ISSUE-017 | TECH_DEBT | MEDIUM | 结果留存/规模、A 详情占位和来源诊断仍有缺口 | A-07～09/13～15、未来 S/B/H 查询 | OPEN | 未立项 | [A 分析 I-01～10/14](../knowledge/modules/A/03-05-issues.md)、[A 查询 I-01～09](../knowledge/modules/A/03-06-issues.md)、GAP-09；按调用场景补证，任务修复与结果规模验证 |
 | ISSUE-018 | ENVIRONMENT | LOW | 历史MCP staleness/流程资源限制；G2刷新后detect_changes及context存在跨语言符号误连，不能直接作为真实调用范围 | 代码图证据可信范围；对G2/G3可用实际源码/测试补核，不阻止收尾 | OPEN | TASK-KNW-001、[TASK-KNW-002](plans/TASK-KNW-002.md)、[TASK-P-02-001](tasks/P/TASK-P-02-001.md) | G2 Docker索引到51fa0f9，wrapper contentDrift/runner=current；detect_changes报告19文件54符号983流程/critical，queryPortfolioCapabilities的context误连无关M/A与Java事务。rg核验实际仅组合页调用、函数只有格式变化，公共实现未改；PortfolioService impact为LOW/3个research直接依赖。G3强制重建后CLI Mapper impact恢复LOW/2个research依赖；最终detect CLI24文件41符号1004流程critical、MCP43符号930流程critical，getPortfolioConfigurations context uid误指datatype/view.ts，实际仅组合配置组件调用。服务类UNKNOWN及异常图以接口/注入/前端源码和真实回归补核；完整证据见[TASK-P-03-001§14](tasks/P/TASK-P-03-001.md)。MCP旧缓存仍保留。保留限制，不为修工具扩大本任务，历史流程资源未复验 |
-| ISSUE-019 | DATA_GAP | HIGH | P-04正式范围含拆股，但当前指定dividend来源未提供可确认的独立拆股倍数字段，完整事件覆盖未证明 | G4/P-04及D1完整数据/业务验收；不阻止G1主档开发规划，也不自动阻止适用算法的独立实现 | OPEN | [TASK-KNW-002](plans/TASK-KNW-002.md)发现；[TASK-P-04-001](tasks/P/TASK-P-04-001.md)仅PLANNED，未启动 | [数据指引BD-11](../knowledge/capabilities/PSBH_DATA_REQUIREMENTS.md#bd-11)、投资需求§10.1.2.2.6；核验来源能否表达独立拆股，不能覆盖则提交明确来源/契约或正式范围处理供授权，不静默换源/忽略。真实事件与价值守恒、重复/更正/缺失拒绝验证后按范围关闭 |
+| ISSUE-019 | DATA_GAP | HIGH | 原独立拆股来源缺口已按用户取消该范围正式关闭，未声称来源具备拆股覆盖 | D1/G4及后续验收只处理分红、送股、转增；真实供应商覆盖仍需G5核验 | CLOSED | [TASK-KNW-002](plans/TASK-KNW-002.md)发现；[TASK-P-04-001](tasks/P/TASK-P-04-001.md)实施 | 2026-12-22用户明确“不再考虑拆股，只对分红、送股、转股进行处理”，依据见[范围决定](../decisions/2026-12-22-d1-corporate-actions.md)。G4分红/送转、去重/冲突/参考价拒绝及真实Python HTTP验证通过，外部源为fixture；此次关闭依据为授权调整，非拆股来源已补齐 |
 
 ## 2. 重要事项处理边界
 
@@ -40,7 +40,7 @@ ISSUE-015/016（2026-12-21增量）：TASK-KNW-002已核验AGENTS及4项目Skill
 
 ISSUE-012/013的D1门槛：现有Java17/Maven3/Node可执行、research POM/迁移目录/网关路由可复用；未连接数据库、启动服务或验证迁移。系统python3实际3.8.10，不等同设计3.11，P-04前须选定已有适用环境。P-01授权后首步明确局部API/状态操作表/物理模型及隔离fixture；普通设计细节在任务内确定，重大架构/契约变化仍需确认，不提前引入新基础设施。环境真正阻止下一动作时才标相应任务BLOCKED，不因尚未执行业务验收全局阻塞。
 
-ISSUE-019：独立拆股与已确认的送转比例不能擅自等同；保留P-04算法独立验证与真实来源覆盖两个维度。缺口不应通过忽略事件、把空查询解释为无事件或用当前复权价格代替来关闭。未获得覆盖或正式范围处理时，P-04/D1不得宣称完整验收；后续H/B适用来源也应继承该限制，但本次不为它们创建任务。
+ISSUE-019关闭说明：独立拆股仍不能等同送转比例，用户已明确取消本次D1要求；原V1.0及来源限制保留，适用关系见范围决定。算法验证与真实来源覆盖仍分开；缺失/冲突/截断/参考价不符不能作为无事件或零收益通过。G4任务完成不代表D1业务验收，G5继续核验已授权公司行为及真实数据范围；H/B依各自任务确认，不在本次建设。
 
 ## 3. 维护约定
 

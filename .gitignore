@@ -111,6 +111,7 @@ frontend/tests/*
 !frontend/tests/target-scope-index.browser.cjs
 !frontend/tests/portfolio-draft.browser.cjs
 !frontend/tests/portfolio-configuration.browser.cjs
+!frontend/tests/portfolio-valuation.browser.cjs
 
 npm-debug.log*
 yarn-debug.log*

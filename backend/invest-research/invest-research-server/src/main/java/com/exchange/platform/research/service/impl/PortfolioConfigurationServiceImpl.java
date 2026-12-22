@@ -166,8 +166,15 @@ public class PortfolioConfigurationServiceImpl implements PortfolioConfiguration
 
     /** 完整性与每项精度/身份类别均在锁内重查，禁止只信任草稿标记。 */
     private MarketAssetType validate(Portfolio portfolio, List<PortfolioDraftMember> rows) {
-        if (rows.isEmpty() || rows.size() > 500) throw new BusinessException(40001, "发布配置须有1至500个成员");
-        MarketAssetType type = MarketAssetType.valueOf(rows.get(0).getAssetType());
+        if (rows.size() > 500) {
+            throw new BusinessException(40001, "发布配置最多500个成员");
+        }
+        // G4无成员观察日需要真实全现金配置；已固定股票类别不能因清空草稿而丢失。
+        String emptyType = portfolio.getFixedAssetType() == null ? portfolio.getAssetTypes() : portfolio.getFixedAssetType();
+        if (rows.isEmpty() && !"STOCK".equals(emptyType)) {
+            throw new BusinessException(40001, "无成员配置仅适用于已确定股票类别的全现金组合");
+        }
+        MarketAssetType type = MarketAssetType.valueOf(rows.isEmpty() ? emptyType : rows.get(0).getAssetType());
         if (type != MarketAssetType.STOCK && type != MarketAssetType.INDEX) {
             throw new BusinessException(40001, "配置仅支持股票或指数");
         }

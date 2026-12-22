@@ -77,8 +77,8 @@
             <span v-else>{{ row.weightPercent }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="当前权重 / 偏离" min-width="170">
-          <template #default>暂无生效配置和估值</template>
+        <el-table-column label="当前权重 / 生效配置偏离" min-width="210">
+          <template #default="{ row }">{{ currentWeight(row.assetCode) }}</template>
         </el-table-column>
         <el-table-column v-if="editable" label="操作" width="90">
           <template #default="{ row }">
@@ -120,6 +120,8 @@ import type {
   PortfolioMemberAssetType,
 } from '/@/types/portfolio';
 import type { TargetRef } from '/@/types/targetScope';
+import type { PortfolioSnapshot } from '/@/types/portfolio';
+import { valuationPercent } from '/@/utils/portfolioValuation';
 
 /** P-02局部编辑副本；请求按目标代次隔离，失败保留原输入。 */
 const props = defineProps<{
@@ -127,11 +129,25 @@ const props = defineProps<{
   initialAssetTypes: PortfolioMemberAssetType[];
   editable: boolean;
   masterVersion?: number;
+  latestSnapshot?: PortfolioSnapshot | null;
 }>();
 const emit = defineEmits<{
   (event: 'saved'): void;
   (event: 'dirty-change', value: boolean): void;
 }>();
+
+/** 按最近成功原快照配置比较，不用可变草稿作为偏离基准。 */
+function currentWeight(code: string): string {
+  const snapshot = props.latestSnapshot;
+  if (!snapshot) return '尚无成功估值';
+  const member = snapshot.result.members.find((row) => row.assetCode === code);
+  return member
+    ? `${valuationPercent(member.currentWeight)}% / ${valuationPercent(
+        member.currentWeight,
+        member.configuredWeight,
+      )}百分点（${snapshot.tradeDate}）`
+    : `不在${snapshot.tradeDate}快照成员中`;
+}
 const { navigateToTarget } = useTargetNavigation();
 const loading = ref(false);
 const ready = ref(false);

@@ -66,6 +66,8 @@ flowchart TD
 
 策略模板中的可复用标量指标引用 A-03 `AppMetric`；Tushare 关系/事件数据仍走 Python `ts_provider`，不能伪装成当前 `AppMetric` 的直接来源。策略版本须冻结数据绑定、时间规则和计算定义，P/H 状态由所属业务服务提供。
 
+**P-04首用增量**：PortfolioValuationData直接经DataCollectionClient冻结固定股票/指数日线执行元数据，Python PortfolioValuationService实际调用DatasetReadService.query_rows，逐标的/精确日读取两行上限以识别重复，校验完整身份/时间映射，不另建行情仓库。原计划/消费行随P快照保存。真实M查询切片、SQL与Python HTTP已在[TASK-P-04-001](../../development/tasks/P/TASK-P-04-001.md#verification)验证；供应商覆盖、完整采集发布和历史内容版本仍未据此获得保证。
+
 <a id="cap-05"></a>
 ## CAP-05：主数据发布、值标准化与已发布查询
 

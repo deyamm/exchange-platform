@@ -1,0 +1,44 @@
+"""JUnit专用：真实FastAPI/受控SQL读取，只有外部Tushare边界使用显式fixture。"""
+
+import json
+import os
+from pathlib import Path
+
+import pandas as pd
+from fastapi import FastAPI
+
+from app.core import providers
+
+
+DIRECTORY = Path(os.environ["P04_FIXTURE_DIRECTORY"])
+EVENT_COLUMNS = [
+    "ts_code", "end_date", "ex_date", "div_proc", "cash_div_tax",
+    "stk_div", "stk_bo_rate", "stk_co_rate", "imp_ann_date",
+]
+
+
+class FixtureProvider:
+    """仅在本进程替换外部付费来源，不连接生产或声称真实供应商覆盖。"""
+
+    async def dividend(self, ts_code=""):
+        """从JUnit显式写入的原字段样本返回事件，可验证来源更正。"""
+        with (DIRECTORY / "provider-calls.txt").open("a") as output:
+            output.write(ts_code + "\n")
+        events = json.loads((DIRECTORY / "events.json").read_text())
+        return pd.DataFrame(
+            [event for event in events if event["ts_code"] == ts_code],
+            columns=EVENT_COLUMNS,
+        )
+
+    async def suspend_d(self, **kwargs):
+        """缺失行情只能得到解释，不能由停牌fixture生成估值价。"""
+        return pd.DataFrame([{"suspend_type": "S", "suspend_timing": None}])
+
+
+providers.ts_provider = FixtureProvider()
+
+# 只装载本次生产路由，避免注册采集任务及默认Redis生命周期。
+from app.api.v1.portfolio_valuation_api import router  # noqa: E402
+
+app = FastAPI()
+app.include_router(router, prefix="/api/v1")

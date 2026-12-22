@@ -17,7 +17,7 @@ StateView含version、asOf（UTC Instant）、fixedAssetType、initialNetValue�
 ## 时间、状态及并发
 
 - 生产Clock只读取服务器时刻，以毫秒UTC固化；业务日期与切换点固定Asia/Shanghai。定义C(T)=交易日T的09:15，取严格大于提交时刻的首个C(T)。09:14当日、09:15及之后下一交易日，休市顺延，迟到不能回填。
-- 锁内重新校验主档来源/类型/生命周期、version、1～500成员、类别/重复/精度/合计及生效日存续身份。经MasterDataClient只读已发布MARKET_TRADE_CAL，按有界370自然日集合分页，每页≤200；检查总量稳定、分页完整、唯一日期、字段、实际消费区间的自然日连续及pretrade_date链。缺日/越界/不可用50301，禁止按星期推算。发布前身份/日历读取跨过切换点时重新计算并复核，最多3次，仍不稳定明确拒绝。
+- 锁内重新校验主档来源/类型/生命周期、version、最多500成员、类别/重复/精度/合计及生效日存续身份。类别已声明或永久固定为STOCK时允许空成员全现金完整配置；未知类别/INDEX空配置拒绝。经MasterDataClient只读已发布MARKET_TRADE_CAL，按有界370自然日集合分页，每页≤200；检查总量稳定、分页完整、唯一日期、字段、实际消费区间的自然日连续及pretrade_date链。缺日/越界/不可用50301，禁止按星期推算。发布前身份/日历读取跨过切换点时重新计算并复核，最多3次，仍不稳定明确拒绝。
 - 同主档所有写操作共用MySQL行锁及version/CAS。按服务端锁内确认顺序，同生效日的旧ACCEPTED改为REPLACED、写endedAt/replacedBy并释放active_slot；新完整配置及成员、固定类别、主档版本一起提交。唯一(portfolio_id,active_slot)为同日占用最终保护。
 - 物理状态ACCEPTED/REPLACED/CANCELLED，后两者不再恢复。ACCEPTED由冻结effectiveAt与asOf派生PENDING/EFFECTIVE/HISTORICAL；09:15无需定时器写状态。已生效不可撤销/覆盖；后续调仓只建立未来配置，原内容不改。撤销最后一个仍有效的首次发布项恢复主档DRAFT，但永久类别锁和全部发布历史保留，删除仍拒绝。
 - active_slot为effective_date，仅ACCEPTED持有；即使日期已过也不释放旧占位，不允许重写已生效日。原成员/权重/提交时间/生效时间没有更新或删除业务入口；状态变化有时间和替换引用。
@@ -35,4 +35,4 @@ StateView含version、asOf（UTC Instant）、fixedAssetType、initialNetValue�
 
 V3表research_portfolio_configuration及_member只保存P的原配置，不是账户账本。G4按ACCEPTED的effective_date/sourceVersion顺序消费，PENDING只计划未来，不提前改变历史成员；validFrom/validUntilExclusive是日期半开区间，后一个有效配置或归档截止+1自然日封闭上限。REPLACED/CANCELLED的validFrom为null；撤销不截断原有效配置。配置ID是估值必须保留的依据引用；零权重成员仍属于该区间的成员集合，不从当前草稿回填过去。
 
-G4应按公司行为→当日配置→完整日收益顺序推进、复核当日数据/成员就绪，维持旧净值连续；首次以1.0进入计算，不处理首次持有前的权益。初始配置均撤销时不初始化；归档有截止时仅补齐截至该日的顺序任务。实际快照、修订链、当前权重/现金/偏离和截止日估值尚未实现；本契约不宣称相应验证通过。无策略/账户/回测状态、决策采用或反馈接口。
+G4已按公司行为→当日配置→完整日收益顺序推进、复核当日数据/成员就绪，维持旧净值连续；首次以1.0进入计算，不处理首次持有前的权益。初始配置均撤销时不初始化；归档有截止时仅补齐截至该日的顺序任务。实际快照、修订链、当前权重/现金/偏离及截止日估值见[估值契约](portfolio-valuation.md)，G4任务内真实依赖验证与G5阶段验收分开。无策略/账户/回测状态、决策采用或反馈接口。

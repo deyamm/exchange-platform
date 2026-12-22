@@ -44,6 +44,9 @@ import com.exchange.platform.common.core.result.ApiResponse;
 import com.exchange.platform.research.api.request.PortfolioSaveRequest;
 import com.exchange.platform.research.api.response.PortfolioView;
 import com.exchange.platform.research.api.response.PortfolioDraftView;
+import com.exchange.platform.research.api.response.PortfolioValuationRunView;
+import com.exchange.platform.research.api.response.PortfolioValuationStateView;
+import com.exchange.platform.research.api.response.PortfolioSnapshotView;
 
 /** 隔离 MySQL/Redis 与真实 HTTP 服务验证迁移、唯一约束、事务、分页和生命周期。 */
 @SpringBootTest(classes = InvestResearchApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -79,6 +82,9 @@ class PortfolioApiIntegrationTest {
     /** 只覆盖本任务专用schema、Redis实例与端口，不读取项目默认连接。 */
     @DynamicPropertySource
     static void isolatedProperties(DynamicPropertyRegistry properties) {
+        properties.add("collection-metadata.base-url", SERVICES::collectionUrl);
+        properties.add("task-handler.base-url", SERVICES::pythonUrl);
+        properties.add("portfolio.valuation.scheduler-enabled", () -> "false");
         properties.add("spring.datasource.dynamic.datasource.sys_invest_research.url", SERVICES::portfolioJdbcUrl);
         properties.add("spring.datasource.dynamic.datasource.sys_invest_research.username", () -> "root");
         properties.add("spring.datasource.dynamic.datasource.sys_invest_research.password", () -> "");
@@ -99,6 +105,8 @@ class PortfolioApiIntegrationTest {
     void clear() throws Exception {
         try (Connection connection = DriverManager.getConnection(SERVICES.portfolioJdbcUrl(), "root", "");
                 Statement statement = connection.createStatement()) {
+            statement.executeUpdate("DELETE FROM research_portfolio_valuation_attempt");
+            statement.executeUpdate("DELETE FROM research_portfolio_snapshot");
             statement.executeUpdate("DELETE FROM research_portfolio_configuration_member");
             statement.executeUpdate("DELETE FROM research_portfolio_configuration");
             statement.executeUpdate("DELETE FROM research_portfolio_draft_member");
@@ -126,6 +134,7 @@ class PortfolioApiIntegrationTest {
             + "('600000.SH','浦发银行','1999-11-10'),('000001.SZ','平安银行','1991-04-03')");
         a.update("INSERT INTO md_market_asset_index(asset_code,asset_name,launch_date) VALUES "
             + "('000300.SH','沪深300','2005-04-08')");
+        SERVICES.resetValuationData();
     }
 
     /** 真实MySQL唯一约束、分页/详情、版本冲突和归档守卫均由HTTP路径观察。 */
@@ -567,6 +576,258 @@ class PortfolioApiIntegrationTest {
         return objectMapper.convertValue(response.data(), PortfolioView.class);
     }
 
+    /** 真实P→M/A→Python→MySQL链验证正式算例、自然漂移、幂等和原读。 */
+    @Test
+    void calculatesOrderedOriginalSnapshotsAndReusesSuccessfulFacts() throws Exception {
+        String id = publishedForValuation("g4-original", "20");
+        TIME.set(java.time.Instant.parse("2026-12-22T12:00:00Z"));
+        PortfolioValuationRunView run = calculate(id, "2026-12-18");
+        assertThat(run.calculatedDays()).isEqualTo(2);
+        assertThat(run.complete()).isTrue();
+        PortfolioValuationStateView state = valuations(id);
+        assertThat(state.history().total()).isEqualTo(2);
+        assertThat(state.latest().result().get("netValue")).isEqualTo("1.012055000000000000");
+        assertThat(state.history().records().get(1).result().get("netValue")).isEqualTo("1.006000000000000000");
+        assertThat(get(id).netValue()).isEqualByComparingTo("1.012055");
+        assertThat(get(id).latestNavDate()).isEqualTo(java.time.LocalDate.parse("2026-12-18"));
+        long calls = SERVICES.providerCalls();
+        assertThat(calculate(id, "2026-12-18").calculatedDays()).isZero();
+        SERVICES.marketJdbc().update("UPDATE price_stock SET close=1 WHERE trade_date='2026-12-18'");
+        PortfolioValuationStateView original = valuations(id);
+        assertThat(original.latest().result()).isEqualTo(state.latest().result());
+        ApiResponse<?> read = http.getForObject(url("/" + id + "/valuations/" + state.latest().id()), ApiResponse.class);
+        assertThat(read.code()).isZero();
+        assertThat(SERVICES.providerCalls()).isEqualTo(calls);
+        assertThat(state.latest().result().toString()).doesNotContain("schemaName", "tableName", "physicalColumns");
+    }
+
+    /** 缺行情停止在已成功前序；停牌仅解释，不生成0收益，补齐后续接。 */
+    @Test
+    void diagnosesMissingInputsAndResumesWithoutPartialDay() {
+        String id = publishedForValuation("g4-missing", "20");
+        TIME.set(java.time.Instant.parse("2026-12-22T12:00:00Z"));
+        SERVICES.marketJdbc().update("DELETE FROM price_stock WHERE full_symbol='600000.SH' AND trade_date='2026-12-18'");
+        PortfolioValuationRunView partial = calculate(id, "2026-12-18");
+        assertThat(partial.calculatedDays()).isEqualTo(1);
+        assertThat(partial.complete()).isFalse();
+        assertThat(partial.diagnostic()).contains("600000.SH", "2026-12-18", "expected one close row");
+        assertThat(valuations(id).history().total()).isEqualTo(1);
+        assertThat(valuations(id).lastAttempt().complete()).isFalse();
+        SERVICES.marketJdbc().update("INSERT INTO price_stock VALUES ('600000.SH','2026-12-18',10.201,10.1)");
+        assertThat(calculate(id, "2026-12-18").calculatedDays()).isEqualTo(1);
+        assertThat(valuations(id).latest().result().get("netValue")).isEqualTo("1.012055000000000000");
+        // 重复自然键与零权重成员行情缺失同样拒绝，不缩小等权样本。
+        String zero = publishedForValuationAtStart("g4-zero", "0");
+        SERVICES.marketJdbc().update("DELETE FROM price_stock WHERE full_symbol='000001.SZ' AND trade_date='2026-12-17'");
+        ApiResponse<?> missingZero = http.postForObject(url("/" + zero + "/valuations"), Map.of("throughDate", "2026-12-17"), ApiResponse.class);
+        assertThat(missingZero.code()).isEqualTo(50303);
+        assertThat(valuations(zero).latest()).isNull();
+        assertThat(valuations(zero).lastAttempt().diagnostic()).contains("000001.SZ");
+    }
+
+    /** 显式来源更正保留原分红/后继，重算链引用新前序。 */
+    @Test
+    void appliesDividendsAndExplicitlyRevisesDependentHistory() throws Exception {
+        String id = publishedForValuation("g4-dividend", "30");
+        TIME.set(java.time.Instant.parse("2026-12-22T12:00:00Z"));
+        SERVICES.marketJdbc().update("UPDATE price_stock SET close=10 WHERE full_symbol='600000.SH' AND trade_date='2026-12-17'");
+        SERVICES.marketJdbc().update("UPDATE price_stock SET close=20 WHERE full_symbol='000001.SZ' AND trade_date='2026-12-17'");
+        SERVICES.marketJdbc().update("UPDATE price_stock SET close=9.18,pre_close=9 WHERE full_symbol='600000.SH' AND trade_date='2026-12-18'");
+        SERVICES.marketJdbc().update("UPDATE price_stock SET close=20.2,pre_close=20 WHERE full_symbol='000001.SZ' AND trade_date='2026-12-18'");
+        SERVICES.marketJdbc().update("UPDATE price_stock SET close=9.18,pre_close=9.18 WHERE full_symbol='600000.SH' AND trade_date='2026-12-22'");
+        SERVICES.marketJdbc().update("UPDATE price_stock SET close=20.2,pre_close=20.2 WHERE full_symbol='000001.SZ' AND trade_date='2026-12-22'");
+        String event = "[{\"ts_code\":\"600000.SH\",\"end_date\":\"20251231\",\"ex_date\":\"20261218\",\"div_proc\":\"实施\",\"cash_div_tax\":\"1\",\"stk_div\":\"0\",\"imp_ann_date\":\"20261215\"}]";
+        Files.writeString(SERVICES.directory.resolve("events.json"), event);
+        assertThat(calculate(id, "2026-12-22").calculatedDays()).isEqualTo(3);
+        PortfolioValuationStateView before = valuations(id);
+        assertThat(before.latest().result().get("netValue")).isEqualTo("1.012000000000000000");
+        PortfolioSnapshotView old18 = before.history().records().get(1);
+        assertThat(old18.result().get("cashValue")).isEqualTo("0.250000000000000000");
+        Files.writeString(SERVICES.directory.resolve("events.json"), event.replace("\"cash_div_tax\":\"1\"", "\"cash_div_tax\":\"0.5\""));
+        SERVICES.marketJdbc().update("UPDATE price_stock SET pre_close=9.5 WHERE full_symbol='600000.SH' AND trade_date='2026-12-18'");
+        ApiResponse<?> revision = http.postForObject(url("/" + id + "/valuations"),
+            Map.of("throughDate", "2026-12-18", "revisesSnapshotId", old18.id(), "reason", "来源现金分红更正"), ApiResponse.class);
+        assertThat(revision.code()).isZero();
+        PortfolioValuationStateView after = valuations(id);
+        assertThat(after.latest().tradeDate()).isEqualTo(java.time.LocalDate.parse("2026-12-18"));
+        assertThat(after.latest().result().get("netValue")).isEqualTo("0.987000000000000000");
+        assertThat(after.latest().revisesSnapshotId()).isEqualTo(old18.id());
+        assertThat(after.history().records()).filteredOn(row -> row.id().equals(old18.id())).allSatisfy(row -> {
+            assertThat(row.valid()).isFalse();
+            assertThat(row.result()).isEqualTo(old18.result());
+        });
+        assertThat(calculate(id, "2026-12-22").calculatedDays()).isEqualTo(1);
+        assertThat(valuations(id).latest().previousSnapshotId()).isEqualTo(after.latest().id());
+        ApiResponse<?> stale = http.postForObject(url("/" + id + "/valuations"),
+            Map.of("throughDate", "2026-12-18", "revisesSnapshotId", old18.id(), "reason", "重复旧修订"), ApiResponse.class);
+        assertThat(stale.code()).isEqualTo(40904);
+    }
+
+    /** 新修订插入失败必须恢复所有有效指针，数据库不留下半条更正链。 */
+    @Test
+    void rollsBackRevisionInvalidationWhenSnapshotInsertFails() {
+        String id = publishedForValuation("g4-rollback", "20");
+        TIME.set(java.time.Instant.parse("2026-12-22T12:00:00Z"));
+        calculate(id, "2026-12-18");
+        PortfolioSnapshotView old = valuations(id).history().records().get(1);
+        JdbcTemplate p = SERVICES.portfolioJdbc();
+        p.execute("CREATE TRIGGER p04_fail_snapshot BEFORE INSERT ON research_portfolio_snapshot FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='fixture snapshot rejection'");
+        try {
+            ApiResponse<?> failed = http.postForObject(url("/" + id + "/valuations"),
+                Map.of("throughDate", "2026-12-17", "revisesSnapshotId", old.id(), "reason", "回滚验证"), ApiResponse.class);
+            assertThat(failed.code()).isEqualTo(50303);
+            assertThat(valuations(id).history().records()).hasSize(2).allSatisfy(row -> assertThat(row.valid()).isTrue());
+            assertThat(valuations(id).latest().tradeDate()).isEqualTo(java.time.LocalDate.parse("2026-12-18"));
+        } finally {
+            p.execute("DROP TRIGGER p04_fail_snapshot");
+        }
+    }
+
+    /** 两个真实HTTP写入竞争同主档锁，日唯一键及原前序保证不重复收益。 */
+    @Test
+    void serializesConcurrentValuationRequests() throws Exception {
+        String id = publishedForValuation("g4-concurrent", "20");
+        TIME.set(java.time.Instant.parse("2026-12-22T12:00:00Z"));
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            java.util.concurrent.Future<PortfolioValuationRunView> first = pool.submit(() -> calculate(id, "2026-12-18"));
+            java.util.concurrent.Future<PortfolioValuationRunView> second = pool.submit(() -> calculate(id, "2026-12-18"));
+            assertThat(first.get().calculatedDays() + second.get().calculatedDays()).isEqualTo(2);
+            assertThat(valuations(id).history().total()).isEqualTo(2);
+            assertThat(valuations(id).latest().result().get("netValue")).isEqualTo("1.012055000000000000");
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    /** 归档截止日仍完成估值，后续不新增；指数仅用自身行情。 */
+    @Test
+    void completesArchiveCutoffAndValuesIndexWithoutCorporateActions() throws Exception {
+        String id = publishedForValuation("g4-archive", "20");
+        TIME.set(java.time.Instant.parse("2026-12-18T02:00:00Z"));
+        ApiResponse<?> archived = http.postForObject(url("/" + id + "/archive"), Map.of("version", get(id).version()), ApiResponse.class);
+        assertThat(archived.code()).isZero();
+        TIME.set(java.time.Instant.parse("2026-12-22T12:00:00Z"));
+        assertThat(calculate(id, "2026-12-22").calculatedDays()).isEqualTo(2);
+        assertThat(valuations(id).latest().tradeDate()).isEqualTo(java.time.LocalDate.parse("2026-12-18"));
+        assertThat(calculate(id, "2026-12-22").calculatedDays()).isZero();
+        TIME.set(java.time.Instant.parse("2026-12-17T01:14:00Z"));
+        PortfolioView index = create("g4-index", List.of(MarketAssetType.INDEX), null);
+        assertThat(saveDraft(index.id(), 1, List.of(Map.of("assetType", "INDEX", "assetCode", "000300.SH", "weightPercent", "100"))).code()).isZero();
+        assertThat(http.postForObject(url("/" + index.id() + "/configurations"), Map.of("version", 2), ApiResponse.class).code()).isZero();
+        TIME.set(java.time.Instant.parse("2026-12-22T12:00:00Z"));
+        long calls = SERVICES.providerCalls();
+        assertThat(calculate(index.id(), "2026-12-17").calculatedDays()).isEqualTo(1);
+        assertThat(valuations(index.id()).latest().result().get("netValue")).isEqualTo("1.020000000000000000");
+        assertThat(SERVICES.providerCalls()).isEqualTo(calls);
+    }
+
+    /** 完整调仓为全现金后无成员收益不适用；恢复时延续原净值和等权基准。 */
+    @Test
+    void valuesHistoricalMemberIntervalsIncludingCashOnlyDays() throws Exception {
+        String id = publishedForValuation("g4-member-intervals", "20");
+        TIME.set(java.time.Instant.parse("2026-12-17T02:00:00Z"));
+        assertThat(saveDraft(id, 3, List.of()).code()).isZero();
+        assertThat(http.postForObject(url("/" + id + "/configurations"), Map.of("version", 4), ApiResponse.class).code()).isZero();
+        TIME.set(java.time.Instant.parse("2026-12-18T02:00:00Z"));
+        assertThat(saveDraft(id, 5, List.of(Map.of("assetType", "STOCK", "assetCode", "600000.SH", "weightPercent", "100"))).code()).isZero();
+        assertThat(http.postForObject(url("/" + id + "/configurations"), Map.of("version", 6), ApiResponse.class).code()).isZero();
+        TIME.set(java.time.Instant.parse("2026-12-22T12:00:00Z"));
+        SERVICES.marketJdbc().update("UPDATE price_stock SET close=11.2211 WHERE full_symbol='600000.SH' AND trade_date='2026-12-22'");
+        assertThat(calculate(id, "2026-12-22").calculatedDays()).isEqualTo(3);
+        PortfolioValuationStateView state = valuations(id);
+        Map<String, Object> cashDay = state.history().records().get(1).result();
+        assertThat(cashDay.get("netValue")).isEqualTo("1.006000000000000000");
+        assertThat(cashDay.get("cashWeight")).isEqualTo("1.000000000000000000");
+        assertThat(cashDay.get("equalObservation")).isEqualTo(false);
+        assertThat(cashDay.get("equalReturn")).isNull();
+        assertThat((List<?>) cashDay.get("members")).isEmpty();
+        assertThat(state.latest().result().get("netValue")).isEqualTo("1.106600000000000000");
+        assertThat(state.latest().result().get("equalNetValue")).isEqualTo("1.108250000000000000");
+        assertThat((List<?>) state.history().records().get(2).result().get("members")).hasSize(2);
+
+        TIME.set(java.time.Instant.parse("2026-12-17T01:14:00Z"));
+        PortfolioView unknown = create("g4-empty-unknown", List.of(), null);
+        assertThat(http.postForObject(url("/" + unknown.id() + "/configurations"), Map.of("version", 1), ApiResponse.class).code()).isEqualTo(40001);
+        PortfolioView known = create("g4-empty-stock", List.of(MarketAssetType.STOCK), null);
+        assertThat(http.postForObject(url("/" + known.id() + "/configurations"), Map.of("version", 1), ApiResponse.class).code()).isZero();
+        TIME.set(java.time.Instant.parse("2026-12-22T12:00:00Z"));
+        long calls = SERVICES.providerCalls();
+        assertThat(calculate(known.id(), "2026-12-17").calculatedDays()).isEqualTo(1);
+        assertThat(valuations(known.id()).latest().result().get("netValue")).isEqualTo("1.000000000000000000");
+        assertThat(SERVICES.providerCalls()).isEqualTo(calls);
+    }
+
+    /** 送股/转增总比例与分红同时发生，原事件重复不重复入账。 */
+    @Test
+    void processesCombinedCashBonusAndDuplicateImplementationRows() throws Exception {
+        String id = publishedForValuation("g4-bonus", "20");
+        TIME.set(java.time.Instant.parse("2026-12-22T12:00:00Z"));
+        SERVICES.marketJdbc().update("UPDATE price_stock SET close=13 WHERE full_symbol='600000.SH' AND trade_date='2026-12-17'");
+        SERVICES.marketJdbc().update("UPDATE price_stock SET close=8,pre_close=8 WHERE full_symbol='600000.SH' AND trade_date='2026-12-18'");
+        SERVICES.marketJdbc().update("UPDATE price_stock SET close=20 WHERE full_symbol='000001.SZ' AND trade_date IN ('2026-12-17','2026-12-18')");
+        SERVICES.marketJdbc().update("UPDATE price_stock SET pre_close=20 WHERE full_symbol='000001.SZ' AND trade_date='2026-12-18'");
+        String event = "{\"ts_code\":\"600000.SH\",\"end_date\":\"20251231\",\"ex_date\":\"20261218\",\"div_proc\":\"实施\",\"cash_div_tax\":\"1\",\"stk_div\":\"0.5\",\"stk_bo_rate\":\"0.2\",\"stk_co_rate\":\"0.3\",\"imp_ann_date\":\"20261215\"}";
+        Files.writeString(SERVICES.directory.resolve("events.json"), "[" + event + "," + event + "]");
+        calculate(id, "2026-12-18");
+        PortfolioValuationStateView state = valuations(id);
+        assertThat(state.history().records().get(1).result().get("netValue")).isEqualTo("1.150000000000000000");
+        assertThat(state.latest().result().get("netValue")).isEqualTo("1.150000000000000000");
+        assertThat(state.latest().result().get("cashValue")).isEqualTo("0.350000000000000000");
+        assertThat(calculate(id, "2026-12-18").calculatedDays()).isZero();
+    }
+
+    /** 不接收未来/未收盘日期；缺日历或重复行情不留下成功快照。 */
+    @Test
+    void refusesUnreadyCalendarDuplicateRowsAndUnclosedDates() {
+        String id = publishedForValuation("g4-unready", "20");
+        ApiResponse<?> unclosed = http.postForObject(url("/" + id + "/valuations"), Map.of("throughDate", "2026-12-17"), ApiResponse.class);
+        assertThat(unclosed.code()).isEqualTo(40001);
+        TIME.set(java.time.Instant.parse("2026-12-22T12:00:00Z"));
+        SERVICES.analyticsJdbc().update("DELETE FROM md_market_trade_cal WHERE cal_date='2026-12-17'");
+        ApiResponse<?> missingCalendar = http.postForObject(url("/" + id + "/valuations"), Map.of("throughDate", "2026-12-17"), ApiResponse.class);
+        assertThat(missingCalendar.code()).isEqualTo(50301);
+        assertThat(valuations(id).latest()).isNull();
+        SERVICES.analyticsJdbc().update("INSERT INTO md_market_trade_cal(cal_date,is_open,pretrade_date) VALUES ('2026-12-17',1,'2026-12-16')");
+        SERVICES.marketJdbc().update("INSERT INTO price_stock VALUES ('600000.SH','2026-12-17',10.1,10)");
+        ApiResponse<?> duplicate = http.postForObject(url("/" + id + "/valuations"), Map.of("throughDate", "2026-12-17"), ApiResponse.class);
+        assertThat(duplicate.code()).isEqualTo(50303);
+        assertThat(valuations(id).history().total()).isZero();
+        assertThat(valuations(id).lastAttempt().diagnostic()).contains("got 2");
+    }
+
+    /** 首日配置经真实草稿/提交入口形成，不直接插配置表。 */
+    private String publishedForValuation(String code, String secondWeight) {
+        PortfolioView portfolio = create(code, List.of(MarketAssetType.STOCK), null);
+        assertThat(saveDraft(portfolio.id(), 1, List.of(
+            Map.of("assetType", "STOCK", "assetCode", "600000.SH", "weightPercent", "50"),
+            Map.of("assetType", "STOCK", "assetCode", "000001.SZ", "weightPercent", secondWeight))).code()).isZero();
+        assertThat(http.postForObject(url("/" + portfolio.id() + "/configurations"), Map.of("version", 2), ApiResponse.class).code()).isZero();
+        return portfolio.id();
+    }
+
+    /** 在同一用例内创建另一首日组合后恢复实际补算时钟。 */
+    private String publishedForValuationAtStart(String code, String secondWeight) {
+        TIME.set(java.time.Instant.parse("2026-12-17T01:14:00Z"));
+        String id = publishedForValuation(code, secondWeight);
+        TIME.set(java.time.Instant.parse("2026-12-22T12:00:00Z"));
+        return id;
+    }
+
+    /** 补算HTTP结果必须为业务成功，错误场景由调用方直接观察原响应。 */
+    private PortfolioValuationRunView calculate(String id, String through) {
+        ApiResponse<?> response = http.postForObject(url("/" + id + "/valuations"), Map.of("throughDate", through), ApiResponse.class);
+        assertThat(response.code()).as(response.message()).isZero();
+        return objectMapper.convertValue(response.data(), PortfolioValuationRunView.class);
+    }
+
+    /** 读取原状态用于断言查询不重算与修订保留。 */
+    private PortfolioValuationStateView valuations(String id) {
+        ApiResponse<?> response = http.getForObject(url("/" + id + "/valuations"), ApiResponse.class);
+        assertThat(response.code()).isZero();
+        return objectMapper.convertValue(response.data(), PortfolioValuationStateView.class);
+    }
+
     /** 混类先拒绝；未支持单类拒绝；选择基准时精确读已发布主数据。 */
     @Test
     void validatesAssetPropertiesAndOptionalPublishedBenchmark() {
@@ -621,6 +882,14 @@ class PortfolioApiIntegrationTest {
         }
     }
 
+    /** M生产Dataset元数据查询切片；实际Mapper和SQL，不使用元数据HTTP桩。 */
+    @TestConfiguration(proxyBeanMethods = false)
+    @EnableAutoConfiguration
+    @MapperScan(basePackages = "com.exchange.platform.collection.mapper")
+    @Import({com.exchange.platform.collection.controller.DatasetController.class,
+        com.exchange.platform.collection.service.impl.DatasetServiceImpl.class})
+    static class CollectionQuerySlice { }
+
     /** 进程级隔离服务；无Docker依赖、无业务库连接、数据目录在临时路径。 */
     private static final class IsolatedServices implements AutoCloseable {
         private final Path directory;
@@ -629,6 +898,9 @@ class PortfolioApiIntegrationTest {
         private final int mysqlPort;
         private final int redisPort;
         private final ConfigurableApplicationContext analytics;
+        private final ConfigurableApplicationContext collection;
+        private final Process python;
+        private final int pythonPort;
 
         /** 初始化临时空库和仅监听回环地址的服务。 */
         private IsolatedServices() {
@@ -652,6 +924,8 @@ class PortfolioApiIntegrationTest {
                         Statement statement = connection.createStatement()) {
                     statement.execute("CREATE DATABASE p01_test CHARACTER SET utf8mb4");
                     statement.execute("CREATE DATABASE p02_analytics_test CHARACTER SET utf8mb4");
+                    statement.execute("CREATE DATABASE p04_collection_test CHARACTER SET utf8mb4");
+                    statement.execute("CREATE DATABASE type_exchange_data CHARACTER SET utf8mb4");
                 }
                 redisPort = freePort();
                 redis = new ProcessBuilder("redis-server", "--port", String.valueOf(redisPort),
@@ -662,6 +936,28 @@ class PortfolioApiIntegrationTest {
                     new FileSystemResource("../../data-analytics/data-analytics-server/src/main/resources/db/migration/V4__master_data_sources.sql"),
                     new FileSystemResource("../../data-analytics/data-analytics-server/src/main/resources/db/migration/V5__securities_master_data.sql"));
                 schema.execute(analyticsDataSource());
+                initializeValuationFixtures();
+                Files.writeString(directory.resolve("events.json"), "[]");
+                pythonPort = freePort();
+                ProcessBuilder pythonBuilder = new ProcessBuilder(
+                    "/home/deyam/anaconda3/envs/py311/bin/python", "-m", "uvicorn", "tests.portfolio_http_fixture:app",
+                    "--host", "127.0.0.1", "--port", String.valueOf(pythonPort), "--log-level", "warning");
+                pythonBuilder.directory(Path.of("../../../data-server").toAbsolutePath().normalize().toFile());
+                Map<String, String> environment = pythonBuilder.environment();
+                environment.put("P04_FIXTURE_DIRECTORY", directory.toString());
+                for (String key : List.of("BASIC_DATA_URI", "EXCHANGE_DATA_URI", "FINANCE_DATA_URI")) {
+                    environment.put(key, "mysql+aiomysql://root@127.0.0.1:" + mysqlPort + "/type_exchange_data");
+                }
+                environment.put("TUSHARE_TOKEN", "fixture-only-no-external-calls");
+                python = pythonBuilder.redirectErrorStream(true).redirectOutput(directory.resolve("python.log").toFile()).start();
+                waitForPython();
+                collection = new SpringApplicationBuilder(CollectionQuerySlice.class).run(
+                    "--server.address=127.0.0.1", "--server.port=0", "--spring.config.name=p04-isolated-m",
+                    "--spring.datasource.dynamic.enabled=false", "--spring.datasource.url=" + collectionJdbcUrl(),
+                    "--spring.datasource.username=root", "--spring.datasource.password=", "--spring.flyway.enabled=false",
+                    "--spring.cache.type=none", "--spring.redis.host=127.0.0.1", "--spring.redis.port=" + redisPort,
+                    "--mybatis-plus.configuration.default-enum-type-handler=com.baomidou.mybatisplus.core.handlers.MybatisEnumTypeHandler",
+                    "--logging.level.root=ERROR");
                 analytics = new SpringApplicationBuilder(AnalyticsQuerySlice.class).run(
                     "--server.address=127.0.0.1", "--server.port=0", "--spring.config.name=p02-isolated-a",
                     "--spring.datasource.dynamic.enabled=false", "--spring.datasource.url=" + analyticsJdbcUrl(),
@@ -681,6 +977,101 @@ class PortfolioApiIntegrationTest {
 
         private String analyticsJdbcUrl() {
             return "jdbc:mysql://127.0.0.1:" + mysqlPort + "/p02_analytics_test?useSSL=false&serverTimezone=UTC";
+        }
+
+        /** M与行情均为本进程新建独立schema。 */
+        private String collectionJdbcUrl() {
+            return "jdbc:mysql://127.0.0.1:" + mysqlPort + "/p04_collection_test?useSSL=false&serverTimezone=UTC";
+        }
+
+        /** P真实Feign读取M生产控制器/服务。 */
+        private String collectionUrl() {
+            return "http://127.0.0.1:" + ((ServletWebServerApplicationContext) collection).getWebServer().getPort();
+        }
+
+        /** Python使用独立回环动态端口。 */
+        private String pythonUrl() {
+            return "http://127.0.0.1:" + pythonPort;
+        }
+
+        /** 只初始化此次查询切片真实使用的M迁移与一次性行情表。 */
+        private void initializeValuationFixtures() throws Exception {
+            ResourceDatabasePopulator schema = new ResourceDatabasePopulator();
+            for (String migration : List.of("V4__create_data_type_version_table.sql", "V10__create_task_template_version_table.sql",
+                    "V15__create_execution_config_snapshot_table.sql", "V12__create_storage_mapping_table.sql",
+                    "V13__create_storage_column_mapping_table.sql", "V17__create_dataset_table.sql", "V22__create_data_source_table.sql",
+                    "V25__alter_dataset_for_management.sql", "V26__create_dataset_metadata_table.sql",
+                    "V27__alter_storage_mapping_add_dataset_fields.sql",
+                    "V28__alter_execution_snapshot_add_dataset_code.sql",
+                    "V31__add_dataset_asset_type.sql")) {
+                schema.addScript(new FileSystemResource("../../data-collection/data-collection-server/src/main/resources/db/migration/" + migration));
+            }
+            schema.execute(new DriverManagerDataSource(collectionJdbcUrl(), "root", ""));
+            JdbcTemplate market = marketJdbc();
+            market.execute("CREATE TABLE price_stock(full_symbol VARCHAR(64),trade_date DATE,close DECIMAL(22,10),pre_close DECIMAL(22,10))");
+            market.execute("CREATE TABLE price_index(full_symbol VARCHAR(64),trade_date DATE,close DECIMAL(22,10),previous_close DECIMAL(22,10))");
+        }
+
+        /** 独立预期行情/元数据，可在测试中更正或删除以验证补算。 */
+        private void resetValuationData() throws Exception {
+            Files.writeString(directory.resolve("events.json"), "[]");
+            Files.writeString(directory.resolve("provider-calls.txt"), "");
+            JdbcTemplate market = marketJdbc();
+            market.update("DELETE FROM price_stock");
+            market.update("DELETE FROM price_index");
+            for (String[] row : List.of(new String[]{"600000.SH", "2026-12-16", "10", "10"},
+                    new String[]{"600000.SH", "2026-12-17", "10.1", "10"},
+                    new String[]{"600000.SH", "2026-12-18", "10.201", "10.1"},
+                    new String[]{"600000.SH", "2026-12-22", "10.201", "10.201"},
+                    new String[]{"000001.SZ", "2026-12-16", "20", "20"},
+                    new String[]{"000001.SZ", "2026-12-17", "20.1", "20"},
+                    new String[]{"000001.SZ", "2026-12-18", "20.2005", "20.1"},
+                    new String[]{"000001.SZ", "2026-12-22", "20.2005", "20.2005"})) {
+                market.update("INSERT INTO price_stock VALUES (?,?,?,?)", (Object[]) row);
+            }
+            market.update("INSERT INTO price_index VALUES ('000300.SH','2026-12-16',1000,1000),('000300.SH','2026-12-17',1020,1000)");
+            JdbcTemplate m = new JdbcTemplate(new DriverManagerDataSource(collectionJdbcUrl(), "root", ""));
+            for (String table : List.of("dataset_metadata", "dataset", "storage_column_mapping", "storage_mapping", "data_source_config", "data_type_version")) {
+                m.update("DELETE FROM " + table);
+            }
+            m.update("INSERT INTO data_source_config(data_source_code,data_source_name,data_source_type,host,port,username,password,database_name,status,created_at,updated_at) VALUES ('FIXTURE','隔离','MYSQL','127.0.0.1',?,'root','','type_exchange_data',1,NOW(),NOW())", mysqlPort);
+            for (String type : List.of("STOCK", "INDEX")) {
+                String dataset = "DS_" + type + "_DAILY_PRICE";
+                String field = "STOCK".equals(type) ? "pre_close" : "previousClose";
+                String physical = "STOCK".equals(type) ? "pre_close" : "previous_close";
+                String fields = "[{\"fieldCode\":\"full_symbol\",\"fieldType\":\"VARCHAR\"},{\"fieldCode\":\"trade_date\",\"fieldType\":\"DATE\"},{\"fieldCode\":\"close\",\"fieldType\":\"DECIMAL\"},{\"fieldCode\":\"" + field + "\",\"fieldType\":\"DECIMAL\"}]";
+                m.update("INSERT INTO data_type_version(version,data_type_code,field_schema_content,created_at,updated_at) VALUES (1,?,?,NOW(),NOW())", type, fields);
+                m.update("INSERT INTO storage_mapping(storage_mapping_code,task_config_code,data_source_code,physical_schema_name,physical_table_name,created_at,updated_at) VALUES (?,?,'FIXTURE','type_exchange_data',?,NOW(),NOW())", type, type, "price_" + type.toLowerCase());
+                m.update("INSERT INTO dataset(dataset_code,dataset_name,asset_type,data_type_code,data_type_version_no,storage_mapping_code,dataset_status,created_at,updated_at) VALUES (?,?,?,?,1,?,1,NOW(),NOW())", dataset, dataset, type, type, type);
+                Long datasetId = m.queryForObject("SELECT id FROM dataset WHERE dataset_code=?", Long.class, dataset);
+                m.update("INSERT INTO dataset_metadata(dataset_id,metadata_group,metadata_key,metadata_name,metadata_value,created_at,updated_at) VALUES (?,'BUSINESS','data_time_field','时间','trade_date',NOW(),NOW()),(?,'BUSINESS','data_granularity','频率','{\"unit\":\"DAY\",\"interval\":1}',NOW(),NOW())", datasetId, datasetId);
+                for (String logical : List.of("full_symbol", "trade_date", "close", field)) {
+                    m.update("INSERT INTO storage_column_mapping(storage_mapping_code,data_type_field_code,physical_column_name,created_at,updated_at) VALUES (?,?,?,NOW(),NOW())", type, logical, logical.equals(field) ? physical : logical);
+                }
+            }
+        }
+
+        /** 仅返回此次隔离行情库连接。 */
+        private JdbcTemplate marketJdbc() {
+            return new JdbcTemplate(new DriverManagerDataSource(
+                "jdbc:mysql://127.0.0.1:" + mysqlPort + "/type_exchange_data?useSSL=false&serverTimezone=UTC", "root", ""));
+        }
+
+        /** 来源样本计数用于证明原快照查询不会重新取数。 */
+        private long providerCalls() throws Exception {
+            return Files.readAllLines(directory.resolve("provider-calls.txt")).size();
+        }
+
+        /** 等待真实FastAPI可接受连接，不触发付费来源。 */
+        private void waitForPython() throws Exception {
+            for (int attempt = 0; attempt < 300 && python.isAlive(); attempt++) {
+                try (java.net.Socket socket = new java.net.Socket("127.0.0.1", pythonPort)) {
+                    return;
+                } catch (java.io.IOException failure) {
+                    Thread.sleep(100);
+                }
+            }
+            throw new IllegalStateException("Python fixture未启动，检查 " + directory.resolve("python.log"));
         }
 
         private DriverManagerDataSource analyticsDataSource() {
@@ -747,6 +1138,9 @@ class PortfolioApiIntegrationTest {
         @Override
         public void close() throws Exception {
             analytics.close();
+            collection.close();
+            python.destroy();
+            python.waitFor();
             redis.destroy();
             mysql.destroy();
             redis.waitFor();

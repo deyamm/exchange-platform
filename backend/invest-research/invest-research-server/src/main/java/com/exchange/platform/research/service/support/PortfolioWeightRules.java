@@ -45,8 +45,8 @@ public class PortfolioWeightRules {
         BigDecimal total = members.stream().map(member -> new BigDecimal(member.weightPercent()))
             .reduce(BigDecimal.ZERO.setScale(SCALE), BigDecimal::add);
         List<String> errors = new ArrayList<>();
-        if (members.isEmpty()) {
-            errors.add("至少添加一个标的");
+        if (members.isEmpty() && portfolioType == null) {
+            errors.add("无成员且资产类别未确定，不能发布");
         }
         if (total.compareTo(HUNDRED) > 0) {
             errors.add("标的权重合计不能超过100%");

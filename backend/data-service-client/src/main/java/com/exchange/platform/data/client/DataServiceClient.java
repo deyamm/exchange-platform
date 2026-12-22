@@ -28,6 +28,11 @@ import com.exchange.platform.data.client.dto.MetricValue;
     path = "/api/v1"
 )
 public interface DataServiceClient {
+    /** 执行P所属受信日级计划；只读数据和纯计算，不在Python提交业务状态。 */
+    @PostMapping("/research/portfolio-valuation/evaluate")
+    com.exchange.platform.data.client.dto.PortfolioValuationResult evaluatePortfolio(
+        @RequestBody com.exchange.platform.data.client.dto.PortfolioValuationPlan plan);
+
     /** 读取指定指数当前全部成分股代码，不分页。 */
     @GetMapping("/data-analytics/index-constituent-codes")
     List<String> getIndexConstituentCodes(
