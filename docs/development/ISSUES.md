@@ -21,10 +21,11 @@
 | ISSUE-013 | DECISION | MEDIUM | 投资物理部署、制品存储及持久化详细方案未定 | 首个投资任务详细设计、S-04、账户事务 | OPEN | 未立项 | [ARCH-Q1](../standards/architecture.md#arch-q1)、API/DB/SEC 待确认项；沿既有分层形成具体方案，重要选型确认后生效 |
 | ISSUE-014 | DECISION | MEDIUM | M/A 设计分别为 review/draft，完整性验收与修订权威源需明确 | M/A 剩余功能及最终验收；不否定源码可证实的已有能力 | OPEN | 未立项 | [ARCH-Q2](../standards/architecture.md#arch-q2)、[PROJECT 输入](../context/PROJECT.md#evidence)；确认有效设计来源及变更依据 |
 | ISSUE-015 | TECH_DEBT | LOW | Context仍将Development描述为空，部分导航/旧STATUS引用已删除P-01知识和DTO；流程静态衔接已有补证，真实任务闭环待验证 | 影响导航可信度及D0完整退出，不阻止已补核输入的D1规划 | OPEN | [TASK-KNW-002](plans/TASK-KNW-002.md)（核验） | 已静态核对AGENTS及4 Skills与INDEX衔接，未发现立项冲突；本次修正CURRENT/STATUS失时事实，其他知识导航未授权维护，剩余见下文 |
-| ISSUE-016 | DECISION | MEDIUM | 后续阶段顺序仍为建议排期；用户已明确本次规划D1，未授权业务开发或确认所有后续顺序 | D1规划可开展；首任务待开发授权，阶段2～9优先级仍待各自启动确认 | OPEN | [TASK-KNW-002](plans/TASK-KNW-002.md) | 2026-12-21用户要求以ROADMAP D1范围规划；本次不调整阶段目标，保留H-07/H-09等必要前置，不以D1规划授权外推后续业务 |
+| ISSUE-016 | DECISION | MEDIUM | 阶段顺序仍为建议排期；用户已分别授权D1及本轮D2规划，未授权本轮H开发或确认所有后续顺序 | D2规划完成，首个H任务仍待开发授权；D3～9优先级待各自启动确认，不以规划替代阶段验收 | OPEN | [TASK-KNW-002](plans/TASK-KNW-002.md)、[TASK-KNW-003](plans/TASK-KNW-003.md) | 2026-12-22用户明确跳过TASK-REV-001开展D2规划；不调整ROADMAP目标，不关闭D1/live未验限制；仅生成[TASK-H-01-001](tasks/H/TASK-H-01-001.md)，不外推后续业务授权 |
 | ISSUE-017 | TECH_DEBT | MEDIUM | 结果留存/规模、A 详情占位和来源诊断仍有缺口 | A-07～09/13～15、未来 S/B/H 查询 | OPEN | 未立项 | [A 分析 I-01～10/14](../knowledge/modules/A/03-05-issues.md)、[A 查询 I-01～09](../knowledge/modules/A/03-06-issues.md)、GAP-09；按调用场景补证，任务修复与结果规模验证 |
 | ISSUE-018 | ENVIRONMENT | LOW | 历史MCP staleness/流程资源限制；G2刷新后detect_changes及context存在跨语言符号误连，不能直接作为真实调用范围 | 代码图证据可信范围；对G2/G3可用实际源码/测试补核，不阻止收尾 | OPEN | TASK-KNW-001、[TASK-KNW-002](plans/TASK-KNW-002.md)、[TASK-P-02-001](tasks/P/TASK-P-02-001.md) | G2 Docker索引到51fa0f9，wrapper contentDrift/runner=current；detect_changes报告19文件54符号983流程/critical，queryPortfolioCapabilities的context误连无关M/A与Java事务。rg核验实际仅组合页调用、函数只有格式变化，公共实现未改；PortfolioService impact为LOW/3个research直接依赖。G3强制重建后CLI Mapper impact恢复LOW/2个research依赖；最终detect CLI24文件41符号1004流程critical、MCP43符号930流程critical，getPortfolioConfigurations context uid误指datatype/view.ts，实际仅组合配置组件调用。服务类UNKNOWN及异常图以接口/注入/前端源码和真实回归补核；完整证据见[TASK-P-03-001§14](tasks/P/TASK-P-03-001.md)。MCP旧缓存仍保留。保留限制，不为修工具扩大本任务，历史流程资源未复验 |
 | ISSUE-019 | DATA_GAP | HIGH | 原独立拆股来源缺口已按用户取消该范围正式关闭，未声称来源具备拆股覆盖 | D1/G4及后续验收只处理分红、送股、转增；真实供应商覆盖仍需G5核验 | CLOSED | [TASK-KNW-002](plans/TASK-KNW-002.md)发现；[TASK-P-04-001](tasks/P/TASK-P-04-001.md)实施 | 2026-12-22用户明确“不再考虑拆股，只对分红、送股、转股进行处理”，依据见[范围决定](../decisions/2026-12-22-d1-corporate-actions.md)。G4分红/送转、去重/冲突/参考价拒绝及真实Python HTTP验证通过，外部源为fixture；此次关闭依据为授权调整，非拆股来源已补齐 |
+| ISSUE-020 | DATA_GAP | HIGH | H-04正式基线仍包含独立拆股，BD-11及P适配没有独立拆股倍数来源；D1范围决定不能自动扩展至H | 影响D2/G2权益范围完整交付及D2适用验收；不阻止G1账户/纯现金任务，当前无业务开发BLOCKED | OPEN | [TASK-KNW-003](plans/TASK-KNW-003.md)发现；G2尚未立项 | 需求§10.4.2.2.1、概要§5.3.4.2.2/6.8.2及[BD-11](../knowledge/capabilities/PSBH_DATA_REQUIREMENTS.md#bd-11)；[D1范围决定](../decisions/2026-12-22-d1-corporate-actions.md)只适用D1。关闭需明确H适用来源/事件契约并验证，或获得适用于H的正式范围调整；不外推ISSUE-019的D1关闭依据 |
 
 ## 2. 重要事项处理边界
 
@@ -41,6 +42,8 @@ ISSUE-015/016（2026-12-21增量）：TASK-KNW-002已核验AGENTS及4项目Skill
 ISSUE-012/013的D1门槛：现有Java17/Maven3/Node可执行、research POM/迁移目录/网关路由可复用；未连接数据库、启动服务或验证迁移。系统python3实际3.8.10，不等同设计3.11，P-04前须选定已有适用环境。P-01授权后首步明确局部API/状态操作表/物理模型及隔离fixture；普通设计细节在任务内确定，重大架构/契约变化仍需确认，不提前引入新基础设施。环境真正阻止下一动作时才标相应任务BLOCKED，不因尚未执行业务验收全局阻塞。
 
 ISSUE-019关闭说明：独立拆股仍不能等同送转比例，用户已明确取消本次D1要求；原V1.0及来源限制保留，适用关系见范围决定。算法验证与真实来源覆盖仍分开；缺失/冲突/截断/参考价不符不能作为无事件或零收益通过。G4任务完成不代表D1业务验收，G5继续核验已授权公司行为及真实数据范围；H/B依各自任务确认，不在本次建设。
+
+2026-12-22 D2规划增量：用户本轮明确跳过TASK-REV-001并开展D2规划，该审查保持未启动，ISSUE-012的live及完整M采集/A发布覆盖不变。H自定义账户没有P/S/B对象硬依赖，首个账户/纯现金功能可以待授权启动；后续H消费日历、行情、权益时仍须按实际来源/资产/日期补证。ISSUE-020是H仍有效的正式范围与来源缺口，不推翻D1的ISSUE-019关闭依据，也不擅自换源或默认取消H拆股。G1的现金流前估值/份额最小事实首次建设，G2证券接入必须同步补真实估值路径，G4复用原事实算收益，避免外部资金流造成虚假收益。
 
 ## 3. 维护约定
 
