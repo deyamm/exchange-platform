@@ -58,6 +58,13 @@ backend/**/test/**/*
 !backend/invest-research/invest-research-server/src/test/java/com/exchange/platform/research/PortfolioApiIntegrationTest.java
 !backend/invest-research/invest-research-server/src/test/java/com/exchange/platform/research/PortfolioWeightRulesTest.java
 !backend/invest-research/invest-research-server/src/test/java/com/exchange/platform/research/TradingDayWindowTest.java
+!backend/gateway-server/src/test/
+!backend/gateway-server/src/test/java/
+!backend/gateway-server/src/test/java/com/
+!backend/gateway-server/src/test/java/com/exchange/
+!backend/gateway-server/src/test/java/com/exchange/platform/
+!backend/gateway-server/src/test/java/com/exchange/platform/gateway/
+!backend/gateway-server/src/test/java/com/exchange/platform/gateway/GatewayResearchRouteIntegrationTest.java
 
 build/
 **/build/
@@ -112,6 +119,7 @@ frontend/tests/*
 !frontend/tests/portfolio-draft.browser.cjs
 !frontend/tests/portfolio-configuration.browser.cjs
 !frontend/tests/portfolio-valuation.browser.cjs
+!frontend/tests/portfolio-gateway.browser.cjs
 
 npm-debug.log*
 yarn-debug.log*

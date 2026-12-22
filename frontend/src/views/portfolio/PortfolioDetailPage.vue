@@ -64,6 +64,7 @@
           :master-version="portfolio.version"
           :editable="portfolio.capabilities.canEdit"
           :draft-dirty="draftDirty"
+          :latest-snapshot="latestSnapshot"
           @changed="refreshMaster"
         />
         <PortfolioValuations

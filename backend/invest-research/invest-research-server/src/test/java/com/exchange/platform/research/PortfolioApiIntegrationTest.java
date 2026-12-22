@@ -783,6 +783,13 @@ class PortfolioApiIntegrationTest {
         String id = publishedForValuation("g4-unready", "20");
         ApiResponse<?> unclosed = http.postForObject(url("/" + id + "/valuations"), Map.of("throughDate", "2026-12-17"), ApiResponse.class);
         assertThat(unclosed.code()).isEqualTo(40001);
+        String closeBoundary = publishedForValuation("g4-close-boundary", "20");
+        TIME.set(java.time.Instant.parse("2026-12-17T09:59:00Z"));
+        assertThat(http.postForObject(url("/" + closeBoundary + "/valuations"),
+            Map.of("throughDate", "2026-12-17"), ApiResponse.class).code()).isEqualTo(40001);
+        TIME.set(java.time.Instant.parse("2026-12-17T10:00:00Z"));
+        assertThat(calculate(closeBoundary, "2026-12-17").calculatedDays()).isEqualTo(1);
+        assertThat(valuations(closeBoundary).latest().result().get("netValue")).isEqualTo("1.006000000000000000");
         TIME.set(java.time.Instant.parse("2026-12-22T12:00:00Z"));
         SERVICES.analyticsJdbc().update("DELETE FROM md_market_trade_cal WHERE cal_date='2026-12-17'");
         ApiResponse<?> missingCalendar = http.postForObject(url("/" + id + "/valuations"), Map.of("throughDate", "2026-12-17"), ApiResponse.class);
@@ -794,6 +801,177 @@ class PortfolioApiIntegrationTest {
         assertThat(duplicate.code()).isEqualTo(50303);
         assertThat(valuations(id).history().total()).isZero();
         assertThat(valuations(id).lastAttempt().diagnostic()).contains("got 2");
+    }
+
+    /** 真实Chrome经正式Gateway调用本P服务，并从页面回看本次请求写入的同一原快照。 */
+    @Test
+    void calculatesAndReadsPersistedSnapshotThroughGatewayInRealBrowser() throws Exception {
+        String id = publishedForValuation("int-browser-gateway", "20");
+        TIME.set(java.time.Instant.parse("2026-12-22T12:00:00Z"));
+
+        Path gatewayJar = Path.of("../../gateway-server/target/gateway-server-1.0.0-SNAPSHOT.jar").toAbsolutePath().normalize();
+        assertThat(gatewayJar).as("先执行 mvn -o -pl gateway-server -am -DskipTests package").exists();
+        int gatewayPort = SERVICES.freePort();
+        Path gatewayLog = SERVICES.directory.resolve("gateway-e2e.log");
+        ProcessBuilder gatewayBuilder = new ProcessBuilder(
+            Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-jar", gatewayJar.toString(),
+            "--server.address=127.0.0.1", "--server.port=" + gatewayPort, "--logging.level.root=ERROR");
+        gatewayBuilder.environment().put("RESEARCH_SERVICE_URL", "http://127.0.0.1:" + port);
+        Process gateway = gatewayBuilder.redirectErrorStream(true).redirectOutput(gatewayLog.toFile()).start();
+        try {
+            boolean ready = false;
+            for (int attempt = 0; attempt < 200 && gateway.isAlive(); attempt++) {
+                try {
+                    var response = http.getForEntity("http://127.0.0.1:" + gatewayPort + "/actuator/health", String.class);
+                    if (response.getStatusCodeValue() == 200) { ready = true; break; }
+                } catch (org.springframework.web.client.ResourceAccessException ignored) { /* 等待独立Gateway绑定端口。 */ }
+                Thread.sleep(100);
+            }
+            assertThat(ready).as(Files.readString(gatewayLog)).isTrue();
+            Map<String, Object> first = browserSpec(id, "2026-12-17", "1.006000000000000000", "2026-12-17", 1);
+            first.put("startEmpty", true);
+            first.put("crud", true);
+            verifyBrowserSnapshot(gatewayPort, first, 1);
+            assertThat(SERVICES.portfolioJdbc().queryForObject(
+                "SELECT COUNT(*) FROM research_portfolio WHERE code='INT-UI-CRUD'", Integer.class)).isZero();
+            assertThat(SERVICES.portfolioJdbc().queryForObject(
+                "SELECT status FROM research_portfolio WHERE code='INT-UI-COPY'", String.class)).isEqualTo("ARCHIVED");
+
+            SERVICES.marketJdbc().update("DELETE FROM price_stock WHERE full_symbol='600000.SH' AND trade_date='2026-12-18'");
+            Map<String, Object> partial = browserSpec(id, "2026-12-18", "1.006000000000000000", "2026-12-17", null);
+            partial.put("expectedText", List.of("expected one close row", "600000.SH"));
+            verifyBrowserSnapshot(gatewayPort, partial, 1);
+            SERVICES.marketJdbc().update("INSERT INTO price_stock VALUES ('600000.SH','2026-12-18',10.201,10.1)");
+            verifyBrowserSnapshot(gatewayPort, browserSpec(id, "2026-12-18", "1.012055000000000000", "2026-12-18", 1), 2);
+            verifyBrowserSnapshot(gatewayPort, browserSpec(id, "2026-12-18", "1.012055000000000000", "2026-12-18", 0), 2);
+
+            // 零权重成员仍进入等权样本；INDEX只消费自身序列。
+            String zero = publishedForValuationAtStart("int-browser-zero", "0");
+            verifyBrowserSnapshot(gatewayPort, browserSpec(zero, "2026-12-17", "1.005000000000000000", "2026-12-17", 1), 1);
+            assertThat(valuations(zero).latest().result().get("equalNetValue")).isEqualTo("1.007500000000000000");
+            TIME.set(java.time.Instant.parse("2026-12-17T01:14:00Z"));
+            PortfolioView index = create("int-browser-index", List.of(MarketAssetType.INDEX), null);
+            assertThat(saveDraft(index.id(), 1, List.of(Map.of("assetType", "INDEX", "assetCode", "000300.SH", "weightPercent", "100"))).code()).isZero();
+            assertThat(http.postForObject(url("/" + index.id() + "/configurations"), Map.of("version", 2), ApiResponse.class).code()).isZero();
+            TIME.set(java.time.Instant.parse("2026-12-22T12:00:00Z"));
+            long indexCalls = SERVICES.providerCalls();
+            verifyBrowserSnapshot(gatewayPort, browserSpec(index.id(), "2026-12-17", "1.020000000000000000", "2026-12-17", 1), 1);
+            assertThat(SERVICES.providerCalls()).isEqualTo(indexCalls);
+
+            // 完整调仓→全现金空档→恢复；原净值和历史等权线均连续。
+            TIME.set(java.time.Instant.parse("2026-12-17T01:14:00Z"));
+            String intervals = publishedForValuation("int-browser-intervals", "20");
+            TIME.set(java.time.Instant.parse("2026-12-17T02:00:00Z"));
+            assertThat(saveDraft(intervals, 3, List.of()).code()).isZero();
+            assertThat(postConfiguration(intervals, 4).code()).isZero();
+            TIME.set(java.time.Instant.parse("2026-12-18T02:00:00Z"));
+            assertThat(saveDraft(intervals, 5, List.of(Map.of("assetType", "STOCK", "assetCode", "600000.SH", "weightPercent", "100"))).code()).isZero();
+            assertThat(postConfiguration(intervals, 6).code()).isZero();
+            TIME.set(java.time.Instant.parse("2026-12-22T12:00:00Z"));
+            SERVICES.marketJdbc().update("UPDATE price_stock SET close=11.2211 WHERE full_symbol='600000.SH' AND trade_date='2026-12-22'");
+            verifyBrowserSnapshot(gatewayPort, browserSpec(intervals, "2026-12-18", "1.006000000000000000", "2026-12-18", 2), 2);
+            assertThat(valuations(intervals).latest().result().get("equalObservation")).isEqualTo(false);
+            assertThat(valuations(intervals).latest().result().get("cashWeight")).isEqualTo("1.000000000000000000");
+            verifyBrowserSnapshot(gatewayPort, browserSpec(intervals, "2026-12-22", "1.106600000000000000", "2026-12-22", 1), 3);
+            assertThat(valuations(intervals).latest().result().get("equalNetValue")).isEqualTo("1.108250000000000000");
+
+            String archivedId = publishedForValuationAtStart("int-browser-archive", "20");
+            TIME.set(java.time.Instant.parse("2026-12-18T02:00:00Z"));
+            assertThat(http.postForObject(url("/" + archivedId + "/archive"), Map.of("version", get(archivedId).version()), ApiResponse.class).code()).isZero();
+            TIME.set(java.time.Instant.parse("2026-12-22T12:00:00Z"));
+            Map<String, Object> archive = browserSpec(archivedId, "2026-12-22", "1.012055000000000000", "2026-12-18", 2);
+            archive.put("expectedText", List.of("截止日原快照净值 1.012055000000000000"));
+            verifyBrowserSnapshot(gatewayPort, archive, 2);
+            archive.put("expectedDays", 0);
+            verifyBrowserSnapshot(gatewayPort, archive, 2);
+
+            // 分红例与来源更正：原18日及后继22日保留，修订后再顺序补齐。
+            String dividend = publishedForValuationAtStart("int-browser-dividend", "30");
+            SERVICES.marketJdbc().update("UPDATE price_stock SET close=10 WHERE full_symbol='600000.SH' AND trade_date='2026-12-17'");
+            SERVICES.marketJdbc().update("UPDATE price_stock SET close=20 WHERE full_symbol='000001.SZ' AND trade_date='2026-12-17'");
+            SERVICES.marketJdbc().update("UPDATE price_stock SET close=9.18,pre_close=9 WHERE full_symbol='600000.SH' AND trade_date='2026-12-18'");
+            SERVICES.marketJdbc().update("UPDATE price_stock SET close=20.2,pre_close=20 WHERE full_symbol='000001.SZ' AND trade_date='2026-12-18'");
+            SERVICES.marketJdbc().update("UPDATE price_stock SET close=9.18,pre_close=9.18 WHERE full_symbol='600000.SH' AND trade_date='2026-12-22'");
+            SERVICES.marketJdbc().update("UPDATE price_stock SET close=20.2,pre_close=20.2 WHERE full_symbol='000001.SZ' AND trade_date='2026-12-22'");
+            String event = "[{\"ts_code\":\"600000.SH\",\"end_date\":\"20251231\",\"ex_date\":\"20261218\",\"div_proc\":\"实施\",\"cash_div_tax\":\"1\",\"stk_div\":\"0\",\"imp_ann_date\":\"20261215\"}]";
+            Files.writeString(SERVICES.directory.resolve("events.json"), event);
+            verifyBrowserSnapshot(gatewayPort, browserSpec(dividend, "2026-12-22", "1.012000000000000000", "2026-12-22", 3), 3);
+            PortfolioSnapshotView old18 = valuations(dividend).history().records().get(1);
+            assertThat(old18.result().get("cashValue")).isEqualTo("0.250000000000000000");
+            Files.writeString(SERVICES.directory.resolve("events.json"), event.replace("\"cash_div_tax\":\"1\"", "\"cash_div_tax\":\"0.5\""));
+            SERVICES.marketJdbc().update("UPDATE price_stock SET pre_close=9.5 WHERE full_symbol='600000.SH' AND trade_date='2026-12-18'");
+            Map<String, Object> revision = browserSpec(dividend, "2026-12-18", "0.987000000000000000", "2026-12-18", 1);
+            revision.put("revisionDate", "2026-12-18");
+            verifyBrowserSnapshot(gatewayPort, revision, 4);
+            assertThat(valuations(dividend).latest().revisesSnapshotId()).isEqualTo(old18.id());
+            assertThat(valuations(dividend).history().records()).filteredOn(row -> row.id().equals(old18.id())).allSatisfy(row -> {
+                assertThat(row.valid()).isFalse();
+                assertThat(row.result()).isEqualTo(old18.result());
+            });
+            verifyBrowserSnapshot(gatewayPort, browserSpec(dividend, "2026-12-22", "0.987000000000000000", "2026-12-22", 1), 5);
+
+            // stk_div合计0.3（送0.1+转0.2）重复来源行只计一次。
+            String bonus = publishedForValuationAtStart("int-browser-bonus", "20");
+            SERVICES.marketJdbc().update("UPDATE price_stock SET close=13 WHERE full_symbol='600000.SH' AND trade_date='2026-12-17'");
+            SERVICES.marketJdbc().update("UPDATE price_stock SET close=10,pre_close=10 WHERE full_symbol='600000.SH' AND trade_date='2026-12-18'");
+            SERVICES.marketJdbc().update("UPDATE price_stock SET close=20 WHERE full_symbol='000001.SZ' AND trade_date IN ('2026-12-17','2026-12-18')");
+            SERVICES.marketJdbc().update("UPDATE price_stock SET pre_close=20 WHERE full_symbol='000001.SZ' AND trade_date='2026-12-18'");
+            String bonusEvent = "{\"ts_code\":\"600000.SH\",\"end_date\":\"20251231\",\"ex_date\":\"20261218\",\"div_proc\":\"实施\",\"cash_div_tax\":\"0\",\"stk_div\":\"0.3\",\"stk_bo_rate\":\"0.1\",\"stk_co_rate\":\"0.2\",\"imp_ann_date\":\"20261215\"}";
+            Files.writeString(SERVICES.directory.resolve("events.json"), "[" + bonusEvent + "," + bonusEvent + "]");
+            verifyBrowserSnapshot(gatewayPort, browserSpec(bonus, "2026-12-18", "1.150000000000000000", "2026-12-18", 2), 2);
+            assertThat(valuations(bonus).latest().result().get("cashValue")).isEqualTo("0.300000000000000000");
+        } finally {
+            gateway.destroy();
+            if (!gateway.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)) gateway.destroyForcibly().waitFor();
+        }
+    }
+
+    /** 业务预期由JUnit给定，Chrome只使用正式页面/API，不替换核心模块。 */
+    private Map<String, Object> browserSpec(String id, String throughDate, String nav, String date, Integer days) {
+        Map<String, Object> spec = new java.util.LinkedHashMap<>();
+        spec.put("id", id);
+        spec.put("throughDate", throughDate);
+        spec.put("expectedNav", nav);
+        spec.put("expectedDate", date);
+        if (days != null) spec.put("expectedDays", days);
+        return spec;
+    }
+
+    /** 每次浏览器操作和整页重载显示的原ID/日期/净值，与同次隔离SQL逐一核对。 */
+    private void verifyBrowserSnapshot(int gatewayPort, Map<String, Object> spec, int historyCount) throws Exception {
+        Path browserResult = SERVICES.directory.resolve("browser-snapshot-id.txt");
+        Path browserLog = SERVICES.directory.resolve("browser-gateway-e2e.log");
+        Files.deleteIfExists(browserResult);
+        ProcessBuilder builder = new ProcessBuilder("node", "--test", "tests/portfolio-gateway.browser.cjs")
+            .directory(Path.of("../../../frontend").toAbsolutePath().normalize().toFile())
+            .redirectErrorStream(true).redirectOutput(browserLog.toFile());
+        builder.environment().put("PORTFOLIO_GATEWAY_URL", "http://127.0.0.1:" + gatewayPort);
+        builder.environment().put("PORTFOLIO_E2E_SPEC", objectMapper.writeValueAsString(spec));
+        builder.environment().put("PORTFOLIO_E2E_RESULT_FILE", browserResult.toString());
+        Process browser = builder.start();
+        try {
+            assertThat(browser.waitFor(90, java.util.concurrent.TimeUnit.SECONDS)).as("Chrome业务用例90秒内完成：" + spec).isTrue();
+            assertThat(browser.exitValue()).as(spec + "\n" + Files.readString(browserLog)).isZero();
+        } finally {
+            if (browser.isAlive()) {
+                browser.descendants().forEach(ProcessHandle::destroyForcibly);
+                browser.destroyForcibly().waitFor();
+            }
+        }
+        assertThat(browserResult).exists();
+        String snapshotId = Files.readString(browserResult).trim();
+        PortfolioValuationStateView persisted = valuations((String) spec.get("id"));
+        assertThat(persisted.history().total()).isEqualTo(historyCount);
+        assertThat(persisted.latest().id()).isEqualTo(snapshotId);
+        assertThat(persisted.latest().tradeDate().toString()).isEqualTo(spec.get("expectedDate"));
+        assertThat(persisted.latest().result().get("netValue")).isEqualTo(spec.get("expectedNav"));
+        Map<String, Object> stored = SERVICES.portfolioJdbc().queryForMap(
+            "SELECT id, trade_date, net_value, result_json FROM research_portfolio_snapshot WHERE id=?", snapshotId);
+        assertThat(stored.get("trade_date").toString()).startsWith((String) spec.get("expectedDate"));
+        assertThat((java.math.BigDecimal) stored.get("net_value")).isEqualByComparingTo((String) spec.get("expectedNav"));
+        Map<?, ?> storedResult = objectMapper.readValue((String) stored.get("result_json"), Map.class);
+        assertThat(storedResult.get("netValue")).isEqualTo(spec.get("expectedNav"));
+        System.out.println("D1_BROWSER_SQL_PASS " + spec + " snapshot=" + snapshotId);
     }
 
     /** 首日配置经真实草稿/提交入口形成，不直接插配置表。 */

@@ -6,7 +6,7 @@
 
 初始核验为文档/源码静态核验；P域G1/G2/G3有后续实际运行证据，见对应任务。M/A 状态继承模块 §3/10/11 与同目录 issues 中有范围、命令和基线的历史记录；这些记录不升级为当前 HEAD 运行通过。PARTIAL 表示有确定实现缺口；UNVERIFIED 表示代码存在但未逐项确认正式范围完整性，不表示没有代码。NOT_RUN 也包含已启动但超时、没有完整断言结论的验证，原因在证据列；UNKNOWN 表示无可确认的历史专属验证证据。
 
-FAILED 保留已知失败/错误，包含旧夹具失配，须结合问题归因；不等于判定生产实现错误。局部相邻测试不提升整模块状态。三维验证均未有完整业务验收记录，业务验收统一 UNKNOWN（已有 M/A）或 NOT_RUN（新增业务）。集成未执行不能写 N/A。
+FAILED 保留已知失败/错误，包含旧夹具失配，须结合问题归因；不等于判定生产实现错误。局部相邻测试不提升整模块状态。已有M/A业务验收为UNKNOWN；新增业务按任务实际验收子范围记NOT_RUN/PARTIAL/PASSED，D1隔离样本不能外推完整模块或live来源。集成未执行不能写 N/A。
 
 | 证据入口 | 可继承的范围及限制 |
 | --- | --- |
@@ -63,10 +63,10 @@ FAILED 保留已知失败/错误，包含旧夹具失配，须结合问题归因
 
 | 模块编号 | 模块名称 | 实现状态 | 独立验证 | 集成验证 | 业务验收 | 阻塞 | 最近任务 | 证据或剩余范围 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| P-01 | 组合基础管理 | PARTIAL | PARTIAL | PARTIAL | NOT_RUN | BLOCKED | [TASK-P-04-001](tasks/P/TASK-P-04-001.md)（G4摘要/截止联接）；G1任务PAUSED | G1/G2主档草稿及G3生命周期已实现；G4最近有效成功摘要和截止末日补算/停止已联接并做任务内回归。用户暂置G1，基础页面/完整网关端到端仍未验（ISSUE-012）；阶段7策略/账户视图未建 |
-| P-02 | 组合配置管理 | PARTIAL | PARTIAL | PARTIAL | NOT_RUN | NONE | [TASK-P-04-001](tasks/P/TASK-P-04-001.md)（G4当前估值/现金/偏离联接） | G2草稿完整交付；G3配置有效/历史事实，G4页面由原快照分列配置/当前权重、现金和百分点偏离，Java/Chrome邻接回归通过。任务内浏览器用API桩，G5完整网关验收未做；不是完整模块验收；[知识](../knowledge/modules/P/P-02.md) |
-| P-03 | 组合发布与调仓 | PARTIAL | PARTIAL | PARTIAL | NOT_RUN | NONE | [TASK-P-04-001](tasks/P/TASK-P-04-001.md)（G4连续估值/归档末日联接） | G3发布/09:15/替换撤销/原历史/生命周期事实已有；G4日估值消费冻结配置、连续净值及归档截止日收口并经任务内真实Python/SQL回归。完整M发布/UI网关与业务验收留G5；阶段7策略采用反馈/控制未建；[知识](../knowledge/modules/P/P-03.md) |
-| P-04 | 组合净值与快照 | IMPLEMENTED | PARTIAL | PARTIAL | NOT_RUN | NONE | [TASK-P-04-001](tasks/P/TASK-P-04-001.md)（DONE，仅D1 G4范围） | 按2026-12-22用户决定，独立自定义股票/指数理论日估值、权益分红送股转增、漂移/等权、修订原快照、失败诊断及归档截止均已实现；独立27 Java+19 Python定向范围和部分真实M/A→Python→隔离SQL已验。外部供应商覆盖、完整UI→网关/G5适用业务验收未做；ISSUE-019关闭依据为取消拆股范围，不是拆股覆盖。见[P-04知识](../knowledge/modules/P/P-04.md) |
+| P-01 | 组合基础管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-INT-001](tasks/integration/TASK-INT-001.md)（D1隔离适用任务DONE） | 28项Java与14次真实浏览器/Gateway/P/M/A/Python原快照SQL对账通过，基础页CRUD/复制/归档已核对主档事实；原G1任务仍PAUSED，完整M/A发布及live来源未验；阶段7策略/账户视图未建；[知识](../knowledge/modules/P/P-01.md) |
+| P-02 | 组合配置管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-INT-001](tasks/integration/TASK-INT-001.md)（D1隔离适用任务DONE） | 草稿/配置/原快照显示已有，14次真实浏览器全链含漂移、零权重等权、全现金/恢复及截止净值；局部用例验证真实HTTP客户端的ApiResponse诊断及竞态。完整模块/live验收不外推；[知识](../knowledge/modules/P/P-02.md) |
+| P-03 | 组合发布与调仓 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-INT-001](tasks/integration/TASK-INT-001.md)（D1隔离适用任务DONE） | 09:15/日历、配置历史/并发事务、17:59/18:00、归档截止及14次浏览器同链原快照已验；M/A是生产查询切片，完整采集发布未验。阶段7策略采用/反馈未建；[知识](../knowledge/modules/P/P-03.md) |
+| P-04 | 组合净值与快照 | IMPLEMENTED | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-INT-001](tasks/integration/TASK-INT-001.md)（D1隔离适用任务DONE） | 28项Java、19项Python、14次真实浏览器/Gateway/P/M/A/Python→SQL→重载原读覆盖D1数值/修订/失败/截止，独立复审通过；完整模块/live来源不外推。ISSUE-019仅按取消拆股关闭；[知识](../knowledge/modules/P/P-04.md) |
 | P-05 | 组合结构分析 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
 | P-06 | 组合表现分析 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
 | P-07 | 组合贡献分析 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
@@ -164,9 +164,9 @@ P/S/B/H 共29模块的原始 NOT_STARTED 判定依据见TASK-KNW-001；后续仅
 | 成果 | 当前状态及证据 |
 | --- | --- |
 | 工程/知识/公共能力/Standards/Context | 文件与前期静态核验记录存在，入口见 [PROJECT](../context/PROJECT.md)；部分旧导航指向已删除P-01知识/DTO，见ISSUE-015；业务验证范围以上表为准 |
-| research工程准备 | G1/G2/G3/G4已落地主档/草稿/配置/理论估值API、事务、V1～V4迁移及页面；任务内运行证据见各任务；G5完整UI→网关和D1验收未执行 |
+| research工程准备 | G1/G2/G3/G4已落地主档/草稿/配置/理论估值API、事务、V1～V4迁移及页面；任务内运行证据见各任务；TASK-INT-001已通过真实UI→Gateway→隔离P/M/A/Python→原快照SQL回看及独立复审；live及完整采集发布未验 |
 | Development | 本次交付及实际验证见 [TASK-KNW-001](tasks/common/TASK-KNW-001.md) |
 | AGENTS / 项目Skills | TASK-KNW-002已逐份静态核对与INDEX单任务/授权/交接的衔接，未发现立项必须先改写的冲突；实际开发/审查/交接闭环尚未运行验证，ISSUE-015 |
-| D0出口 / D1任务规划 | D0主要管理与工程准备已有，失时导航/首业务隔离环境与详细契约未全部验证，不声明D0完整验收；D1规划与首任务已形成，见[TASK-KNW-002](plans/TASK-KNW-002.md)，不代表业务启动或验证通过 |
+| D0出口 / D1任务规划 | D0完整出口仍待相关导航/详细契约处理；D1的TASK-INT-001及其隔离适用真实集成场景已完成并通过独立复审。来源live/完整M发布边界见TASK-REV-001建议文件；均不外推整模块/阶段或后续功能 |
 
 不另维护阶段百分比。阶段是否完成按 ROADMAP 门槛及本表证据推导；当前唯一任务及下一步只读 CURRENT。发现验证失效时保留历史任务证据，将对应当前维度调整为 NOT_RUN（明确待复验）或已知 FAILED；不得删除既有失败以获取通过状态。

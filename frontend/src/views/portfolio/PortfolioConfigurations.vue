@@ -28,9 +28,11 @@
         }}（不表示已计算净值）
       </p>
       <p v-if="state.archivedAt">
-        已归档。估值截止日：{{
-          state.valuationCutoffDate || '无已生效配置'
-        }}；截止日估值结果尚未生成。
+        已归档。估值截止日：{{ state.valuationCutoffDate || '无已生效配置' }}；
+        <template v-if="latestSnapshot?.tradeDate === state.valuationCutoffDate">
+          截止日原快照净值 {{ latestSnapshot.result.netValue }}。
+        </template>
+        <template v-else>截止日估值结果尚未生成。</template>
       </p>
       <h4>生效配置</h4>
       <template v-if="state.effective">
@@ -104,7 +106,8 @@
         :total="state.historyTotal"
         @current-change="changePage"
       />
-      <p>当前权重、现金漂移及权重偏离尚无成功估值快照。</p>
+      <p v-if="latestSnapshot">当前权重与现金漂移来自 {{ latestSnapshot.tradeDate }} 原快照；权重偏离见草稿成分表。</p>
+      <p v-else>当前权重、现金漂移及权重偏离尚无成功估值快照。</p>
     </template>
   </el-card>
 </template>
@@ -120,6 +123,7 @@ import {
 import type {
   PortfolioConfigurationStateView,
   PortfolioConfigurationView,
+  PortfolioSnapshot,
 } from '/@/types/portfolio';
 
 /** 操作版本使用本组件所见快照，失败保留草稿，由用户刷新确认冲突。 */
@@ -128,6 +132,7 @@ const props = defineProps<{
   masterVersion: number;
   editable: boolean;
   draftDirty?: boolean;
+  latestSnapshot?: PortfolioSnapshot | null;
 }>();
 const emit = defineEmits<{ (event: 'changed'): void }>();
 const state = ref<PortfolioConfigurationStateView | null>(null);

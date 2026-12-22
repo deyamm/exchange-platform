@@ -21,18 +21,22 @@ test(
     await fs.writeFile(
       mock,
       `
+      import http from '/@/utils/http';
       const original=id=>({id:id+'-snapshot',tradeDate:'2026-12-17',revision:1,configurationId:'C1',previousSnapshotId:null,revisesSnapshotId:null,valid:true,invalidatedBy:null,revisionReason:null,createdAt:'2026-12-17T12:00:00Z',result:{tradeDate:'2026-12-17',previousDate:'2026-12-16',configurationId:'C1',netValue:'1.006000000000000000',dailyReturn:'0.006000000000000000',cashValue:'0.3',cashWeight:'0.298210735586481113',equalNetValue:'1.0075',equalReturn:'0.0075',equalObservation:true,members:[{assetCode:'600000.SH',assetName:'原成分',configuredWeight:'0.5',currentWeight:'0.501988071570576541',beginValue:'0.5',endValue:'0.505',referencePrice:'10',close:'10.1',dailyReturn:'0.01'}],evidence:{events:[],quotes:{'600000.SH':{close:'10.1'}}}}});
       export async function getPortfolioValuations(id,pageNo){
         window.fixture.reads.push({id,pageNo});
         if(id==='slow') await new Promise(resolve=>setTimeout(resolve,500));
-        if(window.fixture.readFail) throw Error('原记录暂不可读，显示上次结果');
+        if(window.fixture.readFail) return http.get('/__test/portfolio-valuation-rejected');
         if(id==='empty') return {latest:null,history:{pageNo:1,pageSize:20,total:0,records:[]},lastAttempt:null};
         const snapshot=original(id);
         return {latest:snapshot,history:{pageNo:pageNo||1,pageSize:20,total:1,records:[snapshot]},lastAttempt:window.fixture.revised?{throughDate:'2026-12-17',finishedAt:'2026-12-17T12:00:00Z',calculatedDays:1,complete:false,diagnostic:'后续日期需重新补算'}:null};
       }
+      export async function getPortfolioConfigurations(){return {version:4,fixedAssetType:'STOCK',initialNetValue:'1.0',effective:null,pending:[],history:[],historyTotal:0,archivedAt:'2026-12-18T12:00:00Z',valuationCutoffDate:'2026-12-17'};}
+      export async function cancelPortfolioConfiguration(){throw Error('not editable in this fixture');}
+      export async function submitPortfolioConfiguration(){throw Error('not editable in this fixture');}
       export async function calculatePortfolioValuations(id,request){
         window.fixture.calls.push({id,...request});
-        if(window.fixture.fail) throw Error('BD-08 600000.SH 缺少收盘价');
+        if(window.fixture.fail) throw {code:50303,message:'BD-08 600000.SH 缺少收盘价'};
         window.fixture.revised=!!request.revisesSnapshotId;
         return {calculatedDays:1,latestDate:request.throughDate,complete:true,diagnostic:null};
       }
@@ -45,9 +49,11 @@ test(
       import ElementPlus from 'element-plus';
       import 'element-plus/dist/index.css';
       import Valuations from '${frontend}/src/views/portfolio/PortfolioValuations.vue';
+      import Configurations from '${frontend}/src/views/portfolio/PortfolioConfigurations.vue';
       const id=ref('stock');
+      const latest=ref({id:'stock-snapshot',tradeDate:'2026-12-17',revision:1,configurationId:'C1',previousSnapshotId:null,revisesSnapshotId:null,valid:true,invalidatedBy:null,revisionReason:null,createdAt:'2026-12-17T12:00:00Z',result:{netValue:'1.006000000000000000'}});
       window.fixture={id,reads:[],calls:[],fail:false,readFail:false,revised:false};
-      createApp({components:{Valuations},setup(){return {id}},template:'<Valuations :portfolio-id="id" />'})
+      createApp({components:{Valuations,Configurations},setup(){return {id,latest}},template:'<><Valuations :portfolio-id="id" @latest="latest=$event" /><Configurations :portfolio-id="id" :master-version="4" :editable="false" :latest-snapshot="latest" /></>'})
         .use(ElementPlus).mount('#app');
     `,
     );
@@ -64,6 +70,11 @@ test(
             name: 'scope-test-entry',
             configureServer(server) {
               server.middlewares.use((req, res, next) => {
+                if (req.url === '/__test/portfolio-valuation-rejected') {
+                  res.setHeader('Content-Type', 'application/json');
+                  res.end(JSON.stringify({ code: 50303, message: '原记录暂不可读，显示上次结果' }));
+                  return;
+                }
                 if (req.url !== '/__scope_test.html') return next();
                 res.setHeader('Content-Type', 'text/html');
                 res.end(
@@ -182,6 +193,7 @@ test(
       });
 
       await waitFor(`(document.body?.innerText || "").includes('1.006000000000000000')`);
+      assert.equal(await evaluate(`(document.body?.innerText || "").includes('截止日原快照净值 1.006000000000000000')`), true);
       await click('原依据');
       await waitFor(`(document.body?.innerText || "").includes('0.198807')`);
       assert.equal(await evaluate(`(document.body?.innerText || "").includes('50.198807')`), true);

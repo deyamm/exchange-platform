@@ -4,9 +4,9 @@
 
 | 字段 | 内容 |
 | --- | --- |
-| 编号 / 类型 / 名称 / 状态 | TASK-INT-001 / INTEGRATION / D1独立组合阶段集成与适用验收 / PLANNED（本窗口仅生成，未授权启动） |
+| 编号 / 类型 / 名称 / 状态 | TASK-INT-001 / INTEGRATION / D1独立组合阶段集成与适用验收 / DONE（本任务及D1隔离适用范围完成；不代表整P模块或D1阶段完成） |
 | 域/子系统/阶段 | P-01～04阶段1闭环，接现有网关、M/A日历/主数据/Dataset、Python及前端；不扩展D1之外业务 |
-| 起始基线/知识版本 | 创建时master@c8ddf37b46d136043392ef783bd628088e0aa1b8；预计接续TASK-P-04-001及P-01原有暂停工作区，实际启动必须重核HEAD、状态和知识 |
+| 起始基线/知识版本 | 启动基线master@aae6f39493c02f458b7cf6578cf40e1040e67528；工作区干净，G4已提交。原P-01任务保持PAUSED，本集成任务覆盖其D1适用基础路径，不自动恢复原任务 |
 | 前置任务/问题/提交授权 | G1/G2/G3/G4对应任务子范围；G4原快照/规则及证据见[TASK-P-04-001](../P/TASK-P-04-001.md#verification)。P-01 G1仍PAUSED，不自动恢复；ISSUE-012、002/005按本闭环适用项核验；ISSUE-019已按2026-12-22决定取消拆股要求而关闭。无提交/推送授权 |
 
 ## 2. 集成目标
@@ -89,7 +89,7 @@ Run stock and index flows without S/H/B; verify each own-series semantics, cash 
 
 ## 16. 真实依赖验证方式
 
-先读取当前隔离环境、路由配置、迁移和fixture，不连任何项目业务库。逐服务列明实际部署进程、端口、schema、Python解释器、容器/本地网关和fixture来源；用API调用及数据库事实证明网关不是绕过。公开第三方源不是默认测试依赖。实际P-04任务使用生产M查询/A生产查询切片、真实Python FastAPI、随机HTTP端口和专用隔离MySQL/Redis；M夹具仅因V29硬编码basic_info而跳过该迁移并执行适用迁移，外部Tushare由sample JSON fixture代替。G5必须重新判断既有夹具是否可覆盖真实完整UI→网关路由，不能假设上一轮隔离栈已常驻。
+先读取当前隔离环境、路由配置、迁移和fixture，不连任何项目业务库。逐服务列明实际部署进程、端口、schema、Python解释器、Gateway进程与fixture来源；用API调用及数据库事实证明网关不是绕过。公开第三方源不是默认测试依赖。实际验证使用生产M查询/A生产查询切片、真实Python FastAPI、隔离MySQL/Redis及生产Gateway application；专用M schema依据实际适用迁移建立，跳过V29硬编码basic_info，外部Tushare由sample JSON fixture代替。真实完整UI→Gateway→P/M/A/Python路径已在§18覆盖；M/A完整采集发布和live来源仍单列，不假设隔离种子代表完整发布链。
 
 ## 17. 集成验收标准
 
@@ -97,20 +97,54 @@ Run stock and index flows without S/H/B; verify each own-series semantics, cash 
 
 ## 18. 实际集成结果
 
-尚未启动；无通过结论。TASK-P-04-001的Java/Python/浏览器回归不能替代本任务真实网关全链、独立task-review及D1业务验收。执行后按场景、代码/知识基线、环境/命令、数量/结果/退出码及未覆盖依赖逐项记录。
+<a id="verification"></a>
+
+2026-12-22，`master@aae6f39493c02f458b7cf6578cf40e1040e67528`加本任务工作区；无业务库/付费源访问，无采集执行。最终验证：
+
+| 验证面 | 环境与可重跑命令 | 结果及边界 |
+| --- | --- | --- |
+| Gateway制品准备 | `backend`；Java17/Maven3.9.15；`mvn -o -pl gateway-server -am -DskipTests package` | 退出0；生成本地可执行Gateway jar，供下项独立进程使用。此项仅打包 |
+| P规则、真实依赖及浏览器闭环 | `backend`；`mvn -o -pl invest-research/invest-research-server -am -Dtest=PortfolioApiIntegrationTest,PortfolioWeightRulesTest,TradingDayWindowTest -Dsurefire.failIfNoSpecifiedTests=false test`；临时MySQL/Redis、P/M/A随机HTTP端口、真实FastAPI、独立Gateway jar、Node22.22.2/Chrome/Vite | 退出0；28项JUnit通过，0失败/错误/跳过（P集成22、权重3、日历3）。其中1项JUnit串行调用14次Chrome用例，每次页面请求经Gateway→同一隔离P→生产M/A查询切片→真实Python HTTP/SQL→P SQL，再整页重载查询同一原快照ID/日期/18位净值；不是14项额外JUnit |
+| Gateway默认路由 | `backend`；`mvn -o -pl gateway-server -am test` | 退出0；1项通过。默认research上游仍为8083，本项下游是HTTP探针；前项真实P链通过`RESEARCH_SERVICE_URL`兼容注入随机上游，不能以本项探针替代真实P链 |
+| Vue/Chrome局部回归 | 仓库根；`node --test frontend/tests/portfolio-valuation.browser.cjs` | 退出0；1项通过（最终复跑约4.6秒）。估值/修订API主体为桩；读取失败分支通过实际`http.get`请求测试Vite HTTP端点返回的`{code:50303,message}`，确认页面显示服务端诊断且保留1.006原快照；同时覆盖竞态、原快照/修订及截止卡联动。此分支不替代Gateway全链证据 |
+| Python估值/受控读取 | `data-server`；`/home/deyam/anaconda3/envs/py311/bin/python -m unittest tests.test_portfolio_valuation tests.test_dataset_read_service` | 退出0；19项通过（估值11、读取8）。包括事件冲突/覆盖/schema、参考价/前序更正拒绝、精确送0.1转0.2守恒等；受控读取使用隔离SQLite及FastAPI TestClient，不冒报MySQL服务集成 |
+| 前端构建 | `frontend`；`npm run build -- --outDir /tmp/int001-frontend-dist` | 退出0，2561 modules transformed；既有`::v-deep`弃用警告保留，不等于类型检查 |
+| 源码/索引/差异 | GitNexus Docker `analyze --index-only --pdg`、`status --json`、`detect_changes --scope all`；`git diff --check` | 最终单writer索引成功，status=`up-to-date`、contentDrift=`current`，覆盖990个文件；detect_changes为15文件/3符号/0受影响流程/low风险。GitNexus报告跨语言属性关联省略及流程预算截断；ISSUE-018保留，索引不能替代源码和真实运行证据。`git diff --check`通过 |
+
+真实浏览器用例位于`frontend/tests/portfolio-gateway.browser.cjs`，由`PortfolioApiIntegrationTest.calculatesAndReadsPersistedSnapshotThroughGatewayInRealBrowser`编排。浏览器未替换API/http工具，实际挂载PortfolioPage/PortfolioDetailPage及内部草稿、配置、估值组件；Vite仅代理`/api`到Gateway，页面使用生产配置允许的`http://localhost:8888`，端口占用明确失败。Gateway只覆盖HTTP端口及research上游，路径/谓词/请求客户端和业务计算不替换。每次Chrome结束后JUnit按页面原ID查询`research_portfolio_snapshot`的日期、net_value、result_json，并复核有效链/历史数。
+
+14次操作与原事实核对覆盖：
+
+| 次序 | 场景 / 原事实断言 |
+| --- | --- |
+| 1 | 基础页面创建、编辑、复制、删除、归档；数据库确认删除/归档事实。主组合首日补算为`1.006000000000000000`，完整页面重载及SQL同ID |
+| 2～4 | 删除18日A行情后明确失败，17日成功快照保留；补齐后只补1日到`1.012055000000000000`，再请求补0日，原ID不变 |
+| 5～6 | B零权重仍参与历史等权：加权`1.005`、等权`1.0075`；INDEX满配为`1.02`且外部权益provider调用数不变 |
+| 7～8 | 完整调仓为全现金，18日净值`1.006`、现金100%、等权当日不适用；22日恢复成员后净值`1.1066`、等权`1.10825` |
+| 9～10 | 归档cutoff为18日，补算至22日只产17/18日，页面显示截止原净值`1.012055`；重复请求0日，不生成截止后记录 |
+| 11～13 | 50/30/20现金分红例净值`1.012`、现金`0.25`；来源更正后页面显式修订18日为`0.987`，原18/22日保留失效且旧result不变；再顺序补22日，后继引用新前序 |
+| 14 | 每股送0.1、转0.2，stk_div=0.3且两条重复来源行只计一次，18日与17日均为`1.15`、现金`0.3`，页面/SQL原事实相同 |
+
+§14其余时间、并发、事务及数据拒绝由上述22项真实P集成与6项规则、19项Python分层覆盖：09:14/09:15与周末节日、17:59拒绝/18:00允许、缺日历/身份/行情/重复行、草稿/发布并发和回滚、估值并发幂等、修订插入故障回滚、40904旧修订拒绝。不是所有异常都用浏览器重复；规则级来源缺schema/冲突/参考价拒绝不冒报live覆盖。
+
+本次修复：配置卡共享P-04原快照，已保存/归档截止结果不再误称未生成；估值页兼容HTTP拒绝的ApiResponse.message对象并保留上次成功事实。Gateway的`RESEARCH_SERVICE_URL`仅兼容扩展既有research URI，默认值及路径不变。复用现有CAP-01/02、CAP-04/05/08、正式API/Decimal内核、隔离夹具和Node/Chrome工具；无需新增公共能力/框架、跨域状态或业务接口。
+
+首次沙盒执行因本地socket权限失败、Python TestClient受限停滞，按既有隔离范围提升权限后通过。组合验证曾遇Spring list覆盖绑定错误，改为URI环境占位；浏览器随机Origin导致403，改用正式配置允许的localhost:8888。上述调试失败不作为通过，最终结果以上表为准。外部Tushare仅使用明确JSON fixture；M数据/发布批次为隔离种子，生产查询实现真实参与，不代表完整M采集→A发布流程或真实供应商覆盖。
 
 ## 19. 发现的问题及责任归属
 
-ISSUE-012基础CRUD/全链缺口仍OPEN；P-01 G1按用户既有安排PAUSED，集成运行前尊重任务输入与模块授权。真实M全采集发布流程、live source coverage和其适用验收分别核对，不用一条P读切片覆盖它们。ISSUE-019因用户范围取消独立拆股而CLOSED；不是来源覆盖验证通过。新发现由模块/能力/环境负责人归属，不在集成任务旁建替代。
+独立复审最终结论PASSED：14次真实浏览器原记录/SQL对账补齐原全链证据缺口；错误诊断复核确认P使用的`http.ts`拒绝`ApiResponse` body，局部Chrome用例经真实客户端验证诊断显示及原快照保留。最终复审确认实现、测试和收尾证据一致。
+
+ISSUE-012的D1浏览器/Gateway/P缺口已有真实运行补证，原TASK-P-01-001仍PAUSED，不擅自恢复/关闭。完整M采集/A发布与供应商live覆盖继续单列未验；其余跨阶段问题不据D1局部结果全局关闭。ISSUE-019仅按取消独立拆股范围CLOSED，ISSUE-018工具精度限制保留。
 
 ## 20. 相关知识更新
 
-按实情更新P-01～04、CAP-04/05/08及业务契约、ISSUES、STATUS；引用原场景证据，分离独立/真实依赖/业务验收状态。不重复写源代码，也不把D1通过延伸为P完整模块、阶段7/8完成。
+按实际更新P-01～04知识、STATUS、CURRENT及ISSUE-012；不修改CAP契约或提升到S/H/B全局通过。P自有配置/原快照和M/A只读协作边界保留。任务完成、D1隔离适用验收、整模块及live覆盖分开记录。
 
 ## 21. 任务收尾及交接
 
-本文件仅为下一项建议，未授权、未启动；当前唯一已完成任务是TASK-P-04-001 G4，不自动切换活动任务。G5启动时先重新核验HEAD、Git状态、必要Python/依赖、GitNexus、用户原有P-01 PAUSED任务与可隔离网关方案；确保一个开发窗口串行负责。成功条件为§17及task-review/D1适用验收完成。无提交/推送授权。
+当前DONE，仅本任务和D1隔离适用场景完成。完整M采集/A发布、供应商live覆盖仍未验证；整P模块及D1阶段未完成。TASK-REV-001仅建议、PLANNED，不自动启动；TASK-P-01-001仍PAUSED。无S/H/B或P-05～07建设；无提交/推送。
 
 ### 当前恢复检查点
 
-尚未开始。创建时工作基线为master@c8ddf37b46d136043392ef783bd628088e0aa1b8；TASK-P-04-001当前G4及本次新文档均为未提交成果，启动时先以实际`git status --short`、`git diff`及被忽略本地文件重核，不重置/暂存/覆盖。不存在依赖于保持运行的本任务服务；实际G4本窗口临时MySQL/Redis/Python/Chrome/Vite已退出，专属早期失败测试临时数据库已核实退出并清理。没有启动集成/审查或写入下项里程碑。首个动作是只读环境/路由/隔离权限清单，满足后逐项运行真实闭环。
+基线`master@aae6f39493c02f458b7cf6578cf40e1040e67528`，启动工作区干净，本次修改未暂存/提交。保护本任务前端3组件、浏览器用例、P集成测试、Gateway兼容URI/默认路由测试、精确测试白名单及任务/知识文档；最终Git清单均未暂存/提交。最终Java28项、Python19项、Chrome全链14次/SQL对账、Gateway1项、局部Chrome1项及前端构建通过；独立复审PASSED；GitNexus为up-to-date，detect_changes为15文件/3符号/0流程/low；索引跨语言限制见ISSUE-018。未授权提交/推送；下一建议TASK-REV-001为PLANNED，不自动启动。

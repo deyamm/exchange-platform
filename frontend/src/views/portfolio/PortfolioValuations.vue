@@ -149,6 +149,15 @@ const pageNo = ref(1);
 let generation = 0;
 let requestSerial = 0;
 
+/** HTTP业务拒绝为ApiResponse对象，保留服务端诊断及原成功结果。 */
+function message(failure: unknown, fallback: string) {
+  if (failure && typeof failure === 'object' && 'message' in failure) {
+    const detail = (failure as { message?: unknown }).message;
+    if (typeof detail === 'string' && detail.trim()) return detail;
+  }
+  return fallback;
+}
+
 /** 同目标分页也隔离迟到请求，加载失败不将旧结果标为最新成功查询。 */
 async function load() {
   const current = ++requestSerial;
@@ -162,7 +171,7 @@ async function load() {
     emit('latest', result.latest);
   } catch (failure) {
     if (current === requestSerial && target === generation) {
-      error.value = failure instanceof Error ? failure.message : '原快照读取失败，仍显示上次结果';
+      error.value = message(failure, '原快照读取失败，仍显示上次结果');
     }
   } finally {
     if (current === requestSerial && target === generation) loading.value = false;
@@ -190,7 +199,7 @@ async function calculate(revision?: PortfolioSnapshot, reason?: string) {
     if (target === generation) emit('changed');
   } catch (failure) {
     if (target === generation)
-      error.value = failure instanceof Error ? failure.message : '估值失败，请检查依赖后重试';
+      error.value = message(failure, '估值失败，请检查依赖后重试');
   } finally {
     if (target === generation) running.value = false;
   }
