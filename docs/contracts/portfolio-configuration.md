@@ -1,0 +1,38 @@
+# 独立自定义组合配置（D1 G3）
+
+首次使用TASK-P-03-001。组合主档、可变草稿、不可变完整配置和估值快照分别归属P-01、P-02、P-03、P-04。复用[主档](portfolio-master.md)身份/version及[草稿](portfolio-draft.md)精确百分数。资源前缀 `/api/v1/research/portfolios/{id}/configurations`；统一ApiResponse，客户端不能提供提交时间或指定生效日。
+
+## HTTP与读模型
+
+| 方法/后缀 | 输入 | 结果与副作用 |
+| --- | --- | --- |
+| GET 空后缀 | pageNo≥1，pageSize 1～100（默认1/20） | PortfolioConfigurationStateView；主档锁内读取一致版本、生效/待生效项及有界历史页，不取最新主数据/行情，不修改状态 |
+| POST 空后缀 | version≥1 | 冻结已保存的完整草稿；首次发布/完整调仓共用入口，成功主档version加1，返回第1页 |
+| POST /{configurationId}/cancel | version≥1 | 只撤销所属组合的尚未生效ACCEPTED项，主档version加1；不复活旧记录，返回第1页 |
+
+StateView含version、asOf（UTC Instant）、fixedAssetType、initialNetValue、firstEffectiveDate、archivedAt、valuationCutoffDate、effective、pending、history、historyTotal/pageNo/pageSize。effective是服务端asOf时刻的原配置；归档后为null。pending为所有未到冻结切换点的有效项；history按生效日、sourceVersion倒序分页，页面提供完整成员展开。firstEffectiveDate为未撤销/未替换配置中最早生效日；只有仍存在有效配置时initialNetValue为精确字符串 `1.0`，它是G4初始计算基准，绝非成功净值快照。
+
+每条ConfigurationView含id、sourceVersion（提交冻结的主档/草稿版本）、assetType、submittedAt/effectiveDate/effectiveAt、status、endedAt/replacedBy、validFrom/validUntilExclusive、完整有序members、cashWeightPercent、canCancel。members沿用草稿Member字段，零权重身份亦冻结；名称为提交时由A解析的原名称，权重返回百分数字符串。股票现金为100%减标的合计，指数为null；不存现金标的或估值当前权重。
+
+## 时间、状态及并发
+
+- 生产Clock只读取服务器时刻，以毫秒UTC固化；业务日期与切换点固定Asia/Shanghai。定义C(T)=交易日T的09:15，取严格大于提交时刻的首个C(T)。09:14当日、09:15及之后下一交易日，休市顺延，迟到不能回填。
+- 锁内重新校验主档来源/类型/生命周期、version、1～500成员、类别/重复/精度/合计及生效日存续身份。经MasterDataClient只读已发布MARKET_TRADE_CAL，按有界370自然日集合分页，每页≤200；检查总量稳定、分页完整、唯一日期、字段、实际消费区间的自然日连续及pretrade_date链。缺日/越界/不可用50301，禁止按星期推算。发布前身份/日历读取跨过切换点时重新计算并复核，最多3次，仍不稳定明确拒绝。
+- 同主档所有写操作共用MySQL行锁及version/CAS。按服务端锁内确认顺序，同生效日的旧ACCEPTED改为REPLACED、写endedAt/replacedBy并释放active_slot；新完整配置及成员、固定类别、主档版本一起提交。唯一(portfolio_id,active_slot)为同日占用最终保护。
+- 物理状态ACCEPTED/REPLACED/CANCELLED，后两者不再恢复。ACCEPTED由冻结effectiveAt与asOf派生PENDING/EFFECTIVE/HISTORICAL；09:15无需定时器写状态。已生效不可撤销/覆盖；后续调仓只建立未来配置，原内容不改。撤销最后一个仍有效的首次发布项恢复主档DRAFT，但永久类别锁和全部发布历史保留，删除仍拒绝。
+- active_slot为effective_date，仅ACCEPTED持有；即使日期已过也不释放旧占位，不允许重写已生效日。原成员/权重/提交时间/生效时间没有更新或删除业务入口；状态变化有时间和替换引用。
+- 不自动重放写操作：相同version重试成功后的请求返回40902；超时后先GET主档与原历史核对，再由用户决定是否提交新版本。requestId仅追踪。前端失败保留草稿，未保存编辑时禁发；配置操作成功只对干净草稿刷新版本，脏副本不被覆盖。
+
+错误沿主档：40001规则或身份、40401组合/配置不存在、40902陈旧版本、40903归档/已生效/已结束拒绝、50301已发布依赖或覆盖不可用；Bean Validation沿公共4001/4002。数据库异常整组回滚，不能将异常解释为发布成功。
+
+## 主档生命周期与归档
+
+首次发布将实际STOCK或INDEX固化在research_portfolio.fixed_asset_type；declared assetTypes可以保留原空集合，但以后不能改动其类别限定，清空或全部撤销不解除fixedAssetType。已发布仍允许编辑基础信息和草稿；保存草稿不影响有效配置。主档状态扩展PUBLISHED，所有历史发布过的组合（含撤销回DRAFT）均不可删除；复制只建新DRAFT和当前草稿，不复制发布历史或类别锁。
+
+归档与配置操作共用事务：冻结archivedAt，取消全部尚未切换的ACCEPTED项；若存在已经生效的配置，valuationCutoffDate为归档北京时间当日及之前最后交易日，归档日休市则为此前交易日。首次切换前归档则截止为null，无估值义务。从未发布主档归档不依赖日历。归档后拒绝新增/撤销配置及草稿修改，原记录可读。G3不计算截止日净值，归档截止补算与停止新增日终记录由G4接通，G5联验。
+
+## G4只读消费边界
+
+V3表research_portfolio_configuration及_member只保存P的原配置，不是账户账本。G4按ACCEPTED的effective_date/sourceVersion顺序消费，PENDING只计划未来，不提前改变历史成员；validFrom/validUntilExclusive是日期半开区间，后一个有效配置或归档截止+1自然日封闭上限。REPLACED/CANCELLED的validFrom为null；撤销不截断原有效配置。配置ID是估值必须保留的依据引用；零权重成员仍属于该区间的成员集合，不从当前草稿回填过去。
+
+G4应按公司行为→当日配置→完整日收益顺序推进、复核当日数据/成员就绪，维持旧净值连续；首次以1.0进入计算，不处理首次持有前的权益。初始配置均撤销时不初始化；归档有截止时仅补齐截至该日的顺序任务。实际快照、修订链、当前权重/现金/偏离和截止日估值尚未实现；本契约不宣称相应验证通过。无策略/账户/回测状态、决策采用或反馈接口。

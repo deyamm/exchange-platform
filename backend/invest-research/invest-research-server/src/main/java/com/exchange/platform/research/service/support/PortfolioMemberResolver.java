@@ -25,6 +25,11 @@ public class PortfolioMemberResolver {
 
     /** 精确读取唯一完整身份，数据服务不可用时由调用方事务整体失败。 */
     public PortfolioTargetView resolve(MarketAssetType type, String code) {
+        return resolveAt(type, code, LocalDate.now(ZoneId.of("Asia/Shanghai")));
+    }
+
+    /** 提交时按冻结生效日期复核存续，不用客户端日期或当前态代替生效日。 */
+    public PortfolioTargetView resolveAt(MarketAssetType type, String code, LocalDate validOn) {
         if (code == null || code.isBlank() || code.length() > 64) {
             throw new BusinessException(40001, "标的编码不合法");
         }
@@ -39,7 +44,7 @@ public class PortfolioMemberResolver {
             if (response.data().total() != 1 || response.data().records().size() != 1) {
                 throw new BusinessException(40001, "标的不存在或身份不唯一");
             }
-            PortfolioTargetView target = target(type, response.data().records().get(0));
+            PortfolioTargetView target = target(type, response.data().records().get(0), validOn);
             if (!code.equals(target.assetCode())) {
                 throw new BusinessException(40001, "标的编码未精确匹配");
             }
@@ -51,7 +56,7 @@ public class PortfolioMemberResolver {
         }
     }
 
-    private PortfolioTargetView target(MarketAssetType type, Map<String, Object> row) {
+    private PortfolioTargetView target(MarketAssetType type, Map<String, Object> row, LocalDate validOn) {
         if (row == null || !(row.get("assetCode") instanceof String code) || code.isBlank() || code.length() > 64
                 || !(row.get("assetName") instanceof String name) || name.isBlank() || name.length() > 200) {
             throw unavailable();
@@ -59,9 +64,9 @@ public class PortfolioMemberResolver {
         try {
             LocalDate start = date(row.get(type == MarketAssetType.STOCK ? "listDate" : "launchDate"));
             LocalDate end = date(row.get(type == MarketAssetType.STOCK ? "delistDate" : "endDate"));
-            LocalDate today = LocalDate.now(ZoneId.of("Asia/Shanghai"));
+            LocalDate today = validOn;
             if (start != null && start.isAfter(today) || end != null && end.isBefore(today)) {
-                throw new BusinessException(40001, "标的当前不在有效存续期间");
+                throw new BusinessException(40001, "标的在所需日期不在有效存续期间");
             }
         } catch (DateTimeParseException malformed) {
             throw unavailable();

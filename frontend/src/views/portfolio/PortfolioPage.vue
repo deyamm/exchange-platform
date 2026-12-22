@@ -25,6 +25,7 @@
         <el-form-item label="状态">
           <el-select v-model="filters.status" clearable>
             <el-option label="草稿" value="DRAFT" />
+            <el-option label="已发布" value="PUBLISHED" />
             <el-option label="已归档" value="ARCHIVED" />
           </el-select>
         </el-form-item>
@@ -46,35 +47,25 @@
           </template>
         </el-table-column>
         <el-table-column label="状态" width="100">
-          <template #default="{ row }">{{ row.status === 'DRAFT' ? '草稿' : '已归档' }}</template>
+          <template #default="{ row }">{{
+            row.status === 'DRAFT' ? '未发布' : row.status === 'PUBLISHED' ? '已发布' : '已归档'
+          }}</template>
         </el-table-column>
         <el-table-column label="操作" width="310" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row)">详情</el-button>
-            <el-button
-              v-if="row.capabilities.canEdit"
-              link
-              type="primary"
-              @click="openEdit(row)"
-            >编辑</el-button>
-            <el-button
-              v-if="row.capabilities.canCopy"
-              link
-              type="primary"
-              @click="openCopy(row)"
-            >复制</el-button>
-            <el-button
-              v-if="row.capabilities.canArchive"
-              link
-              type="warning"
-              @click="archive(row)"
-            >归档</el-button>
-            <el-button
-              v-if="row.capabilities.canDelete"
-              link
-              type="danger"
-              @click="remove(row)"
-            >删除</el-button>
+            <el-button v-if="row.capabilities.canEdit" link type="primary" @click="openEdit(row)"
+              >编辑</el-button
+            >
+            <el-button v-if="row.capabilities.canCopy" link type="primary" @click="openCopy(row)"
+              >复制</el-button
+            >
+            <el-button v-if="row.capabilities.canArchive" link type="warning" @click="archive(row)"
+              >归档</el-button
+            >
+            <el-button v-if="row.capabilities.canDelete" link type="danger" @click="remove(row)"
+              >删除</el-button
+            >
           </template>
         </el-table-column>
       </el-table>
@@ -114,7 +105,7 @@
             clearable
             placeholder="不限定"
             style="width: 100%"
-            :disabled="dialogMode === 'copy'"
+            :disabled="dialogMode === 'copy' || (dialogMode === 'edit' && !!source?.fixedAssetType)"
           >
             <el-option
               v-for="item in supportedCapabilities"
@@ -214,9 +205,9 @@ const supportedCapabilities = computed(() =>
 );
 const dialogTitle = computed(
   () =>
-    ({ create: '新建自定义组合', edit: '编辑组合基础信息', copy: '复制为新自定义组合' })[
+    ({ create: '新建自定义组合', edit: '编辑组合基础信息', copy: '复制为新自定义组合' }[
       dialogMode.value
-    ],
+    ]),
 );
 const rules: FormRules = {
   code: [

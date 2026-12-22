@@ -59,11 +59,13 @@ test(
         import Editor from '${frontend}/src/views/portfolio/PortfolioDraftEditor.vue';
         const id=ref('stock');
         const editable=ref(true);
+        const masterVersion=ref(1);
+        const lastDirty=ref(false);
         const router=createRouter({history:createMemoryHistory(),routes:[{path:'/',component:{template:'<div />'}},
             {path:'/stock/:targetCode',name:'targetDetail',component:{template:'<div />'}},
             {path:'/index/:fullSymbol',name:'indexDetail',component:{template:'<div />'}}]});
-        window.fixture={id,editable,calls:[],drafts:{},failSave:false,router};
-        createApp({components:{Editor},setup(){return {id,editable}},template:'<Editor :portfolio-id="id" :initial-asset-types="[]" :editable="editable" />'})
+        window.fixture={id,editable,masterVersion,lastDirty,calls:[],drafts:{},failSave:false,router};
+        createApp({components:{Editor},setup(){return {id,editable,masterVersion,lastDirty}},template:'<Editor :portfolio-id="id" :initial-asset-types="[]" :editable="editable" :master-version="masterVersion" @dirty-change="lastDirty=$event" />'})
             .use(router).use(ElementPlus).mount('#app');
     `,
     );
@@ -277,6 +279,19 @@ test(
       await pause(800);
       await waitFor(
         `document.body.innerText.includes('暂无匹配的草稿成员') && !document.body.innerText.includes('旧响应')`,
+      );
+      // 发布会更新主档版本：干净编辑副本刷新，未保存输入必须保留。
+      await evaluate(
+        `window.fixture.drafts.fresh={version:2,members:[{assetType:'STOCK',assetCode:'600000.SH',assetName:'发布后版本',weightPercent:'40',orderIndex:0}],totalWeightPercent:'40',cashWeightPercent:'60',validForSubmission:true,validationErrors:[]};window.fixture.masterVersion.value=2`,
+      );
+      await waitFor(`document.querySelector('.weight-input input')?.value==='40'`);
+      await setInput('.weight-input input', '41.123456789012');
+      await waitFor(`window.fixture.lastDirty.value===true`);
+      await evaluate(`window.fixture.drafts.fresh.version=3;window.fixture.masterVersion.value=3`);
+      await pause(200);
+      assert.equal(
+        await evaluate(`document.querySelector('.weight-input input').value`),
+        '41.123456789012',
       );
       await evaluate(`window.fixture.editable.value=false;window.fixture.id.value='stock'`);
       await waitFor(

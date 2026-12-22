@@ -4,7 +4,7 @@
 
 ## 1. 证据口径
 
-初始核验为文档/源码静态核验；P域G1/G2有后续实际运行证据，见对应任务。M/A 状态继承模块 §3/10/11 与同目录 issues 中有范围、命令和基线的历史记录；这些记录不升级为当前 HEAD 运行通过。PARTIAL 表示有确定实现缺口；UNVERIFIED 表示代码存在但未逐项确认正式范围完整性，不表示没有代码。NOT_RUN 也包含已启动但超时、没有完整断言结论的验证，原因在证据列；UNKNOWN 表示无可确认的历史专属验证证据。
+初始核验为文档/源码静态核验；P域G1/G2/G3有后续实际运行证据，见对应任务。M/A 状态继承模块 §3/10/11 与同目录 issues 中有范围、命令和基线的历史记录；这些记录不升级为当前 HEAD 运行通过。PARTIAL 表示有确定实现缺口；UNVERIFIED 表示代码存在但未逐项确认正式范围完整性，不表示没有代码。NOT_RUN 也包含已启动但超时、没有完整断言结论的验证，原因在证据列；UNKNOWN 表示无可确认的历史专属验证证据。
 
 FAILED 保留已知失败/错误，包含旧夹具失配，须结合问题归因；不等于判定生产实现错误。局部相邻测试不提升整模块状态。三维验证均未有完整业务验收记录，业务验收统一 UNKNOWN（已有 M/A）或 NOT_RUN（新增业务）。集成未执行不能写 N/A。
 
@@ -17,6 +17,8 @@ FAILED 保留已知失败/错误，包含旧夹具失配，须结合问题归因
 | [A 查询记录](../knowledge/modules/A/03-06-issues.md) | MySQL快照1项、Redis4项隔离组件通过；完整HTTP/页面/授权链未验 |
 | [research目录](../../backend/invest-research/)、[D1源码增量核验](plans/TASK-KNW-002.md) §4～5 | 2026-12-21重查：只有启动骨架，无业务Controller/Service/Mapper/Entity/迁移；旧3个Portfolio DTO及P-01知识文件已删除。前端/Python未检出组合业务入口；target/class/pyc及旧报告不能作为实现证据 |
 | [G2实际验证](tasks/P/TASK-P-02-001.md#verification) | 后续master@51fa0f9加G2工作区：Java规则/真实P→A查询与数据库11项、草稿Chrome综合交互1项、共享组件回归1项及前端构建通过；P/A为隔离schema，浏览器API为桩；不声明全栈或D1验收 |
+
+| [G3实际验证](tasks/P/TASK-P-03-001.md#verification) | 2026-12-22，master@0c1be57加G3工作区；Java规则6项/真实P→A查询切片及隔离MySQL/Redis集成12项、Chrome配置/草稿/共享导航3项与构建通过；API桩与真实依赖分开，不声明G4/G5或业务验收 |
 
 ## 2. 全部业务模块（53项，17个子系统）
 
@@ -60,10 +62,10 @@ FAILED 保留已知失败/错误，包含旧夹具失配，须结合问题归因
 
 | 模块编号 | 模块名称 | 实现状态 | 独立验证 | 集成验证 | 业务验收 | 阻塞 | 最近任务 | 证据或剩余范围 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| P-01 | 组合基础管理 | PARTIAL | PARTIAL | PARTIAL | NOT_RUN | BLOCKED | [TASK-P-02-001](tasks/P/TASK-P-02-001.md)（G2联接）；G1任务PAUSED | G1主档已实现；G2已接真实成员计数/首成员属性/非空复制删除事务，真实A查询切片及主档回归通过。用户暂置P-01；基础页面/完整网关端到端未验（ISSUE-012）；G3生命周期、G4估值摘要、阶段7策略/账户视图待接，模块未完成 |
-| P-02 | 组合配置管理 | PARTIAL | PARTIAL | PARTIAL | NOT_RUN | NONE | [TASK-P-02-001](tasks/P/TASK-P-02-001.md)（DONE，仅D1 G2） | 成员逐项维护/排序筛选导航、精确百分数/现金/等权/提交前校验及P-01联接已交付；G2必要独立/真实A与MySQL任务内集成通过。G3生效/待生效/配置历史、G4当前权重/偏离及G5全栈验收待接，不能认定完整模块完成；[知识](../knowledge/modules/P/P-02.md) |
-| P-03 | 组合发布与调仓 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | [TASK-P-03-001](tasks/P/TASK-P-03-001.md)（PLANNED，未启动） | D1 G3建议任务已生成；等待明确授权及启动前依赖核验；未实现发布/生效/调仓 |
-| P-04 | 组合净值与快照 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
+| P-01 | 组合基础管理 | PARTIAL | PARTIAL | PARTIAL | NOT_RUN | BLOCKED | [TASK-P-03-001](tasks/P/TASK-P-03-001.md)（G3联接）；G1任务PAUSED | G1/G2主档草稿及G3发布态权限、永久类别锁、历史删除保护/归档截止事实已实现并回归；用户暂置P-01，基础页面/完整网关端到端未验（ISSUE-012）；G4成功估值摘要/截止日联验、阶段7策略/账户视图仍待接 |
+| P-02 | 组合配置管理 | PARTIAL | PARTIAL | PARTIAL | NOT_RUN | NONE | [TASK-P-03-001](tasks/P/TASK-P-03-001.md)（D1 G3联接） | G2草稿完整交付；G3已独立接生效/待生效/分页原历史及发布版本/脏副本保护，Java真实依赖与Chrome回归通过。G4当前权重/现金漂移/偏离及G5全栈验收仍待接，不代表完整模块完成；[知识](../knowledge/modules/P/P-02.md) |
+| P-03 | 组合发布与调仓 | PARTIAL | PARTIAL | PARTIAL | NOT_RUN | NONE | [TASK-P-03-001](tasks/P/TASK-P-03-001.md)（DONE，仅D1 G3） | 已实现独立自定义发布/完整调仓、09:15逻辑生效、同窗替换/撤销/原历史、类别锁与归档截止；G3定向规则/真实P→A/MySQL和Chrome交互通过。G4净值连续/归档末日及G5业务验收、阶段7策略采用/反馈和控制未完成；[知识](../knowledge/modules/P/P-03.md) |
+| P-04 | 组合净值与快照 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | [TASK-P-04-001](tasks/P/TASK-P-04-001.md)（PLANNED，未启动） | G4理论估值/原快照及公司行为全部待建；首次数据适配须核验ISSUE-019拆股来源，现有G3初始1.0/截止是输入事实，不是成功估值 |
 | P-05 | 组合结构分析 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
 | P-06 | 组合表现分析 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
 | P-07 | 组合贡献分析 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
@@ -117,10 +119,10 @@ P/S/B/H 共29模块的原始 NOT_STARTED 判定依据见TASK-KNW-001；后续仅
 | CAP-02 | 持久化接入与业务编号 | UNVERIFIED | UNKNOWN | — | ISSUE-012 | [能力条目](../knowledge/capabilities/engineering-and-frontend.md#cap-02)；装配/编号存在，非账务幂等 |
 | CAP-03 | 标的查询与范围 | IMPLEMENTED | PARTIAL | — | ISSUE-001 | [能力条目](../knowledge/capabilities/identity-and-dataset.md#cap-03)；当前身份范围已实现；历史成员/环境能力另扩 |
 | CAP-04 | 元数据绑定与标准行读取 | IMPLEMENTED | PARTIAL | — | ISSUE-001 | [能力条目](../knowledge/capabilities/identity-and-dataset.md#cap-04)；当前受控绑定/SQLite读取局部证据，不含内容版本 |
-| CAP-05 | 发布、标准化与查询 | UNVERIFIED | PARTIAL | [TASK-P-02-001](tasks/P/TASK-P-02-001.md) | ISSUE-001 | [能力条目](../knowledge/capabilities/identity-and-dataset.md#cap-05)；G2已验生产查询切片与真实Feign/SQL当前股票/指数；完整发布及历史覆盖仍待核 |
+| CAP-05 | 发布、标准化与查询 | UNVERIFIED | PARTIAL | [TASK-P-03-001](tasks/P/TASK-P-03-001.md) | ISSUE-001 | [能力条目](../knowledge/capabilities/identity-and-dataset.md#cap-05)；G2/G3已验真实Feign→A生产查询切片/SQL股票、指数及跨页日历；完整采集发布及真实来源覆盖未验 |
 | CAP-06 | 来源、类型、单位与计算能力 | IMPLEMENTED | PARTIAL | — | ISSUE-006 | [能力条目](../knowledge/capabilities/metrics-and-temporal.md#cap-06)；当前指标能力；不含策略依赖冻结 |
 | CAP-07 | 可信计划和求值 | IMPLEMENTED | PARTIAL | — | ISSUE-010 | [能力条目](../knowledge/capabilities/metrics-and-temporal.md#cap-07)；有限DSL/Decimal计算局部证据，HTTP未全验 |
-| CAP-08 | 时间轴与交易日历 | IMPLEMENTED | PARTIAL | — | ISSUE-002 | [能力条目](../knowledge/capabilities/metrics-and-temporal.md#cap-08)；当前日历/窗口实现，非09:15统一服务 |
+| CAP-08 | 时间轴与交易日历 | IMPLEMENTED | PARTIAL | [TASK-P-03-001](tasks/P/TASK-P-03-001.md) | ISSUE-002 | [能力条目](../knowledge/capabilities/metrics-and-temporal.md#cap-08)；A日历直接复用，P-03新增无状态09:15首用规则与拒绝/边界验证；未声称H成交或历史时钟已接入 |
 | CAP-09 | 分析业务编排 | IMPLEMENTED | FAILED | — | ISSUE-006 | [能力条目](../knowledge/capabilities/metrics-and-temporal.md#cap-09)；当前交互分析已建，Node旧契约失败，策略完整输出另扩 |
 | CAP-10 | 模板/handler注册 | PARTIAL | UNKNOWN | — | ISSUE-007 | [能力条目](../knowledge/capabilities/execution-and-lifecycle.md#cap-10)；当前registry可用，同版本可变，不是策略插件 |
 | CAP-11 | 转换与清洗 | PARTIAL | PARTIAL | — | ISSUE-008 | [能力条目](../knowledge/capabilities/execution-and-lifecycle.md#cap-11)；三类基础清洗有探针，管理规则闭环缺失 |
@@ -143,7 +145,7 @@ P/S/B/H 共29模块的原始 NOT_STARTED 判定依据见TASK-KNW-001；后续仅
 | 能力名称（待建设） | 实现状态 | 验证状态 | 最近任务 | 问题编号 | 证据 / 首次使用规划 |
 | --- | --- | --- | --- | --- | --- |
 | 投资环境资产能力 | NOT_STARTED | NOT_RUN | — | ISSUE-002 | 概要§4.4；阶段1 P-01/02，兼容扩展CAP-03 |
-| 交易日生效窗口、参考价及权益数据适配 | NOT_STARTED | NOT_RUN | — | ISSUE-002 | 概要§6.3/6.8；阶段1 P-03/04，复用CAP-08 |
+| 交易日生效窗口、参考价及权益数据适配 | PARTIAL | PARTIAL | [TASK-P-03-001](tasks/P/TASK-P-03-001.md) | ISSUE-002 | G3已实现并验证P-03首用TradingDayWindow/PublishedTradingCalendar；G4参考价/权益及后续H真实接入待建，不预建跨域服务 |
 | 十进制权重、理论估值及公司行为计算 | PARTIAL | PARTIAL | [TASK-P-02-001](tasks/P/TASK-P-02-001.md) | ISSUE-005 | G2已实现P域精确权重、现金及等权纯规则并验证；理论估值/公司行为仍由G4建设，不登记通用CAP |
 | 模拟成交及统一账户核算 | NOT_STARTED | NOT_RUN | — | ISSUE-005 | 概要§6.8；阶段2 H-02～06 |
 | 账户净值、现金流调整及收益计算 | NOT_STARTED | NOT_RUN | — | ISSUE-005 | 概要§6.8.3；阶段2 H-07 |
@@ -161,7 +163,7 @@ P/S/B/H 共29模块的原始 NOT_STARTED 判定依据见TASK-KNW-001；后续仅
 | 成果 | 当前状态及证据 |
 | --- | --- |
 | 工程/知识/公共能力/Standards/Context | 文件与前期静态核验记录存在，入口见 [PROJECT](../context/PROJECT.md)；部分旧导航指向已删除P-01知识/DTO，见ISSUE-015；业务验证范围以上表为准 |
-| research工程准备 | 后续G1/G2已落地主档/草稿API、事务、V1/V2迁移及页面；运行证据见任务，不引用target旧类推断功能 |
+| research工程准备 | G1/G2/G3已落地主档/草稿/配置API、事务、V1～V3迁移及页面；运行证据见各任务，G4净值尚未实现 |
 | Development | 本次交付及实际验证见 [TASK-KNW-001](tasks/common/TASK-KNW-001.md) |
 | AGENTS / 项目Skills | TASK-KNW-002已逐份静态核对与INDEX单任务/授权/交接的衔接，未发现立项必须先改写的冲突；实际开发/审查/交接闭环尚未运行验证，ISSUE-015 |
 | D0出口 / D1任务规划 | D0主要管理与工程准备已有，失时导航/首业务隔离环境与详细契约未全部验证，不声明D0完整验收；D1规划与首任务已形成，见[TASK-KNW-002](plans/TASK-KNW-002.md)，不代表业务启动或验证通过 |

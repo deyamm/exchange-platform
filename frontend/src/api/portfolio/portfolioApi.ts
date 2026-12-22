@@ -1,6 +1,7 @@
 import http from '/@/utils/http';
 import type { PageResult } from '/@/types/common';
 import type {
+  PortfolioConfigurationStateView,
   PortfolioAssetCapability,
   PortfolioDraftMember,
   PortfolioDraftView,
@@ -119,4 +120,38 @@ export function searchPortfolioBenchmarks(
         targetName: String(row.assetName || row.assetCode),
       })),
     );
+}
+
+/** 从原记录读取生效、待生效及有界历史页。 */
+export function getPortfolioConfigurations(
+  id: string,
+  pageNo = 1,
+): Promise<PortfolioConfigurationStateView> {
+  return http.get(`/api/v1/research/portfolios/${encodeURIComponent(id)}/configurations`, {
+    params: { pageNo, pageSize: 20 },
+  });
+}
+
+/** 已保存完整草稿的发布/调仓，版本过期时拒绝，失败不自动重试。 */
+export function submitPortfolioConfiguration(
+  id: string,
+  version: number,
+): Promise<PortfolioConfigurationStateView> {
+  return http.post(`/api/v1/research/portfolios/${encodeURIComponent(id)}/configurations`, {
+    version,
+  });
+}
+
+/** 仅撤销指定未生效项，原已替换项不复活。 */
+export function cancelPortfolioConfiguration(
+  id: string,
+  configurationId: string,
+  version: number,
+): Promise<PortfolioConfigurationStateView> {
+  return http.post(
+    `/api/v1/research/portfolios/${encodeURIComponent(id)}/configurations/${encodeURIComponent(
+      configurationId,
+    )}/cancel`,
+    { version },
+  );
 }

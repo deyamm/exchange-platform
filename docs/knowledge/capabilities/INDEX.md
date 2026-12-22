@@ -29,7 +29,7 @@
 | 主数据发布 | [CAP-05 发布、标准化与查询](identity-and-dataset.md#cap-05) | A 主数据技术能力 | 直接复用发布查询；历史版本选择需扩展 |
 | 投资业务数据来源 | [P/S/B/H 数据指引及 BD-01～20](PSBH_DATA_REQUIREMENTS.md#catalog) | 已选主数据、Dataset；Python ts_provider | 固定来源、保留标准/原始字段；按条目核对覆盖与时间限制，不新增 CAP 编号 |
 | 指标配置 | [CAP-06 来源、类型、单位与计算能力](metrics-and-temporal.md#cap-06) | A-03、analytics-api/support | 复用已有语义，按能力拒绝不支持的计算 |
-| 指标计算与时间表达式 | [CAP-07 可信计划和求值](metrics-and-temporal.md#cap-07)、[CAP-08 时间轴与交易日历](metrics-and-temporal.md#cap-08) | A 统一分析、Python Evaluator、已发布日历 | 直接复用计算；09:15 生效及历史时钟尚有缺口 |
+| 指标计算与时间表达式 | [CAP-07 可信计划和求值](metrics-and-temporal.md#cap-07)、[CAP-08 时间轴与交易日历](metrics-and-temporal.md#cap-08) | A 统一分析、Python Evaluator、已发布日历 | 直接复用计算/日历；P-03已有09:15首用规则，H及历史时钟仍待真实接入 |
 | 筛选、排行与对比 | [CAP-09 分析业务编排](metrics-and-temporal.md#cap-09) | A-10/11/12 | 交互分析可复用；策略不能以页面页或默认 TopN 代替完整输入 |
 | 采集流水线 | [CAP-10 模板/handler 注册](execution-and-lifecycle.md#cap-10)、[CAP-11 转换与清洗](execution-and-lifecycle.md#cap-11)、[CAP-12 物理写入及建表](execution-and-lifecycle.md#cap-12) | M-01/03/06、Python pipeline | 新采集任务可用；不作为策略插件、规则仓库或账本 |
 | 任务执行与追溯 | [CAP-13 运行及回调](execution-and-lifecycle.md#cap-13)、[CAP-14 调度及动态参数](execution-and-lifecycle.md#cap-14)、[CAP-15 监控聚合](execution-and-lifecycle.md#cap-15) | M-05～09 | 采集内按现有约束复用；投资运行仅参考并补建状态机制 |

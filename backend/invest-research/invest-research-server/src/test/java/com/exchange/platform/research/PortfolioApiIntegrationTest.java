@@ -47,7 +47,24 @@ import com.exchange.platform.research.api.response.PortfolioDraftView;
 
 /** 隔离 MySQL/Redis 与真实 HTTP 服务验证迁移、唯一约束、事务、分页和生命周期。 */
 @SpringBootTest(classes = InvestResearchApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Import(PortfolioApiIntegrationTest.TestTime.class)
 class PortfolioApiIntegrationTest {
+    private static final java.util.concurrent.atomic.AtomicReference<java.time.Instant> TIME =
+        new java.util.concurrent.atomic.AtomicReference<>(java.time.Instant.parse("2026-12-17T01:14:00Z"));
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class TestTime {
+        @Bean
+        @org.springframework.context.annotation.Primary
+        java.time.Clock testClock() {
+            return new java.time.Clock() {
+                public java.time.ZoneId getZone() { return java.time.ZoneOffset.UTC; }
+                public java.time.Clock withZone(java.time.ZoneId zone) { return this; }
+                public java.time.Instant instant() { return TIME.get(); }
+            };
+        }
+    }
+
     private static final IsolatedServices SERVICES = new IsolatedServices();
 
     @Autowired
@@ -82,16 +99,29 @@ class PortfolioApiIntegrationTest {
     void clear() throws Exception {
         try (Connection connection = DriverManager.getConnection(SERVICES.portfolioJdbcUrl(), "root", "");
                 Statement statement = connection.createStatement()) {
+            statement.executeUpdate("DELETE FROM research_portfolio_configuration_member");
+            statement.executeUpdate("DELETE FROM research_portfolio_configuration");
             statement.executeUpdate("DELETE FROM research_portfolio_draft_member");
             statement.executeUpdate("DELETE FROM research_portfolio");
         }
+        TIME.set(java.time.Instant.parse("2026-12-17T01:14:00Z"));
         JdbcTemplate a = SERVICES.analyticsJdbc();
+        a.update("DELETE FROM md_market_trade_cal");
         a.update("DELETE FROM md_sync_batch");
         a.update("DELETE FROM md_market_asset_stock");
         a.update("DELETE FROM md_market_asset_index");
         a.update("INSERT INTO md_sync_batch(master_data_type,dataset_code,sync_type,status,published_at) VALUES "
             + "('MARKET_ASSET_STOCK','P02_STOCK','FULL','PUBLISHED',NOW()),"
             + "('MARKET_ASSET_INDEX','P02_INDEX','FULL','PUBLISHED',NOW())");
+        a.update("INSERT INTO md_sync_batch(master_data_type,dataset_code,sync_type,status,published_at) VALUES "
+            + "('MARKET_TRADE_CAL','P03_CAL','FULL','PUBLISHED',NOW())");
+        java.time.LocalDate previous = java.time.LocalDate.of(2026, 11, 30);
+        for (java.time.LocalDate date = java.time.LocalDate.of(2026, 12, 1);
+                !date.isAfter(java.time.LocalDate.of(2028, 1, 1)); date = date.plusDays(1)) {
+            boolean open = date.getDayOfWeek().getValue() < 6 && !date.equals(java.time.LocalDate.of(2026, 12, 21));
+            a.update("INSERT INTO md_market_trade_cal(cal_date,is_open,pretrade_date) VALUES (?,?,?)", date, open ? 1 : 0, previous);
+            if (open) previous = date;
+        }
         a.update("INSERT INTO md_market_asset_stock(asset_code,asset_name,list_date) VALUES "
             + "('600000.SH','浦发银行','1999-11-10'),('000001.SZ','平安银行','1991-04-03')");
         a.update("INSERT INTO md_market_asset_index(asset_code,asset_name,launch_date) VALUES "
@@ -341,6 +371,189 @@ class PortfolioApiIntegrationTest {
         } finally {
             database.execute("DROP TRIGGER p02_fail_delete");
         }
+    }
+
+    /** 真实P HTTP→Feign→A生产查询→MySQL，断言冻结、边界、类别锁、撤销与归档。 */
+    @Test
+    void publishesRebalancesAndPreservesOriginalConfigurations() {
+        PortfolioView portfolio = create("g3-main", List.of(), null);
+        assertThat(saveDraft(portfolio.id(), 1, List.of(
+            Map.of("assetType", "STOCK", "assetCode", "600000.SH", "weightPercent", "50"),
+            Map.of("assetType", "STOCK", "assetCode", "000001.SZ", "weightPercent", "0"))).code()).isZero();
+        var first = configuration(postConfiguration(portfolio.id(), 2));
+        assertThat(first.version()).isEqualTo(3);
+        assertThat(first.initialNetValue()).isEqualTo("1.0");
+        assertThat(first.firstEffectiveDate()).isEqualTo(java.time.LocalDate.of(2026, 12, 17));
+        assertThat(first.pending()).hasSize(1);
+        assertThat(first.pending().get(0).cashWeightPercent()).isEqualTo("50.000000000000");
+        assertThat(first.pending().get(0).members()).hasSize(2);
+        assertThat(first.pending().get(0).effectiveAt()).isEqualTo(java.time.Instant.parse("2026-12-17T01:15:00Z"));
+        String old = first.pending().get(0).id();
+        assertThat(postConfiguration(portfolio.id(), 2).code()).isEqualTo(40902); // 重复请求没有第二份历史
+        assertThat(get(portfolio.id()).status()).isEqualTo("PUBLISHED");
+        assertThat(get(portfolio.id()).capabilities().canDelete()).isFalse();
+        var second = configuration(postConfiguration(portfolio.id(), 3));
+        assertThat(second.history()).hasSize(2);
+        assertThat(second.history().get(1).status()).isEqualTo("REPLACED");
+        assertThat(second.history().get(1).replacedBy()).isEqualTo(second.pending().get(0).id());
+        var cancelled = configuration(cancelConfiguration(portfolio.id(), second.pending().get(0).id(), 4));
+        assertThat(cancelled.pending()).isEmpty();
+        assertThat(cancelled.effective()).isNull();
+        assertThat(cancelled.initialNetValue()).isNull();
+        assertThat(get(portfolio.id()).status()).isEqualTo("DRAFT");
+        assertThat(cancelConfiguration(portfolio.id(), old, 5).code()).isEqualTo(40903);
+        assertThat(saveDraft(portfolio.id(), 5, List.of()).code()).isZero();
+        assertThat(get(portfolio.id()).calculationProperty()).isEqualTo("TRADABLE");
+        assertThat(get(portfolio.id()).fixedAssetType()).isEqualTo("STOCK");
+        ApiResponse<?> filtered = http.getForObject(url("?assetType=STOCK&pageNo=1&pageSize=10"), ApiResponse.class);
+        assertThat(((Map<?, ?>) filtered.data()).get("total").toString()).isEqualTo("1");
+        var categoryChange = http.exchange(url("/" + portfolio.id()), org.springframework.http.HttpMethod.PUT,
+            new org.springframework.http.HttpEntity<>(new PortfolioSaveRequest(portfolio.code(), "changed", null,
+                List.of(MarketAssetType.INDEX), null, 6L, "CUSTOM", "INDEPENDENT")), ApiResponse.class);
+        assertThat(categoryChange.getBody().code()).isEqualTo(40001);
+        var copied = http.postForObject(url("/" + portfolio.id() + "/copy"),
+            Map.of("code", "G3-NEW-DRAFT", "name", "复制为新草稿", "version", 6), ApiResponse.class);
+        assertThat(copied.code()).isZero();
+        PortfolioView copy = objectMapper.convertValue(copied.data(), PortfolioView.class);
+        assertThat(copy.fixedAssetType()).isNull();
+        assertThat(copy.status()).isEqualTo("DRAFT");
+        assertThat(state(copy.id()).historyTotal()).isZero();
+        assertThat(saveDraft(portfolio.id(), 6, List.of(Map.of("assetType", "INDEX", "assetCode", "000300.SH", "weightPercent", "100"))).code()).isEqualTo(40001);
+        var delete = http.exchange(url("/" + portfolio.id() + "?version=6"), org.springframework.http.HttpMethod.DELETE,
+            new org.springframework.http.HttpEntity<>(null), ApiResponse.class);
+        assertThat(delete.getBody().code()).isEqualTo(40903);
+        assertThat(saveDraft(portfolio.id(), 6, List.of(Map.of("assetType", "STOCK", "assetCode", "600000.SH", "weightPercent", "80"))).code()).isZero();
+        var effective = configuration(postConfiguration(portfolio.id(), 7));
+        TIME.set(java.time.Instant.parse("2026-12-17T01:15:00Z"));
+        var state = state(portfolio.id());
+        assertThat(state.effective().id()).isEqualTo(effective.pending().get(0).id());
+        assertThat(cancelConfiguration(portfolio.id(), state.effective().id(), 8).code()).isEqualTo(40903);
+        assertThat(saveDraft(portfolio.id(), 8, List.of(Map.of("assetType", "STOCK", "assetCode", "000001.SZ", "weightPercent", "30"))).code()).isZero();
+        var next = configuration(postConfiguration(portfolio.id(), 9));
+        assertThat(next.pending().get(0).effectiveDate()).isEqualTo(java.time.LocalDate.of(2026, 12, 18));
+        assertThat(next.effective().members().get(0).assetCode()).isEqualTo("600000.SH");
+        assertThat(next.effective().members().get(0).weightPercent()).isEqualTo("80.000000000000");
+        assertThat(next.effective().validUntilExclusive()).isEqualTo(java.time.LocalDate.of(2026, 12, 18));
+        // 原历史查询不读取最新主数据；归档仅消费日历，不伪造净值。
+        SERVICES.analyticsJdbc().update("DELETE FROM md_market_asset_stock");
+        assertThat(state(portfolio.id()).history()).hasSize(4);
+        assertThat(http.postForObject(url("/" + portfolio.id() + "/archive"), Map.of("version", 10), ApiResponse.class).code()).isZero();
+        var archived = state(portfolio.id());
+        assertThat(archived.pending()).isEmpty();
+        assertThat(archived.effective()).isNull();
+        assertThat(archived.valuationCutoffDate()).isEqualTo(java.time.LocalDate.of(2026, 12, 17));
+        assertThat(archived.archivedAt()).isEqualTo(TIME.get());
+        assertThat(postConfiguration(portfolio.id(), 11).code()).isEqualTo(40903);
+        assertThat(get(portfolio.id()).netValue()).isNull();
+    }
+
+    /** 真实日历非交易日/覆盖不足/未发布、指数总量与生效日存续拒绝。 */
+    @Test
+    void usesPublishedCalendarAndRejectsIncompleteOrInvalidInputs() {
+        PortfolioView portfolio = create("g3-calendar", List.of(MarketAssetType.INDEX), null);
+        assertThat(saveDraft(portfolio.id(), 1, List.of(Map.of("assetType", "INDEX", "assetCode", "000300.SH", "weightPercent", "70"))).code()).isZero();
+        assertThat(postConfiguration(portfolio.id(), 2).code()).isEqualTo(40001);
+        assertThat(saveDraft(portfolio.id(), 2, List.of(Map.of("assetType", "INDEX", "assetCode", "000300.SH", "weightPercent", "100"))).code()).isZero();
+        TIME.set(java.time.Instant.parse("2026-12-19T03:00:00Z"));
+        SERVICES.analyticsJdbc().update("DELETE FROM md_market_trade_cal WHERE cal_date='2026-12-20'");
+        assertThat(postConfiguration(portfolio.id(), 3).code()).isEqualTo(50301);
+        assertThat(get(portfolio.id()).version()).isEqualTo(3);
+        SERVICES.analyticsJdbc().update("INSERT INTO md_market_trade_cal(cal_date,is_open,pretrade_date) VALUES ('2026-12-20',0,'2026-12-18')");
+        SERVICES.analyticsJdbc().update("UPDATE md_market_asset_index SET end_date='2026-12-21'");
+        assertThat(postConfiguration(portfolio.id(), 3).code()).isEqualTo(40001);
+        SERVICES.analyticsJdbc().update("UPDATE md_market_asset_index SET end_date=NULL");
+        SERVICES.analyticsJdbc().update("DELETE FROM md_sync_batch WHERE master_data_type='MARKET_TRADE_CAL'");
+        assertThat(postConfiguration(portfolio.id(), 3).code()).isEqualTo(50301);
+        SERVICES.analyticsJdbc().update("INSERT INTO md_sync_batch(master_data_type,dataset_code,sync_type,status,published_at) VALUES ('MARKET_TRADE_CAL','P03_CAL','FULL','PUBLISHED',NOW())");
+        var valid = configuration(postConfiguration(portfolio.id(), 3));
+        assertThat(valid.pending().get(0).effectiveDate()).isEqualTo(java.time.LocalDate.of(2026, 12, 22));
+        assertThat(valid.pending().get(0).cashWeightPercent()).isNull();
+        TIME.set(java.time.Instant.parse("2028-02-01T01:00:00Z"));
+        assertThat(postConfiguration(portfolio.id(), 4).code()).isEqualTo(50301);
+    }
+
+    /** 行锁+version保护真实并发；替换/成员写故障全部回滚。 */
+    @Test
+    void serializesConcurrentSubmissionsAndRollsBackReplacements() throws Exception {
+        PortfolioView portfolio = create("g3-race", List.of(MarketAssetType.STOCK), null);
+        assertThat(saveDraft(portfolio.id(), 1, List.of(Map.of("assetType", "STOCK", "assetCode", "600000.SH", "weightPercent", "100"))).code()).isZero();
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var responses = pool.invokeAll(List.of(() -> postConfiguration(portfolio.id(), 2).code(),
+                () -> postConfiguration(portfolio.id(), 2).code()));
+            assertThat(List.of(responses.get(0).get(), responses.get(1).get())).containsExactlyInAnyOrder(0, 40902);
+        } finally { pool.shutdownNow(); }
+        var first = state(portfolio.id());
+        JdbcTemplate database = SERVICES.portfolioJdbc();
+        assertThat(database.queryForObject("SELECT COUNT(*) FROM research_portfolio_configuration WHERE active_slot IS NOT NULL", Integer.class)).isEqualTo(1);
+        database.execute("CREATE TRIGGER p03_fail_insert BEFORE INSERT ON research_portfolio_configuration_member FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='P03 controlled failure'");
+        try {
+            assertThat(postConfiguration(portfolio.id(), 3).code()).isNotZero();
+            assertThat(state(portfolio.id()).historyTotal()).isEqualTo(1);
+            assertThat(state(portfolio.id()).pending().get(0).id()).isEqualTo(first.pending().get(0).id());
+            assertThat(get(portfolio.id()).version()).isEqualTo(3);
+        } finally { database.execute("DROP TRIGGER p03_fail_insert"); }
+        var replacement = configuration(postConfiguration(portfolio.id(), 3));
+        assertThat(replacement.historyTotal()).isEqualTo(2);
+        assertThat(cancelConfiguration(portfolio.id(), first.pending().get(0).id(), 4).code()).isEqualTo(40903);
+        // 数据库唯一键独立于应用守卫，拒绝另一个同日占位。
+        assertThat(org.assertj.core.api.Assertions.catchThrowable(() -> database.update("INSERT INTO research_portfolio_configuration(id,portfolio_id,source_version,asset_type,submitted_at,effective_date,effective_at,state,active_slot) SELECT 'duplicate-slot',portfolio_id,source_version,asset_type,submitted_at,effective_date,effective_at,state,active_slot FROM research_portfolio_configuration WHERE id=?", replacement.pending().get(0).id()))).isNotNull();
+    }
+
+    /** 并发撤销/替换仍只承认一次版本；归档写入失败不会留下已取消的配置。 */
+    @Test
+    void protectsCancelSubmitRaceAndArchiveAtomicity() throws Exception {
+        PortfolioView portfolio = create("g3-cancel-race", List.of(MarketAssetType.STOCK), null);
+        assertThat(saveDraft(portfolio.id(), 1, List.of(Map.of("assetType", "STOCK", "assetCode", "600000.SH", "weightPercent", "0"))).code()).isZero();
+        var first = configuration(postConfiguration(portfolio.id(), 2));
+        String originalId = first.pending().get(0).id();
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var responses = pool.invokeAll(List.of(() -> cancelConfiguration(portfolio.id(), originalId, 3).code(),
+                () -> postConfiguration(portfolio.id(), 3).code()));
+            assertThat(List.of(responses.get(0).get(), responses.get(1).get())).containsExactlyInAnyOrder(0, 40902);
+        } finally { pool.shutdownNow(); }
+        var after = state(portfolio.id());
+        assertThat(after.version()).isEqualTo(4);
+        assertThat(after.pending()).hasSizeLessThanOrEqualTo(1);
+        assertThat(after.history().stream().filter(item -> item.id().equals(originalId)).findFirst().orElseThrow().status())
+            .isIn("REPLACED", "CANCELLED");
+        if (after.pending().isEmpty()) after = configuration(postConfiguration(portfolio.id(), 4));
+        long version = after.version();
+        String pendingId = after.pending().get(0).id();
+        assertThat(after.pending().get(0).cashWeightPercent()).isEqualTo("100.000000000000");
+        JdbcTemplate database = SERVICES.portfolioJdbc();
+        database.execute("CREATE TRIGGER p03_fail_archive BEFORE UPDATE ON research_portfolio FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='P03 archive controlled failure'");
+        try {
+            assertThat(http.postForObject(url("/" + portfolio.id() + "/archive"), Map.of("version", version), ApiResponse.class).code()).isNotZero();
+            var rollback = state(portfolio.id());
+            assertThat(rollback.version()).isEqualTo(version);
+            assertThat(rollback.archivedAt()).isNull();
+            assertThat(rollback.pending().get(0).id()).isEqualTo(pendingId);
+        } finally { database.execute("DROP TRIGGER p03_fail_archive"); }
+        assertThat(http.postForObject(url("/" + portfolio.id() + "/archive"), Map.of("version", version), ApiResponse.class).code()).isZero();
+        var archived = state(portfolio.id());
+        assertThat(archived.pending()).isEmpty();
+        assertThat(archived.firstEffectiveDate()).isNull();
+        assertThat(archived.valuationCutoffDate()).isNull(); // 首次切换前全部取消，没有日终估值义务
+        assertThat(archived.history().get(0).status()).isEqualTo("CANCELLED");
+    }
+
+    private ApiResponse<?> postConfiguration(String id, long version) {
+        return http.postForObject(url("/" + id + "/configurations"), Map.of("version", version), ApiResponse.class);
+    }
+
+    private ApiResponse<?> cancelConfiguration(String id, String configurationId, long version) {
+        return http.postForObject(url("/" + id + "/configurations/" + configurationId + "/cancel"), Map.of("version", version), ApiResponse.class);
+    }
+
+    private com.exchange.platform.research.api.response.PortfolioConfigurationStateView configuration(ApiResponse<?> response) {
+        assertThat(response.code()).as(String.valueOf(response)).isZero();
+        return objectMapper.convertValue(response.data(), com.exchange.platform.research.api.response.PortfolioConfigurationStateView.class);
+    }
+
+    private com.exchange.platform.research.api.response.PortfolioConfigurationStateView state(String id) {
+        return configuration(http.getForObject(url("/" + id + "/configurations"), ApiResponse.class));
     }
 
     private ApiResponse<?> saveDraft(String id, long version, List<? extends Map<String, ?>> members) {

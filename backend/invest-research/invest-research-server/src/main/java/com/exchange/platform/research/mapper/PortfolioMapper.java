@@ -18,6 +18,8 @@ public interface PortfolioMapper extends BaseMapper<Portfolio> {
         UPDATE research_portfolio SET name=#{p.name}, description=#{p.description},
             asset_types=#{p.assetTypes}, benchmark_code=#{p.benchmarkCode},
             benchmark_name=#{p.benchmarkName}, status=#{p.status},
+            fixed_asset_type=#{p.fixedAssetType}, archived_at=#{p.archivedAt},
+            valuation_cutoff_date=#{p.valuationCutoffDate},
             version=version+1, updated_at=#{p.updatedAt}
         WHERE id=#{p.id} AND version=#{p.version}
         """)

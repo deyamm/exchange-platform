@@ -9,7 +9,7 @@ import com.exchange.platform.common.core.enums.MarketAssetType;
 /** 主档读模型；未知净值保留null，不把尚无的计算事实显示为零。 */
 public record PortfolioView(String id, String code, String name, String description,
         String portfolioType, String source, List<MarketAssetType> assetTypes,
-        String calculationProperty, Benchmark benchmark, String status, long version,
+        String calculationProperty, Benchmark benchmark, String status, long version, String fixedAssetType,
         int memberCount, LocalDate latestNavDate, BigDecimal netValue, BigDecimal returnRate,
         String valuationUnavailableReason, Operations capabilities, Instant createdAt, Instant updatedAt) {
 

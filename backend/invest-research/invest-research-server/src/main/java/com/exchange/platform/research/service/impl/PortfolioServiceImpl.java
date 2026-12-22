@@ -44,17 +44,20 @@ public class PortfolioServiceImpl implements PortfolioService {
     private final PortfolioDraftMemberMapper members;
     private final PortfolioMemberResolver memberResolver;
     private final PortfolioWeightRules weights;
+    private final com.exchange.platform.research.service.PortfolioConfigurationService configurations;
 
     /** 只注入本域持久化与已存在的只读外部适配。 */
     public PortfolioServiceImpl(PortfolioMapper mapper, PortfolioAssetPolicy assets,
             PortfolioBenchmarkResolver benchmarks, PortfolioDraftMemberMapper members,
-            PortfolioMemberResolver memberResolver, PortfolioWeightRules weights) {
+            PortfolioMemberResolver memberResolver, PortfolioWeightRules weights,
+            com.exchange.platform.research.service.PortfolioConfigurationService configurations) {
         this.mapper = mapper;
         this.assets = assets;
         this.benchmarks = benchmarks;
         this.members = members;
         this.memberResolver = memberResolver;
         this.weights = weights;
+        this.configurations = configurations;
     }
 
     /** {@inheritDoc} */
@@ -72,7 +75,7 @@ public class PortfolioServiceImpl implements PortfolioService {
         }
         validateFilter(portfolioType, Set.of("CUSTOM", "STRATEGY"), "组合类型");
         validateFilter(source, Set.of("INDEPENDENT", "ACCOUNT"), "组合来源");
-        validateFilter(status, Set.of("DRAFT", "ARCHIVED"), "主档状态");
+        validateFilter(status, Set.of("DRAFT", "PUBLISHED", "ARCHIVED"), "主档状态");
         QueryWrapper<Portfolio> query = new QueryWrapper<>();
         if (keyword != null && !keyword.isBlank()) {
             query.and(group -> group.like("name", keyword.trim()).or().like("code", keyword.trim()));
@@ -81,7 +84,7 @@ public class PortfolioServiceImpl implements PortfolioService {
             .eq(source != null && !source.isBlank(), "source", source)
             .eq(status != null && !status.isBlank(), "status", status);
         if (assetType != null) {
-            query.apply("(FIND_IN_SET({0}, asset_types) > 0 OR EXISTS (SELECT 1 FROM "
+            query.apply("(fixed_asset_type={0} OR FIND_IN_SET({0}, asset_types) > 0 OR EXISTS (SELECT 1 FROM "
                 + "research_portfolio_draft_member d WHERE d.portfolio_id = research_portfolio.id AND d.asset_type = {0}))",
                 assetType.name());
         }
@@ -114,6 +117,9 @@ public class PortfolioServiceImpl implements PortfolioService {
         validateInput(request);
         Portfolio portfolio = locked(id, request.version());
         editable(portfolio);
+        if (portfolio.getFixedAssetType() != null && !types(portfolio).equals(assets.validate(request.assetTypes()))) {
+            throw new BusinessException(40001, "首次发布后不可更改类别限定，撤销或清空草稿也不解除");
+        }
         List<PortfolioDraftMember> existingMembers = members.selectByPortfolio(id);
         if (!existingMembers.isEmpty() && request.assetTypes() != null && !request.assetTypes().isEmpty()
                 && !request.assetTypes().get(0).name().equals(existingMembers.get(0).getAssetType())) {
@@ -162,6 +168,7 @@ public class PortfolioServiceImpl implements PortfolioService {
     public PortfolioView archive(String id, long version) {
         Portfolio portfolio = locked(id, version);
         editable(portfolio);
+        configurations.prepareArchive(portfolio);
         portfolio.setStatus("ARCHIVED");
         replace(portfolio);
         return view(portfolio);
@@ -172,7 +179,9 @@ public class PortfolioServiceImpl implements PortfolioService {
     @Transactional
     public void delete(String id, long version) {
         Portfolio portfolio = locked(id, version);
-        editable(portfolio);
+        if (!operations(portfolio).canDelete()) {
+            throw new BusinessException(40903, "已发布、留有发布历史或已归档的组合不可删除");
+        }
         members.deleteByPortfolio(portfolio.getId());
         mapper.deleteById(portfolio.getId());
     }
@@ -207,6 +216,10 @@ public class PortfolioServiceImpl implements PortfolioService {
         }
         if (!portfolio.getAssetTypes().isBlank() && !types.isEmpty() && !types(portfolio).contains(types.get(0))) {
             throw new BusinessException(40001, "标的类别与组合主档限定类别不一致");
+        }
+        if (portfolio.getFixedAssetType() != null && !types.isEmpty()
+                && !portfolio.getFixedAssetType().equals(types.get(0).name())) {
+            throw new BusinessException(40001, "成员类别必须保持首次发布的固定类别");
         }
         List<PortfolioDraftMember> previous = members.selectByPortfolio(id);
         if (!previous.isEmpty() && !types.isEmpty() && !previous.get(0).getAssetType().equals(types.get(0).name())) {
@@ -360,7 +373,8 @@ public class PortfolioServiceImpl implements PortfolioService {
     private PortfolioView.Operations operations(Portfolio portfolio) {
         boolean own = "CUSTOM".equals(portfolio.getPortfolioType()) && "INDEPENDENT".equals(portfolio.getSource());
         boolean draft = own && "DRAFT".equals(portfolio.getStatus());
-        return new PortfolioView.Operations(draft, own, draft, draft);
+        boolean mutable = draft || own && "PUBLISHED".equals(portfolio.getStatus());
+        return new PortfolioView.Operations(mutable, own, mutable, draft && portfolio.getFixedAssetType() == null);
     }
 
     /** 成员数取当前草稿真实事实；净值待后续估值任务接入。 */
@@ -370,9 +384,10 @@ public class PortfolioServiceImpl implements PortfolioService {
         PortfolioView.Benchmark benchmark = portfolio.getBenchmarkCode() == null ? null
             : new PortfolioView.Benchmark(MarketAssetType.INDEX, portfolio.getBenchmarkCode(), portfolio.getBenchmarkName());
         return new PortfolioView(portfolio.getId(), portfolio.getCode(), portfolio.getName(), portfolio.getDescription(),
-            portfolio.getPortfolioType(), portfolio.getSource(), types, calculationProperty(rows, types),
-            benchmark, portfolio.getStatus(), portfolio.getVersion(), rows.size(), null, null, null,
-            "尚无已发布配置和成功估值记录", operations(portfolio),
+            portfolio.getPortfolioType(), portfolio.getSource(), types, calculationProperty(rows, portfolio.getFixedAssetType() == null ? types
+                : List.of(MarketAssetType.valueOf(portfolio.getFixedAssetType()))),
+            benchmark, portfolio.getStatus(), portfolio.getVersion(), portfolio.getFixedAssetType(), rows.size(), null, null, null,
+            "尚无成功估值记录", operations(portfolio),
             portfolio.getCreatedAt().toInstant(ZoneOffset.UTC), portfolio.getUpdatedAt().toInstant(ZoneOffset.UTC));
     }
 

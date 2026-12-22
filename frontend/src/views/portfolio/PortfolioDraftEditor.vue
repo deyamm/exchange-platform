@@ -97,7 +97,7 @@
         class="facts"
         type="info"
         :closable="false"
-        title="尚无生效配置、待生效配置及配置历史；草稿不代表当前权重。"
+        title="草稿与生效配置分离；发布及配置原记录见下方，草稿不代表当前权重。"
       />
     </template>
   </el-card>
@@ -126,8 +126,12 @@ const props = defineProps<{
   portfolioId: string;
   initialAssetTypes: PortfolioMemberAssetType[];
   editable: boolean;
+  masterVersion?: number;
 }>();
-const emit = defineEmits<{ (event: 'saved'): void }>();
+const emit = defineEmits<{
+  (event: 'saved'): void;
+  (event: 'dirty-change', value: boolean): void;
+}>();
 const { navigateToTarget } = useTargetNavigation();
 const loading = ref(false);
 const ready = ref(false);
@@ -328,6 +332,13 @@ async function validate() {
   }
 }
 
+watch(dirty, (value) => emit('dirty-change', value), { immediate: true });
+watch(
+  () => props.masterVersion,
+  (value) => {
+    if (value && value > version.value && !dirty.value && !saving.value) void load();
+  },
+);
 watch(
   () => props.portfolioId,
   () => {

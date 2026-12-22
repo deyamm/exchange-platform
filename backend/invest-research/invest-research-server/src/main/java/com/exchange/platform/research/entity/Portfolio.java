@@ -23,6 +23,9 @@ public class Portfolio {
     private String benchmarkName;
     private String status;
     private Long version;
+    private String fixedAssetType;
+    private LocalDateTime archivedAt;
+    private java.time.LocalDate valuationCutoffDate;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 }

@@ -7,7 +7,14 @@
           <div>
             <h2>{{ portfolio.name }}</h2>
             <span>
-              {{ portfolio.code }} · {{ portfolio.status === 'DRAFT' ? '草稿' : '已归档' }}
+              {{ portfolio.code }} ·
+              {{
+                portfolio.status === 'DRAFT'
+                  ? '未发布'
+                  : portfolio.status === 'PUBLISHED'
+                  ? '已发布'
+                  : '已归档'
+              }}
             </span>
           </div>
           <el-button v-if="portfolio.capabilities.canEdit" type="primary" @click="edit"
@@ -46,7 +53,17 @@
           :portfolio-id="portfolio.id"
           :initial-asset-types="memberAssetTypes"
           :editable="portfolio.capabilities.canEdit"
+          :master-version="portfolio.version"
+          @dirty-change="draftDirty = $event"
           @saved="refreshMaster"
+        />
+        <PortfolioConfigurations
+          :key="`${portfolio.id}-configurations`"
+          :portfolio-id="portfolio.id"
+          :master-version="portfolio.version"
+          :editable="portfolio.capabilities.canEdit"
+          :draft-dirty="draftDirty"
+          @changed="refreshMaster"
         />
         <el-alert
           v-if="!portfolio.capabilities.canEdit"
@@ -68,6 +85,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { getPortfolio } from '/@/api/portfolio/portfolioApi';
 import type { PortfolioView } from '/@/types/portfolio';
 import PortfolioDraftEditor from './PortfolioDraftEditor.vue';
+import PortfolioConfigurations from './PortfolioConfigurations.vue';
 
 /** 稳定身份详情只展示真实主档及明确缺失的后续事实。 */
 const route = useRoute();
@@ -75,10 +93,12 @@ const router = useRouter();
 const portfolio = ref<PortfolioView | null>(null);
 const loading = ref(false);
 const error = ref('');
+const draftDirty = ref(false);
 const memberAssetTypes = computed(() =>
-  (portfolio.value?.assetTypes || []).filter(
-    (type): type is 'STOCK' | 'INDEX' => type === 'STOCK' || type === 'INDEX',
-  ),
+  (portfolio.value?.fixedAssetType
+    ? [portfolio.value.fixedAssetType]
+    : portfolio.value?.assetTypes || []
+  ).filter((type): type is 'STOCK' | 'INDEX' => type === 'STOCK' || type === 'INDEX'),
 );
 let serial = 0;
 
