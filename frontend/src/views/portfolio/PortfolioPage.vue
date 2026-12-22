@@ -4,7 +4,7 @@
       <div class="toolbar">
         <div>
           <h2>自定义组合</h2>
-          <p>独立维护组合身份；成分、发布和理论净值将在后续功能组接入。</p>
+          <p>独立维护组合身份，在详情中编辑草稿成分与配置权重。</p>
         </div>
         <el-button type="primary" @click="openCreate">新建组合</el-button>
       </div>

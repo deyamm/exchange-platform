@@ -10,17 +10,15 @@
               {{ portfolio.code }} · {{ portfolio.status === 'DRAFT' ? '草稿' : '已归档' }}
             </span>
           </div>
-          <el-button
-            v-if="portfolio.capabilities.canEdit"
-            type="primary"
-            @click="edit"
-          >编辑基础信息</el-button>
+          <el-button v-if="portfolio.capabilities.canEdit" type="primary" @click="edit"
+            >编辑基础信息</el-button
+          >
         </div>
         <el-descriptions :column="2" border>
           <el-descriptions-item label="组合类型">自定义</el-descriptions-item>
           <el-descriptions-item label="组合来源">独立</el-descriptions-item>
           <el-descriptions-item label="资产类别">
-            {{ portfolio.assetTypes.join('、') || '不限定（计算属性未知）' }}
+            {{ portfolio.assetTypes.join('、') || '不限定' }}
           </el-descriptions-item>
           <el-descriptions-item label="计算属性">
             {{ portfolio.calculationProperty || '未知' }}
@@ -43,12 +41,21 @@
             {{ portfolio.description || '暂无说明' }}
           </el-descriptions-item>
         </el-descriptions>
+        <PortfolioDraftEditor
+          :key="portfolio.id"
+          :portfolio-id="portfolio.id"
+          :initial-asset-types="memberAssetTypes"
+          :editable="portfolio.capabilities.canEdit"
+          @saved="refreshMaster"
+        />
         <el-alert
+          v-if="!portfolio.capabilities.canEdit"
           class="empty"
           type="info"
           :closable="false"
-          title="当前为组合主档；草稿成员、发布配置和理论估值会在后续功能组中接入。"
+          title="当前组合已归档，草稿配置只读。"
         />
+        <el-alert v-if="error" type="error" :closable="false" :title="error" />
       </template>
       <el-alert v-else-if="error" type="error" :closable="false" :title="error" />
     </el-card>
@@ -56,10 +63,11 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { getPortfolio } from '/@/api/portfolio/portfolioApi';
 import type { PortfolioView } from '/@/types/portfolio';
+import PortfolioDraftEditor from './PortfolioDraftEditor.vue';
 
 /** 稳定身份详情只展示真实主档及明确缺失的后续事实。 */
 const route = useRoute();
@@ -67,14 +75,39 @@ const router = useRouter();
 const portfolio = ref<PortfolioView | null>(null);
 const loading = ref(false);
 const error = ref('');
+const memberAssetTypes = computed(() =>
+  (portfolio.value?.assetTypes || []).filter(
+    (type): type is 'STOCK' | 'INDEX' => type === 'STOCK' || type === 'INDEX',
+  ),
+);
+let serial = 0;
+
+/** 按稳定身份隔离详情请求，切换目标后旧响应不覆盖新页面。 */
 async function load() {
+  const current = ++serial;
   loading.value = true;
+  portfolio.value = null;
+  error.value = '';
   try {
-    portfolio.value = await getPortfolio(String(route.params.id));
+    const result = await getPortfolio(String(route.params.id));
+    if (current === serial) portfolio.value = result;
   } catch (failure) {
-    error.value = failure instanceof Error ? failure.message : '组合详情加载失败';
+    if (current === serial)
+      error.value = failure instanceof Error ? failure.message : '组合详情加载失败';
   } finally {
-    loading.value = false;
+    if (current === serial) loading.value = false;
+  }
+}
+
+/** 保存成员后只刷新主档摘要，保留编辑器的独立副本。 */
+async function refreshMaster() {
+  const current = serial;
+  try {
+    const result = await getPortfolio(String(route.params.id));
+    if (current === serial) portfolio.value = result;
+  } catch (failure) {
+    if (current === serial)
+      error.value = failure instanceof Error ? failure.message : '组合摘要刷新失败';
   }
 }
 
@@ -82,8 +115,15 @@ function edit() {
   void router.push({ path: '/portfolio', query: { edit: String(route.params.id) } });
 }
 
-onMounted(() => {
-  void load();
+watch(
+  () => route.params.id,
+  () => {
+    void load();
+  },
+  { immediate: true },
+);
+onBeforeUnmount(() => {
+  serial++;
 });
 </script>
 

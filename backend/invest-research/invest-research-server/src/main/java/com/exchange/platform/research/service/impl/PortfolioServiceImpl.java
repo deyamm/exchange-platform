@@ -1,5 +1,6 @@
 package com.exchange.platform.research.service.impl;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.Arrays;
@@ -25,21 +26,35 @@ import com.exchange.platform.research.mapper.PortfolioMapper;
 import com.exchange.platform.research.service.PortfolioService;
 import com.exchange.platform.research.service.support.PortfolioAssetPolicy;
 import com.exchange.platform.research.service.support.PortfolioBenchmarkResolver;
+import com.exchange.platform.research.service.support.PortfolioMemberResolver;
+import com.exchange.platform.research.service.support.PortfolioWeightRules;
+import com.exchange.platform.research.mapper.PortfolioDraftMemberMapper;
+import com.exchange.platform.research.entity.PortfolioDraftMember;
+import com.exchange.platform.research.api.request.PortfolioDraftRequest;
+import com.exchange.platform.research.api.response.PortfolioDraftView;
+import com.exchange.platform.research.api.response.PortfolioTargetView;
 
-/** P主档应用事务；不依赖账户、策略、成员或估值服务。 */
+/** P主档与草稿应用事务；不依赖账户、策略或估值服务。 */
 @Service
 @Transactional(readOnly = true)
 public class PortfolioServiceImpl implements PortfolioService {
     private final PortfolioMapper mapper;
     private final PortfolioAssetPolicy assets;
     private final PortfolioBenchmarkResolver benchmarks;
+    private final PortfolioDraftMemberMapper members;
+    private final PortfolioMemberResolver memberResolver;
+    private final PortfolioWeightRules weights;
 
     /** 只注入本域持久化与已存在的只读外部适配。 */
     public PortfolioServiceImpl(PortfolioMapper mapper, PortfolioAssetPolicy assets,
-            PortfolioBenchmarkResolver benchmarks) {
+            PortfolioBenchmarkResolver benchmarks, PortfolioDraftMemberMapper members,
+            PortfolioMemberResolver memberResolver, PortfolioWeightRules weights) {
         this.mapper = mapper;
         this.assets = assets;
         this.benchmarks = benchmarks;
+        this.members = members;
+        this.memberResolver = memberResolver;
+        this.weights = weights;
     }
 
     /** {@inheritDoc} */
@@ -66,7 +81,9 @@ public class PortfolioServiceImpl implements PortfolioService {
             .eq(source != null && !source.isBlank(), "source", source)
             .eq(status != null && !status.isBlank(), "status", status);
         if (assetType != null) {
-            query.apply("FIND_IN_SET({0}, asset_types) > 0", assetType.name());
+            query.apply("(FIND_IN_SET({0}, asset_types) > 0 OR EXISTS (SELECT 1 FROM "
+                + "research_portfolio_draft_member d WHERE d.portfolio_id = research_portfolio.id AND d.asset_type = {0}))",
+                assetType.name());
         }
         query.orderByDesc("created_at", "id");
         Page<Portfolio> page = mapper.selectPage(new Page<>(pageNo, pageSize), query);
@@ -97,6 +114,11 @@ public class PortfolioServiceImpl implements PortfolioService {
         validateInput(request);
         Portfolio portfolio = locked(id, request.version());
         editable(portfolio);
+        List<PortfolioDraftMember> existingMembers = members.selectByPortfolio(id);
+        if (!existingMembers.isEmpty() && request.assetTypes() != null && !request.assetTypes().isEmpty()
+                && !request.assetTypes().get(0).name().equals(existingMembers.get(0).getAssetType())) {
+            throw new BusinessException(40001, "移除草稿成员后才能更改组合资产类别");
+        }
         if (!portfolio.getCode().equals(normalizedCode(request.code()))) {
             throw new BusinessException(40001, "组合编码创建后不可更改");
         }
@@ -118,6 +140,19 @@ public class PortfolioServiceImpl implements PortfolioService {
         validateInput(input);
         apply(portfolio, input);
         insert(portfolio);
+        for (PortfolioDraftMember member : members.selectByPortfolio(source.getId())) {
+            PortfolioTargetView target = memberResolver.resolve(MarketAssetType.valueOf(member.getAssetType()),
+                member.getAssetCode());
+            PortfolioDraftMember copy = new PortfolioDraftMember();
+            copy.setId(IdGenerator.generate("PMEM"));
+            copy.setPortfolioId(portfolio.getId());
+            copy.setAssetType(member.getAssetType());
+            copy.setAssetCode(member.getAssetCode());
+            copy.setAssetName(target.assetName());
+            copy.setWeightRatio(member.getWeightRatio());
+            copy.setOrderIndex(member.getOrderIndex());
+            members.insert(copy);
+        }
         return view(portfolio);
     }
 
@@ -138,8 +173,105 @@ public class PortfolioServiceImpl implements PortfolioService {
     public void delete(String id, long version) {
         Portfolio portfolio = locked(id, version);
         editable(portfolio);
-        // 当前只有空主档；G2/G3接入时须在同一锁/事务补成员清理及发布引用守卫。
+        members.deleteByPortfolio(portfolio.getId());
         mapper.deleteById(portfolio.getId());
+    }
+
+    /** 获取真实草稿成员与当前版本。 */
+    @Override
+    public PortfolioDraftView draft(String id) {
+        Portfolio portfolio = require(mapper.selectById(id));
+        return evaluate(portfolio);
+    }
+
+    /** 在主档行锁内原子替换成员集合；A读取失败时本地事务不留下部分成员。 */
+    @Override
+    @Transactional
+    public PortfolioDraftView saveDraft(String id, PortfolioDraftRequest request) {
+        Portfolio portfolio = locked(id, request.version());
+        editable(portfolio);
+        List<PortfolioDraftRequest.Member> inputs = request.members();
+        if (inputs == null || inputs.size() > 500 || inputs.stream().anyMatch(item -> item == null
+                || item.assetType() == null || item.assetCode() == null)) {
+            throw new BusinessException(40001, "草稿成员列表不能为空");
+        }
+        Set<String> identities = inputs.stream()
+            .map(item -> item.assetType().name() + "\u0000" + item.assetCode()).collect(Collectors.toSet());
+        if (identities.size() != inputs.size()) {
+            throw new BusinessException(40001, "草稿中不能重复添加同一类型和编码的标的");
+        }
+        List<MarketAssetType> types = inputs.stream().map(PortfolioDraftRequest.Member::assetType).distinct().toList();
+        assets.validate(types);
+        if (types.size() > 1) {
+            throw new BusinessException(40001, "一个组合草稿不能混合股票和指数");
+        }
+        if (!portfolio.getAssetTypes().isBlank() && !types.isEmpty() && !types(portfolio).contains(types.get(0))) {
+            throw new BusinessException(40001, "标的类别与组合主档限定类别不一致");
+        }
+        List<PortfolioDraftMember> previous = members.selectByPortfolio(id);
+        if (!previous.isEmpty() && !types.isEmpty() && !previous.get(0).getAssetType().equals(types.get(0).name())) {
+            throw new BusinessException(40001, "先保存空草稿后才能更改未限定组合的成员类别");
+        }
+        BigDecimal total = inputs.stream().map(item -> {
+            try {
+                return weights.validateWeight(item.weightPercent());
+            } catch (IllegalArgumentException invalid) {
+                throw new BusinessException(40001, invalid.getMessage());
+            }
+        }).reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (total.compareTo(new BigDecimal("100")) > 0) {
+            throw new BusinessException(40001, "标的权重合计不能超过100%");
+        }
+        List<PortfolioTargetView> resolved = inputs.stream()
+            .map(item -> memberResolver.resolve(item.assetType(), item.assetCode())).toList();
+        List<PortfolioDraftMember> replacement = new java.util.ArrayList<>(inputs.size());
+        for (int index = 0; index < inputs.size(); index++) {
+            PortfolioDraftRequest.Member input = inputs.get(index);
+            PortfolioTargetView target = resolved.get(index);
+            PortfolioDraftMember member = new PortfolioDraftMember();
+            member.setId(IdGenerator.generate("PMEM"));
+            member.setPortfolioId(id);
+            member.setAssetType(target.assetType().name());
+            member.setAssetCode(target.assetCode());
+            member.setAssetName(target.assetName());
+            member.setWeightRatio(weights.validateWeight(input.weightPercent()).movePointLeft(2));
+            member.setOrderIndex(index);
+            replacement.add(member);
+        }
+        members.deleteByPortfolio(id);
+        replacement.forEach(members::insert);
+        replace(portfolio);
+        return evaluate(portfolio);
+    }
+
+    /** 校验版本，防止用户对过期编辑副本执行提交前判断。 */
+    @Override
+    public PortfolioDraftView validateDraft(String id, long version) {
+        Portfolio portfolio = require(mapper.selectById(id));
+        if (portfolio.getVersion() != version) {
+            throw new BusinessException(40902, "组合已变更，请重新加载草稿");
+        }
+        editable(portfolio);
+        PortfolioDraftView result = evaluate(portfolio);
+        result.members().forEach(member -> memberResolver.resolve(member.assetType(), member.assetCode()));
+        if (!result.validForSubmission()) {
+            throw new BusinessException(40001, String.join("；", result.validationErrors()));
+        }
+        return result;
+    }
+
+    /** 等权只返回编辑副本的新比例，保存仍为独立显式动作。 */
+    @Override
+    public List<String> equalWeightDraft(String id, long version, int memberCount) {
+        Portfolio portfolio = require(mapper.selectById(id));
+        editable(portfolio);
+        if (portfolio.getVersion() != version) {
+            throw new BusinessException(40902, "组合已变更，请重新加载草稿");
+        }
+        if (memberCount < 1 || memberCount > 500) {
+            throw new BusinessException(40001, "等权分配的成员数量须为1至500");
+        }
+        return weights.equalWeights(memberCount).stream().map(BigDecimal::toPlainString).toList();
     }
 
     /** 主档基础校验对所有调用方生效，不能仅依赖HTTP Bean Validation。 */
@@ -231,16 +363,32 @@ public class PortfolioServiceImpl implements PortfolioService {
         return new PortfolioView.Operations(draft, own, draft, draft);
     }
 
-    /** 只映射当前真实事实；成员和净值补接由后续使用方任务负责。 */
+    /** 成员数取当前草稿真实事实；净值待后续估值任务接入。 */
     private PortfolioView view(Portfolio portfolio) {
         List<MarketAssetType> types = types(portfolio);
+        List<PortfolioDraftMember> rows = members.selectByPortfolio(portfolio.getId());
         PortfolioView.Benchmark benchmark = portfolio.getBenchmarkCode() == null ? null
             : new PortfolioView.Benchmark(MarketAssetType.INDEX, portfolio.getBenchmarkCode(), portfolio.getBenchmarkName());
         return new PortfolioView(portfolio.getId(), portfolio.getCode(), portfolio.getName(), portfolio.getDescription(),
-            portfolio.getPortfolioType(), portfolio.getSource(), types, assets.calculationProperty(types),
-            benchmark, portfolio.getStatus(), portfolio.getVersion(), 0, null, null, null,
+            portfolio.getPortfolioType(), portfolio.getSource(), types, calculationProperty(rows, types),
+            benchmark, portfolio.getStatus(), portfolio.getVersion(), rows.size(), null, null, null,
             "尚无已发布配置和成功估值记录", operations(portfolio),
             portfolio.getCreatedAt().toInstant(ZoneOffset.UTC), portfolio.getUpdatedAt().toInstant(ZoneOffset.UTC));
+    }
+
+    private PortfolioDraftView evaluate(Portfolio portfolio) {
+        List<PortfolioDraftView.Member> rows = members.selectByPortfolio(portfolio.getId()).stream()
+            .map(member -> new PortfolioDraftView.Member(MarketAssetType.valueOf(member.getAssetType()),
+                member.getAssetCode(), member.getAssetName(), member.getWeightRatio().movePointRight(2).toPlainString(), member.getOrderIndex())).toList();
+        MarketAssetType type = rows.isEmpty() ? (types(portfolio).isEmpty() ? null : types(portfolio).get(0))
+            : rows.get(0).assetType();
+        return weights.evaluate(portfolio.getVersion(), rows, type);
+    }
+
+    /** 未限定类别时由首成员推导属性，不篡改用户的类别限制。 */
+    private String calculationProperty(List<PortfolioDraftMember> rows, List<MarketAssetType> declaredTypes) {
+        return assets.calculationProperty(!declaredTypes.isEmpty() || rows.isEmpty() ? declaredTypes
+            : List.of(MarketAssetType.valueOf(rows.get(0).getAssetType())));
     }
 
     /** 持久化类别使用规范枚举值，空字符串表示不限定。 */

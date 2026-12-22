@@ -4,30 +4,31 @@
 
 | 字段 | 当前内容 |
 | --- | --- |
-| 当前阶段 | D1 / ROADMAP阶段1；G1已实现大部分主档范围，阶段及模块均未验收完成 |
-| 当前活动任务 | 无；TASK-P-01-001因真实A/浏览器验证未完成而PAUSED |
-| 上一任务 / 类型 / 状态 | TASK-P-01-001 / MODULE / PAUSED；[任务文件](tasks/P/TASK-P-01-001.md) |
-| 下一项建议任务 | TASK-P-02-001 / MODULE / PLANNED；[任务文件](tasks/P/TASK-P-02-001.md)，未授权、未启动 |
+| 当前阶段 | D1 / ROADMAP阶段1；G2草稿功能组已交付，阶段及完整模块未验收完成 |
+| 当前活动任务 | 无；本窗口TASK-P-02-001收尾结束，不自动启动其他任务 |
+| 上一任务 / 类型 / 状态 | [TASK-P-02-001](tasks/P/TASK-P-02-001.md) / MODULE / DONE（仅D1 G2） |
+| 暂停任务 | [TASK-P-01-001](tasks/P/TASK-P-01-001.md) / PAUSED；用户明确“P-01先放置，完成P-02” |
+| 下一项建议任务 | [TASK-P-03-001](tasks/P/TASK-P-03-001.md) / MODULE / PLANNED；文件已生成，未授权、未启动 |
 
 ## 2. 最新交付及剩余
 
-G1已交付独立自定义组合主档API、Flyway表、服务端资产能力/生命周期/版本校验、列表/详情/基础维护前端及[主档契约](../contracts/portfolio-master.md)。临时MySQL/Redis上的真实P服务HTTP测试和前端生产构建通过。
+G2已实现股票/指数草稿逐项添加、默认0、筛选/移除/排序、详情导航、精确百分数、股票现金余量、等权预览及提交前校验；接通主档真实成员计数、首成员属性、非空复制及删除事务。入口与长期规则见[P-02知识](../knowledge/modules/P/P-02.md)、[草稿契约](../contracts/portfolio-draft.md)。详细实现和验证见[任务§11～14](tasks/P/TASK-P-02-001.md#verification)。
 
-TASK-P-01-001仍需验证真实A已发布指数查询链以及页面关键浏览器操作，关联ISSUE-012；所以任务PAUSED、P-01状态PARTIAL，不能启动G2。G2建议任务文件已生成，不等同授权。
+TASK-P-02-001 DONE不等于P-02模块完成：G3须接生效/待生效/配置历史，G4须接当前权重/现金/偏离，G5完成真实全栈和业务验收。P-01仍PAUSED：本次已补真实A查询切片及主档回归证据，但基础CRUD页面、完整网关端到端及适用拒绝场景仍须恢复后验证，ISSUE-012保留OPEN。用户后置P-01剩余验证是本次G2顺序授权，不是验收通过。
 
 ## 3. 代码基线及保护成果
 
-- 启动基线：master@35574dc80dc78953f1faffa9119eeb07f28782cf；同一工作区包含上一轮D1规划文档未提交成果。
-- 当前HEAD/实际工作区以新窗口project-start的Git核验为准。G1代码、测试白名单、契约/知识、Development文档均为未暂存修改；未提交/推送。
-- 不清理或覆盖任何已有源码/测试生成内容；既有A测试在未过滤 `-am test` 中触发Python IO及输入解析失败，应保留归因，不作为G1失败或A当前状态重判。
-- GitNexus索引在G1起始HEAD；本次源码修改后内容漂移，须在需要时单writer核验变更影响，不宣称索引已刷新。
+- 起始和当前HEAD：master@51fa0f924459b5c00c358207322b35d0336ad148；本任务起始工作区干净。G2所有源码、迁移、测试、契约/知识和Development收尾文件均未暂存/提交/推送。
+- 保护范围：research-api新增草稿DTO；research-server Controller/Service/Mapper/Entity/support、V2迁移、POM test-scope A查询切片及2份Java测试；frontend portfolio API/types/详情/新编辑器/浏览器测试；根.gitignore仅2条测试白名单；本次相关docs。以实际 `git status --short` 为准，不reset/stash/clean或夹带其他成果提交。
+- A-server仅测试依赖，生产research仍经analytics-client；公共搜索/导航、common枚举、A生产代码及Python未改。生成的target报告含历史文件，最终只引用本任务2份具当前结果的报告，不把旧编译物当实现。
+- GitNexus使用Docker单writer index-only/pdg；起始旧图已刷新至当前HEAD，最终内容漂移及detect_changes核验见任务§14。MCP旧staleness警告关联ISSUE-018，不替代实际源码/测试。
 
-## 4. 唯一下一步
+## 4. 下一步
 
-恢复TASK-P-01-001，针对ISSUE-012在临时隔离环境补真实A `publishedRows`查询及无效/不可用引用拒绝验证，再完成组合页面创建、编辑、复制、归档/删除的浏览器关键操作。根据结果更新任务、ISSUES、STATUS和P-01知识并重新评估DONE条件。只有该任务收尾后，才可在明确授权下启动TASK-P-02-001。
-
-G2建议范围为D1 G2草稿成员、权重/现金/等权规则及P-01成员联接；详见[任务文件](tasks/P/TASK-P-02-001.md)和[D1规划](plans/TASK-KNW-002.md)。P-02文件没有启动任何代码工作。
+等待下一任务授权，建议D1 G3自定义发布、生效与理论调仓控制，按[TASK-P-03-001](tasks/P/TASK-P-03-001.md)启动前先核验G1/G2成果、P-01暂停验证安排及真实A日历。G3包含P-01发布生命周期和P-02生效/待生效/历史视图联接；不建设策略/账户或G4估值。P-01若先恢复，使用其§14独立检查点；不得并行开启两个活动开发任务。
 
 ## 5. 验证及进程
 
-定向Java隔离HTTP/数据库测试2项通过，P↔临时MySQL/Redis有效；前端npm build通过。真实A链路、浏览器交互及D1业务验收未执行。曾运行的临时服务已关闭，无服务/迁移/测试/索引写入进程。
+Java定向11项（规则3、真实P/A查询切片与隔离MySQL/Redis集成8）通过；P-02真实Chrome/Vue/Element Plus综合交互1项及共享选择导航回归1项通过；生产构建2554 modules通过。浏览器API为桩，未作UI→网关→真实后端全栈/完整M→A发布或D1业务验收，未执行独立task-review。复跑命令及报告入口见任务§12。
+
+本任务自建P/A应用、MySQL/Redis、Chrome/Vite及测试均已退出；收尾索引检查结束后无本任务仍运行的服务或索引writer。不要终止不属于本任务的既有服务。

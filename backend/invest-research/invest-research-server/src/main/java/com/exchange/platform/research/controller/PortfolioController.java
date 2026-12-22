@@ -18,8 +18,11 @@ import com.exchange.platform.research.api.request.PortfolioVersionRequest;
 import com.exchange.platform.research.api.response.PortfolioAssetCapabilityView;
 import com.exchange.platform.research.api.response.PortfolioView;
 import com.exchange.platform.research.service.PortfolioService;
+import com.exchange.platform.research.api.request.PortfolioDraftRequest;
+import com.exchange.platform.research.api.request.PortfolioEqualWeightRequest;
+import com.exchange.platform.research.api.response.PortfolioDraftView;
 
-/** G1主档HTTP入口；参数绑定以外的业务判断由Service统一执行。 */
+/** 主档及草稿HTTP入口；参数绑定以外的业务判断由Service统一执行。 */
 @Validated
 @RestController
 @RequestMapping("/api/v1/research/portfolios")
@@ -89,5 +92,32 @@ public class PortfolioController {
     public ApiResponse<Void> delete(@PathVariable String id, @RequestParam @Min(1) long version, HttpServletRequest http) {
         service.delete(id, version);
         return ApiResponse.success(null, RequestIdHolder.getRequestId(http));
+    }
+
+    /** 读取真实草稿成员与派生现金；不混入生效配置。 */
+    @GetMapping("/{id}/draft")
+    public ApiResponse<PortfolioDraftView> draft(@PathVariable String id, HttpServletRequest http) {
+        return ApiResponse.success(service.draft(id), RequestIdHolder.getRequestId(http));
+    }
+
+    /** 保存未发布草稿成员、顺序及权重。 */
+    @PutMapping("/{id}/draft")
+    public ApiResponse<PortfolioDraftView> saveDraft(@PathVariable String id,
+            @Valid @RequestBody PortfolioDraftRequest request, HttpServletRequest http) {
+        return ApiResponse.success(service.saveDraft(id, request), RequestIdHolder.getRequestId(http));
+    }
+
+    /** 只执行完整提交前校验，不产生发布或生效记录。 */
+    @PostMapping("/{id}/draft/validate")
+    public ApiResponse<PortfolioDraftView> validateDraft(@PathVariable String id,
+            @Valid @RequestBody PortfolioVersionRequest request, HttpServletRequest http) {
+        return ApiResponse.success(service.validateDraft(id, request.version()), RequestIdHolder.getRequestId(http));
+    }
+
+    /** 服务端执行稳定等权与尾差规则。 */
+    @PostMapping("/{id}/draft/equal-weight")
+    public ApiResponse<List<String>> equalWeightDraft(@PathVariable String id,
+            @Valid @RequestBody PortfolioEqualWeightRequest request, HttpServletRequest http) {
+        return ApiResponse.success(service.equalWeightDraft(id, request.version(), request.memberCount()), RequestIdHolder.getRequestId(http));
     }
 }

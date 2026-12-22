@@ -16,22 +16,37 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.boot.web.server.LocalServerPort;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.mybatis.spring.annotation.MapperScan;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.jdbc.core.JdbcTemplate;
+import com.exchange.platform.analytics.controller.MasterDataController;
+import com.exchange.platform.analytics.service.impl.MasterDataServiceImpl;
+import com.exchange.platform.analytics.service.SourceBindingService;
+import com.exchange.platform.analytics.service.masterdata.MasterDataPublishApplicationService;
+import com.exchange.platform.analytics.service.masterdata.MasterDataTypeRegistry;
+import com.exchange.platform.analytics.utils.masterdata.MasterDataStore;
+import com.exchange.platform.analytics.mapper.masterdata.MdSyncBatchMapper;
+import com.exchange.platform.analytics.client.CollectionDatasetMetadataClient;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.when;
-import com.exchange.platform.analytics.api.request.PublishedMasterDataQueryRequest;
-import com.exchange.platform.analytics.client.MasterDataClient;
 import com.exchange.platform.common.core.enums.MarketAssetType;
-import com.exchange.platform.common.core.page.PageResult;
 import com.exchange.platform.common.core.result.ApiResponse;
 import com.exchange.platform.research.api.request.PortfolioSaveRequest;
 import com.exchange.platform.research.api.response.PortfolioView;
+import com.exchange.platform.research.api.response.PortfolioDraftView;
 
 /** 隔离 MySQL/Redis 与真实 HTTP 服务验证迁移、唯一约束、事务、分页和生命周期。 */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(classes = InvestResearchApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class PortfolioApiIntegrationTest {
     private static final IsolatedServices SERVICES = new IsolatedServices();
 
@@ -44,16 +59,17 @@ class PortfolioApiIntegrationTest {
     @LocalServerPort
     private int port;
 
-    @MockBean
-    private MasterDataClient masterDataClient;
-
     /** 只覆盖本任务专用schema、Redis实例与端口，不读取项目默认连接。 */
     @DynamicPropertySource
     static void isolatedProperties(DynamicPropertyRegistry properties) {
         properties.add("spring.datasource.dynamic.datasource.sys_invest_research.url", SERVICES::portfolioJdbcUrl);
         properties.add("spring.datasource.dynamic.datasource.sys_invest_research.username", () -> "root");
         properties.add("spring.datasource.dynamic.datasource.sys_invest_research.password", () -> "");
+        properties.add("spring.flyway.locations", () -> "filesystem:src/main/resources/db/migration");
         properties.add("spring.flyway.url", SERVICES::portfolioJdbcUrl);
+        properties.add("analytics.base-url", SERVICES::analyticsUrl);
+        properties.add("logging.level.root", () -> "ERROR");
+        properties.add("debug", () -> "false");
         properties.add("spring.flyway.user", () -> "root");
         properties.add("spring.flyway.password", () -> "");
         properties.add("spring.redis.host", () -> "127.0.0.1");
@@ -66,11 +82,20 @@ class PortfolioApiIntegrationTest {
     void clear() throws Exception {
         try (Connection connection = DriverManager.getConnection(SERVICES.portfolioJdbcUrl(), "root", "");
                 Statement statement = connection.createStatement()) {
+            statement.executeUpdate("DELETE FROM research_portfolio_draft_member");
             statement.executeUpdate("DELETE FROM research_portfolio");
         }
-        when(masterDataClient.publishedRows(any(PublishedMasterDataQueryRequest.class))).thenReturn(
-            ApiResponse.success(new PageResult<>(1, 2, 1, List.of(Map.of(
-                "assetCode", "000300.SH", "assetName", "沪深300", "launchDate", "2005-04-08"))), "fixture"));
+        JdbcTemplate a = SERVICES.analyticsJdbc();
+        a.update("DELETE FROM md_sync_batch");
+        a.update("DELETE FROM md_market_asset_stock");
+        a.update("DELETE FROM md_market_asset_index");
+        a.update("INSERT INTO md_sync_batch(master_data_type,dataset_code,sync_type,status,published_at) VALUES "
+            + "('MARKET_ASSET_STOCK','P02_STOCK','FULL','PUBLISHED',NOW()),"
+            + "('MARKET_ASSET_INDEX','P02_INDEX','FULL','PUBLISHED',NOW())");
+        a.update("INSERT INTO md_market_asset_stock(asset_code,asset_name,list_date) VALUES "
+            + "('600000.SH','浦发银行','1999-11-10'),('000001.SZ','平安银行','1991-04-03')");
+        a.update("INSERT INTO md_market_asset_index(asset_code,asset_name,launch_date) VALUES "
+            + "('000300.SH','沪深300','2005-04-08')");
     }
 
     /** 真实MySQL唯一约束、分页/详情、版本冲突和归档守卫均由HTTP路径观察。 */
@@ -123,6 +148,212 @@ class PortfolioApiIntegrationTest {
         assertThat(missing.code()).isEqualTo(40401);
     }
 
+    /** 成员保存经真实HTTP/MySQL事务写入，重载、计数、复制和删除边界保持一致。 */
+    @Test
+    void savesOrdersCopiesAndProtectsDraftMembers() {
+        PortfolioView created = create("g2-stock", List.of(), null);
+        Map<String, Object> body = Map.of("version", 1, "members", List.of(
+            Map.of("assetType", "STOCK", "assetCode", "600000.SH", "weightPercent", 50),
+            Map.of("assetType", "STOCK", "assetCode", "000001.SZ", "weightPercent", 20)));
+        var saved = http.exchange(url("/" + created.id() + "/draft"), org.springframework.http.HttpMethod.PUT,
+            new org.springframework.http.HttpEntity<>(body), ApiResponse.class).getBody();
+        assertThat(saved.code()).isZero();
+        PortfolioDraftView draft = objectMapper.convertValue(saved.data(), PortfolioDraftView.class);
+        assertThat(draft.members()).extracting(PortfolioDraftView.Member::assetCode)
+            .containsExactly("600000.SH", "000001.SZ");
+        assertThat(draft.cashWeightPercent()).isEqualTo("30.000000000000");
+        assertThat(draft.validForSubmission()).isTrue();
+
+        var equalPreview = http.postForObject(url("/" + created.id() + "/draft/equal-weight"),
+            Map.of("version", 2, "memberCount", 3), ApiResponse.class);
+        assertThat(equalPreview.code()).isZero();
+        assertThat(equalPreview.data()).asList().containsExactly("33.333333333333", "33.333333333333",
+            "33.333333333334");
+        assertThat(get(created.id()).version()).isEqualTo(2L);
+
+        PortfolioView reloaded = get(created.id());
+        assertThat(reloaded.memberCount()).isEqualTo(2);
+        var copied = http.postForObject(url("/" + created.id() + "/copy"),
+            Map.of("code", "G2-COPY", "name", "含草稿副本", "version", reloaded.version()), ApiResponse.class);
+        PortfolioView copiedView = objectMapper.convertValue(copied.data(), PortfolioView.class);
+        assertThat(copiedView.memberCount()).isEqualTo(2);
+
+        var deleted = http.exchange(url("/" + created.id() + "?version=" + reloaded.version()),
+            org.springframework.http.HttpMethod.DELETE, new org.springframework.http.HttpEntity<>(null), ApiResponse.class);
+        assertThat(deleted.getBody().code()).isZero();
+        assertThat(SERVICES.portfolioJdbc().queryForObject(
+            "SELECT COUNT(*) FROM research_portfolio_draft_member WHERE portfolio_id=?", Integer.class, created.id())).isZero();
+        assertThat(get(copiedView.id()).memberCount()).isEqualTo(2);
+    }
+
+    /** 指数可保存不完整草稿，但提交前校验不能把缺口当作现金。 */
+    @Test
+    void indexDraftRequiresOneHundredPercentBeforeSubmission() {
+        PortfolioView created = create("g2-index", List.of(MarketAssetType.INDEX), null);
+        Map<String, Object> body = Map.of("version", 1, "members", List.of(
+            Map.of("assetType", "INDEX", "assetCode", "000300.SH", "weightPercent", 70)));
+        var saved = http.exchange(url("/" + created.id() + "/draft"), org.springframework.http.HttpMethod.PUT,
+            new org.springframework.http.HttpEntity<>(body), ApiResponse.class);
+        assertThat(saved.getBody().code()).isZero();
+        PortfolioDraftView draft = objectMapper.convertValue(saved.getBody().data(), PortfolioDraftView.class);
+        assertThat(draft.cashWeightPercent()).isNull();
+        var validation = http.postForObject(url("/" + created.id() + "/draft/validate"),
+            Map.of("version", 2), ApiResponse.class);
+        assertThat(validation.code()).isEqualTo(40001);
+    }
+
+    /** 输入约束、远程身份失败和整组替换回滚均通过真实HTTP路径验证。 */
+    @Test
+    void rejectsInvalidDraftsAndKeepsPreviousRowsOnResolverFailure() {
+        PortfolioView created = create("g2-reject", List.of(), null);
+        var duplicate = saveDraft(created.id(), 1, List.of(
+            Map.of("assetType", "STOCK", "assetCode", "600000.SH", "weightPercent", "10"),
+            Map.of("assetType", "STOCK", "assetCode", "600000.SH", "weightPercent", "20")));
+        assertThat(duplicate.code()).isEqualTo(40001);
+
+        var mixed = saveDraft(created.id(), 1, List.of(
+            Map.of("assetType", "STOCK", "assetCode", "600000.SH", "weightPercent", "10"),
+            Map.of("assetType", "INDEX", "assetCode", "000300.SH", "weightPercent", "90")));
+        assertThat(mixed.code()).isEqualTo(40001);
+
+        var precision = saveDraft(created.id(), 1, List.of(
+            Map.of("assetType", "STOCK", "assetCode", "600000.SH", "weightPercent", "1.1234567890123")));
+        assertThat(precision.code()).isEqualTo(40001);
+
+        var overTotal = saveDraft(created.id(), 1, List.of(
+            Map.of("assetType", "STOCK", "assetCode", "600000.SH", "weightPercent", "60"),
+            Map.of("assetType", "STOCK", "assetCode", "000001.SZ", "weightPercent", "50")));
+        assertThat(overTotal.code()).isEqualTo(40001);
+
+        var saved = saveDraft(created.id(), 1, List.of(
+            Map.of("assetType", "STOCK", "assetCode", "600000.SH", "weightPercent", "10")));
+        assertThat(saved.code()).isZero();
+        PortfolioDraftView beforeFailure = objectMapper.convertValue(saved.data(), PortfolioDraftView.class);
+        var unavailable = saveDraft(created.id(), beforeFailure.version(), List.of(
+            Map.of("assetType", "STOCK", "assetCode", "600000.SH", "weightPercent", "20"),
+            Map.of("assetType", "STOCK", "assetCode", "999999.SH", "weightPercent", "80")));
+        assertThat(unavailable.code()).isEqualTo(40001);
+        ApiResponse<?> reloaded = http.getForObject(url("/" + created.id() + "/draft"), ApiResponse.class);
+        PortfolioDraftView afterFailure = objectMapper.convertValue(reloaded.data(), PortfolioDraftView.class);
+        assertThat(afterFailure.version()).isEqualTo(beforeFailure.version());
+        assertThat(afterFailure.members()).extracting(PortfolioDraftView.Member::assetCode)
+            .containsExactly("600000.SH");
+        assertThat(afterFailure.members().get(0).weightPercent()).isEqualTo("10.000000000000");
+    }
+
+    /** 已发布身份的存续和可用性每次写入/校验都重查，失败不留下半个副本。 */
+    @Test
+    void refusesExpiredAndUnpublishedMembersAndRollsBackCopy() {
+        PortfolioView created = create("g2-live", List.of(MarketAssetType.STOCK), null);
+        var saved = saveDraft(created.id(), 1, List.of(
+            Map.of("assetType", "STOCK", "assetCode", "600000.SH", "weightPercent", "100")));
+        assertThat(saved.code()).isZero();
+        SERVICES.analyticsJdbc().update("UPDATE md_market_asset_stock SET delist_date='2000-01-01' WHERE asset_code='600000.SH'");
+        var expired = saveDraft(created.id(), 2, List.of(
+            Map.of("assetType", "STOCK", "assetCode", "600000.SH", "weightPercent", "90")));
+        assertThat(expired.code()).isEqualTo(40001);
+        var copied = http.postForObject(url("/" + created.id() + "/copy"),
+            Map.of("code", "G2-BAD-COPY", "name", "失效标的复制", "version", 2), ApiResponse.class);
+        assertThat(copied.code()).isEqualTo(40001);
+        assertThat(SERVICES.portfolioJdbc().queryForObject(
+            "SELECT COUNT(*) FROM research_portfolio WHERE code='G2-BAD-COPY'", Integer.class)).isZero();
+        assertThat(get(created.id()).version()).isEqualTo(2L);
+
+        SERVICES.analyticsJdbc().update("DELETE FROM md_sync_batch WHERE master_data_type='MARKET_ASSET_STOCK'");
+        var unpublished = http.postForObject(url("/" + created.id() + "/draft/validate"),
+            Map.of("version", 2), ApiResponse.class);
+        assertThat(unpublished.code()).isEqualTo(50301);
+        assertThat(get(created.id()).memberCount()).isEqualTo(1);
+    }
+
+    /** 同版本两个写入只能一个成功；后续顺序、删除成员、空草稿与归档守卫保持一致。 */
+    @Test
+    void serializesConcurrentWritesAndPersistsOrderAndRemoval() throws Exception {
+        PortfolioView created = create("g2-race", List.of(), null);
+        var executor = java.util.concurrent.Executors.newFixedThreadPool(2);
+        var start = new java.util.concurrent.CountDownLatch(1);
+        try {
+            var first = executor.submit(() -> {
+                start.await();
+                return saveDraft(created.id(), 1, List.of(
+                    Map.of("assetType", "STOCK", "assetCode", "600000.SH", "weightPercent", "50.123456789012")));
+            });
+            var second = executor.submit(() -> {
+                start.await();
+                return saveDraft(created.id(), 1, List.of(
+                    Map.of("assetType", "STOCK", "assetCode", "000001.SZ", "weightPercent", "20")));
+            });
+            start.countDown();
+            assertThat(List.of(first.get(15, java.util.concurrent.TimeUnit.SECONDS).code(),
+                second.get(15, java.util.concurrent.TimeUnit.SECONDS).code())).containsExactlyInAnyOrder(0, 40902);
+        } finally {
+            executor.shutdownNow();
+        }
+        assertThat(get(created.id()).version()).isEqualTo(2L);
+        var reordered = saveDraft(created.id(), 2, List.of(
+            Map.of("assetType", "STOCK", "assetCode", "000001.SZ", "weightPercent", "0"),
+            Map.of("assetType", "STOCK", "assetCode", "600000.SH", "weightPercent", "50.123456789012")));
+        assertThat(reordered.code()).isZero();
+        PortfolioDraftView ordered = objectMapper.convertValue(reordered.data(), PortfolioDraftView.class);
+        assertThat(ordered.members()).extracting(PortfolioDraftView.Member::assetCode).containsExactly("000001.SZ", "600000.SH");
+        assertThat(ordered.members()).extracting(PortfolioDraftView.Member::orderIndex).containsExactly(0, 1);
+        assertThat(SERVICES.portfolioJdbc().queryForObject(
+            "SELECT weight_ratio FROM research_portfolio_draft_member WHERE portfolio_id=? AND asset_code='600000.SH'",
+            java.math.BigDecimal.class, created.id())).isEqualByComparingTo("0.50123456789012");
+        var page = http.getForObject(url("?keyword=G2-RACE&assetType=STOCK"), ApiResponse.class);
+        assertThat(((Number) ((Map<?, ?>) page.data()).get("total")).longValue()).isEqualTo(1L);
+        assertThat(saveDraft(created.id(), 3, List.of()).code()).isZero();
+        assertThat(get(created.id()).memberCount()).isZero();
+        assertThat(get(created.id()).calculationProperty()).isNull();
+        assertThat(saveDraft(created.id(), 4, List.of(
+            Map.of("assetType", "INDEX", "assetCode", "000300.SH", "weightPercent", "100"))).code()).isZero();
+        var validation = http.postForObject(url("/" + created.id() + "/draft/validate"), Map.of("version", 5), ApiResponse.class);
+        assertThat(validation.code()).isZero();
+        assertThat(http.postForObject(url("/" + created.id() + "/archive"), Map.of("version", 5), ApiResponse.class).code()).isZero();
+        assertThat(saveDraft(created.id(), 6, List.of()).code()).isEqualTo(40903);
+    }
+
+    /** 通过隔离库真实写入错误验证成员替换和主档删除共享同一事务。 */
+    @Test
+    void rollsBackMemberReplacementAndDeletionWhenDatabaseWriteFails() {
+        PortfolioView created = create("g2-atomic", List.of(MarketAssetType.STOCK), null);
+        assertThat(saveDraft(created.id(), 1, List.of(
+            Map.of("assetType", "STOCK", "assetCode", "600000.SH", "weightPercent", "10"))).code()).isZero();
+        JdbcTemplate database = SERVICES.portfolioJdbc();
+        database.execute("CREATE TRIGGER p02_fail_insert BEFORE INSERT ON research_portfolio_draft_member "
+            + "FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='P02 controlled failure'");
+        try {
+            assertThat(saveDraft(created.id(), 2, List.of(
+                Map.of("assetType", "STOCK", "assetCode", "000001.SZ", "weightPercent", "20"))).code()).isNotZero();
+            assertThat(database.queryForObject("SELECT asset_code FROM research_portfolio_draft_member WHERE portfolio_id=?",
+                String.class, created.id())).isEqualTo("600000.SH");
+            assertThat(get(created.id()).version()).isEqualTo(2L);
+        } finally {
+            database.execute("DROP TRIGGER p02_fail_insert");
+        }
+        database.execute("CREATE TRIGGER p02_fail_delete BEFORE DELETE ON research_portfolio "
+            + "FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='P02 controlled failure'");
+        try {
+            var deleted = http.exchange(url("/" + created.id() + "?version=2"), org.springframework.http.HttpMethod.DELETE,
+                new org.springframework.http.HttpEntity<>(null), ApiResponse.class);
+            assertThat(deleted.getBody().code()).isNotZero();
+            assertThat(get(created.id()).memberCount()).isEqualTo(1);
+        } finally {
+            database.execute("DROP TRIGGER p02_fail_delete");
+        }
+    }
+
+    private ApiResponse<?> saveDraft(String id, long version, List<? extends Map<String, ?>> members) {
+        return http.exchange(url("/" + id + "/draft"), org.springframework.http.HttpMethod.PUT,
+            new org.springframework.http.HttpEntity<>(Map.of("version", version, "members", members)),
+            ApiResponse.class).getBody();
+    }
+
+    private PortfolioView get(String id) {
+        ApiResponse response = http.getForObject(url("/" + id), ApiResponse.class);
+        return objectMapper.convertValue(response.data(), PortfolioView.class);
+    }
+
     /** 混类先拒绝；未支持单类拒绝；选择基准时精确读已发布主数据。 */
     @Test
     void validatesAssetPropertiesAndOptionalPublishedBenchmark() {
@@ -159,6 +390,24 @@ class PortfolioApiIntegrationTest {
         SERVICES.close();
     }
 
+    /** A真实生产已发布查询切片；仅无关发布/来源写入口使用桩。 */
+    @TestConfiguration(proxyBeanMethods = false)
+    @EnableAutoConfiguration
+    @MapperScan(basePackageClasses = MdSyncBatchMapper.class)
+    @Import({MasterDataController.class, MasterDataServiceImpl.class, MasterDataTypeRegistry.class, MasterDataStore.class})
+    static class AnalyticsQuerySlice {
+        @Bean
+        SourceBindingService sourceBindingService() { return org.mockito.Mockito.mock(SourceBindingService.class); }
+        @Bean
+        MasterDataPublishApplicationService publishApplicationService() {
+            return org.mockito.Mockito.mock(MasterDataPublishApplicationService.class);
+        }
+        @Bean
+        CollectionDatasetMetadataClient collectionDatasetMetadataClient() {
+            return org.mockito.Mockito.mock(CollectionDatasetMetadataClient.class);
+        }
+    }
+
     /** 进程级隔离服务；无Docker依赖、无业务库连接、数据目录在临时路径。 */
     private static final class IsolatedServices implements AutoCloseable {
         private final Path directory;
@@ -166,6 +415,7 @@ class PortfolioApiIntegrationTest {
         private final Process redis;
         private final int mysqlPort;
         private final int redisPort;
+        private final ConfigurableApplicationContext analytics;
 
         /** 初始化临时空库和仅监听回环地址的服务。 */
         private IsolatedServices() {
@@ -188,12 +438,24 @@ class PortfolioApiIntegrationTest {
                 try (Connection connection = DriverManager.getConnection("jdbc:mysql://127.0.0.1:" + mysqlPort + "/?serverTimezone=UTC", "root", "");
                         Statement statement = connection.createStatement()) {
                     statement.execute("CREATE DATABASE p01_test CHARACTER SET utf8mb4");
+                    statement.execute("CREATE DATABASE p02_analytics_test CHARACTER SET utf8mb4");
                 }
                 redisPort = freePort();
                 redis = new ProcessBuilder("redis-server", "--port", String.valueOf(redisPort),
                     "--bind", "127.0.0.1", "--save", "", "--appendonly", "no", "--dir", directory.toString())
                     .redirectErrorStream(true).redirectOutput(directory.resolve("redis.out").toFile()).start();
                 waitForRedis();
+                ResourceDatabasePopulator schema = new ResourceDatabasePopulator(
+                    new FileSystemResource("../../data-analytics/data-analytics-server/src/main/resources/db/migration/V4__master_data_sources.sql"),
+                    new FileSystemResource("../../data-analytics/data-analytics-server/src/main/resources/db/migration/V5__securities_master_data.sql"));
+                schema.execute(analyticsDataSource());
+                analytics = new SpringApplicationBuilder(AnalyticsQuerySlice.class).run(
+                    "--server.address=127.0.0.1", "--server.port=0", "--spring.config.name=p02-isolated-a",
+                    "--spring.datasource.dynamic.enabled=false", "--spring.datasource.url=" + analyticsJdbcUrl(),
+                    "--spring.datasource.username=root", "--spring.datasource.password=", "--spring.flyway.enabled=false",
+                    "--spring.cache.type=none", "--spring.redis.host=127.0.0.1", "--spring.redis.port=" + redisPort,
+                    "--mybatis-plus.configuration.default-enum-type-handler=com.baomidou.mybatisplus.core.handlers.MybatisEnumTypeHandler",
+                    "--logging.level.root=ERROR");
             } catch (Exception failure) {
                 throw new IllegalStateException("无法启动任务专用MySQL/Redis fixture", failure);
             }
@@ -202,6 +464,26 @@ class PortfolioApiIntegrationTest {
         /** 生成仅指向一次性数据库的连接URL。 */
         private String portfolioJdbcUrl() {
             return "jdbc:mysql://127.0.0.1:" + mysqlPort + "/p01_test?useSSL=false&serverTimezone=UTC";
+        }
+
+        private String analyticsJdbcUrl() {
+            return "jdbc:mysql://127.0.0.1:" + mysqlPort + "/p02_analytics_test?useSSL=false&serverTimezone=UTC";
+        }
+
+        private DriverManagerDataSource analyticsDataSource() {
+            return new DriverManagerDataSource(analyticsJdbcUrl(), "root", "");
+        }
+
+        private JdbcTemplate analyticsJdbc() {
+            return new JdbcTemplate(analyticsDataSource());
+        }
+
+        private JdbcTemplate portfolioJdbc() {
+            return new JdbcTemplate(new DriverManagerDataSource(portfolioJdbcUrl(), "root", ""));
+        }
+
+        private String analyticsUrl() {
+            return "http://127.0.0.1:" + ((ServletWebServerApplicationContext) analytics).getWebServer().getPort();
         }
 
         /** 提供Redis动态端口。 */
@@ -251,6 +533,7 @@ class PortfolioApiIntegrationTest {
         /** 关闭fixture创建的进程并移除临时数据目录。 */
         @Override
         public void close() throws Exception {
+            analytics.close();
             redis.destroy();
             mysql.destroy();
             redis.waitFor();

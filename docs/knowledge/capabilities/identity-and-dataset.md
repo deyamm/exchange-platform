@@ -22,7 +22,9 @@
 - 股票范围支持 ALL/BOARD/INDEX/WATCH_GROUP，指数支持 ALL/INDEX_TYPE/PUBLISHER/WATCH_GROUP；MARKET 为 PUBLISHER 的兼容别名。BOARD 限 SW 一级；Python 成分代码入口当前忽略 publisherCode/level，不等同详情中的多层行业展开。
 - 当前范围接口没有 asOf 成员版本；主数据/关注组/成分变化会改变同条件重算集合。保存 resolvedCodes 是本次执行证据，不会使上游具备任意历史成员恢复能力。
 
-**后续场景与建议**：P-01/02 的股票/指数身份校验、S-03 的股票候选范围和 H-03 的股票交易标的查验可**直接复用**现有身份能力；发布时仍须核验返回集合完整性。投资环境适用性、可交易能力、历史范围及存续校验为**兼容扩展**。**不应复用**关注组当前成员重建回测历史，或以 INDEX 可分析推断其可以进入模拟交易。
+**投资实际消费**：P-01可选基准及P-02成员已通过MasterDataClient.publishedRows复用完整身份；P-02的PortfolioMemberResolver在research边界补精确唯一匹配及当前存续校验，未扩展共享client或A接口。见[P-02知识](../modules/P/P-02.md)。
+
+**后续场景与建议**：S-03 的股票候选范围和 H-03 的股票交易标的查验可**直接复用**现有身份能力；发布时仍须核验返回集合完整性。投资环境适用性、可交易能力、历史范围为**兼容扩展**。**不应复用**关注组当前成员重建回测历史，或以 INDEX 可分析推断其可以进入模拟交易。
 
 <a id="cap-04"></a>
 ## CAP-04：Dataset 元数据、可信绑定与标准行读取
@@ -77,6 +79,8 @@ flowchart TD
 | 对应测试 | [TradeCalendarMasterDataTest](../../../backend/data-analytics/data-analytics-server/src/test/java/com/exchange/platform/analytics/service/TradeCalendarMasterDataTest.java) 有纯验证和需显式开关的 MySQL 用例；[MarketTargetServiceTest](../../../backend/data-analytics/data-analytics-server/src/test/java/com/exchange/platform/analytics/service/MarketTargetServiceTest.java) 为查询消费者测试；不据此宣称所有主数据类型的发布链均通过 |
 
 **关键约束**：发布器校验批次与计划匹配、字段类型/业务键，对日历同日多所相同数据合并、冲突拒绝；候选行数低于已有数量 70% 时拒绝覆盖。实际写入是 upsert，未据批次表得到历史完整数据视图；查询要求存在发布批次但读当前正式表。旧成员的失效、删除及历史恢复不能从“已发布”三个字推定。
+
+**P调用证据**：[TASK-P-02-001 §12](../../development/tasks/P/TASK-P-02-001.md#verification)通过真实Feign→生产MasterDataController/MasterDataServiceImpl/MasterDataTypeRegistry/MasterDataStore及隔离MySQL，覆盖当前股票/指数查询与未发布拒绝；发布/来源写协作者未参与，不能据此声称完整M→A采集发布或历史版本已验。生产research只依赖analytics-client，A-server仅test-scope装配查询切片。
 
 **后续场景与建议**：P/S/H 当前标的和 B 的交易日历事实查询**直接复用**已发布入口；新增主数据种类、存续区间、历史版本和发布水位做**兼容扩展**。**不应复用**主数据 upsert 当策略不可变版本发布，也不能把“最新发布批次 ID”当作可重放的数据内容快照。
 

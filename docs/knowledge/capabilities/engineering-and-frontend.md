@@ -29,11 +29,12 @@
 
 - **语义与归属**：统一传递业务标的和范围，属于前端业务公共组件，后端语义见 [CAP-03](identity-and-dataset.md#cap-03)。
 - **实际入口**：[TargetSearchBox](../../../frontend/src/components/common/TargetSearchBox.vue)、[AddTargetFormDialog](../../../frontend/src/components/common/AddTargetFormDialog.vue)、[TargetScopeSelector](../../../frontend/src/components/common/TargetScopeSelector.vue)、[TargetScopeSummary](../../../frontend/src/components/common/TargetScopeSummary.vue)、[useTargetNavigation](../../../frontend/src/utils/useTargetNavigation.ts)。
-- **已有调用方**：关注标的、规则目标绑定、手工标签、筛选/排行范围、对比添加；股票/指数详情导航。
+- **已有调用方**：关注标的、规则目标绑定、手工标签、筛选/排行范围、对比添加；股票/指数详情导航；P-02 PortfolioDraftEditor直接使用TargetSearchBox、searchMarketTargets与useTargetNavigation（完整身份逐项添加/导航）。
 - **输入输出**：类型、关键字、已有选项或目标集合→选择事件返回业务 `targetType/targetCode/targetName` 或 `TargetScope`；导航消费类型及完整编码。ScopeSelector 用 open/value/targetType 和 confirm/cancel，不能假设所有组件统一使用 v-model。
 - **关键约束**：不能截断代码后缀，不能用名称作主键；只覆盖股票/指数，现金不作为普通证券搜索结果。BOARD 当前仅 SW 一级；选项与成员是当前态。关注对话框到页面的字段适配仍须核对，不因组件统一就推定保存链正确。
 - **对应测试**：[market-target.test.cjs](../../../frontend/tests/market-target.test.cjs)、[target-scope-index.browser.cjs](../../../frontend/tests/target-scope-index.browser.cjs)。旧 [03-05 记录](../modules/A/03-05-issues.md) 中前者有 A-12 旧添加契约失败，不能以部分导航断言通过声称整套组件全绿。
-- **后续场景与建议**：P-02 成分选择、S-03 范围输入**直接复用**；新增资产/历史范围回看做**兼容扩展**；账户持仓读取不能从关注列表派生。
+- **P-02复用证据**：[TASK-P-02-001](../../development/tasks/P/TASK-P-02-001.md#verification) Chrome综合交互覆盖搜索、完整后缀导航、筛选/移除及编辑隔离，API为桩；共享target-scope-index浏览器回归通过。组件源码未修改，不据此覆盖其他历史失败或完整A验收。
+- **后续场景与建议**：S-03 范围输入**直接复用**；新增资产/历史范围回看做**兼容扩展**；账户持仓读取不能从关注列表派生。
 
 <a id="cap-22"></a>
 ## CAP-22：指标选择、表达式与条件编辑
