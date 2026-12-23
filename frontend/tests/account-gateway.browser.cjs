@@ -390,6 +390,20 @@ test(
       assert.equal(originalSnapshot.cash, '800.00');
       assert.equal(originalSnapshot.marketValue, '110.00');
       assert.equal(originalSnapshot.totalAssets, '910.00');
+      // 收益实际消费同一份H原快照；输入草稿变化不能改已保存结果区间。
+      await input('input[data-testid="return-start"], [data-testid="return-start"] input', '2026-12-17');
+      await input('input[data-testid="return-end"], [data-testid="return-end"] input', '2026-12-17');
+      await click('计算并保存收益');
+      await waitFor(`document.querySelector('[data-testid="return-detail"]')?.innerText.includes('910.00')`);
+      await waitFor(`!!document.querySelector('[data-testid="return-chart"] canvas')`);
+      const originalReturn = await evaluate(`(async()=>{const r=await(await fetch('/api/v1/research/accounts/${persisted.account.id}/returns')).json();const d=await(await fetch('/api/v1/research/accounts/${persisted.account.id}/returns/'+r.data.records[0].id)).json();return d.data})()`);
+      const originalReturnResult = JSON.parse(originalReturn.resultJson);
+      assert.equal(originalReturnResult.points[0].snapshotId, originalSnapshot.id);
+      assert.equal(originalReturnResult.points[0].nav, '1.011111111111111111');
+      assert.equal(originalReturnResult.points[0].investmentPnl, '10.00');
+      assert.equal(originalReturnResult.benchmark.status, 'NOT_CONFIGURED');
+      await input('input[data-testid="return-end"], [data-testid="return-end"] input', '2026-12-18');
+      assert.ok(await evaluate(`document.querySelector('[data-testid="return-detail"] h4').textContent.includes('2026-12-17 至 2026-12-17')`));
       await fs.writeFile(path.join(coordinationDir, 'snapshot-formed'), originalSnapshot.id);
       for (let i = 0; i < 400; i++) {
         try { await fs.access(path.join(coordinationDir, 'snapshot-source-corrected')); break; }
@@ -417,6 +431,26 @@ test(
       assert.equal(revisions.data.records[0].reason, '浏览器复核日线修订');
       assert.equal(revisions.data.records[1].totalAssets, '910.00');
       persisted.snapshots = revisions.data.records;
+      await click('查看原收益');
+      await waitFor(`document.querySelector('[data-testid="return-detail"]')?.innerText.includes('源快照或账户基准已变化')`);
+      const staleReturn = await evaluate(`(async()=>{const r=await(await fetch('/api/v1/research/accounts/${persisted.account.id}/returns/${originalReturn.id}')).json();return r.data})()`);
+      assert.equal(staleReturn.status, 'STALE');
+      assert.equal(staleReturn.resultJson, originalReturn.resultJson);
+      await input('input[data-testid="return-start"], [data-testid="return-start"] input', '2026-12-17');
+      await input('input[data-testid="return-end"], [data-testid="return-end"] input', '2026-12-17');
+      await click('计算并保存收益');
+      await waitFor(`document.querySelector('[data-testid="return-detail"]')?.innerText.includes('920.00')`);
+      const newReturn = await evaluate(`(async()=>{const r=await(await fetch('/api/v1/research/accounts/${persisted.account.id}/returns')).json();const d=await(await fetch('/api/v1/research/accounts/${persisted.account.id}/returns/'+r.data.records[0].id)).json();return d.data})()`);
+      assert.equal(JSON.parse(newReturn.resultJson).points[0].investmentPnl, '20.00');
+      assert.equal(JSON.parse(newReturn.resultJson).points[0].nav, '1.022222222222222222');
+      assert.notEqual(newReturn.id, originalReturn.id);
+      await call('Page.reload');
+      await waitFor(contains('H-UI-CASH'));
+      await evaluate(`[...document.querySelectorAll('tr')].find(el=>el.innerText.includes('H-UI-CASH')).click()`);
+      await waitFor(`document.querySelector('[data-testid="account-returns"]')?.innerText.includes('源已变化，待重算')`);
+      await evaluate(`(()=>{const section=document.querySelector('[data-testid="account-returns"]');const row=[...section.querySelectorAll('tr')].find(el=>el.innerText.includes('源已变化，待重算'));row.querySelector('button').click()})()`);
+      await waitFor(`document.querySelector('[data-testid="return-detail"]')?.innerText.includes('910.00')`);
+      persisted.returns = [originalReturn, newReturn];
       await fs.writeFile(resultFile, JSON.stringify(persisted));
       // 保留真实HTTP，只延迟旧账户响应，检查切换后详情和流水不会串户。
       const second = await evaluate(

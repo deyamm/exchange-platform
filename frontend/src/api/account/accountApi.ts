@@ -1,7 +1,26 @@
 import http from '/@/utils/http';
 import type { PageResult } from '/@/types/common';
 import type { AccountLedgerView, AccountReconciliationView, AccountView, AccountCorporateActionView,
-  AccountOrderPreviewView, AccountOrderView, AccountPositionView } from '/@/types/account';
+  AccountOrderPreviewView, AccountOrderView, AccountPositionView, AccountReturnView } from '/@/types/account';
+
+/** 显式计算日终区间；客户端不能提交估值或基准物理绑定。 */
+export function calculateAccountReturns(id: string, request: {
+  eventId: string; startDate: string; endDate: string;
+}): Promise<AccountReturnView> {
+  return http.post(`/api/v1/research/accounts/${encodeURIComponent(id)}/returns`, request);
+}
+
+/** 查询原收益摘要，不触发行情读取或计算。 */
+export function getAccountReturns(id: string, pageNo = 1): Promise<PageResult<AccountReturnView>> {
+  return http.get(`/api/v1/research/accounts/${encodeURIComponent(id)}/returns`, {
+    params: { pageNo, pageSize: 20 },
+  });
+}
+
+/** 读取原结果和源修订提示。 */
+export function getAccountReturn(id: string, returnId: string): Promise<AccountReturnView> {
+  return http.get(`/api/v1/research/accounts/${encodeURIComponent(id)}/returns/${encodeURIComponent(returnId)}`);
+}
 
 /** 读取有界日常自定义账户列表。 */
 export function queryAccounts(pageNo = 1): Promise<PageResult<AccountView>> {

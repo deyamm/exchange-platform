@@ -1,37 +1,11 @@
 # 当前开发交接
 
-## 1. 当前任务
+## 当前唯一任务
 
-| 字段 | 状态 |
-| --- | --- |
-| 活动任务 | 无；2026-12-23已完成task-closeout，不自动启动下一项 |
-| 最近完成 | [TASK-H-06-001](tasks/H/TASK-H-06-001.md) / DONE；D2/G3日常日终快照、原读、显式修订/后续失效及页面 |
-| 下一建议 | [TASK-H-07-001](tasks/H/TASK-H-07-001.md) / PLANNED；D2/G4账户收益与可选基准，只生成文件、未启动 |
-| 模块/阶段 | G3任务范围完成；H-06及H-01～05完整模块仍PARTIAL，H-07未实现；H整域及D2/G4～G5未完成，未执行阶段独立审查 |
-| 其他任务 | TASK-P-01-001继续PAUSED；TASK-REV-001未启动，不自动恢复 |
+无活动开发任务。上一任务[TASK-H-07-001](tasks/H/TASK-H-07-001.md)已DONE，仅D2/G4收益与可选基准授权范围完成；完整[检查点](tasks/H/TASK-H-07-001.md#handoff)及[验证](tasks/H/TASK-H-07-001.md#verification)为恢复依据。H-07整模块、H整域及D2阶段尚未完成，未执行独立task-review。
 
-## 2. 实际成果和使用边界
+Java共享回归65项（含7项新收益及扩展Chrome场景）、Python36项、前端构建通过。生产BD-09缺seriesType/returnBasis，比较明确不可用；确认口径fixture不能作为真实基准正式比较通过。模块及验证维度以[STATUS](STATUS.md)为准。
 
-H新增V7四表、AccountSnapshotService/API和AccountSnapshots.vue。形成在既有账户锁/同一事务内先同步权益/成交并核对资金，再保存原主/明细及账务/行情依据；GET不重新请求行情。更正保留旧版、原因和依据，后续日期失效并按顺序复核。既有资金/证券写入同事务标记STATE失效，AccountMarketData来源证据兼容保存inputPlan；未新增Python算法或其他阶段功能。
+实际基线仍为master@e89cc6e8cbe4e144c3428ac91da7a903319912a0，H-06已提交；本次backend/data-server/frontend及相关docs实现、迁移、测试、契约和知识全部未暂存/未提交/未推送，新增文件未被忽略，需完整保护。测试/构建/索引及本次自建服务已结束，既有项目进程未停止。GitNexus源码索引同HEAD、runner=current，收尾Markdown造成文档漂移（stale）；图误连/截断及MCP缓存限制见ISSUE-018，不据此假称全图可信。
 
-日终只允许已发布开市日且上海15:00后；不能把后续当前账务补造成未保存的旧日。正常价格更正复用原输入；仍处同日的STATE失效可重捕获已确认账务，账务已前进则保留失效并拒绝自动重建。权益来源变化不能只用价格修订改账；缺价不填0，明确停牌旧价保留实际来源日。接口及限制见[快照契约](../contracts/h-account-snapshots.md)、[H-06知识](../knowledge/modules/H/H-06.md)。
-
-## 3. 验证和未覆盖
-
-最终9项快照/Chrome定向复验（8+1）全部通过，其余49项共享H/P集成/规则用例通过，Python21项、新面板eslint、浏览器语法、diff检查及前端构建通过。两次58项完整运行各有1项浏览器夹具失败，分别为Element Plus输入选择器及账户切换精确请求数量断言；修正后9项复验包含整条页面链，未虚报单次58项全绿。首轮READ ONLY行锁问题也已修正。命令、环境及真实结果见[任务验证](tasks/H/TASK-H-06-001.md#verification)。
-
-API算例900+110=1010；Chrome实际形成现金800/市值110/总资产910，显式更正后新资产920、旧版仍910，SQL原值[910.00,920.00]且资金流水仍5笔、持仓10股。真实参与方为Chrome→Vite→生产Gateway→H→M/A查询切片→Python→隔离MySQL，供应商行情/权益为fixture。G2真实单股选定样本继续由003保留，本次未重跑live、补生产数据或运行采集，不提升全市场/完整M/A发布及生产安全结论。
-
-历史证券形成/B调用归D6、P账户派生适配归D7、收益G4和阶段全链/独立审查G5仍未执行；不把本次任务完成写成H模块或D2完成。
-
-## 4. Git、索引和进程
-
-实际master@106e7b192d0153d6e9d0e26d61f6f3a90a2ca65c；起始工作区干净。本次H源码/新增V7、前端、既有测试扩展和任务/知识/契约/状态更新均未暂存、提交或推送，全部保护。新增文件无忽略匹配，未修改AGENTS/Skills、Git忽略配置或V1～V6迁移。
-
-当前工具未暴露GitNexus专用MCP函数，使用固定/workspace的Docker CLI；单writer已将最终源码及测试刷新到上述HEAD，graph/FTS可用、vector不可用。detect_changes为17文件42符号/1085流程critical，存在跨语言/DI误连、流程截断和未跟踪新增文件漏报，已通过源码/实际新文件清单和真实回归补核（ISSUE-018）。最终status为stale，内容漂移仅CURRENT、ISSUES、STATUS及H-06任务4个收尾Markdown文件，无源码漂移，不冒称全内容current。
-
-本任务测试/构建/索引进程均已结束；隔离服务、Chrome和Gateway随fixture关闭，原有8888服务未停止。没有活动开发任务或其他窗口修改授权。
-
-## 5. 下一步
-
-等待用户明确授权TASK-H-07-001，再执行project-start，核对上述未提交G3成果和有效D2/G4计划。G4须复用G1原份额事件及H-06的VALID原版；缺失/失效不得补零或跨断点连接，未选基准可以独立使用。只为G4生成本次建议TASK，没有自动启动。
+下一建议[TASK-INT-002](tasks/integration/TASK-INT-002.md)已创建PLANNED，等待明确授权，未启动。授权后先按project-start核对实际HEAD、未提交成果及进程，再做D2/G5真实全链、独立task-review和阶段出口判断。TASK-P-01-001继续PAUSED，TASK-REV-001未启动；不自动恢复或开展D3～D9功能、提交/推送及生产写入。

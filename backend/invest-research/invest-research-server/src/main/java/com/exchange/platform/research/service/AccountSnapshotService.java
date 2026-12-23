@@ -5,9 +5,13 @@ import com.exchange.platform.research.api.request.AccountSnapshotCorrectionReque
 import com.exchange.platform.research.api.request.AccountSnapshotRequest;
 import com.exchange.platform.research.api.response.AccountSnapshotView;
 import java.time.LocalDate;
+import java.util.List;
 
 /** H日终原事实及显式修订边界；不拥有收益、P视图或B运行状态。 */
 public interface AccountSnapshotService {
+    /** H-07有界原读每日最新指针（含失效），不返回旧修订充当有效日。 */
+    List<AccountSnapshotView> series(String accountId, LocalDate start, LocalDate end);
+
     /** 同账户一致账务水位形成日终快照，同状态请求返回同一版本。 */
     AccountSnapshotView form(String accountId, AccountSnapshotRequest request);
 

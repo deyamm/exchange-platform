@@ -140,6 +140,7 @@
       </el-table>
       <div class="pager"><el-pagination v-model:current-page="actionPage" :page-size="20" :total="actionTotal" layout="total, prev, pager, next" @current-change="refreshSelected" /></div>
       <AccountSnapshots :key="`${selected.id}:${selected.version}`" :account-id="selected.id" />
+      <AccountReturns :key="`returns:${selected.id}:${selected.version}`" :account-id="selected.id" />
     </el-card>
     <el-dialog
       v-model="createVisible"
@@ -216,6 +217,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref, watch } from 'vue';
 import AccountSnapshots from './AccountSnapshots.vue';
+import AccountReturns from './AccountReturns.vue';
 import { ElMessage } from 'element-plus';
 import {
   createAccount,

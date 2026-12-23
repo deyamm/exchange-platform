@@ -16,3 +16,6 @@ router.include_router(account_cash_flow_router)
 
 from .account_calculation_api import router as account_calculation_router
 router.include_router(account_calculation_router)
+
+from .account_returns_api import router as account_returns_router
+router.include_router(account_returns_router)

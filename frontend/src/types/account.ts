@@ -105,6 +105,73 @@ export interface AccountCorporateActionView {
 
 export type AccountPage = PageResult<AccountView>;
 
+/** 日终区间原收益；源修订后保留旧结果并标记需要显式重算。 */
+export interface AccountReturnView {
+  id: string;
+  startDate: string;
+  endDate: string;
+  createdAt: string;
+  status: 'CURRENT' | 'STALE';
+  diagnostic: string | null;
+  benchmarkCode: string | null;
+  resultJson: string | null;
+  inputJson: string | null;
+}
+
+export interface AccountReturnPoint {
+  tradeDate: string;
+  snapshotId: string | null;
+  segment: number | null;
+  block: number | null;
+  status: 'VALID' | 'INVALIDATED' | 'MISSING' | 'INCONSISTENT' | 'SEGMENT_ENDED';
+  diagnostic: string | null;
+  nav: string | null;
+  dailyReturn: string | null;
+  segmentReturn: string | null;
+  cash?: string;
+  frozen?: string;
+  marketValue?: string;
+  totalAssets?: string;
+  shares?: string;
+  netContributions?: string;
+  investmentPnl?: string;
+  realizedPnl?: string;
+  unrealizedPnl?: string;
+  dividends?: string;
+  fees?: string;
+  reconciliationDifference?: string;
+}
+
+export interface AccountReturnResult {
+  schemaVersion: 1;
+  calculationVersion: 'h-returns-v1';
+  startDate: string;
+  endDate: string;
+  points: AccountReturnPoint[];
+  summary: {
+    status: 'AVAILABLE' | 'UNAVAILABLE';
+    intervalReturn: string | null;
+    intervalNetFlow: string | null;
+    intervalInvestmentPnl: string | null;
+    currentSegmentReturn: string | null;
+    validSamples: number;
+    diagnostic: string | null;
+  };
+  benchmark: {
+    status: 'NOT_CONFIGURED' | 'UNAVAILABLE' | 'BASIS_UNKNOWN' | 'AVAILABLE';
+    code: string | null;
+    name: string | null;
+    diagnostic: string | null;
+    seriesType: string | null;
+    returnBasis: string | null;
+    commonDates: string[];
+    points: { tradeDate: string; accountNav: string; benchmarkNav: string }[];
+    accountReturn: string | null;
+    benchmarkReturn: string | null;
+    excessReturn: string | null;
+  };
+}
+
 /** H日终原事实，修订状态与金额分开呈现。 */
 export interface AccountSnapshotView {
   id: string;

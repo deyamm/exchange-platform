@@ -28,6 +28,11 @@ import com.exchange.platform.data.client.dto.MetricValue;
     path = "/api/v1"
 )
 public interface DataServiceClient {
+
+    /** H-07消费原资金及日终快照，Python纯计算不提交账务状态。 */
+    @PostMapping("/research/account-returns/evaluate")
+    com.exchange.platform.data.client.dto.AccountReturnResult evaluateAccountReturns(
+            @RequestBody com.exchange.platform.data.client.dto.AccountReturnPlan plan);
     /** 计算H外部现金流份额；纯计算失败不提交账户事实。 */
     @PostMapping("/research/account-cash-flow/evaluate")
     com.exchange.platform.data.client.dto.AccountCashFlowResult evaluateAccountCashFlow(

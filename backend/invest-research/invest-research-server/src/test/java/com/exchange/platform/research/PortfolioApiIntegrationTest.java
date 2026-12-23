@@ -55,6 +55,9 @@ import com.exchange.platform.research.api.response.AccountPositionView;
 import com.exchange.platform.research.api.response.AccountCorporateActionView;
 import com.exchange.platform.research.service.AccountOrderService;
 import com.exchange.platform.research.service.AccountSnapshotService;
+import com.exchange.platform.research.service.AccountReturnService;
+import com.exchange.platform.research.api.request.AccountReturnRequest;
+import com.exchange.platform.research.api.response.AccountReturnView;
 import com.exchange.platform.research.api.request.AccountSnapshotRequest;
 import com.exchange.platform.research.api.request.AccountSnapshotCorrectionRequest;
 import com.exchange.platform.research.api.response.AccountSnapshotView;
@@ -93,6 +96,9 @@ class PortfolioApiIntegrationTest {
     @Autowired
     private AccountSnapshotService accountSnapshots;
 
+    @Autowired
+    private AccountReturnService accountReturns;
+
     @LocalServerPort
     private int port;
 
@@ -122,6 +128,7 @@ class PortfolioApiIntegrationTest {
     void clear() throws Exception {
         try (Connection connection = DriverManager.getConnection(SERVICES.portfolioJdbcUrl(), "root", "");
                 Statement statement = connection.createStatement()) {
+            statement.executeUpdate("DELETE FROM research_account_return");
             statement.executeUpdate("DELETE FROM research_account_snapshot_request");
             statement.executeUpdate("DELETE FROM research_account_snapshot_head");
             statement.executeUpdate("DELETE FROM research_account_snapshot_position");
@@ -1747,6 +1754,255 @@ class PortfolioApiIntegrationTest {
         assertThat(accountSnapshots.page(id, java.time.LocalDate.parse("2026-12-17"), 1, 1).total()).isEqualTo(1);
     }
 
+    /** 真实H原账→Python→SQL，出入金101只改变100份，净值仍1.01。 */
+    @Test
+    void accountReturnsOriginalSharesCashFlowsAndOriginalReads() throws Exception {
+        String id = snapshotPendingAccount("returns-flows");
+        SERVICES.marketJdbc().update("UPDATE price_stock SET close=11 WHERE full_symbol='600000.SH' AND trade_date>='2026-12-17'");
+        SERVICES.marketJdbc().update("UPDATE price_stock SET pre_close=11 WHERE full_symbol='600000.SH' AND trade_date>'2026-12-17'");
+        TIME.set(java.time.Instant.parse("2026-12-17T07:00:00Z"));
+        accountSnapshots.form(id, snapshotRequest("r17", "2026-12-17"));
+        TIME.set(java.time.Instant.parse("2026-12-18T01:14:00Z"));
+        assertThat(accountService.cashFlow(id, hFlow("r-in", "DEPOSIT", "101.00")).shares()).isEqualTo("1100.000000000000000000");
+        TIME.set(java.time.Instant.parse("2026-12-18T07:00:00Z"));
+        accountSnapshots.form(id, snapshotRequest("r18", "2026-12-18"));
+        TIME.set(java.time.Instant.parse("2026-12-22T01:14:00Z"));
+        assertThat(accountService.cashFlow(id, hFlow("r-out", "WITHDRAW", "101.00")).shares()).isEqualTo("1000.000000000000000000");
+        TIME.set(java.time.Instant.parse("2026-12-22T07:00:00Z"));
+        accountSnapshots.form(id, snapshotRequest("r22", "2026-12-22"));
+        AccountReturnRequest request = returnRequest("flows", "2026-12-17", "2026-12-22");
+        ApiResponse<?> response = http.postForObject(accountUrl("/" + id + "/returns"), request, ApiResponse.class);
+        assertThat(response.code()).isZero();
+        AccountReturnView saved = objectMapper.convertValue(response.data(), AccountReturnView.class);
+        com.fasterxml.jackson.databind.JsonNode result = objectMapper.readTree(saved.resultJson());
+        assertThat(result.path("summary").path("intervalReturn").asText()).isEqualTo("0.000000000000000000");
+        assertThat(result.path("summary").path("intervalNetFlow").asText()).isEqualTo("0.00");
+        assertThat(result.path("summary").path("intervalInvestmentPnl").asText()).isEqualTo("0.00");
+        assertThat(result.path("points")).hasSize(3);
+        for (com.fasterxml.jackson.databind.JsonNode point : result.path("points")) {
+            assertThat(point.path("nav").asText()).isEqualTo("1.010000000000000000");
+            assertThat(point.path("investmentPnl").asText()).isEqualTo("10.00");
+            assertThat(point.path("reconciliationDifference").asText()).isEqualTo("0.00");
+        }
+        assertThat(result.path("points").get(1).path("shares").asText()).isEqualTo("1100.000000000000000000");
+        assertThat(saved.inputJson()).contains("sharesBefore", "snapshotId", "accountVersion");
+        assertThat(SERVICES.portfolioJdbc().queryForObject("SELECT result_json FROM research_account_return WHERE id=?", String.class, saved.id())).isEqualTo(saved.resultJson());
+        AccountReturnView partial = accountReturns.calculate(id, returnRequest("one-flow", "2026-12-17", "2026-12-18"));
+        assertThat(objectMapper.readTree(partial.resultJson()).path("summary").path("intervalNetFlow").asText()).isEqualTo("101.00");
+        long calls = SERVICES.providerCalls();
+        Path failed = SERVICES.directory.resolve("h-returns-fail");
+        Files.writeString(failed, "503");
+        AnalyticsQuerySlice.failRequests = true;
+        try {
+            SERVICES.marketJdbc().update("DELETE FROM price_stock");
+            assertThat(accountReturns.get(id, saved.id())).isEqualTo(saved);
+            assertThat(accountReturns.calculate(id, request)).isEqualTo(saved);
+            assertThat(accountReturns.page(id, 1, 1).total()).isEqualTo(2);
+            assertThat(accountReturns.page(id, 1, 1).records().get(0).resultJson()).isNull();
+            assertThat(SERVICES.providerCalls()).isEqualTo(calls);
+        } finally {
+            Files.delete(failed);
+            AnalyticsQuerySlice.failRequests = false;
+        }
+    }
+
+    /** 原快照修订让旧收益STALE；缺失/失效不跨点，显式重算保留旧版。 */
+    @Test
+    void accountReturnsSnapshotCorrectionsInvalidateOldResultAndRecalculateExplicitly() throws Exception {
+        String id = snapshotPendingAccount("returns-correction");
+        TIME.set(java.time.Instant.parse("2026-12-17T07:00:00Z"));
+        AccountSnapshotView first = accountSnapshots.form(id, snapshotRequest("c17", "2026-12-17"));
+        TIME.set(java.time.Instant.parse("2026-12-18T07:00:00Z"));
+        AccountSnapshotView last = accountSnapshots.form(id, snapshotRequest("c18", "2026-12-18"));
+        AccountReturnView original = accountReturns.calculate(id, returnRequest("before", "2026-12-17", "2026-12-18"));
+        SERVICES.marketJdbc().update("UPDATE price_stock SET close=11 WHERE full_symbol='600000.SH' AND trade_date='2026-12-17'");
+        AccountSnapshotView corrected = accountSnapshots.correct(id, first.id(), new AccountSnapshotCorrectionRequest("c-fix17", "来源复核"));
+        AccountReturnView stale = accountReturns.get(id, original.id());
+        assertThat(stale.status()).isEqualTo("STALE");
+        assertThat(stale.resultJson()).isEqualTo(original.resultJson());
+        AccountReturnView invalid = accountReturns.calculate(id, returnRequest("during", "2026-12-17", "2026-12-18"));
+        com.fasterxml.jackson.databind.JsonNode pending = objectMapper.readTree(invalid.resultJson());
+        assertThat(pending.path("summary").path("intervalReturn").isNull()).isTrue();
+        assertThat(pending.path("points").get(1).path("status").asText()).isEqualTo("INVALIDATED");
+        assertThat(pending.path("points").get(0).path("snapshotId").asText()).isEqualTo(corrected.id());
+        SERVICES.marketJdbc().update("UPDATE price_stock SET close=11,pre_close=11 WHERE full_symbol='600000.SH' AND trade_date='2026-12-18'");
+        accountSnapshots.correct(id, last.id(), new AccountSnapshotCorrectionRequest("c-fix18", "顺序复核"));
+        AccountReturnView recomputed = accountReturns.calculate(id, returnRequest("after", "2026-12-17", "2026-12-18"));
+        assertThat(objectMapper.readTree(recomputed.resultJson()).path("summary").path("intervalReturn").asText()).isEqualTo("0.000000000000000000");
+        assertThat(accountReturns.get(id, original.id()).resultJson()).isEqualTo(original.resultJson());
+        assertThat(accountReturns.page(id, 1, 20).total()).isEqualTo(3);
+    }
+
+    /** 缺交易日快照保留MISSING，后来补上原快照使旧分析失效，不自动重算。 */
+    @Test
+    void accountReturnsMissingDatesAndNewSegmentsNeverConnect() throws Exception {
+        String id = hCreate("returns-segments", "1000.00", null).id();
+        TIME.set(java.time.Instant.parse("2026-12-17T07:00:00Z"));
+        accountSnapshots.form(id, snapshotRequest("s17", "2026-12-17"));
+        TIME.set(java.time.Instant.parse("2026-12-18T01:14:00Z"));
+        accountService.cashFlow(id, hFlow("s-empty", "WITHDRAW", "1000.00"));
+        TIME.set(java.time.Instant.parse("2026-12-18T07:00:00Z"));
+        accountSnapshots.form(id, snapshotRequest("s18", "2026-12-18"));
+        TIME.set(java.time.Instant.parse("2026-12-22T01:14:00Z"));
+        accountService.cashFlow(id, hFlow("s-new", "DEPOSIT", "50.00"));
+        TIME.set(java.time.Instant.parse("2026-12-22T07:00:00Z"));
+        AccountReturnView missing = accountReturns.calculate(id, returnRequest("s-missing", "2026-12-17", "2026-12-22"));
+        com.fasterxml.jackson.databind.JsonNode before = objectMapper.readTree(missing.resultJson());
+        assertThat(before.path("points").get(1).path("status").asText()).isEqualTo("SEGMENT_ENDED");
+        assertThat(before.path("points").get(2).path("status").asText()).isEqualTo("MISSING");
+        accountSnapshots.form(id, snapshotRequest("s22", "2026-12-22"));
+        assertThat(accountReturns.get(id, missing.id()).status()).isEqualTo("STALE");
+        AccountReturnView complete = accountReturns.calculate(id, returnRequest("s-complete", "2026-12-17", "2026-12-22"));
+        com.fasterxml.jackson.databind.JsonNode result = objectMapper.readTree(complete.resultJson());
+        assertThat(result.path("points").get(2).path("segment").asInt()).isEqualTo(2);
+        assertThat(result.path("points").get(2).path("nav").asText()).isEqualTo("1.000000000000000000");
+        assertThat(result.path("points").get(2).path("dailyReturn").isNull()).isTrue();
+        assertThat(result.path("summary").path("intervalReturn").isNull()).isTrue();
+        assertThat(result.path("summary").path("currentSegmentReturn").asText()).isEqualTo("0.000000000000000000");
+    }
+
+    /** 基准通过真实M绑定/受控SQL/Python读取；未知口径不影响账户净值。 */
+    @Test
+    void accountReturnsBenchmarkUnknownConfirmedMissingAndDuplicateAreSeparated() throws Exception {
+        TIME.set(java.time.Instant.parse("2026-12-16T07:16:00Z"));
+        String id = hCreate("returns-benchmark", "1000.00", "000300.SH").id();
+        TIME.set(java.time.Instant.parse("2026-12-17T07:00:00Z"));
+        accountSnapshots.form(id, snapshotRequest("b17", "2026-12-17"));
+        TIME.set(java.time.Instant.parse("2026-12-18T07:00:00Z"));
+        accountSnapshots.form(id, snapshotRequest("b18", "2026-12-18"));
+        SERVICES.marketJdbc().update("INSERT INTO price_index(full_symbol,trade_date,close,previous_close) VALUES ('000300.SH','2026-12-18',1050,1020)");
+        AccountReturnView unknown = accountReturns.calculate(id, returnRequest("b-unknown", "2026-12-17", "2026-12-18"));
+        com.fasterxml.jackson.databind.JsonNode result = objectMapper.readTree(unknown.resultJson());
+        assertThat(result.path("benchmark").path("status").asText()).isEqualTo("BASIS_UNKNOWN");
+        assertThat(result.path("points").get(1).path("nav").asText()).isEqualTo("1.000000000000000000");
+        enableReturnBenchmarkBasis();
+        AccountReturnView known = accountReturns.calculate(id, returnRequest("b-known", "2026-12-17", "2026-12-18"));
+        result = objectMapper.readTree(known.resultJson());
+        assertThat(result.path("benchmark").path("status").asText()).isEqualTo("AVAILABLE");
+        assertThat(result.path("benchmark").path("seriesType").asText()).isEqualTo("PRICE_INDEX");
+        assertThat(result.path("benchmark").path("benchmarkReturn").asText()).isEqualTo("0.029411764705882353");
+        assertThat(result.path("benchmark").path("excessReturn").asText()).isEqualTo("-0.029411764705882353");
+        assertThat(result.path("benchmark").path("sourceEvidence")).hasSize(2);
+        SERVICES.marketJdbc().update("DELETE FROM price_index WHERE trade_date='2026-12-18'");
+        result = objectMapper.readTree(accountReturns.calculate(id, returnRequest("b-missing", "2026-12-17", "2026-12-18")).resultJson());
+        assertThat(result.path("benchmark").path("status").asText()).isEqualTo("UNAVAILABLE");
+        SERVICES.marketJdbc().update("INSERT INTO price_index SELECT * FROM price_index WHERE trade_date='2026-12-17'");
+        result = objectMapper.readTree(accountReturns.calculate(id, returnRequest("b-duplicate", "2026-12-17", "2026-12-18")).resultJson());
+        assertThat(result.path("benchmark").path("status").asText()).isEqualTo("UNAVAILABLE");
+        assertThat(accountReturns.get(id, known.id()).resultJson()).isEqualTo(known.resultJson());
+        SERVICES.analyticsJdbc().update("DELETE FROM md_market_asset_index");
+        result = objectMapper.readTree(accountReturns.calculate(id,
+            returnRequest("b-identity-unavailable", "2026-12-17", "2026-12-18")).resultJson());
+        assertThat(result.path("benchmark").path("status").asText()).isEqualTo("UNAVAILABLE");
+        assertThat(result.path("summary").path("intervalReturn").asText()).isEqualTo("0.000000000000000000");
+    }
+
+    /** 同键并发只保存一份；Python/SQL失败均无成功记录，恢复同键可重试。 */
+    @Test
+    void accountReturnsIdempotencyConcurrentRequestsAndFailuresAreAtomic() throws Exception {
+        String id = hCreate("returns-atomic", "1000.00", null).id();
+        TIME.set(java.time.Instant.parse("2026-12-17T07:00:00Z"));
+        accountSnapshots.form(id, snapshotRequest("a17", "2026-12-17"));
+        AccountReturnRequest request = returnRequest("r-atomic", "2026-12-17", "2026-12-17");
+        Path flag = SERVICES.directory.resolve("h-returns-fail");
+        Files.writeString(flag, "503");
+        try {
+            assertThatThrownBy(() -> accountReturns.calculate(id, request)).hasMessageContaining("未保存结果");
+            assertThat(accountReturns.page(id, 1, 20).total()).isZero();
+        } finally {
+            Files.delete(flag);
+        }
+        SERVICES.portfolioJdbc().execute("CREATE TRIGGER h_fail_return BEFORE INSERT ON research_account_return FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='fixture rejection'");
+        try {
+            assertThatThrownBy(() -> accountReturns.calculate(id, request)).isInstanceOf(RuntimeException.class);
+            assertThat(accountReturns.page(id, 1, 20).total()).isZero();
+            assertThat(accountService.get(id).cash()).isEqualTo("1000.00");
+        } finally {
+            SERVICES.portfolioJdbc().execute("DROP TRIGGER h_fail_return");
+        }
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(4);
+        try {
+            List<java.util.concurrent.Future<AccountReturnView>> futures = new java.util.ArrayList<>();
+            for (int i = 0; i < 4; i++) {
+                futures.add(pool.submit(() -> accountReturns.calculate(id, request)));
+            }
+            String identity = futures.get(0).get().id();
+            for (java.util.concurrent.Future<AccountReturnView> future : futures) {
+                assertThat(future.get().id()).isEqualTo(identity);
+            }
+            assertThat(accountReturns.page(id, 1, 20).total()).isEqualTo(1);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThatThrownBy(() -> accountReturns.calculate(id, returnRequest("r-atomic", "2026-12-17", "2026-12-18"))).hasMessageContaining("其他区间");
+        assertThat(SERVICES.portfolioJdbc().queryForObject("SELECT COUNT(*) FROM research_account_event WHERE account_id=?", Integer.class, id)).isEqualTo(1);
+    }
+
+    /** HTTP拒绝伪造归属/价格、超范围日期与分页；历史账号无普通收益入口。 */
+    @Test
+    void accountReturnsHttpScopeStrictRequestsAndUnavailableCalendarAreEnforced() {
+        String id = hCreate("returns-http", "1000.00", null).id();
+        TIME.set(java.time.Instant.parse("2026-12-17T06:59:59.999Z"));
+        assertThatThrownBy(() -> accountReturns.calculate(id, returnRequest("before-close", "2026-12-17", "2026-12-17"))).hasMessageContaining("尚未闭市");
+        TIME.set(java.time.Instant.parse("2026-12-17T07:00:00Z"));
+        accountSnapshots.form(id, snapshotRequest("h17", "2026-12-17"));
+        AccountReturnView saved = accountReturns.calculate(id, returnRequest("h-good", "2026-12-17", "2026-12-17"));
+        String other = hCreate("returns-other", "50.00", null).id();
+        assertThat(http.getForObject(accountUrl("/" + other + "/returns/" + saved.id()), ApiResponse.class).code()).isEqualTo(40401);
+        SERVICES.portfolioJdbc().update("UPDATE research_account SET owner_id='OTHER' WHERE id=?", other);
+        assertThat(http.getForObject(accountUrl("/" + other + "/returns"), ApiResponse.class).code()).isEqualTo(40401);
+        assertThat(http.postForEntity(accountUrl("/" + id + "/returns"), Map.of("eventId", "forged", "startDate", "2026-12-17", "endDate", "2026-12-17", "shares", "1"), ApiResponse.class).getStatusCodeValue()).isEqualTo(400);
+        assertThat(http.getForEntity(accountUrl("/" + id + "/returns?pageSize=101"), ApiResponse.class).getStatusCodeValue()).isEqualTo(400);
+        assertThatThrownBy(() -> accountReturns.calculate(id, returnRequest("too-long", "2025-01-01", "2026-12-17"))).hasMessageContaining("366");
+        com.exchange.platform.research.service.AccountService.HistoricalContext context = new com.exchange.platform.research.service.AccountService.HistoricalContext(
+            "returns-task", "returns-attempt", java.time.OffsetDateTime.parse("2026-12-17T15:00:00+08:00"));
+        String historical = accountService.initializeHistorical(context, new com.exchange.platform.research.api.request.AccountCreateRequest(
+            "returns-historical", "RETURNS-HISTORICAL", "历史", null, "100.00", null)).id();
+        assertThat(http.getForObject(accountUrl("/" + historical + "/returns"), ApiResponse.class).code()).isEqualTo(40401);
+        assertThat(http.postForObject(accountUrl("/" + historical + "/returns"), returnRequest("history-forged", "2026-12-17", "2026-12-17"), ApiResponse.class).code()).isEqualTo(40401);
+        SERVICES.analyticsJdbc().update("DELETE FROM md_market_trade_cal WHERE cal_date='2026-12-17'");
+        assertThatThrownBy(() -> accountReturns.calculate(id, returnRequest("no-calendar", "2026-12-17", "2026-12-17"))).hasMessageContaining("日历不完整");
+        assertThat(accountReturns.get(id, saved.id()).id()).isEqualTo(saved.id());
+    }
+
+    /** 原份额18位经过Java JSON/Python/SQL链保持精度，不经double丢失尾数。 */
+    @Test
+    void accountReturnsPreservesFractionalOriginalShares() throws Exception {
+        String id = snapshotPendingAccount("returns-fractional");
+        SERVICES.marketJdbc().update("UPDATE price_stock SET close=11 WHERE full_symbol='600000.SH' AND trade_date='2026-12-17'");
+        SERVICES.marketJdbc().update("UPDATE price_stock SET close=11,pre_close=11 WHERE full_symbol='600000.SH' AND trade_date='2026-12-18'");
+        TIME.set(java.time.Instant.parse("2026-12-17T07:00:00Z"));
+        accountSnapshots.form(id, snapshotRequest("f17", "2026-12-17"));
+        TIME.set(java.time.Instant.parse("2026-12-18T01:14:00Z"));
+        assertThat(accountService.cashFlow(id, hFlow("fractional", "DEPOSIT", "1.00")).shares()).isEqualTo("1000.990099009900990099");
+        TIME.set(java.time.Instant.parse("2026-12-18T07:00:00Z"));
+        accountSnapshots.form(id, snapshotRequest("f18", "2026-12-18"));
+        AccountReturnView saved = accountReturns.calculate(id, returnRequest("fractional", "2026-12-17", "2026-12-18"));
+        assertThat(saved.inputJson()).contains("1000.990099009900990099");
+        com.fasterxml.jackson.databind.JsonNode result = objectMapper.readTree(saved.resultJson());
+        assertThat(result.path("points").get(1).path("shares").asText()).isEqualTo("1000.990099009900990099");
+        assertThat(result.path("points").get(1).path("nav").asText()).isEqualTo("1.010000000000000000");
+        assertThat(result.path("summary").path("intervalReturn").asText()).isEqualTo("0.000000000000000000");
+        assertThat(result.path("summary").path("intervalInvestmentPnl").asText()).isEqualTo("0.00");
+    }
+
+    /** 选定两天的真实原收益输入请求。 */
+    private AccountReturnRequest returnRequest(String event, String start, String end) {
+        return new AccountReturnRequest(event, java.time.LocalDate.parse(start), java.time.LocalDate.parse(end));
+    }
+
+    /** 仅在隔离fixture扩充已确认口径字段，不变更生产BD-09或采集。 */
+    private void enableReturnBenchmarkBasis() {
+        JdbcTemplate metadata = new JdbcTemplate(new DriverManagerDataSource(SERVICES.collectionJdbcUrl(), "root", ""));
+        String schema = metadata.queryForObject("SELECT field_schema_content FROM data_type_version WHERE data_type_code='INDEX'", String.class);
+        String expanded = schema.substring(0, schema.length() - 1) + ",{\"fieldCode\":\"series_type\",\"fieldType\":\"VARCHAR\"},{\"fieldCode\":\"return_basis\",\"fieldType\":\"VARCHAR\"}]";
+        metadata.update("UPDATE data_type_version SET field_schema_content=? WHERE data_type_code='INDEX'", expanded);
+        for (String field : List.of("series_type", "return_basis")) {
+            metadata.update("INSERT INTO storage_column_mapping(storage_mapping_code,data_type_field_code,physical_column_name,created_at,updated_at) VALUES ('INDEX',?,?,NOW(),NOW())", field, field);
+        }
+        SERVICES.marketJdbc().update("UPDATE price_index SET series_type='PRICE_INDEX',return_basis='PRICE_RETURN'");
+    }
+
     /** 生产入口创建待成交十股委托，快照形成负责在其事务中同步。 */
     private String snapshotPendingAccount(String code) {
         String id = hCreate(code, "1000.00", null).id();
@@ -1854,6 +2110,15 @@ class PortfolioApiIntegrationTest {
             assertThat(SERVICES.portfolioJdbc().queryForList("SELECT total_assets FROM research_account_snapshot WHERE account_id=? ORDER BY revision",
                 java.math.BigDecimal.class, id)).containsExactly(new java.math.BigDecimal("910.00"), new java.math.BigDecimal("920.00"));
             assertThat(((List<?>) visible.get("snapshots"))).hasSize(2);
+            assertThat(((List<?>) visible.get("returns"))).hasSize(2);
+            List<String> storedReturns = SERVICES.portfolioJdbc().queryForList(
+                "SELECT result_json FROM research_account_return WHERE account_id=? ORDER BY created_at,id", String.class, id);
+            assertThat(storedReturns).hasSize(2);
+            List<String> investmentProfits = new java.util.ArrayList<>();
+            for (String stored : storedReturns) {
+                investmentProfits.add(objectMapper.readTree(stored).path("points").get(0).path("investmentPnl").asText());
+            }
+            assertThat(investmentProfits).containsExactlyInAnyOrder("10.00", "20.00");
         } finally {
             gateway.destroy();
             if (!gateway.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)) {
@@ -2212,7 +2477,7 @@ class PortfolioApiIntegrationTest {
             schema.execute(new DriverManagerDataSource(collectionJdbcUrl(), "root", ""));
             JdbcTemplate market = marketJdbc();
             market.execute("CREATE TABLE price_stock(full_symbol VARCHAR(64),trade_date DATE,close DECIMAL(22,10),pre_close DECIMAL(22,10))");
-            market.execute("CREATE TABLE price_index(full_symbol VARCHAR(64),trade_date DATE,close DECIMAL(22,10),previous_close DECIMAL(22,10))");
+            market.execute("CREATE TABLE price_index(full_symbol VARCHAR(64),trade_date DATE,close DECIMAL(22,10),previous_close DECIMAL(22,10),series_type VARCHAR(32),return_basis VARCHAR(32))");
         }
 
         /** 独立预期行情/元数据，可在测试中更正或删除以验证补算。 */
@@ -2233,7 +2498,7 @@ class PortfolioApiIntegrationTest {
                     new String[]{"000001.SZ", "2026-12-22", "20.2005", "20.2005"})) {
                 market.update("INSERT INTO price_stock VALUES (?,?,?,?)", (Object[]) row);
             }
-            market.update("INSERT INTO price_index VALUES ('000300.SH','2026-12-16',1000,1000),('000300.SH','2026-12-17',1020,1000)");
+            market.update("INSERT INTO price_index(full_symbol,trade_date,close,previous_close) VALUES ('000300.SH','2026-12-16',1000,1000),('000300.SH','2026-12-17',1020,1000)");
             JdbcTemplate m = new JdbcTemplate(new DriverManagerDataSource(collectionJdbcUrl(), "root", ""));
             for (String table : List.of("dataset_metadata", "dataset", "storage_column_mapping", "storage_mapping", "data_source_config", "data_type_version")) {
                 m.update("DELETE FROM " + table);

@@ -8,6 +8,7 @@ import com.exchange.platform.research.api.response.*;
 import com.exchange.platform.research.service.AccountService;
 import com.exchange.platform.research.service.AccountOrderService;
 import com.exchange.platform.research.service.AccountSnapshotService;
+import com.exchange.platform.research.service.AccountReturnService;
 import java.util.List;
 import javax.servlet.http.HttpServletRequest;
 import javax.validation.Valid;
@@ -24,12 +25,37 @@ public class AccountController {
     private final AccountService service;
     private final AccountOrderService orderService;
     private final AccountSnapshotService snapshots;
+    private final AccountReturnService returns;
 
     /** Controller只绑定协议并委托本域Service事务。 */
-    public AccountController(AccountService service, AccountOrderService orderService, AccountSnapshotService snapshots) {
+    public AccountController(AccountService service, AccountOrderService orderService,
+            AccountSnapshotService snapshots, AccountReturnService returns) {
         this.service = service;
         this.orderService = orderService;
         this.snapshots = snapshots;
+        this.returns = returns;
+    }
+
+    /** 显式保存日终区间收益和可信依据，不能提交客户端价格或份额。 */
+    @PostMapping("/{id}/returns")
+    public ApiResponse<AccountReturnView> calculateReturns(@PathVariable String id,
+            @Valid @RequestBody AccountReturnRequest request, HttpServletRequest http) {
+        return ApiResponse.success(returns.calculate(id, request), RequestIdHolder.getRequestId(http));
+    }
+
+    /** 原收益记录摘要分页，不重新请求行情或计算。 */
+    @GetMapping("/{id}/returns")
+    public ApiResponse<PageResult<AccountReturnView>> returnPage(@PathVariable String id,
+            @RequestParam(defaultValue = "1") @Min(1) int pageNo,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int pageSize, HttpServletRequest http) {
+        return ApiResponse.success(returns.page(id, pageNo, pageSize), RequestIdHolder.getRequestId(http));
+    }
+
+    /** 回看指定原分析；源变更仅提示失效，不覆盖原结果。 */
+    @GetMapping("/{id}/returns/{returnId}")
+    public ApiResponse<AccountReturnView> returnDetail(@PathVariable String id, @PathVariable String returnId,
+            HttpServletRequest http) {
+        return ApiResponse.success(returns.get(id, returnId), RequestIdHolder.getRequestId(http));
     }
 
     /** 分页列出当前部署个人的日常账户。 */

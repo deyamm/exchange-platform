@@ -92,6 +92,18 @@ public class AccountSnapshotServiceImpl implements AccountSnapshotService {
 
     /** {@inheritDoc} */
     @Override
+    public List<AccountSnapshotView> series(String accountId, LocalDate start, LocalDate end) {
+        daily(accountId);
+        if (start == null || end == null || start.isAfter(end) || ChronoUnit.DAYS.between(start, end) > 365) {
+            throw invalid("收益原快照查询范围须在366自然日内");
+        }
+        return heads.selectList(new QueryWrapper<AccountSnapshotHead>().eq("account_id", accountId)
+            .between("trade_date", start, end).orderByAsc("trade_date")).stream()
+            .map(head -> view(requireSnapshot(accountId, head.getSnapshotId()), true)).toList();
+    }
+
+    /** {@inheritDoc} */
+    @Override
     @Transactional(rollbackFor = Exception.class)
     public AccountSnapshotView form(String accountId, AccountSnapshotRequest request) {
         Account account = daily(accountId);
