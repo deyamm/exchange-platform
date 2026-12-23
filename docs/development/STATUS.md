@@ -84,7 +84,7 @@ FAILED 保留已知失败/错误，包含旧夹具失配，须结合问题归因
 | S-01 | 投资策略管理 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
 | S-02 | 策略模板管理 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
 | S-03 | 策略配置与版本管理 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
-| S-04 | 策略实现与接入管理 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
+| S-04 | 策略实现与接入管理 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | [TASK-S-04-001](tasks/S/TASK-S-04-001.md)（PLANNED） | D3/G1仅完成正式立项，等待开发授权；内置登记/声明检查/版本及制品身份待建，上传/开发端/隔离及清理仍归D5；[规划](plans/TASK-KNW-004.md#groups)不作为实现证据 |
 | S-05 | 策略运行管理 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
 | S-06 | 投资决策管理 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
 | S-07 | 策略运行分析 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
@@ -156,7 +156,7 @@ P/S/B/H 共29模块的原始 NOT_STARTED 判定依据见TASK-KNW-001；后续仅
 | 十进制权重、理论估值及公司行为计算 | PARTIAL | PARTIAL | [TASK-P-04-001](tasks/P/TASK-P-04-001.md) | ISSUE-005 | P-02精确规则、P-04 Decimal理论净值/分红送转/漂移/等权及修订已实现并通过任务内独立/真实服务切片验证；非H通用账户内核，未来H首次消费再核边界 |
 | 模拟成交及统一账户核算 | PARTIAL | PARTIAL | [TASK-H-07-001](tasks/H/TASK-H-07-001.md#verification) | ISSUE-005 | G1资金及G2成交/权益/持仓已交付；G3原日终/修订、G4消费原份额及快照收益已有真实隔离HTTP/事务/页面原读证据。历史策略使用方及G5整阶段独立验收仍后置，不视为完整公共CAP |
 | 账户净值、现金流调整及收益计算 | PARTIAL | PARTIAL | [TASK-H-07-001](tasks/H/TASK-H-07-001.md#verification) | ISSUE-005 | G4消费唯一H份额/现金流及原日终资产，精确净值/区间与当前段累计收益、盈亏/净入金核对、异常断段已实现；HTTP/SQL/Chrome及18位尾数通过任务内验证，历史/B及跨消费者、阶段独立验收仍待后续 |
-| 不可变版本及代码制品引用 | NOT_STARTED | NOT_RUN | — | ISSUE-003 | 概要§6.5～6.6；阶段3 S-04→02→03 |
+| 不可变版本及代码制品引用 | NOT_STARTED | NOT_RUN | [TASK-S-04-001](tasks/S/TASK-S-04-001.md)（PLANNED） | ISSUE-003 | D3首用按S-04→02→03推进；仅完成规划，首任务待开发授权，无实现增量 |
 | 历史时点成员与内容可见性扩展 | NOT_STARTED | NOT_RUN | — | ISSUE-001 | 概要§6.7；阶段3声明/校验、阶段4可信历史输入 |
 | 统一策略Runner、事件证据和实例隔离 | NOT_STARTED | NOT_RUN | — | ISSUE-003 | 概要§6.5；阶段4 S-05/06 |
 | 受限代码隔离运行 | NOT_STARTED | NOT_RUN | — | ISSUE-004 | 概要§6.6；阶段5 S-04/05 |
@@ -178,4 +178,6 @@ P/S/B/H 共29模块的原始 NOT_STARTED 判定依据见TASK-KNW-001；后续仅
 
 不另维护阶段百分比。阶段是否完成按 ROADMAP 门槛及本表证据推导；当前唯一任务及下一步只读 CURRENT。发现验证失效时保留历史任务证据，将对应当前维度调整为 NOT_RUN（明确待复验）或已知 FAILED；不得删除既有失败以获取通过状态。
 
-2026-12-23 D2/G5增量：同账户资金、成交、权益、清仓、日终、收益及原事实重载已有集成证据，待处理卖单绕过停用守卫已修复并通过自检。详见[TASK-INT-002](tasks/integration/TASK-INT-002.md#verification)；[TASK-REV-002](tasks/integration/TASK-REV-002.md)现已DONE并给出独立PASSED，D2明示适用阶段出口通过，H整域/完整模块不提升为完成。下一建议[TASK-KNW-004](plans/TASK-KNW-004.md)仅PLANNED，尚未开展D3规划或实现。
+2026-12-23 D2/G5增量：同账户资金、成交、权益、清仓、日终、收益及原事实重载已有集成证据，待处理卖单绕过停用守卫已修复并通过自检。详见[TASK-INT-002](tasks/integration/TASK-INT-002.md#verification)；[TASK-REV-002](tasks/integration/TASK-REV-002.md)现已DONE并给出独立PASSED，D2明示适用阶段出口通过，H整域/完整模块不提升为完成。
+
+2026-12-23 D3规划增量：[TASK-KNW-004](plans/TASK-KNW-004.md)已完成四开发功能组及一次阶段集成的规划，不改ROADMAP；唯一首任务[TASK-S-04-001](tasks/S/TASK-S-04-001.md)为PLANNED，等待开发授权。S业务及目标能力未开始实现，未执行业务测试/集成/验收，状态不提升。后续相关发布须处理ISSUE-010，历史可运行声明受ISSUE-001约束，均不阻止G1内置声明基础。

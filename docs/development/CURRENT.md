@@ -2,12 +2,16 @@
 
 ## 当前唯一任务
 
-无活动开发任务。上一任务[TASK-REV-002](tasks/integration/TASK-REV-002.md)已DONE：2026-12-23按用户授权接收串行交接，独立复审INT-002停用守卫修复及D2集成证据，结论PASSED；[TASK-INT-002](tasks/integration/TASK-INT-002.md)解除REVIEW并DONE，ISSUE-024关闭。D2明示适用阶段出口通过，H-01～07整模块仍PARTIAL，策略绑定/真实历史使用方/P派生/风险归因/多账户等仍按后续阶段建设。
+无活动开发任务。本次[TASK-KNW-004 D3策略配置与固定版本任务规划](plans/TASK-KNW-004.md)已DONE，仅完成规划文档；未开展S业务实现或业务测试。
 
-本轮独立复跑Java68项（62集成+6规则，含H/P真实HTTP/SQL及Chrome→Gateway）、Python36项和前端构建通过；Java于2026-12-23 12:08:17+08:00结束。Java沙箱socket失败、Python沙箱TestClient未完成后终止，以及获得执行权限后完整复跑的区别见[任务§13](tasks/integration/TASK-REV-002.md)。原实施自检、修复前失败和最终独立结论分列于[D2报告](../acceptance/h-d2-review.md)；独立新原ID/金额及未提交源码/测试/来源文件指纹追加在[对账摘要independentReview](../acceptance/h-d2-reconciliation.json)。本轮没有修改业务代码/测试，没有新live请求或生产写入；保留INT-002实际只读样本，独立执行观测来源回放。真实来源/回放/隔离种子明确分列，未知基准口径比较不可用，不冒报真实基准正式比较、全市场live或完整M采集/A发布通过；生产IAM等全局限制保留。
+下一建议正式任务为[TASK-S-04-001 受信内置策略实现与不可变制品基础](tasks/S/TASK-S-04-001.md)，状态**PLANNED，等待明确开发授权**。授权后执行project-start，先细化实现身份/固定版本、受信声明、制品保留及Java/Python检查契约，再实施；没有其他已知业务前置阻塞。任务内容、复用和必测范围见[首任务](tasks/S/TASK-S-04-001.md#handoff)。本次规划授权不等于开发、提交或推送授权。
 
-起止基线master@367d72410d6daf4e6b18ca65ded80f0476ab85c4。原TASK-INT-002的AccountServiceImpl、既有JUnit、资金契约、H模块/能力/流程知识、验收证据及开发管理未提交成果完整保留；本轮仅增量更新文档/验收摘要，所有修改及新增均未暂存、提交或推送，不reset/clean。完整工作区清单以git status为准；新增建议文件及验收证据均未被忽略。
+D3顺序为受信实现基础 → 固定模板 → 策略身份与草稿 → 发布/历史版本 → 阶段真实集成及验收。其余功能组只保留在[KNW-004](plans/TASK-KNW-004.md#groups)，未生成正式任务或获得启动授权。S-01～07及不可变版本目标能力仍NOT_STARTED，业务独立/集成/验收仍NOT_RUN；D3未完成。ISSUE-010混合AND/OR需在相关发布契约前确认，ISSUE-001历史能力不足须明确诊断，均不阻止G1受信声明基础；上传/开发端/隔离试运行及清理归D5，Runner归D4，P/H/B适配不提前建设。
 
-下一建议[TASK-KNW-004 D3策略配置与固定版本任务规划](plans/TASK-KNW-004.md)已创建PLANNED，未启动；等待明确授权后project-start，规划S-01～04的D3适用功能、受信实现→模板→固定版本依赖及首个可独立交付开发任务。TASK-P-01-001继续PAUSED、TASK-REV-001未启动，不自动恢复或开展D3～D9实现。
+上一阶段的[TASK-INT-002](tasks/integration/TASK-INT-002.md)及[TASK-REV-002](tasks/integration/TASK-REV-002.md)均DONE，D2明示适用出口独立复审PASSED，ISSUE-024关闭；历史验证及来源/回放/隔离种子边界保留在[D2报告](../acceptance/h-d2-review.md)，不作为本次重跑。H整模块仍PARTIAL。TASK-P-01-001继续PAUSED、TASK-REV-001未启动，不自动恢复。
 
-本轮测试、构建、索引写入及自建隔离MySQL/Redis/Python/Chrome/Gateway均已结束，未停止已有项目服务。GitNexus启动MCP可用，增量刷新报告current却出现异常UID及精确方法缺失、后续MCP连接关闭，已完整重建派生图成功并核对同HEAD、runner=current、无不完整标记，精确status/Controller影响及7条CDG守卫边可查；完整图detect_changes为15个已跟踪文件/45符号/4流程/medium。随后仅收尾文档/JSON变化；源码/测试未变。图下界/截断/跨语言及MCP连接限制继续归ISSUE-018，不将图结果当业务验收。
+## 工作区与工具交接
+
+本次起止基线master@893347b94b716881a6a20851ae924c878fd72fb7，启动工作区/暂存区干净；原INT-002/REV-002成果已提交至该HEAD，旧未提交说明不再适用。本次仅修改KNW-004、本文件、STATUS、ISSUES并新增TASK-S-04-001，均未暂存/提交/推送；以`git status --short --untracked-files=all`核对并保护，不reset/stash/clean。没有修改ROADMAP、业务代码、测试、配置、AGENTS或Skills；文档核验见[KNW-004§12](plans/TASK-KNW-004.md#verification)。
+
+本窗口未暴露GitNexus MCP工具/资源，Docker CLI可用；单writer index-only/PDG刷新成功，索引提交同HEAD，2026-12-23T04:54:59.172Z。收尾status退出0，最终为stale/contentDrift=drifted：仅4个Markdown修改及1个新增任务，runner=current、无incompleteReasons；源码无漂移，不重复刷新。query及精确UID context可用，但仍附无关status流程，按ISSUE-018以源码补核。无本任务测试、业务服务、采集或索引写入仍在运行，没有停止已有项目服务。
