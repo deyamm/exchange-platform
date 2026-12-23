@@ -19,3 +19,6 @@ router.include_router(account_calculation_router)
 
 from .account_returns_api import router as account_returns_router
 router.include_router(account_returns_router)
+
+from .strategy_implementation_api import router as strategy_implementation_router
+router.include_router(strategy_implementation_router)

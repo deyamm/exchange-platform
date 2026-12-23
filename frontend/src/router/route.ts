@@ -133,6 +133,12 @@ export const dynamicRoutes: Array<RouteRecordRaw> = [
 				},
 			},
 			{
+				path: '/strategy-implementations',
+				name: 'strategyImplementations',
+				component: () => import('/@/views/strategy/StrategyImplementationPage.vue'),
+				meta: { title: '策略实现', isLink: '', isHide: false, isKeepAlive: false, isAffix: false, isIframe: false, roles: ['admin', 'common'], icon: 'ele-Collection' },
+			},
+			{
 				path: '/account',
 				name: 'account',
 				component: () => import('/@/views/account/AccountPage.vue'),

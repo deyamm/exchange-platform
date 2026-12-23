@@ -1,0 +1,63 @@
+{
+  "declaration": {
+    "schemaVersion": 1,
+    "implementationCode": "builtin-selection",
+    "version": "1.0.0",
+    "name": "内置标的选择配置",
+    "source": "BUILTIN",
+    "kind": "STAGE",
+    "stage": "SELECTION",
+    "protocolVersion": "strategy-declaration-v1",
+    "inputContract": "selection-input-v1",
+    "outputContract": "candidates-v1",
+    "validator": "selection-config-v1",
+    "parameters": [
+      {
+        "code": "max-candidates",
+        "name": "最大候选数量",
+        "type": "INTEGER",
+        "required": true,
+        "missingPolicy": "DEFAULT",
+        "defaultValue": 50,
+        "min": 1,
+        "max": 1000
+      },
+      {
+        "code": "include-suspended",
+        "name": "允许停牌标的",
+        "type": "BOOLEAN",
+        "required": false,
+        "missingPolicy": "DEFAULT",
+        "defaultValue": false
+      }
+    ],
+    "environments": [
+      "INDEPENDENT_PORTFOLIO",
+      "DAILY_ACCOUNT"
+    ],
+    "events": [
+      "DECISION"
+    ],
+    "assetTypes": [
+      "STOCK"
+    ],
+    "dataDependencies": [
+      {
+        "code": "market-assets",
+        "required": true,
+        "capability": "CURRENT"
+      }
+    ],
+    "runtimeDependencies": [
+      {
+        "name": "python",
+        "version": "3.11.15"
+      },
+      {
+        "name": "pydantic",
+        "version": "2.13.2"
+      }
+    ]
+  },
+  "configurationChecker": "def validate_parameters(values):\n    \"\"\"独立可用的固定配置检查，不读取市场、不产生投资决策。\"\"\"\n    if not isinstance(values, dict) or set(values) - {\"max-candidates\", \"include-suspended\"}:\n        raise ValueError(\"未知配置项\")\n    limit = values.get(\"max-candidates\", 50)\n    suspended = values.get(\"include-suspended\", False)\n    if type(limit) is not int or not 1 <= limit <= 1000:\n        raise ValueError(\"最大候选数量须为1～1000的整数\")\n    if type(suspended) is not bool:\n        raise ValueError(\"允许停牌标的须为布尔值\")\n    return {\"max-candidates\": limit, \"include-suspended\": suspended}\n"
+}

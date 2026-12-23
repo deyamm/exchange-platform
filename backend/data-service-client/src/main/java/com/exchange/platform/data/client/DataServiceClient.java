@@ -29,6 +29,15 @@ import com.exchange.platform.data.client.dto.MetricValue;
 )
 public interface DataServiceClient {
 
+    /** S-04只返回受信部署目录中的固定实现身份，不自动登记。 */
+    @GetMapping("/research/strategy-implementations/builtins")
+    List<com.exchange.platform.data.client.dto.StrategyImplementationBuiltin> getStrategyBuiltins();
+
+    /** S-04静态声明及原字节检查，无策略执行或业务库写入。 */
+    @PostMapping("/research/strategy-implementations/inspect")
+    com.exchange.platform.data.client.dto.StrategyImplementationInspectionResult inspectStrategyImplementation(
+            @RequestBody com.exchange.platform.data.client.dto.StrategyImplementationInspection request);
+
     /** H-07消费原资金及日终快照，Python纯计算不提交账务状态。 */
     @PostMapping("/research/account-returns/evaluate")
     com.exchange.platform.data.client.dto.AccountReturnResult evaluateAccountReturns(

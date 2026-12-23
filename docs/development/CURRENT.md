@@ -1,17 +1,13 @@
 # 当前开发交接
 
-## 当前唯一任务
+## 当前交接
 
-无活动开发任务。本次[TASK-KNW-004 D3策略配置与固定版本任务规划](plans/TASK-KNW-004.md)已DONE，仅完成规划文档；未开展S业务实现或业务测试。
+当前无活动开发任务。上一任务[TASK-S-04-001](tasks/S/TASK-S-04-001.md#handoff)已完成本次D3/G1授权范围；交付受信内置实现登记、不可变版本及原制品保留、双端声明检查、诊断和页面。S-04整模块及D3仍未完成，Runner未接入。
 
-下一建议正式任务为[TASK-S-04-001 受信内置策略实现与不可变制品基础](tasks/S/TASK-S-04-001.md)，状态**PLANNED，等待明确开发授权**。授权后执行project-start，先细化实现身份/固定版本、受信声明、制品保留及Java/Python检查契约，再实施；没有其他已知业务前置阻塞。任务内容、复用和必测范围见[首任务](tasks/S/TASK-S-04-001.md#handoff)。本次规划授权不等于开发、提交或推送授权。
+下一建议[TASK-S-02-001](tasks/S/TASK-S-02-001.md)为D3/G2固定模板与最小内置定义集，PLANNED，等待明确开发授权，未启动。继续沿用KNW-004阶段计划；TASK-P-01-001仍PAUSED，TASK-REV-001未启动，不自动恢复或切换。
 
-D3顺序为受信实现基础 → 固定模板 → 策略身份与草稿 → 发布/历史版本 → 阶段真实集成及验收。其余功能组只保留在[KNW-004](plans/TASK-KNW-004.md#groups)，未生成正式任务或获得启动授权。S-01～07及不可变版本目标能力仍NOT_STARTED，业务独立/集成/验收仍NOT_RUN；D3未完成。ISSUE-010混合AND/OR需在相关发布契约前确认，ISSUE-001历史能力不足须明确诊断，均不阻止G1受信声明基础；上传/开发端/隔离试运行及清理归D5，Runner归D4，P/H/B适配不提前建设。
+验证：S Java最终50项、Python47项通过，真实Chrome/Gateway/research/Python/隔离MySQL链通过；P/H Java68项在较早组合运行中各套通过，该次总体因S早期两项失败退出1，修复后S专项通过。前端构建/相关格式及静态检查通过；无独立task-review或D3整阶段业务验收。完整命令、环境、故障修复及边界见任务§12。
 
-上一阶段的[TASK-INT-002](tasks/integration/TASK-INT-002.md)及[TASK-REV-002](tasks/integration/TASK-REV-002.md)均DONE，D2明示适用出口独立复审PASSED，ISSUE-024关闭；历史验证及来源/回放/隔离种子边界保留在[D2报告](../acceptance/h-d2-review.md)，不作为本次重跑。H整模块仍PARTIAL。TASK-P-01-001继续PAUSED、TASK-REV-001未启动，不自动恢复。
+Git：master@54833fd2de999208369b3677698e50d3f406a10f，未提交、未暂存、未推送。起始干净，当前Java/Python/前端S实现、V9、测试/样例、知识/契约、任务及管理文件均为本任务成果；精确清单以`git status --short --untracked-files=all`核对，不reset/stash/clean。`.gitignore`只新增本任务三个测试文件白名单；临时证据/构建/数据库在`/tmp`，重跑入口已保存在任务，未提交敏感配置。
 
-## 工作区与工具交接
-
-本次起止基线master@893347b94b716881a6a20851ae924c878fd72fb7，启动工作区/暂存区干净；原INT-002/REV-002成果已提交至该HEAD，旧未提交说明不再适用。本次仅修改KNW-004、本文件、STATUS、ISSUES并新增TASK-S-04-001，均未暂存/提交/推送；以`git status --short --untracked-files=all`核对并保护，不reset/stash/clean。没有修改ROADMAP、业务代码、测试、配置、AGENTS或Skills；文档核验见[KNW-004§12](plans/TASK-KNW-004.md#verification)。
-
-本窗口未暴露GitNexus MCP工具/资源，Docker CLI可用；单writer index-only/PDG刷新成功，索引提交同HEAD，2026-12-23T04:54:59.172Z。收尾status退出0，最终为stale/contentDrift=drifted：仅4个Markdown修改及1个新增任务，runner=current、无incompleteReasons；源码无漂移，不重复刷新。query及精确UID context可用，但仍附无关status流程，按ISSUE-018以源码补核。无本任务测试、业务服务、采集或索引写入仍在运行，没有停止已有项目服务。
+GitNexus：MCP未暴露，Docker CLI已执行query/context/impact；DataServiceClient影响128节点/HIGH，实际只新增两个S方法，以源码及P/H回归补核。最终index-only/PDG刷新退出0，同HEAD54833fd，indexedAt为2026-12-23T07:16:30.469Z；源码/测试已纳入，之后仅收尾Markdown漂移使status为stale，runner=current、无incompleteReasons。detect_changes请求未获执行许可，NOT_RUN且未重试；ISSUE-018继续保留，细节见任务§14。隔离测试残留已定向清理，宿主复核未发现本任务临时数据库/检查服务，测试及索引writer均结束；下一窗口仍应核验实际状态。

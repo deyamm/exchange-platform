@@ -72,3 +72,5 @@ RESOLVED 记录实际措施及待验证项；验证通过或正式接受范围�
 2026-12-23 REV-002索引增量（ISSUE-018）：MCP启动可用，增量刷新退出0且CLI current仍出现方法UID空字节/精确方法not found，随后MCP transport closed，不采信异常图。单writer完整重建派生索引成功后status方法可定位，impact有AccountController.status直接依赖但为lower-bound；CLI锚定215～235行CDG返回7条守卫控制边，接口5个直接依赖以源码补核。最终detect_changes为15文件/45符号/4流程/medium；收尾仅文档漂移。status=current不能替代实际符号完整性核验；既有截断/跨语言/DI限制继续OPEN，详见REV-002交接。
 
 2026-12-23 D3规划核验（ISSUE-018）：本窗口专用MCP工具及资源未暴露；Docker CLI启动索引367d724/stale，单writer index-only/PDG增量刷新退出0，索引到893347b（04:54:59.172Z），runner/contentDrift=current、无incompleteReasons。query仍有邻接采集定义及不符的自动名称，精确Java MetricAnalysisService UID context仍附无关status流程，实际归属用源码补核，不将current当图语义完整保证。仅规划文档变化，未修工具或关闭问题。
+
+2026-12-23 D3/G1实现增量（ISSUE-003/013/018）：TASK-S-04-001已建设research所属版本/独立字节/检查表、受信JSON制品束、双端严格声明核对及原字节保留；不引入通用制品平台或对象存储，不关闭模板/策略传递引用、Runner和D5清理缺口。S最终Java50、Python11及真实Chrome/HTTP/SQL链通过开发自验，P/H共享回归见任务§12；未执行独立task-review或D3整阶段验收。MCP本窗口未暴露，Docker最终index-only/PDG刷新退出0至54833fd（07:16:30.469Z，51,916节点/113,757边/1,122流程），runner=current且无incompleteReasons，源码/测试已纳入，之后仅收尾Markdown漂移。detect_changes请求未获执行批准，记NOT_RUN且不重试，不冒充通过；工具语义/跨语言/DI及入口/分支预算截断限制继续OPEN，以源码/实际清单/真实测试补核。

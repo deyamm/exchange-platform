@@ -82,9 +82,9 @@ FAILED 保留已知失败/错误，包含旧夹具失配，须结合问题归因
 | 模块编号 | 模块名称 | 实现状态 | 独立验证 | 集成验证 | 业务验收 | 阻塞 | 最近任务 | 证据或剩余范围 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | S-01 | 投资策略管理 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
-| S-02 | 策略模板管理 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
+| S-02 | 策略模板管理 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | [TASK-S-02-001](tasks/S/TASK-S-02-001.md)（PLANNED，未启动） | 下一建议为D3/G2固定模板及最小内置定义集；仅生成任务文件，尚无模板业务实现 |
 | S-03 | 策略配置与版本管理 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
-| S-04 | 策略实现与接入管理 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | [TASK-S-04-001](tasks/S/TASK-S-04-001.md)（PLANNED） | D3/G1仅完成正式立项，等待开发授权；内置登记/声明检查/版本及制品身份待建，上传/开发端/隔离及清理仍归D5；[规划](plans/TASK-KNW-004.md#groups)不作为实现证据 |
+| S-04 | 策略实现与接入管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-S-04-001](tasks/S/TASK-S-04-001.md)（DONE，仅G1） | 受信内置登记/查询、双端声明检查、不可变版本/原字节保留及诊断已实现；S Java50、Python11和真实Chrome→Gateway→research→Python→隔离MySQL链通过开发自验。未执行独立task-review；G2实际消费、D4 Runner及D5上传/开发端/隔离/清理仍未完成；[知识](../knowledge/modules/S/S-04.md) |
 | S-05 | 策略运行管理 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
 | S-06 | 投资决策管理 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
 | S-07 | 策略运行分析 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
@@ -137,7 +137,7 @@ P/S/B/H 共29模块的原始 NOT_STARTED 判定依据见TASK-KNW-001；后续仅
 | CAP-13 | 运行及回调 | PARTIAL | UNKNOWN | — | ISSUE-007 | [能力条目](../knowledge/capabilities/execution-and-lifecycle.md#cap-13)；后台受理/一次回调，可靠性和终态闸门不足 |
 | CAP-14 | 调度及动态参数 | PARTIAL | UNKNOWN | — | ISSUE-007 | [能力条目](../knowledge/capabilities/execution-and-lifecycle.md#cap-14)；cron/当前主数据，不是历史时钟与事件冻结 |
 | CAP-15 | 监控聚合 | PARTIAL | UNKNOWN | — | ISSUE-009 | [能力条目](../knowledge/capabilities/execution-and-lifecycle.md#cap-15)；筛选/诊断完整性不足 |
-| CAP-16 | 定义版本 | PARTIAL | UNKNOWN | — | ISSUE-003 | [能力条目](../knowledge/capabilities/execution-and-lifecycle.md#cap-16)；既有版本号不等于不可变策略及制品闭包 |
+| CAP-16 | 定义版本 | PARTIAL | PARTIAL | [TASK-S-04-001](tasks/S/TASK-S-04-001.md#verification) | ISSUE-003 | [能力条目](../knowledge/capabilities/execution-and-lifecycle.md#cap-16)；S所属G1不可变实现版本/原字节首用已有真实事务/并发/重启验证，不改变M版本语义；模板/策略固定引用与传递闭包尚未完成 |
 | CAP-17 | 执行上下文 | IMPLEMENTED | PARTIAL | — | ISSUE-001 | [能力条目](../knowledge/capabilities/execution-and-lifecycle.md#cap-17)；同次上下文已建，不冻结所有输入内容 |
 | CAP-18 | 临时缓存 | IMPLEMENTED | PARTIAL | — | ISSUE-011 | [能力条目](../knowledge/capabilities/execution-and-lifecycle.md#cap-18)；隔离Redis TTL等局部验证，不含全链授权 |
 | CAP-19 | 持久快照 | IMPLEMENTED | PARTIAL | — | ISSUE-017 | [能力条目](../knowledge/capabilities/execution-and-lifecycle.md#cap-19)；V2原分析结果已建，MySQL局部已验；非账户快照 |
@@ -156,7 +156,7 @@ P/S/B/H 共29模块的原始 NOT_STARTED 判定依据见TASK-KNW-001；后续仅
 | 十进制权重、理论估值及公司行为计算 | PARTIAL | PARTIAL | [TASK-P-04-001](tasks/P/TASK-P-04-001.md) | ISSUE-005 | P-02精确规则、P-04 Decimal理论净值/分红送转/漂移/等权及修订已实现并通过任务内独立/真实服务切片验证；非H通用账户内核，未来H首次消费再核边界 |
 | 模拟成交及统一账户核算 | PARTIAL | PARTIAL | [TASK-H-07-001](tasks/H/TASK-H-07-001.md#verification) | ISSUE-005 | G1资金及G2成交/权益/持仓已交付；G3原日终/修订、G4消费原份额及快照收益已有真实隔离HTTP/事务/页面原读证据。历史策略使用方及G5整阶段独立验收仍后置，不视为完整公共CAP |
 | 账户净值、现金流调整及收益计算 | PARTIAL | PARTIAL | [TASK-H-07-001](tasks/H/TASK-H-07-001.md#verification) | ISSUE-005 | G4消费唯一H份额/现金流及原日终资产，精确净值/区间与当前段累计收益、盈亏/净入金核对、异常断段已实现；HTTP/SQL/Chrome及18位尾数通过任务内验证，历史/B及跨消费者、阶段独立验收仍待后续 |
-| 不可变版本及代码制品引用 | NOT_STARTED | NOT_RUN | [TASK-S-04-001](tasks/S/TASK-S-04-001.md)（PLANNED） | ISSUE-003 | D3首用按S-04→02→03推进；仅完成规划，首任务待开发授权，无实现增量 |
+| 不可变版本及代码制品引用 | PARTIAL | PARTIAL | [TASK-S-04-001](tasks/S/TASK-S-04-001.md#verification) | ISSUE-003 | G1已交付S所属固定实现/独立字节/检查记录，原字节SQL对照、并发/冲突/回滚/升级/重启及部署移除后原读通过；模板/策略传递引用、清理保护与Runner仍待后续，不作为完整公共制品平台 |
 | 历史时点成员与内容可见性扩展 | NOT_STARTED | NOT_RUN | — | ISSUE-001 | 概要§6.7；阶段3声明/校验、阶段4可信历史输入 |
 | 统一策略Runner、事件证据和实例隔离 | NOT_STARTED | NOT_RUN | — | ISSUE-003 | 概要§6.5；阶段4 S-05/06 |
 | 受限代码隔离运行 | NOT_STARTED | NOT_RUN | — | ISSUE-004 | 概要§6.6；阶段5 S-04/05 |
@@ -175,9 +175,12 @@ P/S/B/H 共29模块的原始 NOT_STARTED 判定依据见TASK-KNW-001；后续仅
 | AGENTS / 项目Skills | TASK-KNW-002已逐份静态核对与INDEX单任务/授权/交接的衔接，未发现立项必须先改写的冲突；实际开发/审查/交接闭环尚未运行验证，ISSUE-015 |
 | D0出口 / D1任务规划 | D0完整出口仍待相关导航/详细契约处理；D1的TASK-INT-001及其隔离适用真实集成场景已完成并通过独立复审。来源live/完整M发布边界见TASK-REV-001建议文件；均不外推整模块/阶段或后续功能 |
 | D2规划及G1～G5 | [TASK-KNW-003](plans/TASK-KNW-003.md)继续有效；G1～G4各授权任务范围已交付。G5集成及停用守卫修复由[TASK-REV-002](tasks/integration/TASK-REV-002.md)独立复审PASSED，[TASK-INT-002](tasks/integration/TASK-INT-002.md)为DONE；D2阶段明示范围已交付、必要独立/真实集成/业务验收出口PASSED。H各模块完整范围仍PARTIAL，不含后续策略、真实历史使用方、P派生及高级分析 |
+| D3规划及G1 | [TASK-KNW-004](plans/TASK-KNW-004.md)计划继续有效，G1本任务实现/必要测试及开发自验已完成；G2～G5未实施，D3整阶段独立验收未执行，不标阶段完成 |
 
 不另维护阶段百分比。阶段是否完成按 ROADMAP 门槛及本表证据推导；当前唯一任务及下一步只读 CURRENT。发现验证失效时保留历史任务证据，将对应当前维度调整为 NOT_RUN（明确待复验）或已知 FAILED；不得删除既有失败以获取通过状态。
 
 2026-12-23 D2/G5增量：同账户资金、成交、权益、清仓、日终、收益及原事实重载已有集成证据，待处理卖单绕过停用守卫已修复并通过自检。详见[TASK-INT-002](tasks/integration/TASK-INT-002.md#verification)；[TASK-REV-002](tasks/integration/TASK-REV-002.md)现已DONE并给出独立PASSED，D2明示适用阶段出口通过，H整域/完整模块不提升为完成。
 
-2026-12-23 D3规划增量：[TASK-KNW-004](plans/TASK-KNW-004.md)已完成四开发功能组及一次阶段集成的规划，不改ROADMAP；唯一首任务[TASK-S-04-001](tasks/S/TASK-S-04-001.md)为PLANNED，等待开发授权。S业务及目标能力未开始实现，未执行业务测试/集成/验收，状态不提升。后续相关发布须处理ISSUE-010，历史可运行声明受ISSUE-001约束，均不阻止G1内置声明基础。
+2026-12-23 D3规划历史增量：[TASK-KNW-004](plans/TASK-KNW-004.md)完成四开发功能组及一次阶段集成的规划，不改ROADMAP；规划交接时G1为PLANNED，尚无业务实现或验证。随后开发增量见下条。后续相关发布须处理ISSUE-010，历史可运行声明受ISSUE-001约束。
+
+2026-12-23 D3/G1开发增量：[TASK-S-04-001](tasks/S/TASK-S-04-001.md#verification)在54833fd加本任务工作区完成。S Java最终专项50项、Python47项（S11/P-H36）通过；较早Java组合运行中P/H68项通过、总体因S早期两项失败退出1，S修复后专项50项通过，不虚报单次118项全绿。真实隔离HTTP/SQL/Chrome、前端构建及静态检查通过；属于开发自检/真实集成，无独立task-review或D3整阶段验收。S-04及目标能力仅PARTIAL，其他模块状态不因回归提升；GitNexus detect_changes未获执行许可记NOT_RUN。下一建议TASK-S-02-001已生成PLANNED，不自动启动。
