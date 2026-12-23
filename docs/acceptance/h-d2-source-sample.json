@@ -1,0 +1,354 @@
+{
+  "observedAt": "2026-12-23T03:07:39.513722+00:00",
+  "assetCode": "600000.SH",
+  "binding": {
+    "dataset_code": "DS_STOCK_DAILY_PRICE",
+    "asset_type": "STOCK",
+    "dataset_status": 1,
+    "storage_mapping_code": "STOCK_DAILY_PRICE_BY_DATE_CONF_mapping",
+    "mapping_status": 1,
+    "data_source_code": "type_exchange_data",
+    "physical_schema_name": "type_exchange_data",
+    "physical_table_name": "stock_k_daily",
+    "data_source_type": "MYSQL",
+    "source_status": 1,
+    "columns": {
+      "close": "close",
+      "full_symbol": "full_symbol",
+      "pre_close": "pre_close",
+      "trade_date": "trade_date"
+    },
+    "time_field": "trade_date",
+    "granularity": {
+      "unit": "DAY",
+      "interval": 1
+    }
+  },
+  "scope": "single stock; selected dates; read-only; no collection",
+  "datasetRows": [
+    {
+      "date": "2026-07-15",
+      "rows": [
+        {
+          "full_symbol": "600000.SH",
+          "trade_date": "2026-07-15",
+          "close": "9.3100",
+          "pre_close": "9.1600"
+        }
+      ]
+    },
+    {
+      "date": "2026-07-16",
+      "rows": [
+        {
+          "full_symbol": "600000.SH",
+          "trade_date": "2026-07-16",
+          "close": "8.8500",
+          "pre_close": "8.8900"
+        }
+      ]
+    },
+    {
+      "date": "2026-07-17",
+      "rows": [
+        {
+          "full_symbol": "600000.SH",
+          "trade_date": "2026-07-17",
+          "close": "8.8700",
+          "pre_close": "8.8500"
+        }
+      ]
+    },
+    {
+      "date": "2026-12-15",
+      "rows": [
+        {
+          "full_symbol": "600000.SH",
+          "trade_date": "2026-12-15",
+          "close": "10.3200",
+          "pre_close": "10.1800"
+        }
+      ]
+    },
+    {
+      "date": "2026-12-16",
+      "rows": [
+        {
+          "full_symbol": "600000.SH",
+          "trade_date": "2026-12-16",
+          "close": "10.4000",
+          "pre_close": "10.3200"
+        }
+      ]
+    },
+    {
+      "date": "2026-12-17",
+      "rows": [
+        {
+          "full_symbol": "600000.SH",
+          "trade_date": "2026-12-17",
+          "close": "10.5100",
+          "pre_close": "10.4000"
+        }
+      ]
+    },
+    {
+      "date": "2026-12-18",
+      "rows": [
+        {
+          "full_symbol": "600000.SH",
+          "trade_date": "2026-12-18",
+          "close": "10.4100",
+          "pre_close": "10.5100"
+        }
+      ]
+    },
+    {
+      "date": "2026-12-21",
+      "rows": [
+        {
+          "full_symbol": "600000.SH",
+          "trade_date": "2026-12-21",
+          "close": "10.5000",
+          "pre_close": "10.4100"
+        }
+      ]
+    },
+    {
+      "date": "2026-12-22",
+      "rows": [
+        {
+          "full_symbol": "600000.SH",
+          "trade_date": "2026-12-22",
+          "close": "10.6400",
+          "pre_close": "10.5000"
+        }
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "purpose": "REFERENCE",
+      "effectiveDate": "2026-07-16",
+      "visibleAt": "2026-07-16T09:15:00+08:00",
+      "outcome": "AVAILABLE",
+      "sourceDate": "2026-07-15",
+      "close": "9.3100",
+      "referencePrice": "8.890000000000000000",
+      "suspended": false,
+      "events": [
+        {
+          "ts_code": "600000.SH",
+          "end_date": "20251231",
+          "ann_date": "20260627",
+          "div_proc": "实施",
+          "stk_div": "0.0",
+          "stk_bo_rate": null,
+          "stk_co_rate": null,
+          "cash_div": "0.42",
+          "cash_div_tax": "0.42",
+          "record_date": "20260715",
+          "ex_date": "20260716",
+          "pay_date": "20260716",
+          "div_listdate": null,
+          "imp_ann_date": "20260710"
+        }
+      ],
+      "dividendResponseRows": 78
+    },
+    {
+      "purpose": "VALUATION",
+      "effectiveDate": "2026-07-16",
+      "visibleAt": "2026-07-16T16:00:00+08:00",
+      "outcome": "AVAILABLE",
+      "sourceDate": "2026-07-16",
+      "close": "8.8500",
+      "referencePrice": "8.850000000000000000",
+      "suspended": false,
+      "events": [
+        {
+          "ts_code": "600000.SH",
+          "end_date": "20251231",
+          "ann_date": "20260627",
+          "div_proc": "实施",
+          "stk_div": "0.0",
+          "stk_bo_rate": null,
+          "stk_co_rate": null,
+          "cash_div": "0.42",
+          "cash_div_tax": "0.42",
+          "record_date": "20260715",
+          "ex_date": "20260716",
+          "pay_date": "20260716",
+          "div_listdate": null,
+          "imp_ann_date": "20260710"
+        }
+      ],
+      "dividendResponseRows": 78
+    },
+    {
+      "purpose": "VALUATION",
+      "effectiveDate": "2026-12-22",
+      "visibleAt": "2026-12-22T16:00:00+08:00",
+      "outcome": "AVAILABLE",
+      "sourceDate": "2026-12-22",
+      "close": "10.6400",
+      "referencePrice": "10.640000000000000000",
+      "suspended": false,
+      "events": [],
+      "dividendResponseRows": 78
+    }
+  ],
+  "supplierDailyRows": [
+    {
+      "ts_code": "600000.SH",
+      "trade_date": "20260717",
+      "open": "8.85",
+      "high": "8.97",
+      "low": "8.82",
+      "close": "8.87",
+      "pre_close": "8.85",
+      "change": "0.02",
+      "pct_chg": "0.226",
+      "vol": "796240.33",
+      "amount": "707799.247"
+    },
+    {
+      "ts_code": "600000.SH",
+      "trade_date": "20260716",
+      "open": "8.92",
+      "high": "8.94",
+      "low": "8.8",
+      "close": "8.85",
+      "pre_close": "8.89",
+      "change": "-0.04",
+      "pct_chg": "-0.4499",
+      "vol": "755826.33",
+      "amount": "670458.645"
+    },
+    {
+      "ts_code": "600000.SH",
+      "trade_date": "20260715",
+      "open": "9.08",
+      "high": "9.32",
+      "low": "9.06",
+      "close": "9.31",
+      "pre_close": "9.16",
+      "change": "0.15",
+      "pct_chg": "1.6376",
+      "vol": "1047581.5",
+      "amount": "966740.068"
+    },
+    {
+      "ts_code": "600000.SH",
+      "trade_date": "20261222",
+      "open": "10.58",
+      "high": "10.66",
+      "low": "10.41",
+      "close": "10.64",
+      "pre_close": "10.5",
+      "change": "0.14",
+      "pct_chg": "1.3333",
+      "vol": "577016.65",
+      "amount": "609359.343"
+    },
+    {
+      "ts_code": "600000.SH",
+      "trade_date": "20261221",
+      "open": "10.38",
+      "high": "10.6",
+      "low": "10.38",
+      "close": "10.5",
+      "pre_close": "10.41",
+      "change": "0.09",
+      "pct_chg": "0.8646",
+      "vol": "464183.71",
+      "amount": "487937.789"
+    },
+    {
+      "ts_code": "600000.SH",
+      "trade_date": "20261218",
+      "open": "10.5",
+      "high": "10.57",
+      "low": "10.36",
+      "close": "10.41",
+      "pre_close": "10.51",
+      "change": "-0.1",
+      "pct_chg": "-0.9515",
+      "vol": "494764.86",
+      "amount": "516867.852"
+    },
+    {
+      "ts_code": "600000.SH",
+      "trade_date": "20261217",
+      "open": "10.35",
+      "high": "10.59",
+      "low": "10.3",
+      "close": "10.51",
+      "pre_close": "10.4",
+      "change": "0.11",
+      "pct_chg": "1.0577",
+      "vol": "585117.01",
+      "amount": "613798.21"
+    },
+    {
+      "ts_code": "600000.SH",
+      "trade_date": "20261216",
+      "open": "10.31",
+      "high": "10.43",
+      "low": "10.24",
+      "close": "10.4",
+      "pre_close": "10.32",
+      "change": "0.08",
+      "pct_chg": "0.7752",
+      "vol": "441482.06",
+      "amount": "457278.33"
+    },
+    {
+      "ts_code": "600000.SH",
+      "trade_date": "20261215",
+      "open": "10.21",
+      "high": "10.4",
+      "low": "10.15",
+      "close": "10.32",
+      "pre_close": "10.18",
+      "change": "0.14",
+      "pct_chg": "1.3752",
+      "vol": "678083.93",
+      "amount": "701097.21"
+    }
+  ],
+  "supplierBonusExamples": [
+    {
+      "ts_code": "600000.SH",
+      "end_date": "20161231",
+      "ann_date": "20170426",
+      "div_proc": "实施",
+      "stk_div": "0.3",
+      "stk_bo_rate": null,
+      "stk_co_rate": "0.3",
+      "cash_div": "0.2",
+      "cash_div_tax": "0.2",
+      "record_date": "20170524",
+      "ex_date": "20170525",
+      "pay_date": "20170525",
+      "div_listdate": "20170526",
+      "imp_ann_date": "20170519"
+    },
+    {
+      "ts_code": "600000.SH",
+      "end_date": "20151231",
+      "ann_date": "20160429",
+      "div_proc": "实施",
+      "stk_div": "0.1",
+      "stk_bo_rate": null,
+      "stk_co_rate": "0.1",
+      "cash_div": "0.515",
+      "cash_div_tax": "0.515",
+      "record_date": "20160622",
+      "ex_date": "20160623",
+      "pay_date": "20160623",
+      "div_listdate": "20160624",
+      "imp_ann_date": "20160616"
+    }
+  ]
+}

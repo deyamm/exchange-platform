@@ -4,10 +4,10 @@
 
 | 字段 | 内容 |
 | --- | --- |
-| 编号 / 类型 / 状态 | TASK-INT-002 / INTEGRATION / PLANNED；仅生成建议，未启动 |
+| 编号 / 类型 / 状态 | TASK-INT-002 / INTEGRATION / DONE；2026-12-23经TASK-REV-002独立复审PASSED并完成D2适用出口 |
 | 域 / 阶段 | H-01～H-07日常自定义账户闭环 / D2功能组G5 |
-| 建议基线 | master@e89cc6e8cbe4e144c3428ac91da7a903319912a0加TASK-H-07-001未提交成果；启动时重新核对HEAD、工作区及实际测试 |
-| 前置 / 授权 | G1～G4本次范围已交付；本文件不授予执行、提交/推送或生产写入权限，等待用户明确授权 |
+| 实际起始基线 | master@367d72410d6daf4e6b18ca65ded80f0476ab85c4（TASK-H-007）；工作区干净，H-07已提交，旧交接的未提交描述已失时 |
+| 前置 / 授权 | G1～G4本次范围已交付；本轮用户授权D2/G5实施、必要测试、自检和收尾；不含提交/推送、生产写入及D3～D9 |
 
 ## 2. 集成目标
 
@@ -81,11 +81,44 @@ H拥有账户、现金/份额事件、订单/成交、权益处理、持仓、�
 
 生产BD-09缺seriesType/returnBasis时，按D2已定义的“口径不明比较不可用、账户收益独立”验收；可信口径样例只能证明算法，不能声称真实基准正式比较通过。完整M采集/A发布、全市场/live、生产IAM与后续阶段未执行范围明确保留，不擅自豁免D2必需的所选输入证据。
 
+<a id="verification"></a>
 ## 18. 实际集成结果
 
-NOT_RUN；尚未授权启动，本文件不运行测试、不预填通过。执行后逐场景补日期/代码及知识基线、真实依赖/来源、操作命令/cwd/环境、数量/退出码、原事实及未覆盖，并分别给出独立审查、真实集成、业务验收和阶段结论。
+2026-12-23执行，起始`master@367d72410d6daf4e6b18ca65ded80f0476ab85c4`，工作区干净；旧任务文件“待授权/未提交H-07”描述经实际Git核对已失时。沿现有G5计划执行，没有重做D2规划或扩建后续阶段。完整审查、依赖/替身和需求映射见[D2报告](../../../acceptance/h-d2-review.md)。
+
+### 实际代码与复用
+
+AccountServiceImpl注入已有AccountOrderMapper，在同一账户锁内补全PENDING委托停用守卫，沿用40901及原接口；无迁移、无新公共能力、无Python/前端生产代码变化。新增3项现有JUnit集成用例：同账户资金/分红送转/清仓/日终/收益/原读；已观测真实来源回放及除权日买入不获权益；待处理卖单停用拒绝/取消后可停用。可选`account.acceptance.output`导出经断言的原ID/结果与浏览器事实，不默认写仓库。
+
+直接复用CAP-01/02工程、CAP-03/05身份、CAP-04受控Dataset、CAP-08日历及CAP-24展示、H原事务/份额/账务/快照/收益和现有Java/Python/Chrome工具链。新场景仅种数据和独立预期，不复制核算器；P理论状态、A app_result、M Registry不承载H事实。此次新增的是H-01守卫和验证证据，未把局部H核算升级为已完成跨S/B的通用平台。
+
+### 本轮验证
+
+| 层次 / cwd | 实际命令/环境 | 结果及边界 |
+| --- | --- | --- |
+| 原基线H/P完整回归 / backend | `mvn -o -B -ntp -pl invest-research/invest-research-server -am -Dtest=PortfolioApiIntegrationTest,PortfolioWeightRulesTest,TradingDayWindowTest -Dsurefire.failIfNoSpecifiedTests=false test` | 65项=59集成+6规则，失败0/错误0/跳过0、退出0；11:12:08 +08:00结束；`/tmp/int002-baseline-java.log`。含真实Chrome/Gateway，未覆盖随后发现的卖单停用缺口 |
+| 新增全生命周期/来源回放 / backend | 同Maven入口，`-Dtest=PortfolioApiIntegrationTest#accountD2*`（当时2项） | 2项通过，失败0/错误0/跳过0、退出0；`/tmp/int002-new-java.log`；默认供应商替身/真实观测回放与live分开 |
+| 修复前复现 / backend | 同入口，`-Dtest=PortfolioApiIntegrationTest#accountD2PendingSellPreventsDisableUntilCancelled` | 1项失败/退出1：期望40901实际0；`/tmp/int002-status-before.log`，缺陷属原H-01实现，非环境归因 |
+| 修复后H/P完整回归 / backend | 上述完整共享命令 | 68项=62集成+6规则，失败0/错误0/跳过0、退出0；2026-12-23 11:45:00 +08:00结束；`/tmp/int002-final-java.log`，包含新增3项及真实Chrome/Gateway。随后仅补可选证据导出，定向复跑单列 |
+| 最终证据导出/定向复验 / backend | 同Maven入口，`-Dtest=PortfolioApiIntegrationTest#accountD2*+accountBrowserUsesGatewayAndReloadsOriginalLedger -Daccount.acceptance.output=/tmp/int002-evidence` | 4项通过，失败0/错误0/跳过0、退出0；11:48:09 +08:00结束；`/tmp/int002-evidence-java-final.log`。包含在68项场景内，不另算独立场景总数；[原ID及SQL/页面对账摘要](../../../acceptance/h-d2-reconciliation.json) |
+| Python计算/契约回归 / data-server | `/home/deyam/anaconda3/envs/py311/bin/python -m unittest -v tests.test_account_returns tests.test_account_cash_flow tests.test_account_calculation tests.test_account_market tests.test_portfolio_valuation` | 36项OK、退出0；`/tmp/int002-python.log`。Python3.11.15；包括实际FastAPI TestClient，非全栈替代 |
+| 真实来源只读 / data-server | `python tests/verify_h_sources.py --live --output /tmp/int002-source-sample.json`（同py311解释器） | 退出0；M绑定/生产reader及AccountMarketService/ts_provider实际读取；[脱敏证据](../../../acceptance/h-d2-source-sample.json)。7月16日参考8.89/收盘8.85；12月22日行情当前已补齐10.64；不修改生产库、不触发采集发布 |
+| 前端构建 / frontend | `npm run build -- --outDir /tmp/int002-frontend-dist` | 退出0；`/tmp/int002-frontend-build.log`。保留已有deep选择器及包体积提示，不当完整类型/业务验收 |
+| 静态 / 根 | `node --check frontend/tests/account-gateway.browser.cjs`、`git diff --check` | 退出0；最终链接/清单核验另见§21 |
+
+真实集成环境沿现有一次性MySQL/Redis、Spring research生产服务、M元数据/A发布身份日历生产查询切片、FastAPI生产路由/SQL读取及Chrome→Vite→正式Gateway；仅监听回环临时端口。日历、身份、发布批次及常规价格/权益为隔离种子/供应商替身；单独live脚本只读选定600000.SH来源，回放不冒充整条实时来源HTTP链。工具：Java17.0.15、Maven3.9.15、Node22.22.2、Python3.11.15。沙箱初轮不能启动socket/隔离环境，Java未通过、Python TestClient未完成；随后获准沙箱外运行并以上述结果为准，不将首轮中断算通过。新增可选证据导出首轮4项中3通过、1错误（Map泛型辅助方法不匹配），已将helper参数修正为Map<?,?>并完整重跑4项通过，生产修复无再次变动；失败日志`/tmp/int002-evidence-java.log`保留归因为测试辅助代码。未安装新依赖或写生产业务库。
+
+独立预期：1000初始买10×10、收盘11→现金900/市值110/资产1010/份额1000/净值1.01；101入/出金份额±100，不造收益。次日每股分红0.5、送转0.1，现金905/11股×10→资产1015；清仓后现金1015/市值0/份额1000，投资盈亏15=已实现10+分红5，区间收益1015/1010−1=`0.004950495049504950`。源表/资金事件/订单/零数量原持仓/快照/收益固定水位对账，原账户/快照/收益ID与已断言结果保留于[脱敏对账证据](../../../acceptance/h-d2-reconciliation.json)。关闭行情及A/Python后GET和同键重试保留原ID/值且provider调用不增加。来源回放：7月16日09:15买10股×8.89不获已有分红，收盘8.85，资产999.60/净值0.9996；次日卖出后盈亏−0.40/分红0，原值一致。
+
+09:14/09:15/休市、非零费、先卖后买、超额/缺价/权益异常、同键并发/回滚、历史及跨户隔离、快照修订/收益STALE/断段/非整份额/可选基准沿共享回归实跑；不以单个全链例替代这些边界。浏览器含丢资金响应重试、账户切换迟到拒绝、委托/取消/日终/收益/修订及原ID重载，所得910→920及原净值/盈亏对SQL。
+
+### 审查及阶段结论
+
+实施窗口交付时：前序提交的独立审查发现停用缺陷，原基线结论FAILED；原窗口修复与测试属于开发自检，当时独立复审NOT_RUN，任务保持REVIEW。后续[TASK-REV-002](TASK-REV-002.md)在独立串行窗口通过复核与68项共享回归，最终D2适用出口PASSED，本任务DONE；本节上表仍为原实施窗口证据，REV-002本轮结果另见其任务及报告末节。H-01～07整模块仍PARTIAL。生产基准未知口径按既定BASIS_UNKNOWN分支验证，不要求擅补来源口径，也不称真实基准正式比较通过。完整M采集/A发布、生产IAM、全市场连续live及D3～D9未执行。
 
 ## 19. 发现的问题及责任归属
+
+2026-12-23独立检查前序已提交实现发现：AccountServiceImpl.status仅检查ACTIVE现金预留，未检查PENDING委托；待处理卖单仅冻结股票数量，可能错误停用，违背概要§5.3.4.1.1.5。新增真实HTTP/SQL回归复现后在本任务授权范围修复H-01停用守卫，不改变接口或建设策略占用。修复由本窗口实施，最终独立复审须覆盖该增量，不能把本窗口自检冒充独立通过。
 
 启动前复核[ISSUES](../../ISSUES.md)中ISSUE-005/011/012/016/018。缺陷归所属H模块或数据契约，不以集成私有实现绕开；新发现按已有问题优先合并，明确是否阻止本任务/阶段及解除条件。未发现的问题不预生成缺陷。
 
@@ -93,10 +126,16 @@ NOT_RUN；尚未授权启动，本文件不运行测试、不预填通过。执�
 
 只按实际结果更新参与H模块、能力使用方、必要长期流程/契约、任务结果、STATUS对应维度和ISSUES。不重复维护模块状态，不修改正式设计或借验收扩建后续能力。
 
+<a id="handoff"></a>
 ## 21. 任务收尾及交接
 
-PLANNED；下一动作是等待明确授权。授权后先执行project-start，核对G1～G4实际成果、基线/工作区、现有服务与索引进程及本任务计划，再安排真实全链和独立task-review。未满足§17不得DONE或宣称D2完成。
+2026-12-23最终状态DONE：[TASK-REV-002](TASK-REV-002.md)接收唯一写入权，独立复核本轮停用修复/新增测试/来源及SQL/Chrome证据，独立复跑68项H/P共享Java、36项Python和前端构建通过，原REVIEW解除，ISSUE-024关闭。D2明示适用出口PASSED，H-01～07完整模块仍PARTIAL；策略/真实历史使用方/P派生/风险归因/多账户功能按后续阶段归属。
+
+原实施窗口的失败复现、自检及环境/helper失败保留于§18，不改写为独立通过；修复后独立结论及未提交源码/测试指纹见[D2报告末节](../../../acceptance/h-d2-review.md)，独立新ID/值追加在[对账摘要independentReview](../../../acceptance/h-d2-reconciliation.json)，原INT-002来源和对账数据保留。模块/能力/流程知识、资金契约、STATUS/CURRENT/ISSUES已按最终结果同步；完整M采集/A发布、全市场live、生产IAM和真实基准口径未验边界仍保留。
 
 ### 当前恢复检查点
 
-本文件仅由TASK-H-07-001收尾生成，无活动集成窗口、无本任务测试/服务/索引进程。应保护H-07全部未提交实现、测试和知识，详见[H-07交接](../H/TASK-H-07-001.md#handoff)及[CURRENT](../../CURRENT.md)；不自动暂存/提交、清理或覆盖。TASK-P-01-001保持PAUSED，TASK-REV-001未启动，不自动恢复。独立审查与本任务执行均待后续授权和串行交接。
+- 本任务交付及D2出口工作已完成，没有本任务待返工事项。下一建议[TASK-KNW-004](../../plans/TASK-KNW-004.md)仅PLANNED、未启动；TASK-P-01-001继续PAUSED，TASK-REV-001未启动。
+- 基线仍为master@367d72410d6daf4e6b18ca65ded80f0476ab85c4加原INT-002与REV-002工作区，全部未暂存/提交/推送；保护AccountServiceImpl、既有JUnit、契约、模块/流程/能力知识、来源/对账/审查证据及开发管理，不reset/clean。
+- 原实施窗口最后增量索引失败（退出1，incremental-in-progress），当时15文件/34符号/0流程/low不采纳；随后完整重建成功，原最终15文件/42符号/4流程/medium。REV-002再次遇到增量current但UID异常，已仅完整重建派生图并核验status方法/控制边，最终15文件/45符号/4流程/medium；详情见REV-002交接，图空边/跨语言/截断/MCP关闭限制继续归ISSUE-018。
+- 最后仅文档和验收摘要变化，未再次修改生产/测试代码。原窗口及复审窗口所有测试/构建/索引和自建隔离服务均已结束，未停止已有项目进程；CURRENT指向最终交接，不需要聊天恢复。

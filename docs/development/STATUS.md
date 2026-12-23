@@ -25,6 +25,8 @@ FAILED 保留已知失败/错误，包含旧夹具失配，须结合问题归因
 
 | [G3 H日终验证](tasks/H/TASK-H-06-001.md#verification) | 2026-12-23，106e7b1加任务工作区；最终8项快照/事务用例及Chrome1项复验通过，其余49项H/P共享用例通过，Python21项及前端构建/静态通过。原完整58项运行的1项浏览器夹具失败及修复证据详见任务，不虚报单次58项全绿。真实隔离H/M/A/Python/SQL及页面原值已验；供应商为fixture，未重跑live，不代表H模块/D2整体验收 |
 
+| [D2/G5集成与修复](tasks/integration/TASK-INT-002.md) | 2026-12-23，master@367d724加任务工作区；本轮真实来源读取、同账户权益/清仓/日终/收益及来源回放已执行，完整结果见任务§18。发现H-01待处理卖单绕过停用守卫，已补锁内检查及真实HTTP回归。[TASK-REV-002](tasks/integration/TASK-REV-002.md)独立复跑Java68项、Python36项和前端构建通过；本任务及INT-002为DONE，D2适用出口PASSED，H整模块仍PARTIAL；[审查报告](../acceptance/h-d2-review.md)保留原基线失败、自检及最终独立证据 |
+
 ## 2. 全部业务模块（53项，17个子系统）
 
 最近任务一列只写可取得的实际任务文件。M/A 历史记录用知识入口追溯，不虚构已删除的任务。阻塞 NONE 仅表示尚无已选定下一步的明确阻塞，不表示依赖缺口不存在；问题及具体门槛见 ISSUES。
@@ -102,14 +104,14 @@ FAILED 保留已知失败/错误，包含旧夹具失配，须结合问题归因
 
 | 模块编号 | 模块名称 | 实现状态 | 独立验证 | 集成验证 | 业务验收 | 阻塞 | 最近任务 | 证据或剩余范围 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| H-01 | 账户管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-H-03-001](tasks/H/TASK-H-03-001.md#verification) | G1日常身份/资金与历史初始化隔离已有任务证据；G2证券状态和版本守卫扩展有定向真实集成证据；策略模式/实例守卫和账户组合派生仍未建；[模块知识](../knowledge/modules/H/H-01.md) |
-| H-02 | 资金管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-H-03-001](tasks/H/TASK-H-03-001.md#verification) | G1现金/预留/纯现金份额加G2成交结算、权益现金、持仓时点估值已在隔离事务链验证；全局多用户安全、历史消费与收益页不在本功能组，完整模块验收未做；[模块知识](../knowledge/modules/H/H-02.md) |
-| H-03 | 模拟交易管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-H-03-003](tasks/H/TASK-H-03-003.md) | 日常自定义G2指定数量委托/预览/冻结/成交/拒绝取消/原读范围已完成，含不足1股卖出页面修复及真实Chrome回归；实际来源适配按选定样本通过。历史/策略接入和G5完整模块验收仍有后续归属；[模块知识](../knowledge/modules/H/H-03.md) |
-| H-04 | 公司行为管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-H-03-003](tasks/H/TASK-H-03-003.md) | 日常G2分红/送股/转增核算、事务及异常拒绝已完成，独立拆股按决定排除；真实单股分红计算和历史转增字段已验证，确定性异常/送转核算由fixture补充。历史调用/阶段全链及模块完整验收留后续；[模块知识](../knowledge/modules/H/H-04.md) |
+| H-01 | 账户管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-INT-002](tasks/integration/TASK-INT-002.md)（DONE） | D2身份/资金/证券守卫及隔离已集成；本轮修复待处理卖单绕过停用守卫，经REV-002独立复审通过。策略模式/更换及P派生按后续阶段；D2适用范围经REV-002独立验收通过，整模块剩余范围不据此完成。[知识](../knowledge/modules/H/H-01.md) |
+| H-02 | 资金管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-INT-002](tasks/integration/TASK-INT-002.md)（DONE） | 同账户原份额/入出金/冻结/成交/权益现金与日终收益核对已有D2/G5证据；历史真实使用方及全局多用户安全仍留后续；D2适用范围经REV-002独立验收通过，整模块剩余范围不据此完成。[知识](../knowledge/modules/H/H-02.md) |
+| H-03 | 模拟交易管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-INT-002](tasks/integration/TASK-INT-002.md)（DONE） | 指定数量委托/预览/冻结/成交/取消和Chrome重载已有G5证据，新增同账户清仓及观测来源回放；历史/策略接入留后续；D2适用范围经REV-002独立验收通过，整模块剩余范围不据此完成。[知识](../knowledge/modules/H/H-03.md) |
+| H-04 | 公司行为管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-INT-002](tasks/integration/TASK-INT-002.md)（DONE） | 分红/送股/转增与收益原账闭环已验，真实来源读取和回放分列；独立拆股按决定排除，历史使用方留后续；D2适用范围经REV-002独立验收通过，整模块剩余范围不据此完成。[知识](../knowledge/modules/H/H-04.md) |
 | H-09 | 账户投资执行管理 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
-| H-05 | 持仓核算 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-H-03-003](tasks/H/TASK-H-03-003.md) | 日常G2数量、可卖/冻结、成本/费用/盈亏及资金流前证券估值范围已完成；真实Dataset样本和12-22缺价拒绝、页面与SQL原账重载通过。历史调用及G5模块整体验收留后续；[模块知识](../knowledge/modules/H/H-05.md) |
-| H-06 | 资产与持仓快照管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-H-06-001](tasks/H/TASK-H-06-001.md#verification) | D2/G3日终主/明细、同水位核对、原版查询、显式修订/后续失效及页面已实现；快照8项/Chrome1项最终复验及其余49项H/P共享用例、Python21项和前端构建通过。历史证券形成/B真实调用归D6、P派生适配归D7，整模块/阶段独立验收未做；[模块知识](../knowledge/modules/H/H-06.md) |
-| H-07 | 账户收益分析 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-H-07-001](tasks/H/TASK-H-07-001.md#verification) | D2/G4原资金/份额及日终快照收益、断段、可选基准和原结果/STALE页面已实现；Java65项含7项收益/Chrome及H/P共享回归、Python36项、前端构建通过。生产基准口径缺失明确比较不可用；G5独立/阶段验收、D6历史/B及D7引用等未完成；[模块知识](../knowledge/modules/H/H-07.md) |
+| H-05 | 持仓核算 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-INT-002](tasks/integration/TASK-INT-002.md)（DONE） | 同账户数量/成本/费用/清仓已实现与原收益对账，缺价拒绝及实际来源复核有证据；历史使用方留后续；D2适用范围经REV-002独立验收通过，整模块剩余范围不据此完成。[知识](../knowledge/modules/H/H-05.md) |
+| H-06 | 资产与持仓快照管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-INT-002](tasks/integration/TASK-INT-002.md)（DONE） | 日终主明细/修订/后续失效/原读已有G5同账户和Chrome证据；历史证券/B调用归D6、P适配归D7；D2适用范围经REV-002独立验收通过，整模块剩余范围不据此完成。[知识](../knowledge/modules/H/H-06.md) |
+| H-07 | 账户收益分析 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-INT-002](tasks/integration/TASK-INT-002.md)（DONE） | 原份额收益/断段/可选基准/STALE及Chrome原值已集成，生产未知口径明确不可比较；D6历史/B、D7引用及后续高级分析未完成；D2适用范围经REV-002独立验收通过，整模块剩余范围不据此完成。[知识](../knowledge/modules/H/H-07.md) |
 | H-08 | 多账户资产汇总 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
 
 P/S/B/H 共29模块的原始 NOT_STARTED 判定依据见TASK-KNW-001；后续仅按实际D1任务增量更新P-01/02及建议P-03任务，不声称重验全部模块。旧target/class和历史4161b64不作为当前实现证据；当前P域成果以本表任务、源码和对应运行结果为准，策略/账户视图仍未建设。
@@ -172,8 +174,8 @@ P/S/B/H 共29模块的原始 NOT_STARTED 判定依据见TASK-KNW-001；后续仅
 | Development | 本次交付及实际验证见 [TASK-KNW-001](tasks/common/TASK-KNW-001.md) |
 | AGENTS / 项目Skills | TASK-KNW-002已逐份静态核对与INDEX单任务/授权/交接的衔接，未发现立项必须先改写的冲突；实际开发/审查/交接闭环尚未运行验证，ISSUE-015 |
 | D0出口 / D1任务规划 | D0完整出口仍待相关导航/详细契约处理；D1的TASK-INT-001及其隔离适用真实集成场景已完成并通过独立复审。来源live/完整M发布边界见TASK-REV-001建议文件；均不外推整模块/阶段或后续功能 |
-| D2规划及G1～G4 | [TASK-KNW-003](plans/TASK-KNW-003.md)继续有效；G1/G2及G3/G4各授权任务范围已交付，证据见各任务。下一建议[TASK-INT-002](tasks/integration/TASK-INT-002.md)仅生成PLANNED，G5未启动；H各模块完整范围及D2阶段尚未完成 |
+| D2规划及G1～G5 | [TASK-KNW-003](plans/TASK-KNW-003.md)继续有效；G1～G4各授权任务范围已交付。G5集成及停用守卫修复由[TASK-REV-002](tasks/integration/TASK-REV-002.md)独立复审PASSED，[TASK-INT-002](tasks/integration/TASK-INT-002.md)为DONE；D2阶段明示范围已交付、必要独立/真实集成/业务验收出口PASSED。H各模块完整范围仍PARTIAL，不含后续策略、真实历史使用方、P派生及高级分析 |
 
 不另维护阶段百分比。阶段是否完成按 ROADMAP 门槛及本表证据推导；当前唯一任务及下一步只读 CURRENT。发现验证失效时保留历史任务证据，将对应当前维度调整为 NOT_RUN（明确待复验）或已知 FAILED；不得删除既有失败以获取通过状态。
 
-2026-12-23 D2/G4增量：日常H精确收益、可选基准及原结果保存/失效提示已按[TASK-H-07-001](tasks/H/TASK-H-07-001.md#verification)交付和任务内验证。G5真实全链/独立审查与阶段判断留[TASK-INT-002](tasks/integration/TASK-INT-002.md)，仅建议未启动；上述增量不提升H整域或D2为完成。
+2026-12-23 D2/G5增量：同账户资金、成交、权益、清仓、日终、收益及原事实重载已有集成证据，待处理卖单绕过停用守卫已修复并通过自检。详见[TASK-INT-002](tasks/integration/TASK-INT-002.md#verification)；[TASK-REV-002](tasks/integration/TASK-REV-002.md)现已DONE并给出独立PASSED，D2明示适用阶段出口通过，H整域/完整模块不提升为完成。下一建议[TASK-KNW-004](plans/TASK-KNW-004.md)仅PLANNED，尚未开展D3规划或实现。

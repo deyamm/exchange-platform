@@ -4,9 +4,11 @@
 
 ## 操作与归属
 
+D2/G5停用守卫补齐：在账户行锁和本地事务内同时核验ACTIVE现金预留及PENDING委托；卖单无现金预留也不得绕过停用检查。取消或处理完毕后可用新version停用，拒绝不改变账户版本、冻结数量或原流水；沿用40901，无HTTP字段或迁移变化。
+
 普通HTTP `/api/v1/research/accounts` 仅服务配置的单个个人归属（`account.owner-id`，默认PERSONAL）；服务端固定DAILY/CUSTOM。系统沿既有个人应用部署边界，没有可信登录主体，因此不接收owner/type/task/attempt作为授权凭据，不宣称多用户对象授权。生产多用户开放前仍需ISSUE-011；不新建IAM。历史账户只由进程内service的HistoricalContext(taskId, attemptId, businessTime)初始化，固定HISTORICAL/STRATEGY；同上下文一账户。日常读写限定owner+DAILY，历史读写必须精确匹配所属task/attempt，没有公共历史维护路由。
 
-创建POST：eventId、code、name、description、initialCash、benchmarkCode（可空）；GET列表/详情；PUT基础全量替换name/description/benchmarkCode（可空清除）+version；POST /{id}/status：enabled+version。编码规范大写且不可编辑，初始资金不可编辑，停用保留账务且存在ACTIVE预留时拒绝；停用拒绝新增资金变动/冻结。内部释放/结算保留安全收尾入口。无策略绑定/账户组合派生。
+创建POST：eventId、code、name、description、initialCash、benchmarkCode（可空）；GET列表/详情；PUT基础全量替换name/description/benchmarkCode（可空清除）+version；POST /{id}/status：enabled+version。编码规范大写且不可编辑，初始资金不可编辑，停用保留账务且存在ACTIVE预留或PENDING委托时拒绝；停用拒绝新增资金变动/冻结。内部释放/结算保留安全收尾入口。无策略绑定/账户组合派生。
 
 POST /{id}/cash-flows：eventId、direction(DEPOSIT/WITHDRAW)、amount、reason；GET /{id}/ledger?pageNo=1&pageSize=20。响应复用ApiResponse/PageResult。GET /{id}/reconciliation核对现金=流水cashDelta合计、冻结=流水frozenDelta合计=ACTIVE预留合计。内部reserve/release/settle没有HTTP路由；结算引用原预留且实际金额<=预留，唯一终态，重试返回原事件结果。G1不伪造委托/成交，真实使用方G2后接入。
 

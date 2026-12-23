@@ -38,6 +38,7 @@ public class AccountServiceImpl implements AccountService {
     private final AccountMapper accounts;
     private final AccountEventMapper events;
     private final AccountReservationMapper reservations;
+    private final AccountOrderMapper orders;
     private final AccountPositionMapper positions;
     private final AccountSnapshotHeadMapper snapshotHeads;
     private final AccountBenchmarkResolver benchmarks;
@@ -52,7 +53,7 @@ public class AccountServiceImpl implements AccountService {
 
     /** 注入H所属表与已有只读客户端；个人归属只能来自服务器配置。 */
     public AccountServiceImpl(AccountMapper accounts, AccountEventMapper events,
-            AccountReservationMapper reservations, AccountPositionMapper positions, AccountSnapshotHeadMapper snapshotHeads,
+            AccountReservationMapper reservations, AccountOrderMapper orders, AccountPositionMapper positions, AccountSnapshotHeadMapper snapshotHeads,
             AccountBenchmarkResolver benchmarks, AccountMarketData market,
             PublishedTradingCalendar calendars, TradingDayWindow window,
             org.springframework.beans.factory.ObjectProvider<com.exchange.platform.research.service.AccountOrderService> orderService,
@@ -61,6 +62,7 @@ public class AccountServiceImpl implements AccountService {
         this.accounts = accounts;
         this.events = events;
         this.reservations = reservations;
+        this.orders = orders;
         this.positions = positions;
         this.snapshotHeads = snapshotHeads;
         this.benchmarks = benchmarks;
@@ -219,6 +221,11 @@ public class AccountServiceImpl implements AccountService {
         if (!request.enabled() && reservations.selectCount(new QueryWrapper<AccountReservation>()
                 .eq("account_id", id).eq("status", "ACTIVE")) > 0) {
             throw conflict("请先处理未完成资金预留");
+        }
+        // 卖单只冻结证券数量，没有现金预留；账户锁内必须核对所有未完成委托。
+        if (!request.enabled() && orders.selectCount(new QueryWrapper<AccountOrder>()
+                .eq("account_id", id).eq("status", "PENDING")) > 0) {
+            throw conflict("请先处理未完成委托");
         }
         account.setStatus(request.enabled() ? "ENABLED" : "DISABLED");
         touch(account, now());

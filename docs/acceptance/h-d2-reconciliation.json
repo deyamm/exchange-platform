@@ -1,0 +1,501 @@
+{
+  "validatedOn": "2026-12-23 Asia/Shanghai",
+  "codeBaseline": "367d72410d6daf4e6b18ca65ded80f0476ab85c4 + TASK-INT-002 worktree",
+  "scope": "isolated MySQL/Redis, production research/Gateway/M-A query slices/Python and Chrome; seeded data and provider fixture; observed source replay is separate from live read-only sample",
+  "lifecycle": {
+    "snapshotIds": [
+      "HSNP-1797997649897-DAN17GQ54Z",
+      "HSNP-1797997650740-YL1UBCERL4",
+      "HSNP-1797997652035-LW6K4GO0S2"
+    ],
+    "sqlReconciled": true,
+    "result": {
+      "schemaVersion": 1,
+      "calculationVersion": "h-returns-v1",
+      "startDate": "2026-12-17",
+      "endDate": "2026-12-22",
+      "points": [
+        {
+          "tradeDate": "2026-12-17",
+          "snapshotId": "HSNP-1797997649897-DAN17GQ54Z",
+          "segment": 1,
+          "status": "VALID",
+          "diagnostic": null,
+          "nav": "1.010000000000000000",
+          "segmentReturn": "0.010000000000000000",
+          "dailyReturn": null,
+          "block": 1,
+          "cash": "900.00",
+          "frozen": "0.00",
+          "marketValue": "110.00",
+          "totalAssets": "1010.00",
+          "shares": "1000.000000000000000000",
+          "netContributions": "1000.00",
+          "investmentPnl": "10.00",
+          "realizedPnl": "0.00",
+          "unrealizedPnl": "10.00",
+          "dividends": "0.00",
+          "fees": "0.00",
+          "reconciliationDifference": "0.00"
+        },
+        {
+          "tradeDate": "2026-12-18",
+          "snapshotId": "HSNP-1797997651395-GXLJWLKFBH",
+          "segment": 1,
+          "status": "VALID",
+          "diagnostic": null,
+          "nav": "1.015000000000000000",
+          "segmentReturn": "0.015000000000000000",
+          "dailyReturn": "0.004950495049504950",
+          "block": 1,
+          "cash": "905.00",
+          "frozen": "0.00",
+          "marketValue": "110.00",
+          "totalAssets": "1015.00",
+          "shares": "1000.000000000000000000",
+          "netContributions": "1000.00",
+          "investmentPnl": "15.00",
+          "realizedPnl": "0.00",
+          "unrealizedPnl": "10.00",
+          "dividends": "5.00",
+          "fees": "0.00",
+          "reconciliationDifference": "0.00"
+        },
+        {
+          "tradeDate": "2026-12-22",
+          "snapshotId": "HSNP-1797997652035-LW6K4GO0S2",
+          "segment": 1,
+          "status": "VALID",
+          "diagnostic": null,
+          "nav": "1.015000000000000000",
+          "segmentReturn": "0.015000000000000000",
+          "dailyReturn": "0.000000000000000000",
+          "block": 1,
+          "cash": "1015.00",
+          "frozen": "0.00",
+          "marketValue": "0.00",
+          "totalAssets": "1015.00",
+          "shares": "1000.000000000000000000",
+          "netContributions": "1000.00",
+          "investmentPnl": "15.00",
+          "realizedPnl": "10.00",
+          "unrealizedPnl": "0.00",
+          "dividends": "5.00",
+          "fees": "0.00",
+          "reconciliationDifference": "0.00"
+        }
+      ],
+      "summary": {
+        "status": "AVAILABLE",
+        "intervalReturn": "0.004950495049504950",
+        "intervalNetFlow": "0.00",
+        "intervalInvestmentPnl": "5.00",
+        "currentSegmentReturn": "0.015000000000000000",
+        "validSamples": 3,
+        "diagnostic": null
+      },
+      "benchmark": {
+        "status": "NOT_CONFIGURED",
+        "code": null,
+        "name": null,
+        "diagnostic": "未配置基准",
+        "seriesType": null,
+        "returnBasis": null,
+        "commonDates": [],
+        "points": [],
+        "accountReturn": null,
+        "benchmarkReturn": null,
+        "excessReturn": null
+      }
+    },
+    "accountId": "ACCT-1797997647660-R9JFHHHMLJ",
+    "returnId": "HRET-1797997652209-EKHXC63NAS"
+  },
+  "observedSourceReplay": {
+    "returnId": "HRET-1797997682377-9USGNR948H",
+    "result": {
+      "schemaVersion": 1,
+      "calculationVersion": "h-returns-v1",
+      "startDate": "2026-07-16",
+      "endDate": "2026-07-17",
+      "points": [
+        {
+          "tradeDate": "2026-07-16",
+          "snapshotId": "HSNP-1797997682040-RUTS1KFSP7",
+          "segment": 1,
+          "status": "VALID",
+          "diagnostic": null,
+          "nav": "0.999600000000000000",
+          "segmentReturn": "-0.000400000000000000",
+          "dailyReturn": null,
+          "block": 1,
+          "cash": "911.10",
+          "frozen": "0.00",
+          "marketValue": "88.50",
+          "totalAssets": "999.60",
+          "shares": "1000.000000000000000000",
+          "netContributions": "1000.00",
+          "investmentPnl": "-0.40",
+          "realizedPnl": "0.00",
+          "unrealizedPnl": "-0.40",
+          "dividends": "0.00",
+          "fees": "0.00",
+          "reconciliationDifference": "0.00"
+        },
+        {
+          "tradeDate": "2026-07-17",
+          "snapshotId": "HSNP-1797997682329-B5DLUNKBZH",
+          "segment": 1,
+          "status": "VALID",
+          "diagnostic": null,
+          "nav": "0.999600000000000000",
+          "segmentReturn": "-0.000400000000000000",
+          "dailyReturn": "0.000000000000000000",
+          "block": 1,
+          "cash": "999.60",
+          "frozen": "0.00",
+          "marketValue": "0.00",
+          "totalAssets": "999.60",
+          "shares": "1000.000000000000000000",
+          "netContributions": "1000.00",
+          "investmentPnl": "-0.40",
+          "realizedPnl": "-0.40",
+          "unrealizedPnl": "0.00",
+          "dividends": "0.00",
+          "fees": "0.00",
+          "reconciliationDifference": "0.00"
+        }
+      ],
+      "summary": {
+        "status": "AVAILABLE",
+        "intervalReturn": "0.000000000000000000",
+        "intervalNetFlow": "0.00",
+        "intervalInvestmentPnl": "0.00",
+        "currentSegmentReturn": "-0.000400000000000000",
+        "validSamples": 2,
+        "diagnostic": null
+      },
+      "benchmark": {
+        "status": "NOT_CONFIGURED",
+        "code": null,
+        "name": null,
+        "diagnostic": "未配置基准",
+        "seriesType": null,
+        "returnBasis": null,
+        "commonDates": [],
+        "points": [],
+        "accountReturn": null,
+        "benchmarkReturn": null,
+        "excessReturn": null
+      }
+    },
+    "accountId": "ACCT-1797997681247-J8IZYDGUDX",
+    "sourceMode": "OBSERVED_REPLAY",
+    "sqlReconciled": true,
+    "snapshotIds": [
+      "HSNP-1797997681690-KAPL7YVZSK",
+      "HSNP-1797997682329-B5DLUNKBZH"
+    ]
+  },
+  "browser": {
+    "accountId": "ACCT-1797997665600-BX5MPR5HKT",
+    "cashAtLedgerCapture": "800.00",
+    "sharesAtLedgerCapture": "900.000000000000000000",
+    "orders": [
+      {
+        "id": "HORD-1797997666597-XWBUVIMIY2",
+        "eventId": "WEB-1797997666135-c5a4d3a6-c7d8-41b8-a8fc-b14614847f6a",
+        "assetCode": "600000.SH",
+        "assetName": "浦发银行",
+        "side": "BUY",
+        "quantity": "10",
+        "status": "FILLED",
+        "effectiveDate": "2026-12-17",
+        "referencePrice": "10.000000000000000000",
+        "fee": "0.00",
+        "reservedCash": "100.00",
+        "diagnostic": null,
+        "submittedAt": "2026-12-17T09:14+08:00",
+        "processedAt": "2026-12-17T09:15+08:00"
+      }
+    ],
+    "snapshots": [
+      {
+        "id": "HSNP-1797997673567-YBR7X0UMEZ",
+        "tradeDate": "2026-12-17",
+        "revision": 2,
+        "previousId": "HSNP-1797997672394-RXUMZAVVIO",
+        "reason": "浏览器复核日线修订",
+        "accountVersion": 11,
+        "cash": "800.00",
+        "frozen": "0.00",
+        "marketValue": "120.00",
+        "totalAssets": "920.00",
+        "formedAt": "2026-12-17T15:00+08:00",
+        "status": "VALID",
+        "invalidatedBy": null
+      },
+      {
+        "id": "HSNP-1797997672394-RXUMZAVVIO",
+        "tradeDate": "2026-12-17",
+        "revision": 1,
+        "previousId": null,
+        "reason": "首次日终形成",
+        "accountVersion": 11,
+        "cash": "800.00",
+        "frozen": "0.00",
+        "marketValue": "110.00",
+        "totalAssets": "910.00",
+        "formedAt": "2026-12-17T15:00+08:00",
+        "status": "SUPERSEDED",
+        "invalidatedBy": null
+      }
+    ],
+    "returnsAtCreation": [
+      {
+        "id": "HRET-1797997672681-5HTEVZL3Y2",
+        "startDate": "2026-12-17",
+        "endDate": "2026-12-17",
+        "statusAtCreation": "CURRENT",
+        "result": {
+          "schemaVersion": 1,
+          "calculationVersion": "h-returns-v1",
+          "startDate": "2026-12-17",
+          "endDate": "2026-12-17",
+          "points": [
+            {
+              "tradeDate": "2026-12-17",
+              "snapshotId": "HSNP-1797997672394-RXUMZAVVIO",
+              "segment": 1,
+              "status": "VALID",
+              "diagnostic": null,
+              "nav": "1.011111111111111111",
+              "segmentReturn": "0.011111111111111111",
+              "dailyReturn": null,
+              "block": 1,
+              "cash": "800.00",
+              "frozen": "0.00",
+              "marketValue": "110.00",
+              "totalAssets": "910.00",
+              "shares": "900.000000000000000000",
+              "netContributions": "900.00",
+              "investmentPnl": "10.00",
+              "realizedPnl": "0.00",
+              "unrealizedPnl": "10.00",
+              "dividends": "0.00",
+              "fees": "0.00",
+              "reconciliationDifference": "0.00"
+            }
+          ],
+          "summary": {
+            "status": "AVAILABLE",
+            "intervalReturn": "0.000000000000000000",
+            "intervalNetFlow": "0.00",
+            "intervalInvestmentPnl": "0.00",
+            "currentSegmentReturn": "0.011111111111111111",
+            "validSamples": 1,
+            "diagnostic": null
+          },
+          "benchmark": {
+            "status": "NOT_CONFIGURED",
+            "code": null,
+            "name": null,
+            "diagnostic": "未配置基准",
+            "seriesType": null,
+            "returnBasis": null,
+            "commonDates": [],
+            "points": [],
+            "accountReturn": null,
+            "benchmarkReturn": null,
+            "excessReturn": null
+          }
+        }
+      },
+      {
+        "id": "HRET-1797997674460-1IRLLC8GWI",
+        "startDate": "2026-12-17",
+        "endDate": "2026-12-17",
+        "statusAtCreation": "CURRENT",
+        "result": {
+          "schemaVersion": 1,
+          "calculationVersion": "h-returns-v1",
+          "startDate": "2026-12-17",
+          "endDate": "2026-12-17",
+          "points": [
+            {
+              "tradeDate": "2026-12-17",
+              "snapshotId": "HSNP-1797997673567-YBR7X0UMEZ",
+              "segment": 1,
+              "status": "VALID",
+              "diagnostic": null,
+              "nav": "1.022222222222222222",
+              "segmentReturn": "0.022222222222222222",
+              "dailyReturn": null,
+              "block": 1,
+              "cash": "800.00",
+              "frozen": "0.00",
+              "marketValue": "120.00",
+              "totalAssets": "920.00",
+              "shares": "900.000000000000000000",
+              "netContributions": "900.00",
+              "investmentPnl": "20.00",
+              "realizedPnl": "0.00",
+              "unrealizedPnl": "20.00",
+              "dividends": "0.00",
+              "fees": "0.00",
+              "reconciliationDifference": "0.00"
+            }
+          ],
+          "summary": {
+            "status": "AVAILABLE",
+            "intervalReturn": "0.000000000000000000",
+            "intervalNetFlow": "0.00",
+            "intervalInvestmentPnl": "0.00",
+            "currentSegmentReturn": "0.022222222222222222",
+            "validSamples": 1,
+            "diagnostic": null
+          },
+          "benchmark": {
+            "status": "NOT_CONFIGURED",
+            "code": null,
+            "name": null,
+            "diagnostic": "未配置基准",
+            "seriesType": null,
+            "returnBasis": null,
+            "commonDates": [],
+            "points": [],
+            "accountReturn": null,
+            "benchmarkReturn": null,
+            "excessReturn": null
+          }
+        }
+      }
+    ],
+    "assertedAfterCorrection": {
+      "originalReturnStatus": "STALE",
+      "originalValuePreserved": true,
+      "sqlSnapshotAssets": [
+        "910.00",
+        "920.00"
+      ],
+      "sqlInvestmentPnl": [
+        "10.00",
+        "20.00"
+      ]
+    }
+  },
+  "independentReview": {
+    "task": "TASK-REV-002",
+    "validatedOn": "2026-12-23 Asia/Shanghai",
+    "baseline": "367d72410d6daf4e6b18ca65ded80f0476ab85c4 + unchanged TASK-INT-002 production/test worktree",
+    "conclusion": "PASSED for D2 explicit scope; complete H modules remain PARTIAL",
+    "sourceMode": "retained INT-002 live read-only sample + independently executed OBSERVED_REPLAY; no new live request",
+    "java": {
+      "tests": 68,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "exitCode": 0,
+      "finishedAt": "2026-12-23T12:08:17+08:00"
+    },
+    "python": {
+      "tests": 36,
+      "exitCode": 0
+    },
+    "frontendBuild": {
+      "exitCode": 0
+    },
+    "files": {
+      "backend/invest-research/invest-research-server/src/main/java/com/exchange/platform/research/service/impl/AccountServiceImpl.java": "898ea057cfcb4a3862e6ccbe8529e0784c125641ebc0fc575f56a562ea4ba5cf",
+      "backend/invest-research/invest-research-server/src/test/java/com/exchange/platform/research/PortfolioApiIntegrationTest.java": "73f8ae09cb7e8dcc4755afb4b958416039f1effc9dca5a9802b07e695d5ccb8e",
+      "docs/acceptance/h-d2-source-sample.json": "eb145b75ef66827d96fbf710722931d9759ddd2cffac85cf1b6d4bb4c9d6d601"
+    },
+    "lifecycle": {
+      "accountId": "ACCT-1797998755788-6954ATVLZ5",
+      "snapshotIds": [
+        "HSNP-1797998756267-2FH614SRMS",
+        "HSNP-1797998756714-YD56LOKPZX",
+        "HSNP-1797998757433-WE5WYSZPU4"
+      ],
+      "returnId": "HRET-1797998757486-40LZYVOA2V",
+      "sqlReconciled": true,
+      "effectiveSnapshotIds": [
+        "HSNP-1797998756267-2FH614SRMS",
+        "HSNP-1797998757093-DJAHPPV458",
+        "HSNP-1797998757433-WE5WYSZPU4"
+      ],
+      "end": {
+        "totalAssets": "1015.00",
+        "shares": "1000.000000000000000000",
+        "nav": "1.015000000000000000",
+        "realizedPnl": "10.00",
+        "dividends": "5.00",
+        "investmentPnl": "15.00",
+        "reconciliationDifference": "0.00"
+      },
+      "intervalReturn": "0.004950495049504950"
+    },
+    "source-replay": {
+      "accountId": "ACCT-1797998792313-JX5X6AUKNP",
+      "snapshotIds": [
+        "HSNP-1797998792672-Y0Y6IR11WT",
+        "HSNP-1797998793210-2DYJI4KW9F"
+      ],
+      "returnId": "HRET-1797998793251-S0TN2TRZCD",
+      "sqlReconciled": true,
+      "effectiveSnapshotIds": [
+        "HSNP-1797998792979-0SR57ZGE91",
+        "HSNP-1797998793210-2DYJI4KW9F"
+      ],
+      "end": {
+        "totalAssets": "999.60",
+        "shares": "1000.000000000000000000",
+        "nav": "0.999600000000000000",
+        "realizedPnl": "-0.40",
+        "dividends": "0.00",
+        "investmentPnl": "-0.40",
+        "reconciliationDifference": "0.00"
+      },
+      "intervalReturn": "0.000000000000000000"
+    },
+    "browser": {
+      "accountId": "ACCT-1797998770144-WCO74HW3U8",
+      "cash": "800.00",
+      "shares": "900.000000000000000000",
+      "ledgerCount": 5,
+      "snapshots": [
+        {
+          "id": "HSNP-1797998776467-KSH28YAE5U",
+          "revision": 2,
+          "status": "VALID",
+          "totalAssets": "920.00"
+        },
+        {
+          "id": "HSNP-1797998775582-Z0PUYHJYB2",
+          "revision": 1,
+          "status": "SUPERSEDED",
+          "totalAssets": "910.00"
+        }
+      ],
+      "returns": [
+        {
+          "id": "HRET-1797998775775-RY0G2XE6HS",
+          "statusAtSave": "CURRENT",
+          "snapshotId": "HSNP-1797998775582-Z0PUYHJYB2",
+          "totalAssets": "910.00",
+          "nav": "1.011111111111111111",
+          "investmentPnl": "10.00"
+        },
+        {
+          "id": "HRET-1797998777095-OSJ0UU7KJK",
+          "statusAtSave": "CURRENT",
+          "snapshotId": "HSNP-1797998776467-KSH28YAE5U",
+          "totalAssets": "920.00",
+          "nav": "1.022222222222222222",
+          "investmentPnl": "20.00"
+        }
+      ],
+      "originalAfterCorrectionAssertion": "STALE and original result unchanged; verified at frontend/tests/account-gateway.browser.cjs:437-438; exported records retain status at initial save"
+    }
+  }
+}

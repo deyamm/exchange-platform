@@ -1987,6 +1987,197 @@ class PortfolioApiIntegrationTest {
     }
 
     /** 选定两天的真实原收益输入请求。 */
+    /** G5同一账户HTTP闭环：外部流不造收益，分红送转后清仓仍保留原盈亏。 */
+    @Test
+    void accountD2FullLifecycleReconcilesActionsLiquidationSnapshotsAndReturns() throws Exception {
+        SERVICES.marketJdbc().update("UPDATE price_stock SET close=11 WHERE full_symbol='600000.SH' AND trade_date='2026-12-17'");
+        SERVICES.marketJdbc().update("UPDATE price_stock SET close=10,pre_close=9.5454545455 WHERE full_symbol='600000.SH' AND trade_date='2026-12-18'");
+        SERVICES.marketJdbc().update("UPDATE price_stock SET close=10,pre_close=10 WHERE full_symbol='600000.SH' AND trade_date='2026-12-22'");
+        Files.writeString(SERVICES.directory.resolve("events.json"), "[{\"ts_code\":\"600000.SH\",\"end_date\":\"20251231\","
+            + "\"ex_date\":\"20261218\",\"div_proc\":\"实施\",\"cash_div_tax\":\"0.5\",\"stk_div\":\"0.1\","
+            + "\"stk_bo_rate\":\"1.0\",\"stk_co_rate\":\"0.0\",\"imp_ann_date\":\"20261217\"}]");
+        String id = hCreate("d2-lifecycle", "1000.00", null).id();
+        var submitted = http.postForObject(accountUrl("/" + id + "/orders"),
+            hOrder(id, "d2-buy", "600000.SH", "BUY", "10", accountService.get(id).version()), ApiResponse.class);
+        assertThat(submitted.code()).isZero();
+        assertThat(accountService.get(id).frozen()).isEqualTo("100.00");
+        TIME.set(java.time.Instant.parse("2026-12-17T01:15:00Z"));
+        assertThat(accountOrders.processDueOrders()).isEqualTo(1);
+        TIME.set(java.time.Instant.parse("2026-12-17T07:00:00Z"));
+        ApiResponse<?> firstResponse = http.postForObject(accountUrl("/" + id + "/snapshots"),
+            snapshotRequest("d2-s17", "2026-12-17"), ApiResponse.class);
+        assertThat(firstResponse.code()).isZero();
+        AccountSnapshotView first = objectMapper.convertValue(firstResponse.data(), AccountSnapshotView.class);
+        assertThat(first.totalAssets()).isEqualTo("1010.00");
+        TIME.set(java.time.Instant.parse("2026-12-18T01:14:00Z"));
+        for (String direction : List.of("DEPOSIT", "WITHDRAW")) {
+            ApiResponse<?> flow = http.postForObject(accountUrl("/" + id + "/cash-flows"),
+                hFlow("d2-" + direction, direction, "101.00"), ApiResponse.class);
+            assertThat(flow.code()).isZero();
+            assertThat(objectMapper.convertValue(flow.data(), com.exchange.platform.research.api.response.AccountView.class).shares())
+                .isEqualTo("DEPOSIT".equals(direction) ? "1100.000000000000000000" : "1000.000000000000000000");
+        }
+        TIME.set(java.time.Instant.parse("2026-12-18T07:00:00Z"));
+        ApiResponse<?> actionResponse = http.postForObject(accountUrl("/" + id + "/snapshots"),
+            snapshotRequest("d2-s18", "2026-12-18"), ApiResponse.class);
+        assertThat(actionResponse.code()).isZero();
+        AccountSnapshotView actionDay = objectMapper.convertValue(actionResponse.data(), AccountSnapshotView.class);
+        assertThat(actionDay.cash()).isEqualTo("905.00");
+        assertThat(actionDay.marketValue()).isEqualTo("110.00");
+        assertThat(actionDay.totalAssets()).isEqualTo("1015.00");
+        assertThat(accountOrders.corporateActions(id, 1, 20).total()).isEqualTo(1);
+        ApiResponse<?> sellResponse = http.postForObject(accountUrl("/" + id + "/orders"),
+            hOrder(id, "d2-sell", "600000.SH", "SELL", "11", accountService.get(id).version()), ApiResponse.class);
+        assertThat(sellResponse.code()).isZero();
+        // 同日新增未来委托改变冻结持仓水位，原18日快照必须显式更正后再推进。
+        ApiResponse<?> refreshed = http.postForObject(accountUrl("/" + id + "/snapshots/" + actionDay.id() + "/corrections"),
+            new AccountSnapshotCorrectionRequest("d2-refresh18", "补入收盘后卖出委托冻结水位"), ApiResponse.class);
+        assertThat(refreshed.code()).isZero();
+        TIME.set(java.time.Instant.parse("2026-12-22T01:15:00Z"));
+        assertThat(accountOrders.processDueOrders()).isEqualTo(1);
+        TIME.set(java.time.Instant.parse("2026-12-22T07:00:00Z"));
+        ApiResponse<?> lastResponse = http.postForObject(accountUrl("/" + id + "/snapshots"),
+            snapshotRequest("d2-s22", "2026-12-22"), ApiResponse.class);
+        assertThat(lastResponse.code()).isZero();
+        AccountSnapshotView last = objectMapper.convertValue(lastResponse.data(), AccountSnapshotView.class);
+        assertThat(last.cash()).isEqualTo("1015.00");
+        assertThat(last.marketValue()).isEqualTo("0.00");
+        assertThat(last.positions()).isEmpty();
+        AccountReturnRequest request = returnRequest("d2-returns", "2026-12-17", "2026-12-22");
+        ApiResponse<?> returnResponse = http.postForObject(accountUrl("/" + id + "/returns"), request, ApiResponse.class);
+        assertThat(returnResponse.code()).isZero();
+        AccountReturnView original = objectMapper.convertValue(returnResponse.data(), AccountReturnView.class);
+        var result = objectMapper.readTree(original.resultJson());
+        assertThat(result.path("summary").path("status").asText()).isEqualTo("AVAILABLE");
+        assertThat(result.path("summary").path("intervalReturn").asText()).isEqualTo("0.004950495049504950");
+        assertThat(result.path("summary").path("intervalNetFlow").asText()).isEqualTo("0.00");
+        assertThat(result.path("summary").path("intervalInvestmentPnl").asText()).isEqualTo("5.00");
+        assertThat(result.path("points").get(0).path("nav").asText()).isEqualTo("1.010000000000000000");
+        assertThat(result.path("points").get(1).path("nav").asText()).isEqualTo("1.015000000000000000");
+        var end = result.path("points").get(2);
+        assertThat(end.path("investmentPnl").asText()).isEqualTo("15.00");
+        assertThat(end.path("realizedPnl").asText()).isEqualTo("10.00");
+        assertThat(end.path("dividends").asText()).isEqualTo("5.00");
+        assertThat(end.path("fees").asText()).isEqualTo("0.00");
+        assertThat(end.path("reconciliationDifference").asText()).isEqualTo("0.00");
+        assertThat(accountService.reconcile(id).consistent()).isTrue();
+        JdbcTemplate sql = SERVICES.portfolioJdbc();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_action WHERE account_id=?", Integer.class, id)).isEqualTo(1);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_order WHERE account_id=? AND status='FILLED'", Integer.class, id)).isEqualTo(2);
+        assertThat(sql.queryForObject("SELECT quantity FROM research_account_position WHERE account_id=?", java.math.BigDecimal.class, id)).isEqualByComparingTo("0");
+        assertThat(sql.queryForObject("SELECT result_json FROM research_account_return WHERE id=?", String.class, original.id())).isEqualTo(original.resultJson());
+        writeAccountAcceptance("lifecycle", Map.of("accountId", id, "snapshotIds", List.of(first.id(), actionDay.id(), last.id()),
+            "returnId", original.id(), "result", result, "sqlReconciled", true));
+        long calls = SERVICES.providerCalls();
+        AnalyticsQuerySlice.failRequests = true;
+        Files.writeString(SERVICES.directory.resolve("h-returns-fail"), "503");
+        try {
+            SERVICES.marketJdbc().update("DELETE FROM price_stock");
+            ApiResponse<?> reloaded = http.getForObject(accountUrl("/" + id + "/returns/" + original.id()), ApiResponse.class);
+            assertThat(reloaded.code()).isZero();
+            assertThat(objectMapper.convertValue(reloaded.data(), AccountReturnView.class)).isEqualTo(original);
+            assertThat(accountReturns.calculate(id, request)).isEqualTo(original);
+            assertThat(accountSnapshots.get(id, first.id()).totalAssets()).isEqualTo("1010.00");
+            assertThat(accountSnapshots.get(id, last.id()).totalAssets()).isEqualTo("1015.00");
+            assertThat(SERVICES.providerCalls()).isEqualTo(calls);
+        } finally {
+            AnalyticsQuerySlice.failRequests = false;
+            Files.delete(SERVICES.directory.resolve("h-returns-fail"));
+        }
+    }
+
+    /** 卖单没有现金预留，但有待处理委托时仍不能停用账户。 */
+    @Test
+    void accountD2PendingSellPreventsDisableUntilCancelled() {
+        String id = hCreate("d2-stop-sell", "1000.00", null).id();
+        accountOrders.submit(id, hOrder(id, "stop-buy", "600000.SH", "BUY", "10", accountService.get(id).version()));
+        TIME.set(java.time.Instant.parse("2026-12-17T01:15:00Z"));
+        assertThat(accountOrders.processDueOrders()).isEqualTo(1);
+        TIME.set(java.time.Instant.parse("2026-12-17T01:16:00Z"));
+        accountOrders.submit(id, hOrder(id, "stop-sell", "600000.SH", "SELL", "5", accountService.get(id).version()));
+        var before = accountService.get(id);
+        assertThat(before.frozen()).isEqualTo("0.00");
+        ApiResponse<?> rejected = http.postForObject(accountUrl("/" + id + "/status"),
+            new com.exchange.platform.research.api.request.AccountStatusRequest(before.version(), false), ApiResponse.class);
+        assertThat(rejected.code()).isEqualTo(40901);
+        assertThat(accountService.get(id)).isEqualTo(before);
+        assertThat(accountOrders.positions(id, 1, 20).records()).singleElement()
+            .extracting(AccountPositionView::availableQuantity).isEqualTo("5.000000000000000000");
+        accountOrders.cancel(id, "stop-sell");
+        ApiResponse<?> stopped = http.postForObject(accountUrl("/" + id + "/status"),
+            new com.exchange.platform.research.api.request.AccountStatusRequest(accountService.get(id).version(), false), ApiResponse.class);
+        assertThat(stopped.code()).isZero();
+        assertThat(accountService.get(id).status()).isEqualTo("DISABLED");
+        assertThat(accountService.reconcile(id).consistent()).isTrue();
+    }
+
+    /** 只回放已另行live核验的来源原行；服务/SQL真实，供应商边界仍明确为回放。 */
+    @Test
+    void accountD2ObservedSourceReplayDoesNotCreditExDateBuyer() throws Exception {
+        Path sample = Path.of("../../../docs/acceptance/h-d2-source-sample.json");
+        var source = objectMapper.readTree(Files.readString(sample));
+        assertThat(source.path("assetCode").asText()).isEqualTo("600000.SH");
+        assertThat(source.path("observedAt").asText()).startsWith("2026-12-23");
+        SERVICES.marketJdbc().update("DELETE FROM price_stock");
+        for (var entry : source.path("datasetRows")) {
+            if (!List.of("2026-07-15", "2026-07-16", "2026-07-17").contains(entry.path("date").asText())) continue;
+            assertThat(entry.path("rows")).hasSize(1);
+            var row = entry.path("rows").get(0);
+            SERVICES.marketJdbc().update("INSERT INTO price_stock VALUES (?,?,?,?)", row.path("full_symbol").asText(),
+                row.path("trade_date").asText(), row.path("close").asText(), row.path("pre_close").asText());
+        }
+        Files.writeString(SERVICES.directory.resolve("events.json"), source.path("checks").get(0).path("events").toString());
+        JdbcTemplate calendar = SERVICES.analyticsJdbc();
+        java.time.LocalDate previous = java.time.LocalDate.parse("2026-07-14");
+        for (java.time.LocalDate day = java.time.LocalDate.parse("2026-07-15");
+                !day.isAfter(java.time.LocalDate.parse("2026-07-17")); day = day.plusDays(1)) {
+            calendar.update("INSERT INTO md_market_trade_cal(cal_date,is_open,pretrade_date) VALUES (?,1,?)", day, previous);
+            previous = day;
+        }
+        TIME.set(java.time.Instant.parse("2026-07-16T01:14:00Z"));
+        String id = hCreate("d2-source-replay", "1000.00", null).id();
+        AccountOrderView buy = accountOrders.submit(id, hOrder(id, "observed-buy", "600000.SH", "BUY", "10", accountService.get(id).version()));
+        assertThat(buy.effectiveDate()).isEqualTo("2026-07-16");
+        TIME.set(java.time.Instant.parse("2026-07-16T01:15:00Z"));
+        assertThat(accountOrders.processDueOrders()).isEqualTo(1);
+        assertThat(accountService.get(id).cash()).isEqualTo("911.10");
+        assertThat(accountOrders.corporateActions(id, 1, 20).total()).isZero();
+        TIME.set(java.time.Instant.parse("2026-07-16T07:00:00Z"));
+        AccountSnapshotView first = accountSnapshots.form(id, snapshotRequest("observed-16", "2026-07-16"));
+        assertThat(first.totalAssets()).isEqualTo("999.60");
+        assertThat(first.positions()).singleElement().extracting(AccountSnapshotView.Position::sourceDate).isEqualTo("2026-07-16");
+        accountOrders.submit(id, hOrder(id, "observed-sell", "600000.SH", "SELL", "10", accountService.get(id).version()));
+        accountSnapshots.correct(id, first.id(), new AccountSnapshotCorrectionRequest("observed-refresh16", "补入未来委托冻结水位"));
+        TIME.set(java.time.Instant.parse("2026-07-17T01:15:00Z"));
+        assertThat(accountOrders.processDueOrders()).isEqualTo(1);
+        TIME.set(java.time.Instant.parse("2026-07-17T07:00:00Z"));
+        AccountSnapshotView last = accountSnapshots.form(id, snapshotRequest("observed-17", "2026-07-17"));
+        assertThat(last.totalAssets()).isEqualTo("999.60");
+        AccountReturnView saved = accountReturns.calculate(id, returnRequest("observed-returns", "2026-07-16", "2026-07-17"));
+        var result = objectMapper.readTree(saved.resultJson());
+        assertThat(result.path("summary").path("status").asText()).isEqualTo("AVAILABLE");
+        assertThat(result.path("summary").path("intervalReturn").asText()).isEqualTo("0.000000000000000000");
+        var point = result.path("points").get(1);
+        assertThat(point.path("nav").asText()).isEqualTo("0.999600000000000000");
+        assertThat(point.path("investmentPnl").asText()).isEqualTo("-0.40");
+        assertThat(point.path("realizedPnl").asText()).isEqualTo("-0.40");
+        assertThat(point.path("dividends").asText()).isEqualTo("0.00");
+        assertThat(point.path("reconciliationDifference").asText()).isEqualTo("0.00");
+        assertThat(accountService.reconcile(id).consistent()).isTrue();
+        writeAccountAcceptance("source-replay", Map.of("accountId", id, "snapshotIds", List.of(first.id(), last.id()),
+            "returnId", saved.id(), "result", result, "sqlReconciled", true, "sourceMode", "OBSERVED_REPLAY"));
+    }
+
+    /** 可选导出已断言的隔离原事实，供阶段证据保留ID；默认测试不写仓库。 */
+    private void writeAccountAcceptance(String name, Map<?, ?> evidence) throws Exception {
+        String output = System.getProperty("account.acceptance.output");
+        if (output != null) {
+            Path directory = Path.of(output);
+            Files.createDirectories(directory);
+            Files.writeString(directory.resolve(name + ".json"), objectMapper.writeValueAsString(evidence));
+        }
+    }
+
     private AccountReturnRequest returnRequest(String event, String start, String end) {
         return new AccountReturnRequest(event, java.time.LocalDate.parse(start), java.time.LocalDate.parse(end));
     }
@@ -2119,6 +2310,7 @@ class PortfolioApiIntegrationTest {
                 investmentProfits.add(objectMapper.readTree(stored).path("points").get(0).path("investmentPnl").asText());
             }
             assertThat(investmentProfits).containsExactlyInAnyOrder("10.00", "20.00");
+            writeAccountAcceptance("browser", visible);
         } finally {
             gateway.destroy();
             if (!gateway.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)) {
