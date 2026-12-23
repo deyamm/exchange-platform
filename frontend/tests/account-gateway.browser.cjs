@@ -10,7 +10,7 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 test(
   'account securities: Chrome settles an order and reloads order, position and cash through Gateway',
-  { timeout: 100000 },
+  { timeout: 150000 },
   async () => {
     const gateway = process.env.ACCOUNT_GATEWAY_URL;
     const resultFile = process.env.ACCOUNT_E2E_RESULT_FILE;
@@ -372,6 +372,52 @@ test(
       );
       assert.equal(releasedPosition.quantity, '10.000000000000000000');
       assert.equal(releasedPosition.availableQuantity, '10.000000000000000000');
+      // 日终形成必须经过真实闭市边界，原读及更正均经Gateway持久化。
+      await input('input[data-testid="snapshot-date"], [data-testid="snapshot-date"] input', '2026-12-17');
+      await click('形成日终快照');
+      await waitFor(contains('目标交易日尚未闭市'));
+      await fs.writeFile(path.join(coordinationDir, 'snapshots-ready'), 'ready');
+      for (let i = 0; i < 400; i++) {
+        try { await fs.access(path.join(coordinationDir, 'snapshots-closed')); break; }
+        catch { await pause(50); }
+        if (i === 399) throw Error('Timed out waiting for market close');
+      }
+      await click('形成日终快照');
+      await waitFor(`document.querySelector('[data-testid="snapshot-detail"]')?.innerText.includes('910.00')`);
+      const snapshotPage = await evaluate(`(async()=>await(await fetch('/api/v1/research/accounts/${persisted.account.id}/snapshots')).json())()`);
+      assert.equal(snapshotPage.data.total, 1);
+      const originalSnapshot = snapshotPage.data.records[0];
+      assert.equal(originalSnapshot.cash, '800.00');
+      assert.equal(originalSnapshot.marketValue, '110.00');
+      assert.equal(originalSnapshot.totalAssets, '910.00');
+      await fs.writeFile(path.join(coordinationDir, 'snapshot-formed'), originalSnapshot.id);
+      for (let i = 0; i < 400; i++) {
+        try { await fs.access(path.join(coordinationDir, 'snapshot-source-corrected')); break; }
+        catch { await pause(50); }
+        if (i === 399) throw Error('Timed out waiting for source correction');
+      }
+      await call('Page.reload');
+      await waitFor(contains('H-UI-CASH'));
+      await evaluate(`[...document.querySelectorAll('tr')].find(el=>el.innerText.includes('H-UI-CASH')).click()`);
+      await click('查看快照');
+      await waitFor(`document.querySelector('[data-testid="snapshot-detail"]')?.innerText.includes('910.00')`);
+      await input('input[data-testid="snapshot-reason"], [data-testid="snapshot-reason"] input', '浏览器复核日线修订');
+      await click('显式更正');
+      await waitFor(`document.querySelector('[data-testid="snapshot-detail"]')?.innerText.includes('920.00')`);
+      await waitFor(contains('已有后续修订'));
+      await call('Page.reload');
+      await waitFor(contains('H-UI-CASH'));
+      await evaluate(`[...document.querySelectorAll('tr')].find(el=>el.innerText.includes('H-UI-CASH')).click()`);
+      await waitFor(contains('已有后续修订'));
+      await evaluate(`(()=>{const section=document.querySelector('[data-testid="account-snapshots"]');const row=[...section.querySelectorAll('tr')].find(el=>el.innerText.includes('已有后续修订'));row.querySelector('button').click()})()`);
+      await waitFor(`document.querySelector('[data-testid="snapshot-detail"]')?.innerText.includes('910.00')`);
+      const revisions = await evaluate(`(async()=>await(await fetch('/api/v1/research/accounts/${persisted.account.id}/snapshots')).json())()`);
+      assert.equal(revisions.data.total, 2);
+      assert.equal(revisions.data.records[0].totalAssets, '920.00');
+      assert.equal(revisions.data.records[0].reason, '浏览器复核日线修订');
+      assert.equal(revisions.data.records[1].totalAssets, '910.00');
+      persisted.snapshots = revisions.data.records;
+      await fs.writeFile(resultFile, JSON.stringify(persisted));
       // 保留真实HTTP，只延迟旧账户响应，检查切换后详情和流水不会串户。
       const second = await evaluate(
         `(async()=>{const r=await(await fetch('/api/v1/research/accounts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({eventId:'browser-second',code:'H-UI-SECOND',name:'第二账户',initialCash:'50.00'})})).json();return r.data})()`,
@@ -387,7 +433,7 @@ test(
         `(()=>{const row=[...document.querySelectorAll('tr')].find(el=>el.innerText.includes('H-UI-CASH'));row.click()})()`,
       );
       for (let i = 0; i < 100 && delayed.length < 6; i++) await pause(20);
-      assert.equal(delayed.length, 6);
+      assert.ok(delayed.length >= 6, 'the original account requests must be delayed before switching');
       await evaluate(
         `(()=>{const row=[...document.querySelectorAll('tr')].find(el=>el.innerText.includes('H-UI-SECOND'));row.click()})()`,
       );

@@ -139,6 +139,7 @@
         <el-table-column label="核算记录" width="110"><template #default="s"><el-popover placement="left" :width="440" trigger="click"><pre class="action-evidence">{{ s.row.resultJson }}</pre><template #reference><el-button link type="primary">查看</el-button></template></el-popover></template></el-table-column>
       </el-table>
       <div class="pager"><el-pagination v-model:current-page="actionPage" :page-size="20" :total="actionTotal" layout="total, prev, pager, next" @current-change="refreshSelected" /></div>
+      <AccountSnapshots :key="`${selected.id}:${selected.version}`" :account-id="selected.id" />
     </el-card>
     <el-dialog
       v-model="createVisible"
@@ -214,6 +215,7 @@
 </template>
 <script setup lang="ts">
 import { onMounted, reactive, ref, watch } from 'vue';
+import AccountSnapshots from './AccountSnapshots.vue';
 import { ElMessage } from 'element-plus';
 import {
   createAccount,

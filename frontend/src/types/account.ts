@@ -104,3 +104,26 @@ export interface AccountCorporateActionView {
 }
 
 export type AccountPage = PageResult<AccountView>;
+
+/** H日终原事实，修订状态与金额分开呈现。 */
+export interface AccountSnapshotView {
+  id: string;
+  tradeDate: string;
+  revision: number;
+  previousId: string | null;
+  reason: string;
+  accountVersion: number;
+  cash: string;
+  frozen: string;
+  marketValue: string;
+  totalAssets: string;
+  formedAt: string;
+  status: 'VALID' | 'SUPERSEDED' | 'INVALIDATED';
+  invalidatedBy: string | null;
+  basisJson: string | null;
+  positions: {
+    assetCode: string; assetName: string; quantity: string; frozenQuantity: string;
+    averageCost: string; price: string; marketValue: string; sourceDate: string;
+    valuationStatus: string; evidenceJson: string;
+  }[];
+}

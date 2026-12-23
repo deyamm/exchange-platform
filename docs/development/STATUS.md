@@ -23,6 +23,8 @@ FAILED 保留已知失败/错误，包含旧夹具失配，须结合问题归因
 
 | [G2 H账户验证](tasks/H/TASK-H-03-003.md) | 001～003完成G2任务范围；003重跑Java50项、Python21项，包含H/P页面，页面小数股修复后H浏览器定向1项及前端构建通过。600000.SH真实M元数据/本地Dataset→H市场适配及ts_provider样本证明参考价8.89、估值8.85，12-22本地缺价时正确拒绝；原实现已复核。仅对选定范围成立，未验全市场或完整采集发布；H模块及D2整体未验收 |
 
+| [G3 H日终验证](tasks/H/TASK-H-06-001.md#verification) | 2026-12-23，106e7b1加任务工作区；最终8项快照/事务用例及Chrome1项复验通过，其余49项H/P共享用例通过，Python21项及前端构建/静态通过。原完整58项运行的1项浏览器夹具失败及修复证据详见任务，不虚报单次58项全绿。真实隔离H/M/A/Python/SQL及页面原值已验；供应商为fixture，未重跑live，不代表H模块/D2整体验收 |
+
 ## 2. 全部业务模块（53项，17个子系统）
 
 最近任务一列只写可取得的实际任务文件。M/A 历史记录用知识入口追溯，不虚构已删除的任务。阻塞 NONE 仅表示尚无已选定下一步的明确阻塞，不表示依赖缺口不存在；问题及具体门槛见 ISSUES。
@@ -106,8 +108,8 @@ FAILED 保留已知失败/错误，包含旧夹具失配，须结合问题归因
 | H-04 | 公司行为管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-H-03-003](tasks/H/TASK-H-03-003.md) | 日常G2分红/送股/转增核算、事务及异常拒绝已完成，独立拆股按决定排除；真实单股分红计算和历史转增字段已验证，确定性异常/送转核算由fixture补充。历史调用/阶段全链及模块完整验收留后续；[模块知识](../knowledge/modules/H/H-04.md) |
 | H-09 | 账户投资执行管理 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
 | H-05 | 持仓核算 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-H-03-003](tasks/H/TASK-H-03-003.md) | 日常G2数量、可卖/冻结、成本/费用/盈亏及资金流前证券估值范围已完成；真实Dataset样本和12-22缺价拒绝、页面与SQL原账重载通过。历史调用及G5模块整体验收留后续；[模块知识](../knowledge/modules/H/H-05.md) |
-| H-06 | 资产与持仓快照管理 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | [TASK-H-06-001](tasks/H/TASK-H-06-001.md) | D2/G3下一建议任务文件已生成、状态PLANNED，未启动；无快照/修订实现 |
-| H-07 | 账户收益分析 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
+| H-06 | 资产与持仓快照管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-H-06-001](tasks/H/TASK-H-06-001.md#verification) | D2/G3日终主/明细、同水位核对、原版查询、显式修订/后续失效及页面已实现；快照8项/Chrome1项最终复验及其余49项H/P共享用例、Python21项和前端构建通过。历史证券形成/B真实调用归D6、P派生适配归D7，整模块/阶段独立验收未做；[模块知识](../knowledge/modules/H/H-06.md) |
+| H-07 | 账户收益分析 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | [TASK-H-07-001](tasks/H/TASK-H-07-001.md) | D2/G4下一建议文件已生成PLANNED，未启动；正式净值/收益、可选基准比较及页面尚未实现，不以G1份额或H-06资产快照当收益模块完成 |
 | H-08 | 多账户资产汇总 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
 
 P/S/B/H 共29模块的原始 NOT_STARTED 判定依据见TASK-KNW-001；后续仅按实际D1任务增量更新P-01/02及建议P-03任务，不声称重验全部模块。旧target/class和历史4161b64不作为当前实现证据；当前P域成果以本表任务、源码和对应运行结果为准，策略/账户视图仍未建设。
@@ -150,7 +152,7 @@ P/S/B/H 共29模块的原始 NOT_STARTED 判定依据见TASK-KNW-001；后续仅
 | 投资环境资产能力 | NOT_STARTED | NOT_RUN | — | ISSUE-002 | 概要§4.4；阶段1 P-01/02，兼容扩展CAP-03 |
 | 交易日生效窗口、参考价及权益数据适配 | PARTIAL | PARTIAL | [TASK-H-03-003](tasks/H/TASK-H-03-003.md) | ISSUE-002 | P/H复用日历和中性日线绑定；H生产适配已用真实单股指定日期核验，已证现金分红参考价、有效报价及缺价拒绝；不推导全市场、完整M/A发布或后续历史使用方完成 |
 | 十进制权重、理论估值及公司行为计算 | PARTIAL | PARTIAL | [TASK-P-04-001](tasks/P/TASK-P-04-001.md) | ISSUE-005 | P-02精确规则、P-04 Decimal理论净值/分红送转/漂移/等权及修订已实现并通过任务内独立/真实服务切片验证；非H通用账户内核，未来H首次消费再核边界 |
-| 模拟成交及统一账户核算 | PARTIAL | PARTIAL | [TASK-H-03-003](tasks/H/TASK-H-03-003.md) | ISSUE-005 | G1资金及G2成交/权益/持仓任务范围完成；真实隔离HTTP/事务/页面原账及有限真实来源适配均有证据。G3快照、G4收益及历史策略使用方未建，不视为完整公共CAP |
+| 模拟成交及统一账户核算 | PARTIAL | PARTIAL | [TASK-H-03-003](tasks/H/TASK-H-03-003.md) | ISSUE-005 | G1资金及G2成交/权益/持仓任务范围完成；真实隔离HTTP/事务/页面原账及有限真实来源适配均有证据。G3已接日终/修订及同事务失效；G4收益及历史策略使用方仍未建，不视为完整公共CAP |
 | 账户净值、现金流调整及收益计算 | PARTIAL | PARTIAL | [TASK-H-03-001](tasks/H/TASK-H-03-001.md#verification) | ISSUE-005 | G1纯现金份额加G2现金+证券时点估值路径已有计算/HTTP/SQL证据（含零现金持仓与缺价原子拒绝）；正式净值/收益和基准比较未建，不提升H-07状态 |
 | 不可变版本及代码制品引用 | NOT_STARTED | NOT_RUN | — | ISSUE-003 | 概要§6.5～6.6；阶段3 S-04→02→03 |
 | 历史时点成员与内容可见性扩展 | NOT_STARTED | NOT_RUN | — | ISSUE-001 | 概要§6.7；阶段3声明/校验、阶段4可信历史输入 |
@@ -170,6 +172,8 @@ P/S/B/H 共29模块的原始 NOT_STARTED 判定依据见TASK-KNW-001；后续仅
 | Development | 本次交付及实际验证见 [TASK-KNW-001](tasks/common/TASK-KNW-001.md) |
 | AGENTS / 项目Skills | TASK-KNW-002已逐份静态核对与INDEX单任务/授权/交接的衔接，未发现立项必须先改写的冲突；实际开发/审查/交接闭环尚未运行验证，ISSUE-015 |
 | D0出口 / D1任务规划 | D0完整出口仍待相关导航/详细契约处理；D1的TASK-INT-001及其隔离适用真实集成场景已完成并通过独立复审。来源live/完整M发布边界见TASK-REV-001建议文件；均不外推整模块/阶段或后续功能 |
-| D2规划及G1/G2 | [TASK-KNW-003](plans/TASK-KNW-003.md)继续有效；G1及G2的001～003均DONE，G2选定来源/页面闭环及原实现复核已完成。G3建议[TASK-H-06-001](tasks/H/TASK-H-06-001.md)为PLANNED，未启动；G4/G5未完成，不宣称H模块或D2阶段完成 |
+| D2规划及G1/G2/G3 | [TASK-KNW-003](plans/TASK-KNW-003.md)继续有效；G1及G2的001～003均DONE，G2选定来源/页面闭环及原实现复核已完成。G3的[TASK-H-06-001](tasks/H/TASK-H-06-001.md)DONE，仅本组日终/修订及必要验证完成；G4建议仅生成PLANNED，G5未启动，不宣称H模块或D2阶段完成 |
 
 不另维护阶段百分比。阶段是否完成按 ROADMAP 门槛及本表证据推导；当前唯一任务及下一步只读 CURRENT。发现验证失效时保留历史任务证据，将对应当前维度调整为 NOT_RUN（明确待复验）或已知 FAILED；不得删除既有失败以获取通过状态。
+
+2026-12-23 D2/G3增量：日常H原快照及显式修订已实现，依据[TASK-H-06-001](tasks/H/TASK-H-06-001.md#verification)逐层记录验证。G4建议文件已生成未启动；G5独立审查/阶段全链仍待后续任务。上述增量不提升H整域或D2为完成。

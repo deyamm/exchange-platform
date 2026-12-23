@@ -54,6 +54,10 @@ import com.exchange.platform.research.api.response.AccountOrderView;
 import com.exchange.platform.research.api.response.AccountPositionView;
 import com.exchange.platform.research.api.response.AccountCorporateActionView;
 import com.exchange.platform.research.service.AccountOrderService;
+import com.exchange.platform.research.service.AccountSnapshotService;
+import com.exchange.platform.research.api.request.AccountSnapshotRequest;
+import com.exchange.platform.research.api.request.AccountSnapshotCorrectionRequest;
+import com.exchange.platform.research.api.response.AccountSnapshotView;
 
 /** 隔离 MySQL/Redis 与真实 HTTP 服务验证迁移、唯一约束、事务、分页和生命周期。 */
 @SpringBootTest(classes = InvestResearchApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -86,6 +90,9 @@ class PortfolioApiIntegrationTest {
     @Autowired
     private AccountOrderService accountOrders;
 
+    @Autowired
+    private AccountSnapshotService accountSnapshots;
+
     @LocalServerPort
     private int port;
 
@@ -115,6 +122,10 @@ class PortfolioApiIntegrationTest {
     void clear() throws Exception {
         try (Connection connection = DriverManager.getConnection(SERVICES.portfolioJdbcUrl(), "root", "");
                 Statement statement = connection.createStatement()) {
+            statement.executeUpdate("DELETE FROM research_account_snapshot_request");
+            statement.executeUpdate("DELETE FROM research_account_snapshot_head");
+            statement.executeUpdate("DELETE FROM research_account_snapshot_position");
+            statement.executeUpdate("DELETE FROM research_account_snapshot");
             statement.executeUpdate("DELETE FROM research_account_reservation");
             statement.executeUpdate("DELETE FROM research_account_action");
             statement.executeUpdate("DELETE FROM research_account_order");
@@ -1505,6 +1516,249 @@ class PortfolioApiIntegrationTest {
         assertThat(accountService.ledger(maximum, 1, 20).total()).isEqualTo(1);
     }
 
+    /** 已知1000-100+110=1010；同状态幂等及行情消失后原读均不改变原事实。 */
+    @Test
+    void accountSnapshotsPersistConsistentOriginalsAndReplayWithoutMarket() throws Exception {
+        String id = snapshotPendingAccount("snap-original");
+        SERVICES.marketJdbc().update("UPDATE price_stock SET close=11 WHERE full_symbol='600000.SH' AND trade_date='2026-12-17'");
+        TIME.set(java.time.Instant.parse("2026-12-17T07:00:00Z"));
+        AccountSnapshotView snapshot = accountSnapshots.form(id, snapshotRequest("original", "2026-12-17"));
+        assertThat(snapshot.cash()).isEqualTo("900.00");
+        assertThat(snapshot.marketValue()).isEqualTo("110.00");
+        assertThat(snapshot.totalAssets()).isEqualTo("1010.00");
+        assertThat(snapshot.positions()).hasSize(1);
+        assertThat(snapshot.positions().get(0).quantity()).isEqualTo("10.000000000000000000");
+        assertThat(snapshot.positions().get(0).sourceDate()).isEqualTo("2026-12-17");
+        Map<?, ?> evidence = objectMapper.readValue(snapshot.positions().get(0).evidenceJson(), Map.class);
+        assertThat(((Map<?, ?>) evidence.get("evidence")).get("inputPlan")).isNotNull();
+        assertThat(snapshot.positions().get(0).evidenceJson()).contains("physicalColumns", "DS_STOCK_DAILY_PRICE", "h-market-v1");
+        assertThat(snapshot.accountVersion()).isEqualTo(accountService.get(id).version());
+        assertThat(SERVICES.portfolioJdbc().queryForObject("SELECT cash+market_value-total_assets FROM research_account_snapshot WHERE id=?",
+            java.math.BigDecimal.class, snapshot.id())).isEqualByComparingTo("0");
+        assertThat(SERVICES.portfolioJdbc().queryForObject("SELECT SUM(market_value) FROM research_account_snapshot_position WHERE snapshot_id=?",
+            java.math.BigDecimal.class, snapshot.id())).isEqualByComparingTo("110");
+        SERVICES.marketJdbc().update("DELETE FROM price_stock");
+        long calls = SERVICES.providerCalls();
+        assertThat(accountSnapshots.get(id, snapshot.id())).isEqualTo(snapshot);
+        assertThat(accountSnapshots.form(id, snapshotRequest("original", "2026-12-17"))).isEqualTo(snapshot);
+        assertThat(accountSnapshots.form(id, snapshotRequest("alias", "2026-12-17"))).isEqualTo(snapshot);
+        assertThat(accountSnapshots.page(id, java.time.LocalDate.parse("2026-12-17"), 1, 20).total()).isEqualTo(1);
+        assertThat(SERVICES.providerCalls()).isEqualTo(calls);
+        assertThatThrownBy(() -> accountSnapshots.form(id, snapshotRequest("original", "2026-12-18")))
+            .hasMessageContaining("不同请求");
+    }
+
+    /** 保留旧版、显式更正及后续失效/顺序恢复；原账务不受价格修订影响。 */
+    @Test
+    void accountSnapshotsRevisionsInvalidateAndRestoreFollowingDates() {
+        String id = snapshotPendingAccount("snap-revision");
+        TIME.set(java.time.Instant.parse("2026-12-17T07:00:00Z"));
+        AccountSnapshotView first = accountSnapshots.form(id, snapshotRequest("day17", "2026-12-17"));
+        TIME.set(java.time.Instant.parse("2026-12-18T07:00:00Z"));
+        AccountSnapshotView following = accountSnapshots.form(id, snapshotRequest("day18", "2026-12-18"));
+        TIME.set(java.time.Instant.parse("2026-12-22T07:00:00Z"));
+        AccountSnapshotView last = accountSnapshots.form(id, snapshotRequest("day22", "2026-12-22"));
+        SERVICES.marketJdbc().update("UPDATE price_stock SET close=11 WHERE full_symbol='600000.SH' AND trade_date='2026-12-17'");
+        AccountSnapshotCorrectionRequest request = new AccountSnapshotCorrectionRequest("fix17", "日线价格来源修订");
+        AccountSnapshotView corrected = accountSnapshots.correct(id, first.id(), request);
+        assertThat(corrected.revision()).isEqualTo(2);
+        assertThat(corrected.previousId()).isEqualTo(first.id());
+        assertThat(corrected.basisJson()).isEqualTo(first.basisJson());
+        assertThat(corrected.totalAssets()).isEqualTo("1010.00");
+        assertThat(accountSnapshots.get(id, first.id()).totalAssets()).isEqualTo("1001.00");
+        assertThat(accountSnapshots.get(id, first.id()).status()).isEqualTo("SUPERSEDED");
+        assertThat(accountSnapshots.get(id, following.id()).status()).isEqualTo("INVALIDATED");
+        assertThat(accountSnapshots.get(id, following.id()).invalidatedBy()).isEqualTo(corrected.id());
+        assertThatThrownBy(() -> accountSnapshots.correct(id, last.id(), new AccountSnapshotCorrectionRequest("out-of-order", "错误恢复顺序")))
+            .hasMessageContaining("更早的失效快照");
+        assertThat(accountSnapshots.correct(id, first.id(), request).id()).isEqualTo(corrected.id());
+        assertThatThrownBy(() -> accountSnapshots.correct(id, first.id(), new AccountSnapshotCorrectionRequest("stale", "旧版更正")))
+            .hasMessageContaining("版本已变化");
+        SERVICES.marketJdbc().update("UPDATE price_stock SET pre_close=11 WHERE full_symbol='600000.SH' AND trade_date='2026-12-18'");
+        AccountSnapshotView restored = accountSnapshots.correct(id, following.id(), new AccountSnapshotCorrectionRequest("fix18", "依次复核来源"));
+        assertThat(restored.status()).isEqualTo("VALID");
+        assertThat(restored.previousId()).isEqualTo(following.id());
+        assertThat(accountSnapshots.get(id, last.id()).invalidatedBy()).isEqualTo(restored.id());
+        assertThat(accountSnapshots.correct(id, last.id(), new AccountSnapshotCorrectionRequest("fix22", "顺序复核完成")).status()).isEqualTo("VALID");
+        assertThat(accountService.get(id).cash()).isEqualTo("900.00");
+        assertThat(accountSnapshots.form(id, snapshotRequest("day17", "2026-12-17")).id()).isEqualTo(first.id());
+    }
+
+    /** 闭市/交易日/未知缺价守卫；形成失败还回滚同步内已执行的委托。 */
+    @Test
+    void accountSnapshotsRejectUnclosedMissingAndFutureState() {
+        String id = snapshotPendingAccount("snap-guards");
+        assertThatThrownBy(() -> accountSnapshots.form(id, snapshotRequest("early", "2026-12-17")))
+            .hasMessageContaining("尚未闭市");
+        TIME.set(java.time.Instant.parse("2026-12-17T06:59:59.999Z"));
+        assertThatThrownBy(() -> accountSnapshots.form(id, snapshotRequest("early2", "2026-12-17")))
+            .hasMessageContaining("尚未闭市");
+        SERVICES.marketJdbc().update("DELETE FROM price_stock WHERE full_symbol='600000.SH' AND trade_date='2026-12-17'");
+        TIME.set(java.time.Instant.parse("2026-12-17T07:00:00Z"));
+        assertThatThrownBy(() -> accountSnapshots.form(id, snapshotRequest("missing", "2026-12-17")))
+            .hasMessageContaining("不可用");
+        assertThat(accountService.get(id).cash()).isEqualTo("1000.00");
+        assertThat(accountOrders.orders(id, 1, 20).records().get(0).status()).isEqualTo("PENDING");
+        assertThat(accountSnapshots.page(id, null, 1, 20).total()).isZero();
+        TIME.set(java.time.Instant.parse("2026-12-19T07:00:00Z"));
+        assertThatThrownBy(() -> accountSnapshots.form(id, snapshotRequest("weekend", "2026-12-19")))
+            .hasMessageContaining("有效交易日");
+        String late = hCreate("snap-late", "100.00", null).id();
+        assertThatThrownBy(() -> accountSnapshots.form(late, snapshotRequest("past", "2026-12-17")))
+            .hasMessageContaining("后续日期事实");
+    }
+
+    /** 明确停牌方可用旧价，实际来源日不能伪装成快照日。 */
+    @Test
+    void accountSnapshotsRetainSuspensionSourceDate() throws Exception {
+        String id = snapshotPendingAccount("snap-suspended");
+        SERVICES.marketJdbc().update("DELETE FROM price_stock WHERE full_symbol='600000.SH' AND trade_date='2026-12-17'");
+        Files.writeString(SERVICES.directory.resolve("suspensions.json"),
+            "[{\"ts_code\":\"600000.SH\",\"trade_date\":\"20261217\",\"suspend_type\":\"S\"}]");
+        TIME.set(java.time.Instant.parse("2026-12-17T07:00:00Z"));
+        AccountSnapshotView snapshot = accountSnapshots.form(id, snapshotRequest("suspended", "2026-12-17"));
+        assertThat(snapshot.totalAssets()).isEqualTo("1000.00");
+        assertThat(snapshot.positions().get(0).sourceDate()).isEqualTo("2026-12-16");
+        assertThat(snapshot.positions().get(0).valuationStatus()).isEqualTo("SUSPENDED_USING_LAST_CLOSE");
+    }
+
+    /** 权益和成交先落账后保存；未来委托冻结保留且不从总资产再扣一次。 */
+    @Test
+    void accountSnapshotsIncludeCorporateActionsAndFutureReservations() throws Exception {
+        String id = snapshotPendingAccount("snap-actions");
+        TIME.set(java.time.Instant.parse("2026-12-17T01:15:00Z"));
+        assertThat(accountOrders.processDueOrders()).isEqualTo(1);
+        Files.writeString(SERVICES.directory.resolve("events.json"), "[{\"ts_code\":\"600000.SH\",\"end_date\":\"20251231\","
+            + "\"ex_date\":\"20261218\",\"div_proc\":\"实施\",\"cash_div_tax\":\"0.5\",\"stk_div\":\"0.1\","
+            + "\"stk_bo_rate\":\"0.1\",\"stk_co_rate\":\"0\",\"imp_ann_date\":\"20261217\"}]");
+        SERVICES.marketJdbc().update("UPDATE price_stock SET pre_close=8.7272727273,close=9 WHERE full_symbol='600000.SH' AND trade_date='2026-12-18'");
+        TIME.set(java.time.Instant.parse("2026-12-18T07:00:00Z"));
+        AccountSnapshotView snapshot = accountSnapshots.form(id, snapshotRequest("actions", "2026-12-18"));
+        assertThat(snapshot.cash()).isEqualTo("905.00");
+        assertThat(snapshot.marketValue()).isEqualTo("99.00");
+        assertThat(snapshot.totalAssets()).isEqualTo("1004.00");
+        assertThat(snapshot.positions().get(0).quantity()).isEqualTo("11.000000000000000000");
+        assertThat(accountOrders.corporateActions(id, 1, 20).total()).isEqualTo(1);
+        accountOrders.submit(id, hOrder(id, "future-buy", "600000.SH", "BUY", "1", accountService.get(id).version()));
+        assertThat(accountSnapshots.get(id, snapshot.id()).status()).isEqualTo("INVALIDATED");
+        AccountSnapshotView frozen = accountSnapshots.correct(id, snapshot.id(),
+            new AccountSnapshotCorrectionRequest("future-freeze", "复核下一交易日委托冻结"));
+        assertThat(frozen.cash()).isEqualTo("905.00");
+        assertThat(frozen.frozen()).isEqualTo("9.00");
+        assertThat(frozen.totalAssets()).isEqualTo("1004.00");
+        accountService.cashFlow(id, hFlow("after-snapshot", "DEPOSIT", "0.01"));
+        Files.writeString(SERVICES.directory.resolve("events.json"), "[]");
+        SERVICES.marketJdbc().update("UPDATE price_stock SET pre_close=10.1 WHERE full_symbol='600000.SH' AND trade_date='2026-12-18'");
+        assertThatThrownBy(() -> accountSnapshots.correct(id, frozen.id(),
+            new AccountSnapshotCorrectionRequest("action-change", "不得用价格修订掩盖权益变更")))
+            .hasMessageContaining("权益输入发生变化");
+    }
+
+    /** 明细插入/修订提交失败不保留主档、幂等记录、头指针或失效半状态。 */
+    @Test
+    void accountSnapshotsSqlFailuresRollBackWholeRevisionAndSecurities() {
+        String id = snapshotPendingAccount("snap-rollback");
+        TIME.set(java.time.Instant.parse("2026-12-17T07:00:00Z"));
+        JdbcTemplate db = SERVICES.portfolioJdbc();
+        db.execute("CREATE TRIGGER h_snapshot_fail BEFORE INSERT ON research_account_snapshot_position FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='controlled detail failure'");
+        try {
+            assertThatThrownBy(() -> accountSnapshots.form(id, snapshotRequest("atomic", "2026-12-17")))
+                .isInstanceOf(RuntimeException.class);
+            assertThat(accountSnapshots.page(id, null, 1, 20).total()).isZero();
+            assertThat(db.queryForObject("SELECT COUNT(*) FROM research_account_snapshot_head", Integer.class)).isZero();
+            assertThat(db.queryForObject("SELECT COUNT(*) FROM research_account_snapshot_request", Integer.class)).isZero();
+            assertThat(accountService.get(id).cash()).isEqualTo("1000.00");
+        } finally {
+            db.execute("DROP TRIGGER h_snapshot_fail");
+        }
+        AccountSnapshotView original = accountSnapshots.form(id, snapshotRequest("atomic", "2026-12-17"));
+        TIME.set(java.time.Instant.parse("2026-12-18T07:00:00Z"));
+        AccountSnapshotView later = accountSnapshots.form(id, snapshotRequest("later", "2026-12-18"));
+        db.execute("CREATE TRIGGER h_request_fail BEFORE INSERT ON research_account_snapshot_request FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='controlled request failure'");
+        try {
+            assertThatThrownBy(() -> accountSnapshots.correct(id, original.id(), new AccountSnapshotCorrectionRequest("atomic-fix", "事务回滚")))
+                .isInstanceOf(RuntimeException.class);
+            assertThat(accountSnapshots.get(id, original.id()).status()).isEqualTo("VALID");
+            assertThat(accountSnapshots.get(id, later.id()).status()).isEqualTo("VALID");
+            assertThat(accountSnapshots.page(id, null, 1, 20).total()).isEqualTo(2);
+        } finally {
+            db.execute("DROP TRIGGER h_request_fail");
+        }
+    }
+
+    /** 同账户并发形成唯一版本，与同时出金不会拼出混合水位。 */
+    @Test
+    void accountSnapshotsConcurrentRequestsAndCashFlowsSerialize() throws Exception {
+        String id = hCreate("snap-race", "1000.00", null).id();
+        TIME.set(java.time.Instant.parse("2026-12-17T07:00:00Z"));
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(4);
+        try {
+            List<java.util.concurrent.Future<AccountSnapshotView>> formed = new java.util.ArrayList<>();
+            for (int index = 0; index < 4; index++) {
+                int number = index;
+                formed.add(pool.submit(() -> accountSnapshots.form(id, snapshotRequest("race-" + number, "2026-12-17"))));
+            }
+            String snapshotId = formed.get(0).get().id();
+            for (java.util.concurrent.Future<AccountSnapshotView> future : formed) {
+                assertThat(future.get().id()).isEqualTo(snapshotId);
+            }
+            assertThat(accountSnapshots.page(id, null, 1, 20).total()).isEqualTo(1);
+            java.util.concurrent.Future<?> cash = pool.submit(() -> accountService.cashFlow(id, hFlow("late-cash", "WITHDRAW", "100.00")));
+            java.util.concurrent.Future<AccountSnapshotView> original = pool.submit(() -> accountSnapshots.get(id, snapshotId));
+            assertThat(original.get().cash()).isEqualTo("1000.00");
+            cash.get();
+            assertThat(accountSnapshots.get(id, snapshotId).status()).isEqualTo("INVALIDATED");
+            assertThat(accountSnapshots.get(id, snapshotId).invalidatedBy()).startsWith("STATE:");
+            AccountSnapshotView corrected = accountSnapshots.correct(id, snapshotId,
+                new AccountSnapshotCorrectionRequest("late-cash-fix", "收盘后资金变动复核"));
+            assertThat(corrected.cash()).isEqualTo("900.00");
+            assertThat(corrected.totalAssets()).isEqualTo("900.00");
+            assertThat(corrected.status()).isEqualTo("VALID");
+            assertThat(accountSnapshots.get(id, snapshotId).cash()).isEqualTo("1000.00");
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    /** 普通HTTP拒绝伪造输入及跨户/历史读取，且提供有界原版本分页。 */
+    @Test
+    void accountSnapshotsHttpScopeAndStrictInputsAreEnforced() {
+        String id = hCreate("snap-http", "1000.00", null).id();
+        TIME.set(java.time.Instant.parse("2026-12-17T07:00:00Z"));
+        ApiResponse<?> response = http.postForObject(accountUrl("/" + id + "/snapshots"),
+            Map.of("eventId", "http-form", "tradeDate", "2026-12-17"), ApiResponse.class);
+        assertThat(response.code()).isZero();
+        AccountSnapshotView snapshot = objectMapper.convertValue(response.data(), AccountSnapshotView.class);
+        String other = hCreate("snap-other", "50.00", null).id();
+        assertThat(http.getForObject(accountUrl("/" + other + "/snapshots/" + snapshot.id()), ApiResponse.class).code()).isEqualTo(40401);
+        assertThat(http.postForEntity(accountUrl("/" + id + "/snapshots"),
+            Map.of("eventId", "forged", "tradeDate", "2026-12-17", "cash", "1.00"), ApiResponse.class).getStatusCodeValue()).isEqualTo(400);
+        assertThat(http.postForEntity(accountUrl("/" + id + "/snapshots/" + snapshot.id() + "/corrections"),
+            Map.of("eventId", "no-reason", "reason", " "), ApiResponse.class).getStatusCodeValue()).isEqualTo(400);
+        com.exchange.platform.research.service.AccountService.HistoricalContext context =
+            new com.exchange.platform.research.service.AccountService.HistoricalContext("snap-task", "snap-attempt",
+                java.time.OffsetDateTime.parse("2026-12-17T15:00:00+08:00"));
+        String historical = accountService.initializeHistorical(context,
+            new com.exchange.platform.research.api.request.AccountCreateRequest("history-snap", "HISTORY-SNAP", "历史", null, "100.00", null)).id();
+        assertThat(http.getForObject(accountUrl("/" + historical + "/snapshots"), ApiResponse.class).code()).isEqualTo(40401);
+        assertThatThrownBy(() -> accountSnapshots.historical(new com.exchange.platform.research.service.AccountService.HistoricalContext(
+            "snap-task", "other-attempt", context.businessTime()), historical, snapshot.id())).hasMessageContaining("不存在");
+        assertThatThrownBy(() -> accountSnapshots.historical(context, historical, snapshot.id())).hasMessageContaining("快照不存在");
+        assertThat(accountSnapshots.page(id, java.time.LocalDate.parse("2026-12-17"), 1, 1).total()).isEqualTo(1);
+    }
+
+    /** 生产入口创建待成交十股委托，快照形成负责在其事务中同步。 */
+    private String snapshotPendingAccount(String code) {
+        String id = hCreate(code, "1000.00", null).id();
+        accountOrders.submit(id, hOrder(id, "buy-" + code, "600000.SH", "BUY", "10", accountService.get(id).version()));
+        return id;
+    }
+
+    /** 快照请求只包含日期和业务幂等身份。 */
+    private AccountSnapshotRequest snapshotRequest(String event, String date) {
+        return new AccountSnapshotRequest(event, java.time.LocalDate.parse(date));
+    }
+
     /** 真实Chrome→Vite→生产Gateway→H→Python→MySQL，重载后核对同一原账。 */
     @Test
     void accountBrowserUsesGatewayAndReloadsOriginalLedger() throws Exception {
@@ -1560,8 +1814,25 @@ class PortfolioApiIntegrationTest {
                 TIME.set(java.time.Instant.parse("2026-12-17T01:15:00Z"));
                 assertThat(accountOrders.processDueOrders()).isEqualTo(1);
                 Files.writeString(coordination.resolve("order-released"), "settled");
-                assertThat(browser.waitFor(110, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+                boolean closed = false;
+                boolean sourceCorrected = false;
+                for (int attempt = 0; attempt < 3000 && browser.isAlive(); attempt++) {
+                    if (!closed && Files.exists(coordination.resolve("snapshots-ready"))) {
+                        TIME.set(java.time.Instant.parse("2026-12-17T07:00:00Z"));
+                        SERVICES.marketJdbc().update("UPDATE price_stock SET close=11 WHERE full_symbol='600000.SH' AND trade_date='2026-12-17'");
+                        Files.writeString(coordination.resolve("snapshots-closed"), "closed");
+                        closed = true;
+                    }
+                    if (!sourceCorrected && Files.exists(coordination.resolve("snapshot-formed"))) {
+                        SERVICES.marketJdbc().update("UPDATE price_stock SET close=12 WHERE full_symbol='600000.SH' AND trade_date='2026-12-17'");
+                        Files.writeString(coordination.resolve("snapshot-source-corrected"), "updated");
+                        sourceCorrected = true;
+                    }
+                    Thread.sleep(50);
+                }
+                assertThat(browser.waitFor(1, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
                 assertThat(browser.exitValue()).as(Files.readString(log)).isZero();
+                assertThat(closed && sourceCorrected).isTrue();
             } finally {
                 if (browser.isAlive()) {
                     browser.descendants().forEach(ProcessHandle::destroyForcibly);
@@ -1580,6 +1851,9 @@ class PortfolioApiIntegrationTest {
                 java.math.BigDecimal.class, id)).isEqualByComparingTo("800.00");
             assertThat(accountService.get(id).benchmark()).isNull();
             assertThat(accountService.reconcile(id).consistent()).isTrue();
+            assertThat(SERVICES.portfolioJdbc().queryForList("SELECT total_assets FROM research_account_snapshot WHERE account_id=? ORDER BY revision",
+                java.math.BigDecimal.class, id)).containsExactly(new java.math.BigDecimal("910.00"), new java.math.BigDecimal("920.00"));
+            assertThat(((List<?>) visible.get("snapshots"))).hasSize(2);
         } finally {
             gateway.destroy();
             if (!gateway.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)) {

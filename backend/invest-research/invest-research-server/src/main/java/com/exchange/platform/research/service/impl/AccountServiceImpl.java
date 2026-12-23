@@ -39,6 +39,7 @@ public class AccountServiceImpl implements AccountService {
     private final AccountEventMapper events;
     private final AccountReservationMapper reservations;
     private final AccountPositionMapper positions;
+    private final AccountSnapshotHeadMapper snapshotHeads;
     private final AccountBenchmarkResolver benchmarks;
     private final AccountMarketData market;
     private final PublishedTradingCalendar calendars;
@@ -51,7 +52,7 @@ public class AccountServiceImpl implements AccountService {
 
     /** 注入H所属表与已有只读客户端；个人归属只能来自服务器配置。 */
     public AccountServiceImpl(AccountMapper accounts, AccountEventMapper events,
-            AccountReservationMapper reservations, AccountPositionMapper positions,
+            AccountReservationMapper reservations, AccountPositionMapper positions, AccountSnapshotHeadMapper snapshotHeads,
             AccountBenchmarkResolver benchmarks, AccountMarketData market,
             PublishedTradingCalendar calendars, TradingDayWindow window,
             org.springframework.beans.factory.ObjectProvider<com.exchange.platform.research.service.AccountOrderService> orderService,
@@ -61,6 +62,7 @@ public class AccountServiceImpl implements AccountService {
         this.events = events;
         this.reservations = reservations;
         this.positions = positions;
+        this.snapshotHeads = snapshotHeads;
         this.benchmarks = benchmarks;
         this.market = market;
         this.calendars = calendars;
@@ -546,6 +548,9 @@ public class AccountServiceImpl implements AccountService {
         if (accounts.replace(account) != 1) {
             throw new IllegalStateException("账户状态提交失败");
         }
+        // A later same-day fact cannot silently leave an earlier daily snapshot effective.
+        snapshotHeads.invalidateState(account.getId(), time.atOffset(ZoneOffset.UTC)
+            .atZoneSameInstant(TradingDayWindow.ZONE).toLocalDate(), "STATE:" + account.getVersion());
     }
 
     /** 持久化对象转换成可公开读模型，不暴露创建载荷和内部身份。 */

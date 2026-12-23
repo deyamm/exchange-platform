@@ -41,6 +41,7 @@ public class AccountOrderServiceImpl implements AccountOrderService {
     private final AccountOrderMapper orders;
     private final AccountPositionMapper positions;
     private final AccountActionMapper actions;
+    private final AccountSnapshotHeadMapper snapshotHeads;
     private final AccountService accountService;
     private final PortfolioMemberResolver stocks;
     private final AccountMarketData market;
@@ -53,8 +54,10 @@ public class AccountOrderServiceImpl implements AccountOrderService {
     private final TransactionTemplate transactions;
     private final BigDecimal fee;
 
+    /** 注入H核算及同事务快照失效标记，不改变既有成交/权益算法。 */
     public AccountOrderServiceImpl(AccountMapper accounts, AccountOrderMapper orders,
-            AccountPositionMapper positions, AccountActionMapper actions, AccountService accountService,
+            AccountPositionMapper positions, AccountActionMapper actions, AccountSnapshotHeadMapper snapshotHeads,
+            AccountService accountService,
             PortfolioMemberResolver stocks, AccountMarketData market, PublishedTradingCalendar calendars,
             TradingDayWindow window, DataServiceClient python, ObjectMapper json, Clock clock,
             org.springframework.transaction.PlatformTransactionManager manager,
@@ -64,6 +67,7 @@ public class AccountOrderServiceImpl implements AccountOrderService {
         this.orders = orders;
         this.positions = positions;
         this.actions = actions;
+        this.snapshotHeads = snapshotHeads;
         this.accountService = accountService;
         this.stocks = stocks;
         this.market = market;
@@ -599,6 +603,8 @@ public class AccountOrderServiceImpl implements AccountOrderService {
         current.setVersion(current.getVersion() + 1);
         current.setUpdatedAt(now());
         accounts.replace(current);
+        snapshotHeads.invalidateState(id, clock.instant().atZone(TradingDayWindow.ZONE).toLocalDate(),
+            "STATE:" + current.getVersion());
     }
     private String identity(String value) {
         if (value == null || !value.matches("[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}")) throw new BusinessException(40001, "委托身份格式不合法");

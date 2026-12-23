@@ -3,6 +3,8 @@ package com.exchange.platform.research.service.support;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import org.springframework.stereotype.Component;
 import com.exchange.platform.common.core.exception.BusinessException;
 import com.exchange.platform.data.client.DataServiceClient;
@@ -26,6 +28,7 @@ public class AccountMarketData {
         this.window = window;
     }
 
+    /** 保存当次可信读取计划到来源证据；已有报价/计算字段保持兼容。 */
     public AccountMarketResult evaluate(String code, LocalDate effectiveDate, LocalDate previousTradeDate,
             Instant visibleAt, boolean valuation) {
         LocalDate localDate = visibleAt.atZone(TradingDayWindow.ZONE).toLocalDate();
@@ -54,7 +57,11 @@ public class AccountMarketData {
                     || result.events() == null || result.evidence() == null) {
                 throw new IllegalArgumentException("invalid H market response");
             }
-            return result;
+            Map<String, Object> evidence = new LinkedHashMap<>(result.evidence());
+            evidence.put("inputPlan", plan);
+            return new AccountMarketResult(result.schemaVersion(), result.calculationVersion(), result.assetCode(),
+                result.effectiveDate(), result.sourceDate(), result.close(), result.referencePrice(),
+                result.suspended(), result.events(), evidence);
         } catch (RuntimeException failure) {
             LOG.warn("H market input unavailable for {} effective {} visible {}: {}", code, effectiveDate, visibleAt, failure.toString());
             throw new BusinessException(50301, "H股票参考价或估值数据暂不可用，拒绝提交");

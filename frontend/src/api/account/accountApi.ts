@@ -81,3 +81,22 @@ export function getAccountPositions(id: string, pageNo = 1): Promise<PageResult<
 export function getAccountCorporateActions(id: string, pageNo = 1): Promise<PageResult<AccountCorporateActionView>> {
   return http.get(`/api/v1/research/accounts/${encodeURIComponent(id)}/corporate-actions`, { params: { pageNo, pageSize: 20 } });
 }
+
+/** 原快照分页只读取保存事实，日期空白时列出全部交易日。 */
+export function getAccountSnapshots(id: string, tradeDate = '', pageNo = 1): Promise<PageResult<import('/@/types/account').AccountSnapshotView>> {
+  return http.get(`/api/v1/research/accounts/${encodeURIComponent(id)}/snapshots`, {
+    params: { tradeDate: tradeDate || undefined, pageNo, pageSize: 20 },
+  });
+}
+/** 指定原版及逐证券依据，不请求即时估值。 */
+export function getAccountSnapshot(id: string, snapshotId: string): Promise<import('/@/types/account').AccountSnapshotView> {
+  return http.get(`/api/v1/research/accounts/${encodeURIComponent(id)}/snapshots/${encodeURIComponent(snapshotId)}`);
+}
+/** 形成已闭市交易日快照，服务端统一锁定及核对账务。 */
+export function formAccountSnapshot(id: string, request: {eventId: string; tradeDate: string}): Promise<import('/@/types/account').AccountSnapshotView> {
+  return http.post(`/api/v1/research/accounts/${encodeURIComponent(id)}/snapshots`, request);
+}
+/** 更正显式引用前版并保留原因。 */
+export function correctAccountSnapshot(id: string, snapshotId: string, request: {eventId: string; reason: string}): Promise<import('/@/types/account').AccountSnapshotView> {
+  return http.post(`/api/v1/research/accounts/${encodeURIComponent(id)}/snapshots/${encodeURIComponent(snapshotId)}/corrections`, request);
+}

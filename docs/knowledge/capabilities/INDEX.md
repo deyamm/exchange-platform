@@ -69,3 +69,5 @@ GitNexus 绑定 `exchange-platform`（容器路径 `/workspace`），初始索�
 2026-12-22实际消费增量：[P-04](../modules/P/P-04.md)已直接复用CAP-04的M元数据/受控Dataset读取、CAP-05/08已发布身份及日历、既有ts_provider分红送转与停牌解释；DataServiceClient仅新增独立估值方法。理论Decimal价值链及修订快照归P，不登记为已集成H/B的通用账户能力；CAP-19仅参考原结果模式。任务内真实HTTP/隔离SQL与外部源fixture边界见[TASK-P-04-001](../../development/tasks/P/TASK-P-04-001.md#verification)，不覆盖本目录原核验的全域限制。
 
 2026-12-22 H首次使用增量：[H-01](../modules/H/H-01.md)/[H-02](../modules/H/H-02.md)直接复用CAP-01/02、MasterDataClient已发布身份/日历查询、DataCollectionClient受控Dataset读取与DataServiceClient；G2兼容扩展H事务并首次消费市场参考价/权益适配，新增H-03/04/05局部实现。入口、版本/资金流估值及限制见[H资金契约](../../contracts/h-account-funds.md)、[H-03](../modules/H/H-03.md)、[H-04](../modules/H/H-04.md)、[H-05](../modules/H/H-05.md)。没有将P理论状态或app_result复用为H账本；BD-11外部来源覆盖及完整浏览器业务验收仍需单独标注，不能用fixture升级通用能力状态。
+
+2026-12-23 H日终消费增量：[H-06](../modules/H/H-06.md)直接复用CAP-01/02、CAP-04/05/08和H已有账户锁/资金核对/权益成交同步/市场适配；AccountMarketData.evidence兼容保留当次inputPlan，既有H写入在同一事务标记受影响快照失效。新增日终主/明细及修订事实仍归H，CAP-19/P快照仅参考组织模式，不登记为已集成P/S/B的通用查询或绩效能力。[快照契约](../../contracts/h-account-snapshots.md)定义原读、缺失、时点及顺序复核边界；验证见[TASK-H-06-001](../../development/tasks/H/TASK-H-06-001.md#verification)。
