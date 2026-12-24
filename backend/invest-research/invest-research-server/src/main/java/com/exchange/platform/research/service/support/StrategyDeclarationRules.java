@@ -148,7 +148,7 @@ public final class StrategyDeclarationRules {
     }
 
     /** 默认值按原类型验证，不将null/字符串数字或bool当作合法数值。 */
-    private static void value(JsonNode value, JsonNode definition, String path) {
+    public static void value(JsonNode value, JsonNode definition, String path) {
         String kind = text(definition, "type");
         switch (kind) {
             case "INTEGER", "DECIMAL" -> {

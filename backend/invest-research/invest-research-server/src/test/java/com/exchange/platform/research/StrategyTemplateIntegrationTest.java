@@ -110,12 +110,235 @@ class StrategyTemplateIntegrationTest {
     /** 每例只清理隔离S表和部署副本。 */
     @BeforeEach
     void reset() throws Exception {
-        for (String table : List.of("research_strategy_template_version", "research_strategy_template",
+        for (String table : List.of("research_strategy_draft", "research_strategy", "research_strategy_template_version", "research_strategy_template",
                 "research_strategy_implementation_check", "research_strategy_implementation_version",
                 "research_strategy_artifact", "research_strategy_implementation")) {
             sql.update("DELETE FROM " + table);
         }
         resetFiles();
+    }
+
+    /** G3 consumes real registered templates and persists identity/draft without optional investment objects. */
+    @Test
+    void strategyIdentityDraftCopyAndStatusUseRealTemplatesAndSql() throws Exception {
+        registerImplementations();
+        registerTemplate("template-complete");
+        String strategyRoot = root().replace("strategy-templates", "strategies");
+        Map<String, Object> draft = Map.of("mode", "COMPLETE", "template", Map.of(
+            "templateCode", "template-complete", "version", "1.0.0", "values", Map.of()));
+        Map<String, Object> create = Map.of("code", "sample-strategy", "name", "Sample strategy", "description", "raw draft",
+            "styleTags", List.of("value"), "draft", draft);
+        JsonNode response = json.readTree(http.postForObject(strategyRoot, create, String.class));
+        assertThat(response.path("code").asInt()).as(response.toString()).isZero();
+        String id = response.path("data").path("id").asText();
+        assertThat(response.path("data").path("draft")).isEqualTo(json.valueToTree(draft));
+        assertThat(response.path("data").path("revision").asInt()).isZero();
+        assertThat(response.path("data").path("validation").size()).isPositive();
+        JsonNode copy = json.readTree(http.postForObject(strategyRoot + "/" + id + "/copies",
+            Map.of("code", "sample-copy", "name", "Sample copy"), String.class));
+        assertThat(copy.path("code").asInt()).as(copy.toString()).isZero();
+        assertThat(copy.path("data").path("id").asText()).isNotEqualTo(id);
+        assertThat(copy.path("data").path("draft")).isEqualTo(response.path("data").path("draft"));
+        JsonNode stopped = json.readTree(http.postForObject(strategyRoot + "/" + id + "/status", Map.of("active", false), String.class));
+        assertThat(stopped.path("data").path("status").asText()).isEqualTo("INACTIVE");
+        assertThat(stopped.path("data").path("draft")).isEqualTo(response.path("data").path("draft"));
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy", Integer.class)).isEqualTo(2);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_draft", Integer.class)).isEqualTo(2);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio", Integer.class)).isZero();
+        research.close();
+        startResearch();
+        JsonNode reread = json.readTree(http.getForObject(root().replace("strategy-templates", "strategies") + "/" + id, String.class));
+        assertThat(reread.path("data").path("draft")).isEqualTo(response.path("data").path("draft"));
+        assertThat(reread.path("data").path("status").asText()).isEqualTo("INACTIVE");
+    }
+
+    /** Chrome loads the G3 page through the production Gateway and verifies fixed template choices. */
+    @Test
+    void browserLoadsStrategyPageAndReadsDraftThroughGateway() throws Exception {
+        registerImplementations();
+        for (JsonNode definition : catalog()) {
+            registerTemplate(definition.path("templateCode").asText());
+        }
+        int gatewayPort = freePort();
+        int frontendPort = freePort();
+        Path gatewayJar = Path.of("../../gateway-server/target/gateway-server-1.0.0-SNAPSHOT.jar").toAbsolutePath().normalize();
+        assertThat(gatewayJar).exists();
+        ProcessBuilder gatewayBuilder = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin/java").toString(),
+            "-jar", gatewayJar.toString(), "--server.address=127.0.0.1", "--server.port=" + gatewayPort,
+            "--spring.cloud.gateway.globalcors.cors-configurations.[/**].allowedOrigins[0]=http://127.0.0.1:" + frontendPort,
+            "--logging.level.root=ERROR");
+        gatewayBuilder.environment().put("RESEARCH_SERVICE_URL", "http://127.0.0.1:" + researchPort);
+        Process gateway = gatewayBuilder.redirectErrorStream(true).redirectOutput(directory.resolve("s03-gateway.log").toFile()).start();
+        try {
+            waitFor(() -> http.getForEntity("http://127.0.0.1:" + gatewayPort + "/actuator/health", String.class).getStatusCode().is2xxSuccessful());
+            Path result = directory.resolve("s03-browser-result.json");
+            ProcessBuilder browserBuilder = new ProcessBuilder("node", "--test", "tests/strategy-identity.browser.cjs")
+                .directory(Path.of("../../../frontend").toAbsolutePath().normalize().toFile());
+            browserBuilder.environment().put("STRATEGY_GATEWAY_URL", "http://127.0.0.1:" + gatewayPort);
+            browserBuilder.environment().put("STRATEGY_FRONTEND_PORT", Integer.toString(frontendPort));
+            browserBuilder.environment().put("STRATEGY_E2E_RESULT_FILE", result.toString());
+            Process browser = browserBuilder.redirectErrorStream(true).redirectOutput(directory.resolve("s03-browser.log").toFile()).start();
+            processes.add(browser);
+            assertThat(browser.waitFor(100, TimeUnit.SECONDS)).as("Chrome在100秒内完成").isTrue();
+            assertThat(browser.exitValue()).as(Files.readString(directory.resolve("s03-browser.log"))).isZero();
+            JsonNode persisted = json.readTree(Files.readString(result));
+            assertThat(persisted.path("complete").path("draft").path("mode").asText()).isEqualTo("COMPLETE");
+            assertThat(persisted.path("complete").path("draft").path("template").path("templateCode").asText()).isEqualTo("template-complete");
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy", Integer.class)).isEqualTo(3);
+        } finally {
+            stop(gateway);
+        }
+    }
+
+    /** Simultaneous edits have one winner and an injected SQL failure rolls back both identity and draft changes. */
+    @Test
+    void strategyConcurrentRevisionCopyIsolationAndAtomicRollback() throws Exception {
+        registerImplementations();
+        registerTemplate("template-complete");
+        ObjectNode create = strategyRequest("concurrent-strategy");
+        JsonNode original = strategyHttp("", HttpMethod.POST, create).path("data");
+        String id = original.path("id").asText();
+        java.util.concurrent.ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            List<java.util.concurrent.Callable<JsonNode>> work = new ArrayList<>();
+            for (int i = 0; i < 2; i++) {
+                ObjectNode edit = create.deepCopy();
+                edit.put("name", "revision-" + i);
+                edit.put("expectedRevision", 0);
+                work.add(() -> strategyHttp("/" + id, HttpMethod.PUT, edit));
+            }
+            List<Integer> codes = new ArrayList<>();
+            for (java.util.concurrent.Future<JsonNode> result : pool.invokeAll(work)) {
+                codes.add(result.get().path("code").asInt());
+            }
+            assertThat(codes).containsExactlyInAnyOrder(0, 40901);
+        } finally {
+            pool.shutdownNow();
+        }
+        JsonNode revised = strategyHttp("/" + id, HttpMethod.GET, null).path("data");
+        assertThat(revised.path("revision").asInt()).isEqualTo(1);
+        assertThat(strategyHttp("", HttpMethod.POST, create).path("code").asInt()).isEqualTo(40901);
+        JsonNode copy = strategyHttp("/" + id + "/copies", HttpMethod.POST,
+            Map.of("code", "isolated-copy", "name", "Independent copy")).path("data");
+        ObjectNode edit = create.deepCopy();
+        edit.put("expectedRevision", 1);
+        edit.put("name", "changed original");
+        ((ObjectNode) edit.path("draft").path("template").path("values")).put("target-exposure", "0");
+        assertThat(strategyHttp("/" + id, HttpMethod.PUT, edit).path("code").asInt()).isZero();
+        assertThat(strategyHttp("/" + copy.path("id").asText(), HttpMethod.GET, null).path("data").path("draft"))
+            .isEqualTo(revised.path("draft"));
+        assertThat(strategyHttp("/" + id, HttpMethod.GET, null).path("data").path("draft"))
+            .isNotEqualTo(revised.path("draft"));
+        sql.update("UPDATE research_strategy_draft SET revision=130 WHERE strategy_id=?", id);
+        edit.put("expectedRevision", 130);
+        assertThat(strategyHttp("/" + id, HttpMethod.PUT, edit).path("data").path("revision").asInt()).isEqualTo(131);
+        JsonNode beforeFailure = strategyHttp("/" + id, HttpMethod.GET, null).path("data");
+        sql.execute("CREATE TRIGGER s03_update_failure BEFORE UPDATE ON research_strategy_draft FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='s03 injected'");
+        try {
+            edit.put("name", "must rollback");
+            edit.put("expectedRevision", 131);
+            assertThat(strategyHttp("/" + id, HttpMethod.PUT, edit).path("code").asInt()).isNotZero();
+        } finally {
+            sql.execute("DROP TRIGGER s03_update_failure");
+        }
+        assertThat(strategyHttp("/" + id, HttpMethod.GET, null).path("data")).isEqualTo(beforeFailure);
+        sql.execute("CREATE TRIGGER s03_insert_failure BEFORE INSERT ON research_strategy_draft FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='s03 injected'");
+        try {
+            assertThat(strategyHttp("", HttpMethod.POST, strategyRequest("must-rollback")).path("code").asInt()).isNotZero();
+        } finally {
+            sql.execute("DROP TRIGGER s03_insert_failure");
+        }
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy WHERE code='must-rollback'", Integer.class)).isZero();
+    }
+
+    /** Real four-stage references, separate event cadences, filters, precision and external unknown-field errors. */
+    @Test
+    void strategyFourStagesFiltersEventsAndStrictRequests() throws Exception {
+        registerImplementations();
+        for (JsonNode definition : catalog()) {
+            registerTemplate(definition.path("templateCode").asText());
+        }
+        ObjectNode create = strategyRequest("four-stages");
+        ObjectNode draft = json.createObjectNode().put("mode", "STAGE");
+        ObjectNode stages = draft.putObject("stages");
+        for (String stage : List.of("SELECTION", "TIMING", "POSITION", "EXIT_RISK")) {
+            ObjectNode reference = stages.putObject(stage);
+            reference.put("templateCode", "template-" + stage.toLowerCase().replace('_', '-')).put("version", "1.0.0");
+            reference.putObject("values");
+        }
+        ((ObjectNode) stages.path("SELECTION").path("values")).put("include-suspended", false).putArray("universe");
+        ((ObjectNode) stages.path("POSITION").path("values")).put("target-exposure", "0");
+        ObjectNode events = draft.putObject("events");
+        events.putObject("DECISION").put("unit", "TRADING_DAY").put("interval", 20);
+        events.putObject("EXIT_RISK").put("unit", "TRADING_DAY").put("interval", 1);
+        create.set("draft", draft);
+        JsonNode response = strategyHttp("", HttpMethod.POST, create);
+        assertThat(response.path("code").asInt()).as(response.toString()).isZero();
+        JsonNode saved = response.path("data");
+        assertThat(saved.path("draft")).isEqualTo(draft);
+        assertThat(saved.path("validation")).isEmpty();
+        assertThat(saved.path("references").size()).isEqualTo(4);
+        assertThat(strategyHttp("?styleTag=value&methodTag=trend&mode=STAGE&templateCode=template-selection", HttpMethod.GET, null)
+            .path("data").path("total").asInt()).isEqualTo(1);
+        assertThat(strategyHttp("?status=INACTIVE", HttpMethod.GET, null).path("data").path("total").asInt()).isZero();
+        ObjectNode invalid = create.deepCopy();
+        invalid.put("owner", "client-owner");
+        assertThat(strategyHttp("", HttpMethod.POST, invalid).path("code").asInt()).isEqualTo(40001);
+        invalid = create.deepCopy();
+        ((ObjectNode) invalid.path("draft")).putObject("template");
+        assertThat(strategyHttp("", HttpMethod.POST, invalid).path("code").asInt()).isEqualTo(40001);
+        invalid = create.deepCopy();
+        ((ObjectNode) invalid.path("draft").path("events").path("DECISION")).put("interval", 0);
+        assertThat(strategyHttp("", HttpMethod.POST, invalid).path("code").asInt()).isEqualTo(40001);
+        invalid = create.deepCopy();
+        ((ObjectNode) invalid.path("draft").path("stages").path("POSITION").path("values")).put("target-exposure", "1.000000000000000001");
+        assertThat(strategyHttp("", HttpMethod.POST, invalid).path("code").asInt()).isEqualTo(40001);
+        String id = saved.path("id").asText();
+        assertThat(strategyHttp("/" + id + "/status", HttpMethod.POST, Map.of()).path("code").asInt()).isEqualTo(40001);
+        assertThat(strategyHttp("/" + id + "/status", HttpMethod.POST, Map.of("active", "false")).path("code").asInt()).isEqualTo(40001);
+    }
+
+    /** Loss of a fixed dependency rejects new references while preserving original readable drafts. */
+    @Test
+    void strategyUnavailableDependencyRejectsNewReferenceButKeepsOriginal() throws Exception {
+        registerImplementations();
+        registerTemplate("template-complete");
+        JsonNode original = strategyHttp("", HttpMethod.POST, strategyRequest("old-draft")).path("data");
+        String id = original.path("id").asText();
+        String fixedDigest = original.path("references").path("COMPLETE").path("implementationDigest").asText();
+        Files.writeString(directory.resolve("control.json"), "{\"mode\":\"timeout\"}");
+        assertThat(strategyHttp("", HttpMethod.POST, strategyRequest("new-rejected")).path("code").asInt()).isNotZero();
+        JsonNode unavailable = strategyHttp("/" + id, HttpMethod.GET, null).path("data");
+        assertThat(unavailable.path("draft")).isEqualTo(original.path("draft"));
+        assertThat(unavailable.path("references").path("COMPLETE").path("availability").asText()).isEqualTo("UNAVAILABLE");
+        Files.writeString(directory.resolve("control.json"), "{}");
+        sql.update("DELETE FROM research_strategy_artifact WHERE digest=?", fixedDigest);
+        assertThat(strategyHttp("", HttpMethod.POST, strategyRequest("missing-byte")).path("code").asInt()).isNotZero();
+        JsonNode readable = strategyHttp("/" + id, HttpMethod.GET, null).path("data");
+        assertThat(readable.path("draft")).isEqualTo(original.path("draft"));
+        assertThat(readable.path("references").path("COMPLETE").path("implementationDigest").asText()).isEqualTo(fixedDigest);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy", Integer.class)).isEqualTo(1);
+    }
+
+    /** A real complete-template draft input; omission remains raw rather than turning into defaults. */
+    private ObjectNode strategyRequest(String code) {
+        ObjectNode request = json.createObjectNode().put("code", code).put("name", "Strategy " + code).put("description", "raw draft");
+        request.putArray("styleTags").add("value");
+        request.putArray("methodTags").add("trend");
+        ObjectNode draft = request.putObject("draft").put("mode", "COMPLETE");
+        ObjectNode reference = draft.putObject("template").put("templateCode", "template-complete").put("version", "1.0.0");
+        reference.putObject("values");
+        return request;
+    }
+
+    /** Uses actual research HTTP and preserves formal error envelopes for rejection assertions. */
+    private JsonNode strategyHttp(String suffix, HttpMethod method, Object body) throws Exception {
+        try {
+            return json.readTree(http.exchange(root().replace("strategy-templates", "strategies") + suffix,
+                method, new HttpEntity<>(body), String.class).getBody());
+        } catch (org.springframework.web.client.HttpStatusCodeException failure) {
+            return json.readTree(failure.getResponseBodyAsString());
+        }
     }
 
     /** 测试消费实际工程模板目录，不能凭目录存在断言可用。 */

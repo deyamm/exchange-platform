@@ -34,7 +34,8 @@
 - **关键约束**：不能截断代码后缀，不能用名称作主键；只覆盖股票/指数，现金不作为普通证券搜索结果。BOARD 当前仅 SW 一级；选项与成员是当前态。关注对话框到页面的字段适配仍须核对，不因组件统一就推定保存链正确。
 - **对应测试**：[market-target.test.cjs](../../../frontend/tests/market-target.test.cjs)、[target-scope-index.browser.cjs](../../../frontend/tests/target-scope-index.browser.cjs)。旧 [03-05 记录](../modules/A/03-05-issues.md) 中前者有 A-12 旧添加契约失败，不能以部分导航断言通过声称整套组件全绿。
 - **P-02复用证据**：[TASK-P-02-001](../../development/tasks/P/TASK-P-02-001.md#verification) Chrome综合交互覆盖搜索、完整后缀导航、筛选/移除及编辑隔离，API为桩；共享target-scope-index浏览器回归通过。组件源码未修改，不据此覆盖其他历史失败或完整A验收。
-- **后续场景与建议**：S-03 范围输入**直接复用**；新增资产/历史范围回看做**兼容扩展**；账户持仓读取不能从关注列表派生。
+- **S-03实际使用**：[StrategyParameterField](../../../frontend/src/views/strategy/StrategyParameterField.vue)在`target-code`叶节点直接使用TargetSearchBox，保存完整业务编码；当前固定模板适用股票。组件源码未修改；[G3证据](../../development/tasks/S/TASK-S-03-001.md#verification)不含真实A/M搜索选项的端到端操作，不扩大原能力验证结论。
+- **后续场景与建议**：S-03其他同形范围输入可**直接复用**；新增资产/历史范围回看做**兼容扩展**；账户持仓读取不能从关注列表派生。
 
 <a id="cap-22"></a>
 ## CAP-22：指标选择、表达式与条件编辑
@@ -45,7 +46,8 @@
 - **输入输出**：MetricSelector 接收 open、targetType、selectedMetricCodes、selectionMode、allowedValueTypes，confirm 返回编码与已取元信息；表达式编辑器输入/输出 modelValue，并发出 capabilities；条件组保存独立表达式实例、常量字符串、连接符和观察窗口。
 - **关键约束**：选择器服务端分页/检索、跨页选择与请求序号均有实现；表达式实例 ID 与 metricCode 不同，同一指标可出现多个窗口。精确常量不先转 JS Number。单位、报告选择、观察轴以服务端能力为准；前端选项不替代发布校验。不能把可编辑表达式扩展成任意 SQL 或任意代码执行。
 - **对应测试**：[filtering.test.cjs](../../../frontend/tests/filtering.test.cjs) 覆盖分页选择、迟到响应、消费者替换语义；[temporal-metric.test.cjs](../../../frontend/tests/temporal-metric.test.cjs) 覆盖常量精度/单位/报告/窗口；[dataset-metric-metadata.test.cjs](../../../frontend/tests/dataset-metric-metadata.test.cjs) 为元数据表单邻接测试。
-- **后续场景与建议**：S-03 标的选择/择时/退出条件**直接复用**有限协议；固定模板声明的参数定义、缺省语义和发布检查仍需**兼容扩展/新增建设**，不能直接复用成 S-02 的完整模板参数编辑器。
+- **S-03实际使用及边界**：[StrategyParameterField](../../../frontend/src/views/strategy/StrategyParameterField.vue)对`metric-code`/`basis-metric`直接复用MetricSelector的单选编码协议。S固定条件结构与A表达式实例协议不同，使用S递归定义表单编辑条件列表，不创建A分析会话或改动共享条件编辑器。精确小数保持文本；缺省提示与显式填写分开。[G3证据](../../development/tasks/S/TASK-S-03-001.md#verification)覆盖草稿表单/迟到响应，未验证真实A/M选项选择全链，未提升CAP-22整体验证状态。
+- **后续场景与建议**：同形指标选择**直接复用**；发布可信定义/单位/来源冻结归G4，不以选择器返回的前端元信息代替服务端解析。条件语义仍受ISSUE-010约束。
 
 <a id="cap-23"></a>
 ## CAP-23：分析工作区、异步执行与证据回看

@@ -61,6 +61,8 @@ backend/**/test/**/*
 !backend/invest-research/invest-research-server/src/test/java/com/exchange/platform/research/StrategyDeclarationRulesTest.java
 !backend/invest-research/invest-research-server/src/test/java/com/exchange/platform/research/StrategyImplementationIntegrationTest.java
 !backend/invest-research/invest-research-server/src/test/java/com/exchange/platform/research/StrategyTemplateIntegrationTest.java
+!backend/invest-research/invest-research-server/src/test/java/com/exchange/platform/research/StrategyIdentityServiceTest.java
+!backend/invest-research/invest-research-server/src/test/java/com/exchange/platform/research/StrategyDraftRulesTest.java
 !backend/gateway-server/src/test/
 !backend/gateway-server/src/test/java/
 !backend/gateway-server/src/test/java/com/
@@ -126,6 +128,8 @@ frontend/tests/*
 !frontend/tests/account-gateway.browser.cjs
 !frontend/tests/strategy-implementation.browser.cjs
 !frontend/tests/strategy-template.browser.cjs
+!frontend/tests/strategy-identity.browser.cjs
+!frontend/tests/strategy-identity.test.cjs
 
 npm-debug.log*
 yarn-debug.log*
