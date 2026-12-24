@@ -29,6 +29,11 @@ import com.exchange.platform.data.client.dto.MetricValue;
 )
 public interface DataServiceClient {
 
+    /** S-05 trusted fixed-version computation; Python cannot commit S/P/H business facts. */
+    @PostMapping("/research/strategy-runner/evaluate")
+    com.exchange.platform.data.client.dto.StrategyRunnerResult evaluateStrategy(
+            @RequestBody com.exchange.platform.data.client.dto.StrategyRunnerPlan plan);
+
     /** S-04只返回受信部署目录中的固定实现身份，不自动登记。 */
     @GetMapping("/research/strategy-implementations/builtins")
     List<com.exchange.platform.data.client.dto.StrategyImplementationBuiltin> getStrategyBuiltins();

@@ -42,7 +42,7 @@ class StrategyTemplateTest(unittest.TestCase):
                 / "backend/invest-research/invest-research-server/src/main/resources/strategy_templates/builtin-v1.json"
             ).read_text()
         )
-        self.assertEqual(6, len(catalog))
+        self.assertEqual(12, len(catalog))
         stages = set()
         for template in catalog:
             with self.subTest(template=template["templateCode"]):
@@ -74,6 +74,7 @@ class StrategyTemplateTest(unittest.TestCase):
                     ],
                     namespace,
                 )
+                self.assertEqual(result["declaration"], namespace["FIXED_DECLARATION"])
                 values = (
                     {"universe": ["600000.SH"]}
                     if template["templateCode"] == "template-complete"

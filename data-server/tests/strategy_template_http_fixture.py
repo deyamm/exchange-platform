@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
 from starlette.responses import JSONResponse
 
 from app.api.v1.strategy_implementation_api import router
@@ -17,6 +18,16 @@ for key, original in list(implementation.CATALOG.items()):
     implementation.CATALOG[key] = DIRECTORY / original.name
 app = FastAPI()
 app.include_router(router, prefix="/api/v1")
+from app.api.v1.strategy_runner_api import router as runner_router
+app.include_router(runner_router, prefix="/api/v1")
+
+
+@app.exception_handler(RequestValidationError)
+async def contract_error(request, failure):
+    """Retain field paths for isolated cross-language failures without copying plans or source bytes."""
+    errors = [{key: error[key] for key in ("loc", "msg", "type")} for error in failure.errors()]
+    (DIRECTORY / "contract-errors.json").write_text(json.dumps(errors))
+    return JSONResponse({"detail": errors}, status_code=422)
 
 
 @app.middleware("http")

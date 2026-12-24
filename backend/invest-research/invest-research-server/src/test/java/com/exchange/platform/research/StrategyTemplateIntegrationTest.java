@@ -25,9 +25,10 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.web.client.RestTemplate;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
-/** 真MySQL/Flyway→research→FastAPI→固定模板制品链；无策略、P/H/B或Runner业务对象。 */
+/** 真MySQL/Flyway→M/A/research→FastAPI→固定制品及Runner；投资状态仅使用隔离夹具。 */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class StrategyTemplateIntegrationTest {
     /** 仅扫描生产research层，避免普通启动扫描到其他JUnit嵌套的M/A测试应用。 */
@@ -37,6 +38,14 @@ class StrategyTemplateIntegrationTest {
         "com.exchange.platform.research.controller", "com.exchange.platform.research.service"})
     @org.mybatis.spring.annotation.MapperScan("com.exchange.platform.research.mapper")
     static class ResearchTestApplication {
+        /** Keep short inspector fault tests; real multi-batch calculation gets its own bounded HTTP deadline. */
+        @org.springframework.context.annotation.Bean
+        feign.Client runnerTimeoutClient() {
+            feign.Client delegate = new feign.Client.Default(null, null);
+            return (request, options) -> delegate.execute(request,
+                request.url().endsWith("/research/strategy-runner/evaluate")
+                    ? new feign.Request.Options(1, TimeUnit.SECONDS, 125, TimeUnit.SECONDS, true) : options);
+        }
     }
     private final ObjectMapper json = new ObjectMapper();
     private final RestTemplate http = new RestTemplate();
@@ -88,6 +97,9 @@ class StrategyTemplateIntegrationTest {
             "tests.strategy_template_http_fixture:app", "--host", "127.0.0.1", "--port", Integer.toString(pythonPort), "--log-level", "warning")
             .directory(Path.of("../../../data-server").toAbsolutePath().normalize().toFile());
         python.environment().put("S02_FIXTURE_DIRECTORY", directory.toString());
+        for (String key : List.of("BASIC_DATA_URI", "EXCHANGE_DATA_URI", "FINANCE_DATA_URI")) {
+            python.environment().put(key, "mysql+aiomysql://root@127.0.0.1:" + mysqlPort + "/type_exchange_data");
+        }
         processes.add(python.redirectErrorStream(true).redirectOutput(directory.resolve("python.log").toFile()).start());
         waitFor(() -> http.getForEntity("http://127.0.0.1:" + pythonPort + "/api/v1/research/strategy-implementations/builtins", String.class).getStatusCode().is2xxSuccessful());
         startMetadata();
@@ -107,7 +119,8 @@ class StrategyTemplateIntegrationTest {
             "--task-handler.base-url=http://127.0.0.1:" + pythonPort,
             "--analytics.base-url=http://127.0.0.1:" + analyticsPort,
             "--feign.client.config.default.connectTimeout=1000", "--feign.client.config.default.readTimeout=600",
-            "--portfolio.valuation.scheduler-enabled=false", "--account.order.scheduler-enabled=false");
+            "--portfolio.valuation.scheduler-enabled=false", "--account.order.scheduler-enabled=false",
+            "--strategy.runner.coverage-file=" + directory.resolve("runner-coverage.json"));
         researchPort = ((ServletWebServerApplicationContext) research).getWebServer().getPort();
     }
 
@@ -350,7 +363,13 @@ class StrategyTemplateIntegrationTest {
 
     /** 测试消费实际工程模板目录，不能凭目录存在断言可用。 */
     private JsonNode catalog() throws Exception {
-        return json.readTree(Files.readString(Path.of("src/main/resources/strategy_templates/builtin-v1.json")));
+        com.fasterxml.jackson.databind.node.ArrayNode legacy = json.createArrayNode();
+        for (JsonNode item : json.readTree(Files.readString(Path.of("src/main/resources/strategy_templates/builtin-v1.json")))) {
+            if ("1.0.0".equals(item.path("version").asText())) {
+                legacy.add(item);
+            }
+        }
+        return legacy;
     }
 
     /** 登记成功须明确code=0，避免缺失data掩盖错误。 */
@@ -373,7 +392,7 @@ class StrategyTemplateIntegrationTest {
     /** 无投资业务对象时验证类型、能力、分页及严格产品输入。 */
     @Test
     void fixedCatalogFiltersAndStrictExternalProtocol() throws Exception {
-        assertThat(get("/builtins").path("data").size()).isEqualTo(6);
+        assertThat(get("/builtins").path("data").size()).isEqualTo(12);
         assertThat(post("", Map.of("templateCode", "template-timing", "version", "1.0.0")).path("code").asInt()).isEqualTo(40401);
         registerImplementations();
         for (JsonNode definition : catalog()) {
@@ -673,8 +692,23 @@ class StrategyTemplateIntegrationTest {
     @org.mybatis.spring.annotation.MapperScan(basePackages="com.exchange.platform.analytics.mapper")
     @org.springframework.context.annotation.Import({com.exchange.platform.analytics.controller.StrategyMetricController.class,
         com.exchange.platform.analytics.service.impl.StrategyMetricServiceImpl.class,
-        com.exchange.platform.analytics.client.CollectionDatasetMetadataClient.class})
-    static class AnalyticsSlice { }
+        com.exchange.platform.analytics.client.CollectionDatasetMetadataClient.class,
+        com.exchange.platform.analytics.controller.MasterDataController.class,
+        com.exchange.platform.analytics.service.impl.MasterDataServiceImpl.class,
+        com.exchange.platform.analytics.service.masterdata.MasterDataTypeRegistry.class,
+        com.exchange.platform.analytics.utils.masterdata.MasterDataStore.class})
+    static class AnalyticsSlice {
+        /** Unrelated publisher is outside this read-only M/A/S integration slice. */
+        @org.springframework.context.annotation.Bean
+        com.exchange.platform.analytics.service.masterdata.MasterDataPublishApplicationService publisher() {
+            return org.mockito.Mockito.mock(com.exchange.platform.analytics.service.masterdata.MasterDataPublishApplicationService.class);
+        }
+        /** Source administration is not invoked by published query or metric resolution. */
+        @org.springframework.context.annotation.Bean
+        com.exchange.platform.analytics.service.SourceBindingService sourceAdministration() {
+            return org.mockito.Mockito.mock(com.exchange.platform.analytics.service.SourceBindingService.class);
+        }
+    }
 
     private void startMetadata() {
         org.flywaydb.core.Flyway.configure().dataSource(jdbcUrl(), "root", "")
@@ -691,6 +725,10 @@ class StrategyTemplateIntegrationTest {
         }
         scripts.addScript(new org.springframework.core.io.FileSystemResource(
             "../../data-analytics/data-analytics-server/src/main/resources/db/migration/V1__application_config_management.sql"));
+        scripts.addScript(new org.springframework.core.io.FileSystemResource(
+            "../../data-analytics/data-analytics-server/src/main/resources/db/migration/V4__master_data_sources.sql"));
+        scripts.addScript(new org.springframework.core.io.FileSystemResource(
+            "../../data-analytics/data-analytics-server/src/main/resources/db/migration/V5__securities_master_data.sql"));
         scripts.execute(new DriverManagerDataSource(jdbcUrl(), "root", ""));
         collection = metadataContext(CollectionSlice.class, "--collection-unused=true");
         int port = ((ServletWebServerApplicationContext) collection).getWebServer().getPort();
@@ -868,6 +906,311 @@ class StrategyTemplateIntegrationTest {
             assertThat(pending.get().path("code").asInt()).isEqualTo(40901);
             assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_version WHERE strategy_id=?",Integer.class,id)).isZero();
         } finally { pool.shutdownNow(); resetFiles(); }
+    }
+
+    /** G1 uses real S publication, M/A metadata, published paging, FastAPI, SQL reader and Evaluator. */
+    @Test
+    void runnerUsesFixedExecutableVersionsCompleteUniverseAndActualSqlInputs() throws Exception {
+        seedRunnerInputs();
+        registerExecutableTemplates();
+        ObjectNode stages = json.createObjectNode();
+        for (String name : List.of("selection", "timing", "position", "exit-risk")) {
+            stages.putObject(name.toUpperCase().replace('-', '_')).put("templateCode", "template-" + name)
+                .put("version", "2.0.0").putObject("values");
+        }
+        ObjectNode selection = (ObjectNode) stages.path("SELECTION").path("values");
+        selection.put("include-suspended", true).put("max-candidates", 250);
+        selection.putObject("ranking").put("metric-code", "A").put("direction", "DESC");
+        ((ObjectNode) stages.path("TIMING").path("values")).put("lookback-days", 1);
+        ((ObjectNode) stages.path("POSITION").path("values")).put("target-exposure", "0.8");
+        ((ObjectNode) stages.path("EXIT_RISK").path("values")).put("max-targets", 250);
+        ObjectNode draft = json.createObjectNode().put("mode", "STAGE");
+        draft.set("stages", stages);
+        draft.set("events", json.valueToTree(Map.of("DECISION", Map.of("unit", "TRADING_DAY", "interval", 1),
+            "EXIT_RISK", Map.of("unit", "TRADING_DAY", "interval", 1))));
+        JsonNode created = strategyPost("", Map.of("code", "runner-stages", "name", "Runner stages", "styleTags", List.of(), "draft", draft));
+        assertThat(created.path("code").asInt()).as(created.toString()).isZero();
+        String strategyId = created.path("data").path("id").asText();
+        JsonNode published = release(strategyId, "1.0.0", 0);
+        assertThat(published.path("code").asInt()).as(published.toString()).isZero();
+        JsonNode original = published.path("data");
+        writeRunnerCoverage(original.path("snapshot").path("metrics").path("A").path("binding"));
+        ObjectNode event = runnerEvent(original.path("id").asText());
+        ObjectNode state = json.createObjectNode().put("executionObjectId", "fixture-object")
+            .put("asOf", "2026-12-24T18:00:00").put("revision", 0).put("netValue", "1").put("cashWeight", "1");
+        state.putObject("holdings");
+        com.exchange.platform.research.service.StrategyRunnerService runner = research.getBean(
+            com.exchange.platform.research.service.StrategyRunnerService.class);
+        com.exchange.platform.data.client.dto.StrategyRunnerResult result = runner.evaluate(
+            strategyId, "1.0.0", event, state, json.createObjectNode());
+        assertThat(result.status()).as(result.toString()).isEqualTo("VALID");
+        assertThat(result.configuration().path("weights").size()).isEqualTo(250);
+        assertThat(result.configuration().path("cashWeight").asText()).isEqualTo("0.200000000000000000");
+        assertThat(result.configuration().path("weights").has("000301.SZ")).isTrue();
+        assertThat(result.configuration().path("weights").has("000001.SZ")).isFalse();
+        assertThat(result.evidence().path("metrics").size()).isEqualTo(301);
+        assertThat(result.evidence().path("calculation").path("SELECTION").path("eligibleCount").asInt()).isEqualTo(301);
+        assertThat(runner.evaluate(strategyId, "1.0.0", event, state, result.state()).configuration().isNull()).isTrue();
+        assertThat(strategyGet("/" + strategyId + "/versions/1.0.0").path("data").path("snapshot"))
+            .isEqualTo(original.path("snapshot"));
+        // Missing source points cannot silently reduce the ranking universe.
+        sql.update("DELETE FROM type_exchange_data.price_stock WHERE full_symbol='000301.SZ'");
+        assertThat(runner.evaluate(strategyId, "1.0.0", event, state, json.createObjectNode()).status()).isEqualTo("NO_DECISION");
+        ObjectNode riskEvent = event.deepCopy().put("eventType", "EXIT_RISK");
+        ObjectNode held = state.deepCopy().put("cashWeight", "0.4");
+        held.with("holdings").putObject("000001.SZ").put("weight", "0.6").put("holdingDays", 1000);
+        var exited = runner.evaluate(strategyId, "1.0.0", riskEvent, held, json.createObjectNode());
+        assertThat(exited.status()).as(exited.toString()).isEqualTo("VALID");
+        assertThat(exited.configuration().path("allCash").asBoolean()).isTrue();
+        assertThat(exited.evidence().path("metrics").size()).isZero();
+        sql.update("INSERT INTO type_exchange_data.price_stock VALUES('000301.SZ','2026-12-24',301)");
+        // The original metadata is still checked, rather than resolving latest units.
+        sql.update("UPDATE app_metric SET unit='USD' WHERE metric_code='A'");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> runner.evaluate(strategyId, "1.0.0", event, state,
+            json.createObjectNode())).isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class);
+        sql.update("UPDATE app_metric SET unit='CNY' WHERE metric_code='A'");
+        Files.writeString(directory.resolve("runner-coverage.json"), "[]");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> runner.evaluate(strategyId, "1.0.0", event, state,
+            json.createObjectNode())).isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class);
+    }
+
+    /** Isolated source rows include future prices; those must never enter today's ranking. */
+    private void seedRunnerInputs() throws Exception {
+        sql.execute("CREATE DATABASE IF NOT EXISTS type_exchange_data");
+        sql.execute("CREATE TABLE IF NOT EXISTS type_exchange_data.price_stock(full_symbol VARCHAR(32), trade_date DATE, close DECIMAL(22,10))");
+        sql.update("DELETE FROM type_exchange_data.price_stock");
+        sql.update("DELETE FROM md_market_asset_stock");
+        sql.update("DELETE FROM md_market_trade_cal");
+        sql.update("DELETE FROM md_sync_batch");
+        sql.update("INSERT INTO md_sync_batch(master_data_type,dataset_code,sync_type,status,published_at) VALUES"
+            + "('MARKET_ASSET_STOCK','ISOLATED_STOCK','FULL','PUBLISHED',NOW()),"
+            + "('MARKET_TRADE_CAL','ISOLATED_CAL','FULL','PUBLISHED',NOW())");
+        java.time.LocalDate previous = java.time.LocalDate.of(2026, 11, 30);
+        for (java.time.LocalDate day = java.time.LocalDate.of(2026, 12, 1);
+                !day.isAfter(java.time.LocalDate.of(2026, 12, 24)); day = day.plusDays(1)) {
+            boolean open = day.getDayOfWeek().getValue() <= 5;
+            sql.update("INSERT INTO md_market_trade_cal VALUES(?,?,?)", day, open ? 1 : 0, previous);
+            if (open) {
+                previous = day;
+            }
+        }
+        for (int index = 1; index <= 301; index++) {
+            String code = String.format("%06d.SZ", index);
+            sql.update("INSERT INTO md_market_asset_stock(asset_code,asset_name,exchange_code,currency_code,list_date) VALUES(?,?,'SZSE','CNY','2000-01-01')", code, code);
+            sql.update("INSERT INTO type_exchange_data.price_stock VALUES(?,'2026-12-24',?)", code, index);
+        }
+        sql.update("INSERT INTO type_exchange_data.price_stock VALUES('000001.SZ','2026-12-25',99999)");
+        sql.update("UPDATE storage_mapping SET physical_schema_name='type_exchange_data' WHERE storage_mapping_code='PRICE'");
+        sql.update("UPDATE data_source_config SET database_name='type_exchange_data' WHERE data_source_code='FIXTURE'");
+    }
+
+    /** Server-side source evidence pins the complete isolated stock snapshot and actual M definition identity. */
+    private void writeRunnerCoverage(JsonNode binding) throws Exception {
+        com.fasterxml.jackson.databind.node.ArrayNode assets = json.createArrayNode();
+        for (int index = 1; index <= 301; index++) {
+            assets.addObject().put("assetCode", String.format("%06d.SZ", index)).put("exchangeCode", "SZSE")
+                .put("currencyCode", "CNY").put("listDate", "2000-01-01").putNull("delistDate");
+        }
+        com.fasterxml.jackson.databind.node.ArrayNode coverage = json.createArrayNode();
+        for (String source : binding == null ? List.of("MASTERDATA:MARKET_ASSET_STOCK") : List.of("MASTERDATA:MARKET_ASSET_STOCK", "DATASET:DS_PRICE")) {
+            coverage.addObject().put("source", source).put("start", "2026-12-01").put("through", "2026-12-24")
+                .put("watermark", "2026-12-24T18:00:00").put("evidenceId", "ISOLATED_G1_SEED")
+                .put("revisionPolicy", "IMMUTABLE").put("definitionHash",
+                    com.exchange.platform.research.service.support.StrategyRunnerProtocol.hash(
+                        source.startsWith("MASTERDATA") ? assets : binding));
+        }
+        Files.writeString(directory.resolve("runner-coverage.json"), coverage.toString());
+    }
+
+    /** No public endpoint accepts this read-only fixture state or internal event identity. */
+    private ObjectNode runnerEvent(String versionId) {
+        return json.createObjectNode().put("instanceId", "fixture-instance").put("executionObjectId", "fixture-object")
+            .put("environment", "INDEPENDENT_PORTFOLIO").put("versionId", versionId).put("eventId", "fixture-event")
+            .put("attemptId", "fixture-attempt").put("eventType", "DECISION").put("logicalTime", "2026-12-24T18:00:00")
+            .put("actualTime", "2026-12-24T18:01:00").put("stateRevision", 0);
+    }
+
+    /** Complete and composite modes run through actual publication/retention and the same production HTTP core. */
+    @Test
+    void runnerCompleteCompositeAndLegacyAdmissionUseActualFixedPublications() throws Exception {
+        seedRunnerInputs();
+        registerExecutableTemplates();
+        writeRunnerCoverage(null);
+        JsonNode first = executableComplete("runner-first", "template-complete", Map.of(
+            "universe", List.of("000001.SZ"), "target-exposure", "0.5"));
+        JsonNode second = executableComplete("runner-second", "template-complete", Map.of(
+            "universe", List.of("000001.SZ"), "target-exposure", "1"));
+        JsonNode parent = executableComplete("runner-parent", "template-composite", Map.of("children", List.of(
+            Map.of("strategy-code", "runner-first", "version", "1.0.0", "budget-weight", "0.6"),
+            Map.of("strategy-code", "runner-second", "version", "1.0.0", "budget-weight", "0.4"))));
+        ObjectNode state = json.createObjectNode().put("executionObjectId", "fixture-object")
+            .put("asOf", "2026-12-24T18:00:00").put("revision", 0).put("netValue", "1").put("cashWeight", "1");
+        state.putObject("holdings");
+        com.exchange.platform.research.service.StrategyRunnerService runner = research.getBean(
+            com.exchange.platform.research.service.StrategyRunnerService.class);
+        com.exchange.platform.data.client.dto.StrategyRunnerResult complete = runner.evaluate(first.path("strategyId").asText(),
+            "1.0.0", runnerEvent(first.path("id").asText()), state, json.createObjectNode());
+        assertThat(complete.status()).as(complete.toString()).isEqualTo("VALID");
+        assertThat(new java.math.BigDecimal(complete.configuration().path("cashWeight").asText())).isEqualByComparingTo("0.5");
+        assertThat(complete.evidence().path("calculation").has("SELECTION")).isFalse();
+        com.exchange.platform.data.client.dto.StrategyRunnerResult merged = runner.evaluate(parent.path("strategyId").asText(),
+            "1.0.0", runnerEvent(parent.path("id").asText()), state, json.createObjectNode());
+        assertThat(merged.status()).as(merged.toString()).isEqualTo("VALID");
+        assertThat(merged.configuration().path("weights").path("000001.SZ").asText()).isEqualTo("0.700000000000000000");
+        assertThat(merged.configuration().path("cashWeight").asText()).isEqualTo("0.300000000000000000");
+        assertThat(merged.state().path("nodes").size()).isEqualTo(3);
+        assertThat(merged.evidence().path("calculation").path("children").size()).isEqualTo(2);
+        registerImplementations();
+        registerTemplate("template-complete");
+        JsonNode legacy = createComplete("runner-legacy", "template-complete", Map.of("universe", List.of("000001.SZ")));
+        JsonNode legacyRelease = release(legacy.path("id").asText(), "1.0.0", 0).path("data");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> runner.evaluate(legacy.path("id").asText(), "1.0.0",
+            runnerEvent(legacyRelease.path("id").asText()), state, json.createObjectNode()))
+            .isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class).hasMessageContaining("没有固定投资算法");
+        assertThat(strategyGet("/" + legacy.path("id").asText() + "/versions/1.0.0").path("data").path("snapshot"))
+            .isEqualTo(legacyRelease.path("snapshot"));
+    }
+
+    /** Registers explicit new candidates; original declaration artifacts and templates remain available. */
+    private void registerExecutableTemplates() throws Exception {
+        for (String name : List.of("selection", "timing", "position", "exit-risk", "complete", "composite")) {
+            String response = http.postForObject(root().replace("strategy-templates", "strategy-implementations"),
+                Map.of("implementationCode", "builtin-" + name, "version", "2.0.0"), String.class);
+            assertThat(json.readTree(response).path("code").asInt()).as(response).isZero();
+            JsonNode registered = post("", Map.of("templateCode", "template-" + name, "version", "2.0.0"));
+            assertThat(registered.path("code").asInt()).as(registered.toString()).isZero();
+        }
+    }
+
+    /** Creates and publishes a real complete strategy with exact executable template references. */
+    private JsonNode executableComplete(String code, String template, Object values) throws Exception {
+        JsonNode created = strategyPost("", Map.of("code", code, "name", code, "styleTags", List.of(), "draft", Map.of(
+            "mode", "COMPLETE", "template", Map.of("templateCode", template, "version", "2.0.0", "values", values),
+            "events", Map.of("DECISION", Map.of("unit", "TRADING_DAY", "interval", 1),
+                "EXIT_RISK", Map.of("unit", "TRADING_DAY", "interval", 1)))));
+        assertThat(created.path("code").asInt()).as(created.toString()).isZero();
+        JsonNode published = release(created.path("data").path("id").asText(), "1.0.0", 0);
+        assertThat(published.path("code").asInt()).as(published.toString()).isZero();
+        return published.path("data");
+    }
+
+    /** Missing daily warmup is unknown; a fixed non-tradable index can supply market timing. */
+    @Test
+    void runnerRequiresWarmupAndUsesFixedIndexReferenceThroughSql() throws Exception {
+        seedRunnerInputs();
+        registerExecutableTemplates();
+        sql.execute("CREATE TABLE IF NOT EXISTS type_exchange_data.price_index(full_symbol VARCHAR(32), trade_date DATE, close DECIMAL(22,10))");
+        sql.update("DELETE FROM type_exchange_data.price_index");
+        sql.update("INSERT INTO type_exchange_data.price_index VALUES('000300.SH','2026-12-23',2),('000300.SH','2026-12-24',3),('000300.SH','2026-12-25',99999)");
+        seedExtraRunnerMetric("DS_INDEX_DAILY_PRICE", "INDEX", "price_index", "MARKET", "I", "close", "POINT", "PRICE");
+        sql.update("DELETE FROM md_market_asset_index");
+        sql.update("INSERT INTO md_market_asset_index(asset_code,asset_name,publisher_code,launch_date) VALUES('000300.SH','Isolated index','CSI','2000-01-01')");
+        sql.update("INSERT INTO md_sync_batch(master_data_type,dataset_code,sync_type,status,published_at) VALUES('MARKET_ASSET_INDEX','ISOLATED_INDEX','FULL','PUBLISHED',NOW())");
+        JsonNode released = executableStages("runner-warmup", Map.of(
+            "SELECTION", Map.of("include-suspended", true, "universe", List.of("000001.SZ")),
+            "TIMING", Map.of("lookback-days", 2,
+                "market-reference", Map.of("target-type", "INDEX", "target-code", "000300.SH"),
+                "market-conditions", List.of(Map.of("metric-code", "I", "operator", "LT", "threshold", "4")),
+                "target-conditions", List.of(Map.of("metric-code", "A", "operator", "GT", "threshold", "0")))));
+        writeRunnerCoverage(released.at("/snapshot/metrics/A/binding"));
+        appendRunnerCoverage("DATASET:DS_INDEX_DAILY_PRICE", released.at("/snapshot/metrics/I/binding"), "2026-12-01");
+        ArrayNode indices = json.createArrayNode();
+        indices.addObject().put("assetCode", "000300.SH").put("publisherCode", "CSI").put("launchDate", "2000-01-01").putNull("endDate");
+        appendRunnerCoverage("MASTERDATA:MARKET_ASSET_INDEX", indices, "2026-12-01");
+        var runner = research.getBean(com.exchange.platform.research.service.StrategyRunnerService.class);
+        ObjectNode event = runnerEvent(released.path("id").asText());
+        var missing = runner.evaluate(released.path("strategyId").asText(), "1.0.0", event, runnerCashState(), json.createObjectNode());
+        assertThat(missing.status()).as(missing.toString()).isEqualTo("NO_DECISION");
+        assertThat(missing.configuration().isNull()).isTrue();
+        assertThat(missing.evidence().path("metrics").size()).isEqualTo(302);
+        sql.update("INSERT INTO type_exchange_data.price_stock SELECT full_symbol,'2026-12-23',close FROM type_exchange_data.price_stock WHERE trade_date='2026-12-24'");
+        var ready = runner.evaluate(released.path("strategyId").asText(), "1.0.0", event, runnerCashState(), json.createObjectNode());
+        assertThat(ready.status()).as(ready.toString()).isEqualTo("VALID");
+        assertThat(ready.configuration().path("weights").size()).isEqualTo(1);
+        assertThat(ready.configuration().path("weights").has("000300.SH")).isFalse();
+        sql.update("DELETE FROM type_exchange_data.price_index WHERE trade_date='2026-12-23'");
+        assertThat(runner.evaluate(released.path("strategyId").asText(), "1.0.0", event, runnerCashState(),
+            json.createObjectNode()).status()).isEqualTo("NO_DECISION");
+    }
+
+    /** S financial visibility is ann_date 00:00; future announcements cannot replace visible reports. */
+    @Test
+    void runnerFinancialAnnDateIsVisibleAtMidnightAndFutureRevisionsAreExcluded() throws Exception {
+        seedRunnerInputs();
+        registerExecutableTemplates();
+        sql.execute("CREATE TABLE IF NOT EXISTS type_exchange_data.fina_indicator(full_symbol VARCHAR(32), end_date DATE, ann_date DATE, eps DECIMAL(22,10))");
+        sql.update("DELETE FROM type_exchange_data.fina_indicator");
+        sql.update("INSERT INTO type_exchange_data.fina_indicator VALUES('000001.SZ','2025-12-31','2026-12-24',2),('000001.SZ','2025-12-31','2026-12-25',99)");
+        seedExtraRunnerMetric("DS_STOCK_FINA_INDICATOR", "STOCK", "fina_indicator", "FINANCIAL", "F", "eps", "CNY", "PRICE");
+        JsonNode released = executableComplete("runner-financial", "template-complete", Map.of("universe", List.of("000001.SZ"),
+            "decision-conditions", List.of(Map.of("metric-code", "F", "operator", "LT", "threshold", "3"))));
+        writeRunnerCoverage(null);
+        appendRunnerCoverage("DATASET:DS_STOCK_FINA_INDICATOR", released.at("/snapshot/metrics/F/binding"), "2024-01-01");
+        ObjectNode event = runnerEvent(released.path("id").asText()).put("logicalTime", "2026-12-24T00:00:00");
+        ObjectNode state = runnerCashState().put("asOf", "2026-12-24T00:00:00");
+        var runner = research.getBean(com.exchange.platform.research.service.StrategyRunnerService.class);
+        var result = runner.evaluate(released.path("strategyId").asText(), "1.0.0", event, state, json.createObjectNode());
+        assertThat(result.status()).as(result.toString()).isEqualTo("VALID");
+        assertThat(result.configuration().path("weights").has("000001.SZ")).isTrue();
+        sql.update("DELETE FROM type_exchange_data.fina_indicator WHERE ann_date='2026-12-24'");
+        assertThat(runner.evaluate(released.path("strategyId").asText(), "1.0.0", event, state, json.createObjectNode()).status())
+            .isEqualTo("NO_DECISION");
+    }
+
+    /** Additional M/A definitions use real versioned field mappings, not a mocked runner/reader. */
+    private void seedExtraRunnerMetric(String dataset, String assetType, String table, String category,
+            String metric, String field, String unit, String semantic) {
+        boolean financial = "FINANCIAL".equals(category);
+        List<String> fields = financial ? List.of("full_symbol", "end_date", "ann_date", field) : List.of("full_symbol", "trade_date", field);
+        ArrayNode schema = json.createArrayNode();
+        for (String name : fields) {
+            schema.addObject().put("fieldCode", name).put("fieldType", name.equals("full_symbol") ? "VARCHAR" : name.endsWith("date") ? "DATE" : "DECIMAL");
+        }
+        sql.update("INSERT INTO data_type_version(version,data_type_code,field_schema_content,created_at,updated_at) VALUES(1,?,?,NOW(),NOW())", dataset, schema.toString());
+        sql.update("INSERT INTO storage_mapping(storage_mapping_code,task_config_code,data_source_code,physical_schema_name,physical_table_name,created_at,updated_at) VALUES(?,?,'FIXTURE','type_exchange_data',?,NOW(),NOW())", dataset, dataset, table);
+        sql.update("INSERT INTO dataset(dataset_code,dataset_name,asset_type,data_type_code,data_type_version_no,storage_mapping_code,dataset_status,created_at,updated_at) VALUES(?,?,?,?,1,?,1,NOW(),NOW())", dataset, dataset, assetType, dataset, dataset);
+        Long id = sql.queryForObject("SELECT id FROM dataset WHERE dataset_code=?", Long.class, dataset);
+        Map<String, String> metadata = new java.util.LinkedHashMap<>(Map.of("data_time_field", financial ? "end_date" : "trade_date",
+            "data_granularity", financial ? "{\"unit\":\"YEAR\",\"interval\":1}" : "{\"unit\":\"DAY\",\"interval\":1}", "dataset_category", category));
+        if (financial) { metadata.put("financial_available_time_field", "ann_date"); }
+        metadata.forEach((key, value) -> sql.update("INSERT INTO dataset_metadata(dataset_id,metadata_group,metadata_key,metadata_name,metadata_value,created_at,updated_at) VALUES(?,'BUSINESS',?,?,?,NOW(),NOW())", id, key, key, value));
+        for (String name : fields) {
+            sql.update("INSERT INTO storage_column_mapping(storage_mapping_code,data_type_field_code,physical_column_name,created_at,updated_at) VALUES(?,?,?,NOW(),NOW())", dataset, name, name);
+        }
+        sql.update("INSERT INTO app_metric(metric_code,metric_name,target_type,unit,semantic_type,dataset_code,field_code,status) VALUES(?,?,?,?,?,?,?,1)", metric, metric, assetType, unit, semantic, dataset, field);
+    }
+
+    /** Every source assertion is explicitly fixture-scoped and pins the frozen binding or identity rows. */
+    private void appendRunnerCoverage(String source, JsonNode identity, String start) throws Exception {
+        ArrayNode evidence = (ArrayNode) json.readTree(Files.readString(directory.resolve("runner-coverage.json")));
+        evidence.addObject().put("source", source).put("start", start).put("through", "2026-12-24")
+            .put("watermark", "2026-12-24T18:00:00").put("evidenceId", "ISOLATED_G1_SEED").put("revisionPolicy", "IMMUTABLE")
+            .put("definitionHash", com.exchange.platform.research.service.support.StrategyRunnerProtocol.hash(identity));
+        Files.writeString(directory.resolve("runner-coverage.json"), evidence.toString());
+    }
+
+    /** Each fixture supplies actual all-cash read-only state, independently from previous target output. */
+    private ObjectNode runnerCashState() {
+        ObjectNode state = json.createObjectNode().put("executionObjectId", "fixture-object").put("asOf", "2026-12-24T18:00:00")
+            .put("revision", 0).put("netValue", "1").put("cashWeight", "1");
+        state.putObject("holdings");
+        return state;
+    }
+
+    /** Publishes stage values through the same S-03 contract used by the product. */
+    private JsonNode executableStages(String code, Map<String, Object> values) throws Exception {
+        ObjectNode stages = json.createObjectNode();
+        for (String stage : List.of("SELECTION", "TIMING", "POSITION", "EXIT_RISK")) {
+            stages.putObject(stage).put("templateCode", "template-" + stage.toLowerCase().replace('_', '-')).put("version", "2.0.0")
+                .set("values", json.valueToTree(values.getOrDefault(stage, Map.of())));
+        }
+        JsonNode created = strategyPost("", Map.of("code", code, "name", code, "styleTags", List.of(), "draft", Map.of(
+            "mode", "STAGE", "stages", stages, "events", Map.of("DECISION", Map.of("unit", "TRADING_DAY", "interval", 1),
+                "EXIT_RISK", Map.of("unit", "TRADING_DAY", "interval", 1)))));
+        assertThat(created.path("code").asInt()).as(created.toString()).isZero();
+        JsonNode published = release(created.path("data").path("id").asText(), "1.0.0", 0);
+        assertThat(published.path("code").asInt()).as(published.toString()).isZero();
+        return published.path("data");
     }
 
 }

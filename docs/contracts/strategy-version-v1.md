@@ -1,6 +1,6 @@
 # S-03 固定发布与历史局部契约 v1
 
-本契约承接[原草稿](strategy-draft-v1.md)、[固定模板](strategy-template-v1.md)及[受信实现](strategy-implementation-v1.md)，仅适用D3受信内置来源。S拥有策略版本和子版本引用；A拥有指标定义/单位/时间能力，M拥有Dataset/物理绑定。没有Runner、投资决策、成交或账本事实。
+本契约承接[原草稿](strategy-draft-v1.md)、[固定模板](strategy-template-v1.md)及[受信实现](strategy-implementation-v1.md)，仅适用D3受信内置来源。S拥有策略版本和子版本引用；A拥有指标定义/单位/时间能力，M拥有Dataset/物理绑定。发布本身不产生运行、投资决策、成交或账本事实；D4/G1计算消费沿[Runner协议](strategy-runner-v1.md)。
 
 ## 发布与存储
 
@@ -41,6 +41,6 @@ M的`MetricDatasetExecutionView.definitionIdentity`为兼容新增字段，含�
 | POST `/{version}/draft` | `{expectedRevision}`，用历史raw建立同身份草稿，沿G3修订/准入保护 |
 | POST `/{version}/copies` | `{code,name}`，从历史身份描述/raw创建新身份；不复制历史集合、运行或账户事实 |
 
-停用不改历史。失效固定模板不能新建草稿/复制引用，但不影响原版本查看和比较。`dependenciesComplete`只表示此次原依赖复查通过，`environmentCompatible`只表示声明兼容；无Runner/指定时点数据证明时`runnable=false`，不能把发布成功当可执行。
+停用不改历史。失效固定模板不能新建草稿/复制引用，但不影响原版本查看和比较。`dependenciesComplete`只表示此次原依赖复查通过，`environmentCompatible`只表示声明兼容；本依赖检查未证明执行就绪，仍返回`runnable=false`；Runner按固定执行制品、事件、指定时点覆盖及实际状态单独准入，不能把发布成功当可执行。
 
 `StrategyPage`接入`StrategyHistory`：发布显式确认已保存对象/版本/修订，历史、比较及可用性观测与编辑草稿分开；历史建草稿须确认替换当前编辑。列表/动作各自有请求世代保护，迟到结果不能跨策略/分页覆盖；失败保留上次原版本。任务证据见[TASK-S-03-002](../development/tasks/S/TASK-S-03-002.md#verification)。

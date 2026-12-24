@@ -22,3 +22,6 @@ router.include_router(account_returns_router)
 
 from .strategy_implementation_api import router as strategy_implementation_router
 router.include_router(strategy_implementation_router)
+
+from .strategy_runner_api import router as strategy_runner_router
+router.include_router(strategy_runner_router)

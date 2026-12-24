@@ -26,6 +26,8 @@ CATALOG = {
     ("builtin-exit-risk", "1.0.0"): ROOT / "exit_risk_v1.json",
     ("builtin-complete", "1.0.0"): ROOT / "complete_v1.json",
     ("builtin-composite", "1.0.0"): ROOT / "composite_v1.json",
+    **{("builtin-" + name, "2.0.0"): ROOT / (name.replace("-", "_") + "_v2.json")
+       for name in ("selection", "timing", "position", "exit-risk", "complete", "composite")},
 }
 CODE = re.compile(r"[a-z][a-z0-9-]{0,63}\Z")
 DECIMAL = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?\Z")
@@ -335,7 +337,8 @@ def extract_declaration(content):
 
     bundle = json.loads(content.decode("utf-8"), object_pairs_hook=unique_object)
     require(
-        isinstance(bundle, dict) and set(bundle) == {"declaration", "configurationChecker"},
+        isinstance(bundle, dict) and set(bundle) in (
+            {"declaration", "configurationChecker"}, {"declaration", "configurationChecker", "execution"}),
         "artifact",
         "制品束字段缺失或未知"
     )
@@ -347,6 +350,20 @@ def extract_declaration(content):
         "configurationChecker",
         "缺少配置检查函数"
     )
+    if "execution" in bundle:
+        execution = bundle["execution"]
+        require(isinstance(execution, dict) and set(execution) == {
+            "protocolVersion", "algorithm", "algorithmSource", "runtimeSources"}, "execution", "执行内容字段非法")
+        require(execution["protocolVersion"] == "strategy-runner-v1"
+                and execution["algorithm"] in {name + "-v1" for name in (
+                    "selection", "timing", "position", "exit-risk", "complete", "composite")}
+                and isinstance(execution["algorithmSource"], str), "execution", "未知执行协议")
+        require(isinstance(execution["runtimeSources"], dict)
+                and set(execution["runtimeSources"]) == {"runner", "evaluator", "reader", "parameters", "calendar", "schema", "metricSchema"}
+                and all(isinstance(value, str) and re.fullmatch(r"[a-f0-9]{64}", value)
+                        for value in execution["runtimeSources"].values()), "execution.runtimeSources", "执行依赖身份非法")
+        # Syntax validation does not authorize importing or executing retained text.
+        ast.parse(execution["algorithmSource"])
     return bundle["declaration"]
 
 

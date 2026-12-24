@@ -1287,5 +1287,1324 @@
     "implementationCode": "builtin-composite",
     "implementationVersion": "1.0.0",
     "implementationDigest": "115910c73e1c9b1e5853e8e98f0e3187cd3ec73c2a5efd9691eae866806607fd"
+  },
+  {
+    "templateCode": "template-selection",
+    "version": "2.0.0",
+    "name": "内置标的选择执行",
+    "description": "受信固定算法版本；实际运行仍须来源覆盖、逻辑事件和有效环境状态。",
+    "kind": "STAGE",
+    "stage": "SELECTION",
+    "source": "BUILTIN",
+    "parameters": [
+      {
+        "code": "asset-type",
+        "name": "标的类别",
+        "type": "ENUM",
+        "required": true,
+        "missingPolicy": "DEFAULT",
+        "options": [
+          "STOCK"
+        ],
+        "defaultValue": "STOCK",
+        "description": "声明的投资标的资产类别；引用指数指标不等于允许交易指数。"
+      },
+      {
+        "code": "markets",
+        "name": "市场范围",
+        "type": "LIST",
+        "required": false,
+        "missingPolicy": "DEFAULT",
+        "items": {
+          "code": "market",
+          "name": "市场",
+          "type": "ENUM",
+          "required": true,
+          "missingPolicy": "REJECT",
+          "options": [
+            "SSE",
+            "SZSE",
+            "BSE"
+          ],
+          "description": "市场；按固定类型、范围和缺省规则填写，定义不可由用户修改。"
+        },
+        "minLength": 0,
+        "maxLength": 100,
+        "defaultValue": [
+          "SSE",
+          "SZSE"
+        ],
+        "description": "固定市场枚举；不表示已验证历史市场成员覆盖。"
+      },
+      {
+        "code": "universe",
+        "name": "候选标的范围",
+        "type": "LIST",
+        "required": false,
+        "missingPolicy": "DEFAULT",
+        "items": {
+          "code": "target-code",
+          "name": "完整标的编码",
+          "type": "STRING",
+          "required": true,
+          "missingPolicy": "REJECT",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "完整标的编码；按固定类型、范围和缺省规则填写，定义不可由用户修改。"
+        },
+        "minLength": 0,
+        "maxLength": 100,
+        "defaultValue": [],
+        "description": "填写完整标的编码；阶段模板空列表表示不额外收窄所声明市场范围，完整模板须明确填写。"
+      },
+      {
+        "code": "excluded-targets",
+        "name": "排除标的",
+        "type": "LIST",
+        "required": false,
+        "missingPolicy": "DEFAULT",
+        "items": {
+          "code": "target-code",
+          "name": "完整标的编码",
+          "type": "STRING",
+          "required": true,
+          "missingPolicy": "REJECT",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "完整标的编码；按固定类型、范围和缺省规则填写，定义不可由用户修改。"
+        },
+        "minLength": 0,
+        "maxLength": 100,
+        "defaultValue": [],
+        "description": "空列表表示没有额外排除标的。"
+      },
+      {
+        "code": "admission-conditions",
+        "name": "准入条件",
+        "type": "LIST",
+        "required": false,
+        "missingPolicy": "DEFAULT",
+        "items": {
+          "code": "condition",
+          "name": "指标条件",
+          "type": "OBJECT",
+          "required": true,
+          "missingPolicy": "REJECT",
+          "fields": [
+            {
+              "code": "metric-code",
+              "name": "逻辑指标编码",
+              "type": "STRING",
+              "required": true,
+              "missingPolicy": "REJECT",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "仅逻辑指标编码；可信来源、单位及时点能力在发布时由所属服务解析冻结。"
+            },
+            {
+              "code": "operator",
+              "name": "比较方式",
+              "type": "ENUM",
+              "required": true,
+              "missingPolicy": "REJECT",
+              "options": [
+                "GT",
+                "GE",
+                "EQ",
+                "LE",
+                "LT"
+              ],
+              "description": "比较方式；按固定类型、范围和缺省规则填写，定义不可由用户修改。"
+            },
+            {
+              "code": "threshold",
+              "name": "精确比较阈值",
+              "type": "DECIMAL",
+              "required": true,
+              "missingPolicy": "REJECT",
+              "description": "精确十进制文本，尺度按指标能力由后续发布编译核验。"
+            },
+            {
+              "code": "connector",
+              "name": "与前项关系",
+              "type": "ENUM",
+              "required": true,
+              "missingPolicy": "DEFAULT",
+              "options": [
+                "AND",
+                "OR"
+              ],
+              "defaultValue": "AND",
+              "description": "声明与前项的AND/OR关系；混合合并语义须在G4按ISSUE-010确认，G2不求值。"
+            }
+          ],
+          "description": "指标条件；按固定类型、范围和缺省规则填写，定义不可由用户修改。"
+        },
+        "minLength": 0,
+        "maxLength": 100,
+        "defaultValue": [],
+        "description": "多条件准入声明；空列表无附加准入条件。"
+      },
+      {
+        "code": "exclusion-conditions",
+        "name": "排除条件",
+        "type": "LIST",
+        "required": false,
+        "missingPolicy": "DEFAULT",
+        "items": {
+          "code": "condition",
+          "name": "指标条件",
+          "type": "OBJECT",
+          "required": true,
+          "missingPolicy": "REJECT",
+          "fields": [
+            {
+              "code": "metric-code",
+              "name": "逻辑指标编码",
+              "type": "STRING",
+              "required": true,
+              "missingPolicy": "REJECT",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "仅逻辑指标编码；可信来源、单位及时点能力在发布时由所属服务解析冻结。"
+            },
+            {
+              "code": "operator",
+              "name": "比较方式",
+              "type": "ENUM",
+              "required": true,
+              "missingPolicy": "REJECT",
+              "options": [
+                "GT",
+                "GE",
+                "EQ",
+                "LE",
+                "LT"
+              ],
+              "description": "比较方式；按固定类型、范围和缺省规则填写，定义不可由用户修改。"
+            },
+            {
+              "code": "threshold",
+              "name": "精确比较阈值",
+              "type": "DECIMAL",
+              "required": true,
+              "missingPolicy": "REJECT",
+              "description": "精确十进制文本，尺度按指标能力由后续发布编译核验。"
+            },
+            {
+              "code": "connector",
+              "name": "与前项关系",
+              "type": "ENUM",
+              "required": true,
+              "missingPolicy": "DEFAULT",
+              "options": [
+                "AND",
+                "OR"
+              ],
+              "defaultValue": "AND",
+              "description": "声明与前项的AND/OR关系；混合合并语义须在G4按ISSUE-010确认，G2不求值。"
+            }
+          ],
+          "description": "指标条件；按固定类型、范围和缺省规则填写，定义不可由用户修改。"
+        },
+        "minLength": 0,
+        "maxLength": 100,
+        "defaultValue": [],
+        "description": "多条件排除声明；空列表无附加排除条件。"
+      },
+      {
+        "code": "filter-conditions",
+        "name": "筛选条件",
+        "type": "LIST",
+        "required": false,
+        "missingPolicy": "DEFAULT",
+        "items": {
+          "code": "condition",
+          "name": "指标条件",
+          "type": "OBJECT",
+          "required": true,
+          "missingPolicy": "REJECT",
+          "fields": [
+            {
+              "code": "metric-code",
+              "name": "逻辑指标编码",
+              "type": "STRING",
+              "required": true,
+              "missingPolicy": "REJECT",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "仅逻辑指标编码；可信来源、单位及时点能力在发布时由所属服务解析冻结。"
+            },
+            {
+              "code": "operator",
+              "name": "比较方式",
+              "type": "ENUM",
+              "required": true,
+              "missingPolicy": "REJECT",
+              "options": [
+                "GT",
+                "GE",
+                "EQ",
+                "LE",
+                "LT"
+              ],
+              "description": "比较方式；按固定类型、范围和缺省规则填写，定义不可由用户修改。"
+            },
+            {
+              "code": "threshold",
+              "name": "精确比较阈值",
+              "type": "DECIMAL",
+              "required": true,
+              "missingPolicy": "REJECT",
+              "description": "精确十进制文本，尺度按指标能力由后续发布编译核验。"
+            },
+            {
+              "code": "connector",
+              "name": "与前项关系",
+              "type": "ENUM",
+              "required": true,
+              "missingPolicy": "DEFAULT",
+              "options": [
+                "AND",
+                "OR"
+              ],
+              "defaultValue": "AND",
+              "description": "声明与前项的AND/OR关系；混合合并语义须在G4按ISSUE-010确认，G2不求值。"
+            }
+          ],
+          "description": "指标条件；按固定类型、范围和缺省规则填写，定义不可由用户修改。"
+        },
+        "minLength": 0,
+        "maxLength": 100,
+        "defaultValue": [],
+        "description": "多条件筛选声明；不在D3执行条件表达式。"
+      },
+      {
+        "code": "ranking",
+        "name": "排行",
+        "type": "OBJECT",
+        "required": false,
+        "missingPolicy": "OMIT",
+        "fields": [
+          {
+            "code": "metric-code",
+            "name": "逻辑指标编码",
+            "type": "STRING",
+            "required": true,
+            "missingPolicy": "REJECT",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "仅逻辑指标编码；可信来源、单位及时点能力在发布时由所属服务解析冻结。"
+          },
+          {
+            "code": "direction",
+            "name": "排序方向",
+            "type": "ENUM",
+            "required": true,
+            "missingPolicy": "DEFAULT",
+            "options": [
+              "ASC",
+              "DESC"
+            ],
+            "defaultValue": "DESC",
+            "description": "排序方向；按固定类型、范围和缺省规则填写，定义不可由用户修改。"
+          }
+        ],
+        "description": "排行；按固定类型、范围和缺省规则填写，定义不可由用户修改。"
+      },
+      {
+        "code": "max-candidates",
+        "name": "最大候选数量",
+        "type": "INTEGER",
+        "required": true,
+        "missingPolicy": "DEFAULT",
+        "min": 1,
+        "max": 1000,
+        "defaultValue": 50,
+        "description": "最大候选数量；按固定类型、范围和缺省规则填写，定义不可由用户修改。"
+      },
+      {
+        "code": "include-suspended",
+        "name": "允许停牌标的",
+        "type": "BOOLEAN",
+        "required": false,
+        "missingPolicy": "DEFAULT",
+        "defaultValue": false,
+        "description": "允许停牌标的；按固定类型、范围和缺省规则填写，定义不可由用户修改。"
+      }
+    ],
+    "capabilities": {
+      "environments": [
+        "INDEPENDENT_PORTFOLIO",
+        "DAILY_ACCOUNT",
+        "HISTORICAL_BACKTEST"
+      ],
+      "events": [
+        "DECISION"
+      ],
+      "assetTypes": [
+        "STOCK"
+      ],
+      "dataDependencies": [
+        {
+          "code": "market-assets",
+          "required": true,
+          "capability": "CURRENT"
+        },
+        {
+          "code": "metric-series",
+          "required": true,
+          "capability": "POINT_IN_TIME"
+        },
+        {
+          "code": "historical-members",
+          "required": false,
+          "capability": "POINT_IN_TIME"
+        }
+      ],
+      "runtimeDependencies": [
+        {
+          "name": "python",
+          "version": "3.11.15"
+        },
+        {
+          "name": "pydantic",
+          "version": "2.13.2"
+        }
+      ],
+      "inputContract": "selection-input-v1",
+      "outputContract": "candidates-v1",
+      "protocolVersion": "strategy-declaration-v1",
+      "validator": "selection-config-v2"
+    },
+    "implementationCode": "builtin-selection",
+    "implementationVersion": "2.0.0",
+    "implementationDigest": "e0088d87fb8b7c10d354f70722c6b7ce09b90c0bbdf3217f55104a92e8e0ff87"
+  },
+  {
+    "templateCode": "template-timing",
+    "version": "2.0.0",
+    "name": "内置择时执行",
+    "description": "受信固定算法版本；实际运行仍须来源覆盖、逻辑事件和有效环境状态。",
+    "kind": "STAGE",
+    "stage": "TIMING",
+    "source": "BUILTIN",
+    "parameters": [
+      {
+        "code": "market-conditions",
+        "name": "市场入场条件",
+        "type": "LIST",
+        "required": false,
+        "missingPolicy": "DEFAULT",
+        "items": {
+          "code": "condition",
+          "name": "指标条件",
+          "type": "OBJECT",
+          "required": true,
+          "missingPolicy": "REJECT",
+          "fields": [
+            {
+              "code": "metric-code",
+              "name": "逻辑指标编码",
+              "type": "STRING",
+              "required": true,
+              "missingPolicy": "REJECT",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "仅逻辑指标编码；可信来源、单位及时点能力在发布时由所属服务解析冻结。"
+            },
+            {
+              "code": "operator",
+              "name": "比较方式",
+              "type": "ENUM",
+              "required": true,
+              "missingPolicy": "REJECT",
+              "options": [
+                "GT",
+                "GE",
+                "EQ",
+                "LE",
+                "LT"
+              ],
+              "description": "比较方式；按固定类型、范围和缺省规则填写，定义不可由用户修改。"
+            },
+            {
+              "code": "threshold",
+              "name": "精确比较阈值",
+              "type": "DECIMAL",
+              "required": true,
+              "missingPolicy": "REJECT",
+              "description": "精确十进制文本，尺度按指标能力由后续发布编译核验。"
+            },
+            {
+              "code": "connector",
+              "name": "与前项关系",
+              "type": "ENUM",
+              "required": true,
+              "missingPolicy": "DEFAULT",
+              "options": [
+                "AND",
+                "OR"
+              ],
+              "defaultValue": "AND",
+              "description": "声明与前项的AND/OR关系；混合合并语义须在G4按ISSUE-010确认，G2不求值。"
+            }
+          ],
+          "description": "指标条件；按固定类型、范围和缺省规则填写，定义不可由用户修改。"
+        },
+        "minLength": 0,
+        "maxLength": 100,
+        "defaultValue": [],
+        "description": "市场入场条件；不满足、未知不转成清仓。"
+      },
+      {
+        "code": "target-conditions",
+        "name": "标的入场条件",
+        "type": "LIST",
+        "required": false,
+        "missingPolicy": "DEFAULT",
+        "items": {
+          "code": "condition",
+          "name": "指标条件",
+          "type": "OBJECT",
+          "required": true,
+          "missingPolicy": "REJECT",
+          "fields": [
+            {
+              "code": "metric-code",
+              "name": "逻辑指标编码",
+              "type": "STRING",
+              "required": true,
+              "missingPolicy": "REJECT",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "仅逻辑指标编码；可信来源、单位及时点能力在发布时由所属服务解析冻结。"
+            },
+            {
+              "code": "operator",
+              "name": "比较方式",
+              "type": "ENUM",
+              "required": true,
+              "missingPolicy": "REJECT",
+              "options": [
+                "GT",
+                "GE",
+                "EQ",
+                "LE",
+                "LT"
+              ],
+              "description": "比较方式；按固定类型、范围和缺省规则填写，定义不可由用户修改。"
+            },
+            {
+              "code": "threshold",
+              "name": "精确比较阈值",
+              "type": "DECIMAL",
+              "required": true,
+              "missingPolicy": "REJECT",
+              "description": "精确十进制文本，尺度按指标能力由后续发布编译核验。"
+            },
+            {
+              "code": "connector",
+              "name": "与前项关系",
+              "type": "ENUM",
+              "required": true,
+              "missingPolicy": "DEFAULT",
+              "options": [
+                "AND",
+                "OR"
+              ],
+              "defaultValue": "AND",
+              "description": "声明与前项的AND/OR关系；混合合并语义须在G4按ISSUE-010确认，G2不求值。"
+            }
+          ],
+          "description": "指标条件；按固定类型、范围和缺省规则填写，定义不可由用户修改。"
+        },
+        "minLength": 0,
+        "maxLength": 100,
+        "defaultValue": [],
+        "description": "标的入场条件定义；G2不读取指标或计算信号。"
+      },
+      {
+        "code": "lookback-days",
+        "name": "观察周期",
+        "type": "INTEGER",
+        "required": true,
+        "missingPolicy": "DEFAULT",
+        "min": 1,
+        "max": 250,
+        "defaultValue": 20,
+        "description": "观察周期；按固定类型、范围和缺省规则填写，定义不可由用户修改。"
+      },
+      {
+        "code": "market-reference",
+        "name": "市场条件固定参照",
+        "type": "OBJECT",
+        "required": false,
+        "missingPolicy": "OMIT",
+        "fields": [
+          {
+            "code": "target-type",
+            "name": "参照类型",
+            "type": "ENUM",
+            "required": true,
+            "missingPolicy": "REJECT",
+            "options": [
+              "STOCK",
+              "INDEX"
+            ]
+          },
+          {
+            "code": "target-code",
+            "name": "参照完整编码",
+            "type": "STRING",
+            "required": true,
+            "missingPolicy": "REJECT",
+            "minLength": 1,
+            "maxLength": 100
+          }
+        ],
+        "description": "市场条件非空时必须给定固定参照；指数只供指标，不成为交易资产。"
+      }
+    ],
+    "capabilities": {
+      "environments": [
+        "INDEPENDENT_PORTFOLIO",
+        "DAILY_ACCOUNT",
+        "HISTORICAL_BACKTEST"
+      ],
+      "events": [
+        "DECISION"
+      ],
+      "assetTypes": [
+        "STOCK"
+      ],
+      "dataDependencies": [
+        {
+          "code": "market-assets",
+          "required": true,
+          "capability": "CURRENT"
+        },
+        {
+          "code": "metric-series",
+          "required": true,
+          "capability": "POINT_IN_TIME"
+        }
+      ],
+      "runtimeDependencies": [
+        {
+          "name": "python",
+          "version": "3.11.15"
+        },
+        {
+          "name": "pydantic",
+          "version": "2.13.2"
+        }
+      ],
+      "inputContract": "strategy-context-v1",
+      "outputContract": "entry-signal-v1",
+      "protocolVersion": "strategy-declaration-v1",
+      "validator": "timing-config-v1"
+    },
+    "implementationCode": "builtin-timing",
+    "implementationVersion": "2.0.0",
+    "implementationDigest": "813b8b3839178dfc4a4b071b7e9f8901bfa56dab92bd81c071d9593a7f014c73"
+  },
+  {
+    "templateCode": "template-position",
+    "version": "2.0.0",
+    "name": "内置仓位管理执行",
+    "description": "受信固定算法版本；实际运行仍须来源覆盖、逻辑事件和有效环境状态。",
+    "kind": "STAGE",
+    "stage": "POSITION",
+    "source": "BUILTIN",
+    "parameters": [
+      {
+        "code": "allocation-method",
+        "name": "权重分配方式",
+        "type": "ENUM",
+        "required": true,
+        "missingPolicy": "DEFAULT",
+        "options": [
+          "EQUAL",
+          "SCORE",
+          "MARKET_CAP",
+          "FIXED"
+        ],
+        "defaultValue": "EQUAL",
+        "description": "固定绝对权重或等权/评分/市值相对分配；本组仅固化定义。"
+      },
+      {
+        "code": "target-exposure",
+        "name": "配置仓位",
+        "type": "DECIMAL",
+        "required": true,
+        "missingPolicy": "DEFAULT",
+        "min": "0",
+        "max": "1",
+        "defaultValue": "1",
+        "description": "非现金目标配置比例，1表示100%，0是显式零仓位。"
+      },
+      {
+        "code": "fixed-weights",
+        "name": "固定绝对权重",
+        "type": "LIST",
+        "required": false,
+        "missingPolicy": "DEFAULT",
+        "items": {
+          "code": "allocation",
+          "name": "固定绝对权重",
+          "type": "OBJECT",
+          "required": true,
+          "missingPolicy": "REJECT",
+          "fields": [
+            {
+              "code": "target-code",
+              "name": "完整标的编码",
+              "type": "STRING",
+              "required": true,
+              "missingPolicy": "REJECT",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "完整标的编码；按固定类型、范围和缺省规则填写，定义不可由用户修改。"
+            },
+            {
+              "code": "weight",
+              "name": "配置权重",
+              "type": "DECIMAL",
+              "required": true,
+              "missingPolicy": "REJECT",
+              "min": "0",
+              "max": "1",
+              "description": "固定绝对权重比例，1表示100%，禁止浮点。"
+            }
+          ],
+          "description": "固定绝对权重；按固定类型、范围和缺省规则填写，定义不可由用户修改。"
+        },
+        "minLength": 0,
+        "maxLength": 100,
+        "defaultValue": [],
+        "description": "FIXED分配须非空，标的唯一且总和不得超过配置仓位。"
+      },
+      {
+        "code": "basis-metric",
+        "name": "评分或市值依据指标",
+        "type": "STRING",
+        "required": false,
+        "missingPolicy": "OMIT",
+        "minLength": 1,
+        "maxLength": 100,
+        "description": "SCORE或MARKET_CAP分配必须提供的逻辑依据指标。"
+      },
+      {
+        "code": "rebalance-deviation",
+        "name": "调整偏离阈值",
+        "type": "DECIMAL",
+        "required": false,
+        "missingPolicy": "DEFAULT",
+        "min": "0",
+        "max": "1",
+        "defaultValue": "0",
+        "description": "调整偏离阈值；按固定类型、范围和缺省规则填写，定义不可由用户修改。"
+      }
+    ],
+    "capabilities": {
+      "environments": [
+        "INDEPENDENT_PORTFOLIO",
+        "DAILY_ACCOUNT",
+        "HISTORICAL_BACKTEST"
+      ],
+      "events": [
+        "DECISION"
+      ],
+      "assetTypes": [
+        "STOCK"
+      ],
+      "dataDependencies": [
+        {
+          "code": "market-assets",
+          "required": true,
+          "capability": "CURRENT"
+        },
+        {
+          "code": "metric-series",
+          "required": true,
+          "capability": "POINT_IN_TIME"
+        }
+      ],
+      "runtimeDependencies": [
+        {
+          "name": "python",
+          "version": "3.11.15"
+        },
+        {
+          "name": "pydantic",
+          "version": "2.13.2"
+        }
+      ],
+      "inputContract": "strategy-context-v1",
+      "outputContract": "target-weights-v1",
+      "protocolVersion": "strategy-declaration-v1",
+      "validator": "position-config-v1"
+    },
+    "implementationCode": "builtin-position",
+    "implementationVersion": "2.0.0",
+    "implementationDigest": "5fc5f042c273d6fea3fe4ad9dacf906c021e928f027d8cf1ecc5227d44453e2c"
+  },
+  {
+    "templateCode": "template-exit-risk",
+    "version": "2.0.0",
+    "name": "内置退出风控执行",
+    "description": "受信固定算法版本；实际运行仍须来源覆盖、逻辑事件和有效环境状态。",
+    "kind": "STAGE",
+    "stage": "EXIT_RISK",
+    "source": "BUILTIN",
+    "parameters": [
+      {
+        "code": "exit-conditions",
+        "name": "主动退出条件",
+        "type": "LIST",
+        "required": false,
+        "missingPolicy": "DEFAULT",
+        "items": {
+          "code": "condition",
+          "name": "指标条件",
+          "type": "OBJECT",
+          "required": true,
+          "missingPolicy": "REJECT",
+          "fields": [
+            {
+              "code": "metric-code",
+              "name": "逻辑指标编码",
+              "type": "STRING",
+              "required": true,
+              "missingPolicy": "REJECT",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "仅逻辑指标编码；可信来源、单位及时点能力在发布时由所属服务解析冻结。"
+            },
+            {
+              "code": "operator",
+              "name": "比较方式",
+              "type": "ENUM",
+              "required": true,
+              "missingPolicy": "REJECT",
+              "options": [
+                "GT",
+                "GE",
+                "EQ",
+                "LE",
+                "LT"
+              ],
+              "description": "比较方式；按固定类型、范围和缺省规则填写，定义不可由用户修改。"
+            },
+            {
+              "code": "threshold",
+              "name": "精确比较阈值",
+              "type": "DECIMAL",
+              "required": true,
+              "missingPolicy": "REJECT",
+              "description": "精确十进制文本，尺度按指标能力由后续发布编译核验。"
+            },
+            {
+              "code": "connector",
+              "name": "与前项关系",
+              "type": "ENUM",
+              "required": true,
+              "missingPolicy": "DEFAULT",
+              "options": [
+                "AND",
+                "OR"
+              ],
+              "defaultValue": "AND",
+              "description": "声明与前项的AND/OR关系；混合合并语义须在G4按ISSUE-010确认，G2不求值。"
+            }
+          ],
+          "description": "指标条件；按固定类型、范围和缺省规则填写，定义不可由用户修改。"
+        },
+        "minLength": 0,
+        "maxLength": 100,
+        "defaultValue": [],
+        "description": "退出条件声明；空列表无附加主动退出条件。"
+      },
+      {
+        "code": "max-hold-days",
+        "name": "最长持有周期",
+        "type": "INTEGER",
+        "required": true,
+        "missingPolicy": "DEFAULT",
+        "min": 1,
+        "max": 5000,
+        "defaultValue": 120,
+        "description": "最长持有周期；按固定类型、范围和缺省规则填写，定义不可由用户修改。"
+      },
+      {
+        "code": "min-exposure",
+        "name": "最低仓位",
+        "type": "DECIMAL",
+        "required": false,
+        "missingPolicy": "DEFAULT",
+        "min": "0",
+        "max": "1",
+        "defaultValue": "0",
+        "description": "最低仓位；按固定类型、范围和缺省规则填写，定义不可由用户修改。"
+      },
+      {
+        "code": "max-exposure",
+        "name": "最高仓位",
+        "type": "DECIMAL",
+        "required": false,
+        "missingPolicy": "DEFAULT",
+        "min": "0",
+        "max": "1",
+        "dependsOn": [
+          "min-exposure"
+        ],
+        "defaultValue": "1",
+        "description": "最高仓位；按固定类型、范围和缺省规则填写，定义不可由用户修改。"
+      },
+      {
+        "code": "max-target-weight",
+        "name": "单标的集中度上限",
+        "type": "DECIMAL",
+        "required": false,
+        "missingPolicy": "DEFAULT",
+        "min": "0",
+        "max": "1",
+        "defaultValue": "1",
+        "description": "单标的集中度上限；按固定类型、范围和缺省规则填写，定义不可由用户修改。"
+      },
+      {
+        "code": "min-cash-weight",
+        "name": "最低现金比例",
+        "type": "DECIMAL",
+        "required": false,
+        "missingPolicy": "DEFAULT",
+        "min": "0",
+        "max": "1",
+        "defaultValue": "0",
+        "description": "最低现金比例；按固定类型、范围和缺省规则填写，定义不可由用户修改。"
+      },
+      {
+        "code": "max-targets",
+        "name": "最大配置数量",
+        "type": "INTEGER",
+        "required": false,
+        "missingPolicy": "DEFAULT",
+        "min": 1,
+        "max": 1000,
+        "defaultValue": 50,
+        "description": "最大配置数量；按固定类型、范围和缺省规则填写，定义不可由用户修改。"
+      }
+    ],
+    "capabilities": {
+      "environments": [
+        "INDEPENDENT_PORTFOLIO",
+        "DAILY_ACCOUNT",
+        "HISTORICAL_BACKTEST"
+      ],
+      "events": [
+        "EXIT_RISK"
+      ],
+      "assetTypes": [
+        "STOCK"
+      ],
+      "dataDependencies": [
+        {
+          "code": "market-assets",
+          "required": true,
+          "capability": "CURRENT"
+        },
+        {
+          "code": "metric-series",
+          "required": true,
+          "capability": "POINT_IN_TIME"
+        }
+      ],
+      "runtimeDependencies": [
+        {
+          "name": "python",
+          "version": "3.11.15"
+        },
+        {
+          "name": "pydantic",
+          "version": "2.13.2"
+        }
+      ],
+      "inputContract": "strategy-context-v1",
+      "outputContract": "exit-signal-v1",
+      "protocolVersion": "strategy-declaration-v1",
+      "validator": "exit-risk-config-v1"
+    },
+    "implementationCode": "builtin-exit-risk",
+    "implementationVersion": "2.0.0",
+    "implementationDigest": "5cdf5b9f58e520f319f3fbacc298b4ec2485ab35a63630a877449f58b2c29941"
+  },
+  {
+    "templateCode": "template-complete",
+    "version": "2.0.0",
+    "name": "内置完整策略执行",
+    "description": "受信固定算法版本；实际运行仍须来源覆盖、逻辑事件和有效环境状态。",
+    "kind": "COMPLETE",
+    "stage": null,
+    "source": "BUILTIN",
+    "parameters": [
+      {
+        "code": "universe",
+        "name": "完整策略投资范围",
+        "type": "LIST",
+        "required": true,
+        "missingPolicy": "REJECT",
+        "items": {
+          "code": "target-code",
+          "name": "完整标的编码",
+          "type": "STRING",
+          "required": true,
+          "missingPolicy": "REJECT",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "完整标的编码；按固定类型、范围和缺省规则填写，定义不可由用户修改。"
+        },
+        "minLength": 1,
+        "maxLength": 100,
+        "description": "填写完整标的编码；阶段模板空列表表示不额外收窄所声明市场范围，完整模板须明确填写。"
+      },
+      {
+        "code": "decision-conditions",
+        "name": "决策条件",
+        "type": "LIST",
+        "required": false,
+        "missingPolicy": "DEFAULT",
+        "items": {
+          "code": "condition",
+          "name": "指标条件",
+          "type": "OBJECT",
+          "required": true,
+          "missingPolicy": "REJECT",
+          "fields": [
+            {
+              "code": "metric-code",
+              "name": "逻辑指标编码",
+              "type": "STRING",
+              "required": true,
+              "missingPolicy": "REJECT",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "仅逻辑指标编码；可信来源、单位及时点能力在发布时由所属服务解析冻结。"
+            },
+            {
+              "code": "operator",
+              "name": "比较方式",
+              "type": "ENUM",
+              "required": true,
+              "missingPolicy": "REJECT",
+              "options": [
+                "GT",
+                "GE",
+                "EQ",
+                "LE",
+                "LT"
+              ],
+              "description": "比较方式；按固定类型、范围和缺省规则填写，定义不可由用户修改。"
+            },
+            {
+              "code": "threshold",
+              "name": "精确比较阈值",
+              "type": "DECIMAL",
+              "required": true,
+              "missingPolicy": "REJECT",
+              "description": "精确十进制文本，尺度按指标能力由后续发布编译核验。"
+            },
+            {
+              "code": "connector",
+              "name": "与前项关系",
+              "type": "ENUM",
+              "required": true,
+              "missingPolicy": "DEFAULT",
+              "options": [
+                "AND",
+                "OR"
+              ],
+              "defaultValue": "AND",
+              "description": "声明与前项的AND/OR关系；混合合并语义须在G4按ISSUE-010确认，G2不求值。"
+            }
+          ],
+          "description": "指标条件；按固定类型、范围和缺省规则填写，定义不可由用户修改。"
+        },
+        "minLength": 0,
+        "maxLength": 100,
+        "defaultValue": [],
+        "description": "完整实现自行解释的结构化条件，不伪造四阶段。"
+      },
+      {
+        "code": "target-exposure",
+        "name": "配置仓位",
+        "type": "DECIMAL",
+        "required": false,
+        "missingPolicy": "DEFAULT",
+        "min": "0",
+        "max": "1",
+        "defaultValue": "1",
+        "description": "非现金目标配置比例，1表示100%，0是显式零仓位。"
+      }
+    ],
+    "capabilities": {
+      "environments": [
+        "INDEPENDENT_PORTFOLIO",
+        "DAILY_ACCOUNT",
+        "HISTORICAL_BACKTEST"
+      ],
+      "events": [
+        "DECISION",
+        "EXIT_RISK"
+      ],
+      "assetTypes": [
+        "STOCK"
+      ],
+      "dataDependencies": [
+        {
+          "code": "market-assets",
+          "required": true,
+          "capability": "CURRENT"
+        },
+        {
+          "code": "metric-series",
+          "required": true,
+          "capability": "POINT_IN_TIME"
+        }
+      ],
+      "runtimeDependencies": [
+        {
+          "name": "python",
+          "version": "3.11.15"
+        },
+        {
+          "name": "pydantic",
+          "version": "2.13.2"
+        }
+      ],
+      "inputContract": "strategy-context-v1",
+      "outputContract": "investment-decision-v1",
+      "protocolVersion": "strategy-declaration-v1",
+      "validator": "complete-config-v1"
+    },
+    "implementationCode": "builtin-complete",
+    "implementationVersion": "2.0.0",
+    "implementationDigest": "0d063a25c9b5c8b8b4d0386f074e1cc743a0ed5cc1f4fe3493985db89348afa3"
+  },
+  {
+    "templateCode": "template-composite",
+    "version": "2.0.0",
+    "name": "内置综合策略执行",
+    "description": "受信固定算法版本；实际运行仍须来源覆盖、逻辑事件和有效环境状态。",
+    "kind": "COMPLETE",
+    "stage": null,
+    "source": "BUILTIN",
+    "parameters": [
+      {
+        "code": "children",
+        "name": "固定子策略及预算",
+        "type": "LIST",
+        "required": true,
+        "missingPolicy": "REJECT",
+        "items": {
+          "code": "child",
+          "name": "固定子策略引用",
+          "type": "OBJECT",
+          "required": true,
+          "missingPolicy": "REJECT",
+          "fields": [
+            {
+              "code": "strategy-code",
+              "name": "子策略稳定编码",
+              "type": "STRING",
+              "required": true,
+              "missingPolicy": "REJECT",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "子策略稳定编码；按固定类型、范围和缺省规则填写，定义不可由用户修改。"
+            },
+            {
+              "code": "version",
+              "name": "子策略固定版本",
+              "type": "STRING",
+              "required": true,
+              "missingPolicy": "REJECT",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "明确的三段固定版本，不接受latest或浮动当前版本。"
+            },
+            {
+              "code": "budget-weight",
+              "name": "预算权重",
+              "type": "DECIMAL",
+              "required": true,
+              "missingPolicy": "REJECT",
+              "min": "0",
+              "max": "1",
+              "description": "父策略对子固定版本的预算比例；合计大于0且不超过1，剩余为适用现金。"
+            }
+          ],
+          "description": "固定子策略引用；按固定类型、范围和缺省规则填写，定义不可由用户修改。"
+        },
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "固定子策略发布版本引用；G2只校验结构，实际存在、无环、环境和闭包由G4解析。"
+      },
+      {
+        "code": "event-order",
+        "name": "事件顺序",
+        "type": "ENUM",
+        "required": true,
+        "missingPolicy": "DEFAULT",
+        "options": [
+          "DECLARED_ORDER"
+        ],
+        "defaultValue": "DECLARED_ORDER",
+        "description": "按固定子引用声明顺序处理事件；不在G2调度。"
+      },
+      {
+        "code": "merge-rule",
+        "name": "合并规则",
+        "type": "ENUM",
+        "required": true,
+        "missingPolicy": "DEFAULT",
+        "options": [
+          "BUDGET_WEIGHTED_SUM"
+        ],
+        "defaultValue": "BUDGET_WEIGHTED_SUM",
+        "description": "按预算加权相加、重复标的合并；不在G2执行合并。"
+      },
+      {
+        "code": "exit-conditions",
+        "name": "综合模板退出条件",
+        "type": "LIST",
+        "required": false,
+        "missingPolicy": "DEFAULT",
+        "items": {
+          "code": "condition",
+          "name": "指标条件",
+          "type": "OBJECT",
+          "required": true,
+          "missingPolicy": "REJECT",
+          "fields": [
+            {
+              "code": "metric-code",
+              "name": "逻辑指标编码",
+              "type": "STRING",
+              "required": true,
+              "missingPolicy": "REJECT",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "仅逻辑指标编码；可信来源、单位及时点能力在发布时由所属服务解析冻结。"
+            },
+            {
+              "code": "operator",
+              "name": "比较方式",
+              "type": "ENUM",
+              "required": true,
+              "missingPolicy": "REJECT",
+              "options": [
+                "GT",
+                "GE",
+                "EQ",
+                "LE",
+                "LT"
+              ],
+              "description": "比较方式；按固定类型、范围和缺省规则填写，定义不可由用户修改。"
+            },
+            {
+              "code": "threshold",
+              "name": "精确比较阈值",
+              "type": "DECIMAL",
+              "required": true,
+              "missingPolicy": "REJECT",
+              "description": "精确十进制文本，尺度按指标能力由后续发布编译核验。"
+            },
+            {
+              "code": "connector",
+              "name": "与前项关系",
+              "type": "ENUM",
+              "required": true,
+              "missingPolicy": "DEFAULT",
+              "options": [
+                "AND",
+                "OR"
+              ],
+              "defaultValue": "AND",
+              "description": "声明与前项的AND/OR关系；混合合并语义须在G4按ISSUE-010确认，G2不求值。"
+            }
+          ],
+          "description": "指标条件；按固定类型、范围和缺省规则填写，定义不可由用户修改。"
+        },
+        "minLength": 0,
+        "maxLength": 100,
+        "defaultValue": [],
+        "description": "退出条件声明；空列表无附加主动退出条件。"
+      },
+      {
+        "code": "prohibited-targets",
+        "name": "禁止买入标的",
+        "type": "LIST",
+        "required": false,
+        "missingPolicy": "DEFAULT",
+        "items": {
+          "code": "target-code",
+          "name": "完整标的编码",
+          "type": "STRING",
+          "required": true,
+          "missingPolicy": "REJECT",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "完整标的编码；按固定类型、范围和缺省规则填写，定义不可由用户修改。"
+        },
+        "minLength": 0,
+        "maxLength": 100,
+        "defaultValue": [],
+        "description": "禁止买入标的；按固定类型、范围和缺省规则填写，定义不可由用户修改。"
+      },
+      {
+        "code": "max-exposure",
+        "name": "总体仓位上限",
+        "type": "DECIMAL",
+        "required": false,
+        "missingPolicy": "DEFAULT",
+        "min": "0",
+        "max": "1",
+        "defaultValue": "1",
+        "description": "总体仓位上限；按固定类型、范围和缺省规则填写，定义不可由用户修改。"
+      }
+    ],
+    "capabilities": {
+      "environments": [
+        "INDEPENDENT_PORTFOLIO",
+        "DAILY_ACCOUNT",
+        "HISTORICAL_BACKTEST"
+      ],
+      "events": [
+        "DECISION",
+        "EXIT_RISK"
+      ],
+      "assetTypes": [
+        "STOCK"
+      ],
+      "dataDependencies": [],
+      "runtimeDependencies": [
+        {
+          "name": "python",
+          "version": "3.11.15"
+        },
+        {
+          "name": "pydantic",
+          "version": "2.13.2"
+        }
+      ],
+      "inputContract": "strategy-context-v1",
+      "outputContract": "investment-decision-v1",
+      "protocolVersion": "strategy-declaration-v1",
+      "validator": "composite-config-v1"
+    },
+    "implementationCode": "builtin-composite",
+    "implementationVersion": "2.0.0",
+    "implementationDigest": "27afcaa9b4b330748dc80df4a05f7bc1eb4b10a9948a08e0aac8eebd3b72e527"
   }
 ]

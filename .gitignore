@@ -63,6 +63,7 @@ backend/**/test/**/*
 !backend/invest-research/invest-research-server/src/test/java/com/exchange/platform/research/StrategyTemplateIntegrationTest.java
 !backend/invest-research/invest-research-server/src/test/java/com/exchange/platform/research/StrategyIdentityServiceTest.java
 !backend/invest-research/invest-research-server/src/test/java/com/exchange/platform/research/StrategyDraftRulesTest.java
+!backend/invest-research/invest-research-server/src/test/java/com/exchange/platform/research/StrategyRunnerProtocolTest.java
 !backend/gateway-server/src/test/
 !backend/gateway-server/src/test/java/
 !backend/gateway-server/src/test/java/com/

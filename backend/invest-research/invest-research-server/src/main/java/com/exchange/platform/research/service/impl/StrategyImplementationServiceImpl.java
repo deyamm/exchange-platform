@@ -188,9 +188,17 @@ public class StrategyImplementationServiceImpl implements StrategyImplementation
                 }
                 if ("PASSED".equals(result.declarationStatus())) {
                     JsonNode bundle = json.readTree(bytes);
-                    if (!bundle.isObject() || !StrategyDeclarationRules.keys(bundle).equals(Set.of("declaration", "configurationChecker"))
+                    if (!bundle.isObject() || !(StrategyDeclarationRules.keys(bundle).equals(Set.of("declaration", "configurationChecker"))
+                            || StrategyDeclarationRules.keys(bundle).equals(Set.of("declaration", "configurationChecker", "execution")))
                             || !bundle.path("configurationChecker").isTextual() || bundle.path("configurationChecker").asText().isBlank()) {
                         throw new IllegalArgumentException("原制品束协议非法");
+                    }
+                    if (bundle.has("execution") && (!bundle.path("execution").isObject()
+                            || !StrategyDeclarationRules.keys(bundle.path("execution")).equals(
+                                Set.of("protocolVersion", "algorithm", "algorithmSource", "runtimeSources"))
+                            || !"strategy-runner-v1".equals(bundle.path("execution").path("protocolVersion").asText())
+                            || !bundle.path("execution").path("algorithmSource").isTextual())) {
+                        throw new IllegalArgumentException("原制品执行内容协议非法");
                     }
                     if (result.declaration() == null || !result.declaration().equals(bundle.path("declaration"))) {
                         throw new IllegalArgumentException("检查响应声明与原字节错配");

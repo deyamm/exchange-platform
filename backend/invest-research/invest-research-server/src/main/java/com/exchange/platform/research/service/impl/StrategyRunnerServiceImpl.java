@@ -1,0 +1,222 @@
+package com.exchange.platform.research.service.impl;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.Base64;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.springframework.stereotype.Service;
+import com.exchange.platform.common.core.exception.BusinessException;
+import com.exchange.platform.common.core.util.IdGenerator;
+import com.exchange.platform.data.client.DataServiceClient;
+import com.exchange.platform.data.client.dto.StrategyRunnerPlan;
+import com.exchange.platform.data.client.dto.StrategyRunnerResult;
+import com.exchange.platform.research.api.response.StrategyVersionView;
+import com.exchange.platform.research.entity.StrategyArtifact;
+import com.exchange.platform.research.entity.StrategyVersion;
+import com.exchange.platform.research.mapper.StrategyImplementationMapper;
+import com.exchange.platform.research.mapper.StrategyVersionMapper;
+import com.exchange.platform.research.service.StrategyRunnerService;
+import com.exchange.platform.research.service.StrategyVersionService;
+import com.exchange.platform.research.service.support.StrategyDeclarationRules;
+import com.exchange.platform.research.service.support.StrategyRunnerCompiler;
+import com.exchange.platform.research.service.support.StrategyRunnerProtocol;
+import com.exchange.platform.research.service.support.StrategyRunnerSources;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
+/** Trusted S-05 plan assembly; no instance scheduler, decision store or P/H writes. */
+@Service
+public class StrategyRunnerServiceImpl implements StrategyRunnerService {
+    private final StrategyVersionService versions;
+    private final StrategyVersionMapper versionRows;
+    private final StrategyImplementationMapper artifacts;
+    private final StrategyRunnerSources sources;
+    private final StrategyRunnerCompiler compiler;
+    private final DataServiceClient python;
+    private final ObjectMapper json;
+
+    /** Reuses S fixed versions, M/A clients and the existing Python service. */
+    public StrategyRunnerServiceImpl(StrategyVersionService versions, StrategyVersionMapper versionRows,
+            StrategyImplementationMapper artifacts, StrategyRunnerSources sources,
+            StrategyRunnerCompiler compiler, DataServiceClient python, ObjectMapper json) {
+        this.versions = versions;
+        this.versionRows = versionRows;
+        this.artifacts = artifacts;
+        this.sources = sources;
+        this.compiler = compiler;
+        this.python = python;
+        this.json = json;
+    }
+
+    /** Fixed publication is the only configuration input; event/state are supplied by trusted environment adapters. */
+    @Override
+    public StrategyRunnerResult evaluate(String strategyId, String version, JsonNode event,
+            JsonNode investmentState, JsonNode priorState) {
+        StrategyVersionView root = versions.get(strategyId, version);
+        validateEvent(event, root.id());
+        LocalDateTime logicalTime = LocalDateTime.parse(event.path("logicalTime").asText());
+        ArrayNode coverage = sources.read(logicalTime);
+        ObjectNode fixed = json.createObjectNode();
+        collect(root, event, fixed, new HashSet<>(), 0);
+        ArrayNode assets = compiler.assets(coverage, logicalTime);
+        LocalDate calendarStart = LocalDate.parse(StrategyRunnerSources.require(coverage,
+            "MASTERDATA:MARKET_ASSET_STOCK").path("start").asText());
+        ObjectNode calendar = compiler.calendar(calendarStart, logicalTime.toLocalDate());
+        String executionId = IdGenerator.generate("SRC");
+        JsonNode previous = priorState == null || priorState.isNull() ? json.createObjectNode() : priorState;
+        StrategyRunnerCompiler.Inputs inputs = compiler.metricPlans(fixed, assets, coverage, calendar, executionId, logicalTime, event, previous);
+        boolean suspension = compiler.suspensionRequired(fixed, root.id(), "root", event, previous, calendar, logicalTime);
+        ObjectNode plan = json.createObjectNode().put("schemaVersion", 1)
+            .put("calculationVersion", StrategyRunnerProtocol.VERSION).put("executionId", executionId)
+            .put("suspensionRequired", suspension);
+        plan.set("event", event.deepCopy());
+        plan.set("investmentState", investmentState.deepCopy());
+        plan.set("priorState", priorState == null || priorState.isNull() ? json.createObjectNode() : priorState.deepCopy());
+        plan.set("versions", fixed);
+        plan.set("assets", assets);
+        plan.set("referenceAssets", inputs.referenceAssets());
+        plan.set("calendar", calendar);
+        plan.set("coverage", coverage);
+        plan.set("metricPlans", inputs.plans());
+        plan.put("planHash", StrategyRunnerProtocol.hash(plan));
+        StrategyRunnerPlan wire = json.convertValue(plan, StrategyRunnerPlan.class);
+        StrategyRunnerResult result;
+        try {
+            result = python.evaluateStrategy(wire);
+        } catch (feign.FeignException failure) {
+            throw new BusinessException(50201, "Runner或受控数据服务不可用，未生成决策");
+        }
+        Set<String> targets = new HashSet<>();
+        for (JsonNode asset : assets) {
+            LocalDate day = logicalTime.toLocalDate();
+            if (!LocalDate.parse(asset.path("listDate").asText()).isAfter(day)
+                    && (asset.path("delistDate").isNull() || LocalDate.parse(asset.path("delistDate").asText()).isAfter(day))) {
+                targets.add(asset.path("assetCode").asText());
+            }
+        }
+        StrategyRunnerProtocol.verify(result, plan, targets);
+        // Recheck remote metadata after the read as well. This is optimistic
+        // source-definition validation, not a distributed data-content snapshot.
+        for (JsonNode entry : fixed) {
+            JsonNode snapshot = entry.path("snapshot");
+            StrategyVersion row = versionRows.selectById(entry.path("versionId").asText());
+            if (row == null || !parse(row.getSnapshotJson()).equals(snapshot)) {
+                throw new BusinessException(40901, "计算期间固定版本不可用");
+            }
+            admit(versions.get(row.getStrategyId(), row.getVersion()), event);
+        }
+        if (!coverage.equals(sources.read(logicalTime)) || !assets.equals(compiler.assets(coverage, logicalTime))) {
+            throw new BusinessException(40901, "计算期间来源覆盖或完整股票范围变化");
+        }
+        return result;
+    }
+
+    /** Rechecks exact dependencies but does not reuse the D3 no-Runner boolean as execution authorization. */
+    private void admit(StrategyVersionView fixed, JsonNode event) {
+        JsonNode observation = versions.check(fixed.strategyId(), fixed.version(),
+            event.path("environment").asText(), event.path("logicalTime").asText());
+        if (!observation.path("dependenciesComplete").asBoolean() || !observation.path("environmentCompatible").asBoolean()) {
+            throw new BusinessException(40001, "原版本依赖失效或运行环境不相容");
+        }
+        if (!"STOCK".equals(fixed.snapshot().path("assetTypes").path(0).asText())
+                || fixed.snapshot().path("assetTypes").size() != 1) {
+            throw new BusinessException(40001, "Runner仅支持固定股票投资能力");
+        }
+    }
+
+    /** Materializes retained bytes and exact child snapshots, rejecting cycles and floating replacement. */
+    private void collect(StrategyVersionView view, JsonNode event, ObjectNode result, Set<String> visiting, int depth) {
+        if (depth > 32 || !visiting.add(view.id())) {
+            throw new BusinessException(40001, "固定子版本闭包成环或深度超限");
+        }
+        if (!result.has(view.id())) {
+            if (result.size() >= 513) {
+                throw new BusinessException(40001, "固定子版本闭包超限");
+            }
+            admit(view, event);
+            ObjectNode entry = result.putObject(view.id()).put("versionId", view.id());
+            entry.set("snapshot", view.snapshot());
+            ObjectNode retained = entry.putObject("artifacts");
+            Iterator<Map.Entry<String, JsonNode>> templates = view.snapshot().path("templates").fields();
+            while (templates.hasNext()) {
+                Map.Entry<String, JsonNode> template = templates.next();
+                JsonNode definition = template.getValue();
+                StrategyArtifact artifact = artifacts.content(definition.path("implementationDigest").asText());
+                if (artifact == null || !parse(artifact.getContent()).has("execution")) {
+                    throw new BusinessException(40001, "原声明版本没有固定投资算法，不自动替换");
+                }
+                retained.putObject(template.getKey()).put("schemaVersion", 1)
+                    .put("implementationCode", definition.path("implementationCode").asText())
+                    .put("version", definition.path("implementationVersion").asText())
+                    .put("expectedDigest", definition.path("implementationDigest").asText())
+                    .put("artifactBase64", Base64.getEncoder().encodeToString(artifact.getContent()));
+            }
+            for (JsonNode child : view.snapshot().path("closure")) {
+                if (!child.path("direct").asBoolean()) {
+                    continue;
+                }
+                StrategyVersion row = versionRows.selectById(child.path("id").asText());
+                if (row == null || !row.getVersion().equals(child.path("version").asText())) {
+                    throw new BusinessException(40001, "固定子版本缺失");
+                }
+                StrategyVersionView nested = versions.get(row.getStrategyId(), row.getVersion());
+                if (!nested.snapshot().path("identity").path("code").asText().equals(child.path("strategyCode").asText())) {
+                    throw new BusinessException(40001, "固定子版本身份不一致");
+                }
+                collect(nested, event, result, visiting, depth + 1);
+            }
+        }
+        visiting.remove(view.id());
+    }
+
+    /** Requires complete identity/clock fields and refuses unknown event attributes. */
+    private void validateEvent(JsonNode event, String versionId) {
+        Set<String> keys = Set.of("instanceId", "executionObjectId", "environment", "versionId", "eventId",
+            "attemptId", "eventType", "logicalTime", "actualTime", "stateRevision");
+        if (event == null || !event.isObject() || !StrategyDeclarationRules.keys(event).equals(keys)
+                || !versionId.equals(event.path("versionId").asText()) || !event.path("stateRevision").isIntegralNumber()
+                || event.path("stateRevision").asLong(-1) < 0
+                || !Set.of("DECISION", "EXIT_RISK").contains(event.path("eventType").asText())) {
+            throw new BusinessException(40001, "Runner事件身份或结构非法");
+        }
+        for (String key : keys) {
+            if (!"stateRevision".equals(key) && (!event.path(key).isTextual() || event.path(key).asText().isBlank()
+                    || event.path(key).asText().length() > 100)) {
+                throw new BusinessException(40001, "Runner事件字段非法:" + key);
+            }
+        }
+        try {
+            LocalDateTime logical = LocalDateTime.parse(event.path("logicalTime").asText());
+            LocalDateTime actual = LocalDateTime.parse(event.path("actualTime").asText());
+            if (actual.isBefore(logical)) {
+                throw new java.time.DateTimeException("actual before logical");
+            }
+        } catch (java.time.DateTimeException invalid) {
+            throw new BusinessException(40001, "Runner须使用显式上海本地逻辑时间和实际时间");
+        }
+    }
+
+    /** Stored snapshots are originals; parse failures cannot fall back to current definitions. */
+    private JsonNode parse(String content) {
+        try {
+            return json.readTree(content);
+        } catch (java.io.IOException invalid) {
+            throw new BusinessException(40001, "原版本快照损坏");
+        }
+    }
+
+    /** Retained artifacts are parsed only to locate fixed execution content, never imported. */
+    private JsonNode parse(byte[] content) {
+        try {
+            return json.readTree(content);
+        } catch (java.io.IOException invalid) {
+            throw new BusinessException(40001, "原制品损坏");
+        }
+    }
+}
