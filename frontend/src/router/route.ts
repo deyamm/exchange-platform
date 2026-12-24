@@ -133,6 +133,12 @@ export const dynamicRoutes: Array<RouteRecordRaw> = [
 				},
 			},
 			{
+				path: '/strategy-templates',
+				name: 'strategyTemplates',
+				component: () => import('/@/views/strategy/StrategyTemplatePage.vue'),
+				meta: { title: '策略模板', isLink: '', isHide: false, isKeepAlive: false, isAffix: false, isIframe: false, roles: ['admin', 'common'], icon: 'ele-CollectionTag' },
+			},
+			{
 				path: '/strategy-implementations',
 				name: 'strategyImplementations',
 				component: () => import('/@/views/strategy/StrategyImplementationPage.vue'),

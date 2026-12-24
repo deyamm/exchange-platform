@@ -1,6 +1,6 @@
 # S-04 内置实现及制品契约 v1
 
-适用 TASK-S-04-001 / D3 G1。Java research拥有元数据、版本、制品原字节和检查记录，Python只静态解析，不写业务表、不导入或执行制品。个人受信部署边界沿现有research，不扩展为共享部署IAM。
+适用 TASK-S-04-001 / D3 G1及TASK-S-02-001 / G2兼容扩展。Java research拥有元数据、版本、制品原字节和检查记录，Python只静态解析，不写业务表、不导入或执行制品。个人受信部署边界沿现有research，不扩展为共享部署IAM。
 
 ## 身份与保留
 
@@ -12,7 +12,7 @@ Python部署目录`app/strategy_builtins`随工程管理，每个版本有独立
 
 UTF-8单文件JSON制品束，最多128KiB；顶层仅`declaration`固定声明与`configurationChecker`真实Python配置检查源码。两侧从同一JSON原字节读取并比较声明，拒绝重复JSON键；源码仅AST语法检查，绝不导入或调用其中函数。固定字段：`schemaVersion=1`、`implementationCode`、`version`、`name`、`source=BUILTIN`、`kind=STAGE|COMPLETE`、`stage`、`protocolVersion`、`parameters`、`environments`、`events`、`assetTypes`、`dataDependencies`、`runtimeDependencies`、`inputContract`、`outputContract`、`validator`。未知字段拒绝。
 
-阶段型`stage`唯一，枚举`SELECTION/TIMING/POSITION/EXIT_RISK`；完整型必须null，不伪造四阶段。环境`INDEPENDENT_PORTFOLIO/DAILY_ACCOUNT/HISTORICAL_BACKTEST`；事件`DECISION/EXIT_RISK`；资产复用`STOCK/INDEX`枚举语义（指数声明不代表可交易）。当前配置协议`strategy-declaration-v1`。输入/输出为受控逻辑契约名，运行接线另属D4。`validator`仅声明`selection-config-v1`，不接受任意模块/函数入口。
+阶段型`stage`唯一，枚举`SELECTION/TIMING/POSITION/EXIT_RISK`；完整型必须null，不伪造四阶段。环境`INDEPENDENT_PORTFOLIO/DAILY_ACCOUNT/HISTORICAL_BACKTEST`；事件`DECISION/EXIT_RISK`；资产复用`STOCK/INDEX`枚举语义（指数声明不代表可交易）。当前配置协议`strategy-declaration-v1`。输入/输出为受控逻辑契约名，运行接线另属D4。G2受控`validator`为selection-config-v2、timing-config-v1、position-config-v1、exit-risk-config-v1、complete-config-v1或composite-config-v1，须按阶段/完整实现身份匹配；历史selection-config-v1仍兼容既有声明及原制品，不接受任意模块/函数入口。G2固定模板消费见[模板契约](strategy-template-v1.md)。
 
 参数采用递归固定结构：`code,name,type,required,missingPolicy`必填，`description,defaultValue,options,min,max,minLength,maxLength,items,fields,dependsOn`按类型可选。类型`STRING/INTEGER/DECIMAL/BOOLEAN/ENUM/LIST/OBJECT`；DECIMAL及其边界为有限规范十进制字符串，INTEGER为JSON整数（安全整数范围）；不接受bool充当整数。`DEFAULT`必须有同类型且满足约束的默认值；`REJECT/OMIT`不得带默认值，必填不得OMIT。null、0、false、空串/空集合与缺失有区别。枚举为非空且无重复的字符串选项；列表须items，OBJECT须fields且拒绝未知键；结构深度≤8、每层参数≤64。依赖为同层已声明参数编码、禁止自身/重复/循环依赖；被依赖参数存在才允许填写，默认值亦须满足。min/max仅数值，minLength/maxLength仅字符串/列表且有序，其他类型带不适用字段拒绝。
 

@@ -43,7 +43,15 @@ public final class StrategyDeclarationRules {
         choices(declaration.path("environments"), Set.of("INDEPENDENT_PORTFOLIO", "DAILY_ACCOUNT", "HISTORICAL_BACKTEST"), "environments");
         choices(declaration.path("events"), Set.of("DECISION", "EXIT_RISK"), "events");
         choices(declaration.path("assetTypes"), Set.of("STOCK", "INDEX"), "assetTypes");
-        check(text(declaration, "validator").equals("selection-config-v1"), "validator", "未知受控检查协议");
+        String validator = kind.equals("COMPLETE")
+            ? (code.equals("builtin-composite") ? "composite-config-v1" : "complete-config-v1")
+            : switch (stage) {
+                case "SELECTION" -> "selection-config-v2";
+                case "TIMING" -> "timing-config-v1";
+                case "POSITION" -> "position-config-v1";
+                default -> "exit-risk-config-v1";
+            };
+        check(Set.of("selection-config-v1", validator).contains(text(declaration, "validator")), "validator", "未知受控检查协议");
         String input = "SELECTION".equals(stage) ? "selection-input-v1" : "strategy-context-v1";
         String output = stage == null ? "investment-decision-v1" : Map.of("SELECTION", "candidates-v1",
             "TIMING", "entry-signal-v1", "POSITION", "target-weights-v1", "EXIT_RISK", "exit-signal-v1").get(stage);

@@ -1,0 +1,429 @@
+package com.exchange.platform.research;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import java.net.ServerSocket;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.sql.DriverManager;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.*;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpMethod;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.web.client.RestTemplate;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
+/** 真MySQL/Flyway→research→FastAPI→固定模板制品链；无策略、P/H/B或Runner业务对象。 */
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+class StrategyTemplateIntegrationTest {
+    /** 仅扫描生产research层，避免普通启动扫描到其他JUnit嵌套的M/A测试应用。 */
+    @org.springframework.context.annotation.Configuration(proxyBeanMethods = false)
+    @org.springframework.boot.autoconfigure.EnableAutoConfiguration
+    @org.springframework.context.annotation.ComponentScan(basePackages = {
+        "com.exchange.platform.research.controller", "com.exchange.platform.research.service"})
+    @org.mybatis.spring.annotation.MapperScan("com.exchange.platform.research.mapper")
+    static class ResearchTestApplication {
+    }
+    private final ObjectMapper json = new ObjectMapper();
+    private final RestTemplate http = new RestTemplate();
+    private final List<Process> processes = new ArrayList<>();
+    private Path directory;
+    private byte[] original;
+    private int mysqlPort;
+    private int pythonPort;
+    private int redisPort;
+    private int researchPort;
+    private ConfigurableApplicationContext research;
+    private JdbcTemplate sql;
+    private String digest;
+
+    /** 单写入隔离数据库，不读取任何项目默认库或修改受信工程制品。 */
+    @BeforeAll
+    void start() throws Exception {
+        directory = Files.createTempDirectory("s02-integration-");
+        original = Files.readAllBytes(Path.of("../../../data-server/app/strategy_builtins/selection_v1.json"));
+        digest = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(original));
+        Path data = Files.createDirectory(directory.resolve("mysql"));
+        Process initialize = spawn("mysql-init.log", "mysqld", "--no-defaults", "--initialize-insecure", "--datadir=" + data,
+            "--log-error=" + directory.resolve("mysql-init-error.log"));
+        assertThat(initialize.waitFor(45, TimeUnit.SECONDS)).isTrue();
+        assertThat(initialize.exitValue()).as(Files.readString(directory.resolve("mysql-init.log"))).isZero();
+        mysqlPort = freePort();
+        spawn("mysql.log", "mysqld", "--no-defaults", "--datadir=" + data, "--port=" + mysqlPort,
+            "--bind-address=127.0.0.1", "--mysqlx=0", "--socket=" + directory.resolve("mysql.sock"),
+            "--pid-file=" + directory.resolve("mysql.pid"), "--skip-log-bin");
+        waitFor(() -> {
+            try (java.sql.Connection connection = DriverManager.getConnection("jdbc:mysql://127.0.0.1:" + mysqlPort + "/?useSSL=false", "root", "")) {
+                return connection.isValid(1);
+            }
+        });
+        try (java.sql.Connection connection = DriverManager.getConnection("jdbc:mysql://127.0.0.1:" + mysqlPort + "/?useSSL=false", "root", "");
+                java.sql.Statement statement = connection.createStatement()) {
+            statement.execute("CREATE DATABASE s02_test CHARACTER SET utf8mb4");
+        }
+        sql = new JdbcTemplate(new DriverManagerDataSource(jdbcUrl(), "root", ""));
+        redisPort = freePort();
+        spawn("redis.log", "redis-server", "--bind", "127.0.0.1", "--port", Integer.toString(redisPort),
+            "--save", "", "--appendonly", "no", "--dir", directory.toString());
+        resetFiles();
+        pythonPort = freePort();
+        ProcessBuilder python = new ProcessBuilder("/home/deyam/anaconda3/envs/py311/bin/python", "-m", "uvicorn",
+            "tests.strategy_template_http_fixture:app", "--host", "127.0.0.1", "--port", Integer.toString(pythonPort), "--log-level", "warning")
+            .directory(Path.of("../../../data-server").toAbsolutePath().normalize().toFile());
+        python.environment().put("S02_FIXTURE_DIRECTORY", directory.toString());
+        processes.add(python.redirectErrorStream(true).redirectOutput(directory.resolve("python.log").toFile()).start());
+        waitFor(() -> http.getForEntity("http://127.0.0.1:" + pythonPort + "/api/v1/research/strategy-implementations/builtins", String.class).getStatusCode().is2xxSuccessful());
+        startResearch();
+    }
+
+    /** 完整research装配，配置明确指向临时服务；启动空P/H表不创建业务对象。 */
+    private void startResearch() {
+        research = new SpringApplicationBuilder(ResearchTestApplication.class).run(
+            "--server.address=127.0.0.1", "--server.port=0", "--logging.level.root=ERROR", "--debug=false",
+            "--spring.datasource.dynamic.datasource.sys_invest_research.url=" + jdbcUrl(),
+            "--spring.datasource.dynamic.datasource.sys_invest_research.username=root",
+            "--spring.datasource.dynamic.datasource.sys_invest_research.password=",
+            "--spring.flyway.url=" + jdbcUrl(), "--spring.flyway.user=root", "--spring.flyway.password=",
+            "--spring.flyway.locations=filesystem:src/main/resources/db/migration", "--spring.cache.type=none",
+            "--spring.redis.host=127.0.0.1", "--spring.redis.port=" + redisPort,
+            "--task-handler.base-url=http://127.0.0.1:" + pythonPort,
+            "--feign.client.config.default.connectTimeout=1000", "--feign.client.config.default.readTimeout=600",
+            "--portfolio.valuation.scheduler-enabled=false", "--account.order.scheduler-enabled=false");
+        researchPort = ((ServletWebServerApplicationContext) research).getWebServer().getPort();
+    }
+
+
+    /** 每例只清理隔离S表和部署副本。 */
+    @BeforeEach
+    void reset() throws Exception {
+        for (String table : List.of("research_strategy_template_version", "research_strategy_template",
+                "research_strategy_implementation_check", "research_strategy_implementation_version",
+                "research_strategy_artifact", "research_strategy_implementation")) {
+            sql.update("DELETE FROM " + table);
+        }
+        resetFiles();
+    }
+
+    /** 测试消费实际工程模板目录，不能凭目录存在断言可用。 */
+    private JsonNode catalog() throws Exception {
+        return json.readTree(Files.readString(Path.of("src/main/resources/strategy_templates/builtin-v1.json")));
+    }
+
+    /** 登记成功须明确code=0，避免缺失data掩盖错误。 */
+    private JsonNode registerTemplate(String code) throws Exception {
+        JsonNode response = post("", Map.of("templateCode", code, "version", "1.0.0"));
+        assertThat(response.path("code").asInt()).as(response.toString()).isZero();
+        return response.path("data");
+    }
+
+    /** 通过真实S-04 HTTP登记生产受信制品。 */
+    private void registerImplementations() throws Exception {
+        for (JsonNode item : catalog()) {
+            String response = http.postForObject(root().replace("strategy-templates", "strategy-implementations"),
+                Map.of("implementationCode", item.path("implementationCode").asText(),
+                    "version", item.path("implementationVersion").asText()), String.class);
+            assertThat(json.readTree(response).path("code").asInt()).as(response).isZero();
+        }
+    }
+
+    /** 无投资业务对象时验证类型、能力、分页及严格产品输入。 */
+    @Test
+    void fixedCatalogFiltersAndStrictExternalProtocol() throws Exception {
+        assertThat(get("/builtins").path("data").size()).isEqualTo(6);
+        assertThat(post("", Map.of("templateCode", "template-timing", "version", "1.0.0")).path("code").asInt()).isEqualTo(40401);
+        registerImplementations();
+        for (JsonNode definition : catalog()) {
+            JsonNode row = registerTemplate(definition.path("templateCode").asText());
+            assertThat(row.path("parameters")).isEqualTo(definition.path("parameters"));
+            assertThat(row.path("implementationDigest")).isEqualTo(definition.path("implementationDigest"));
+            assertThat(row.path("availability").asText()).isEqualTo("REFERENCEABLE");
+        }
+        assertThat(get("?kind=STAGE").path("data").path("total").asInt()).isEqualTo(4);
+        assertThat(get("?kind=COMPLETE").path("data").path("total").asInt()).isEqualTo(2);
+        assertThat(get("?stage=TIMING").path("data").path("total").asInt()).isEqualTo(1);
+        assertThat(get("?capability=STOCK").path("data").path("total").asInt()).isEqualTo(6);
+        assertThat(get("?capability=INDEX").path("data").path("total").asInt()).isZero();
+        assertThat(get("?keyword=template-position").path("data").path("total").asInt()).isEqualTo(1);
+        assertThat(get("?capability=DROP").path("code").asInt()).isEqualTo(40001);
+        assertThat(get("?source=UPLOAD").path("code").asInt()).isEqualTo(40001);
+        assertThat(get("?pageSize=101").path("code").asInt()).isEqualTo(40001);
+        assertThat(get("/template-timing/versions/latest").path("code").asInt()).isEqualTo(40001);
+        assertThat(post("", Map.of("templateCode", "template-timing", "version", "1.0.0", "parameters", List.of())).path("code").asInt()).isEqualTo(40001);
+        assertThat(post("", Map.of("templateCode", "template-timing", "version", 1)).path("code").asInt()).isEqualTo(40001);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio", Integer.class)).isZero();
+    }
+
+    /** 并发同内容幂等，故障使主档和版本一起回滚。 */
+    @Test
+    void concurrentIdempotencyAndSqlFailureRollbackIdentityAndVersion() throws Exception {
+        registerImplementations();
+        java.util.concurrent.ExecutorService pool = Executors.newFixedThreadPool(4);
+        try {
+            List<java.util.concurrent.Callable<JsonNode>> work = new ArrayList<>();
+            for (int i = 0; i < 4; i++) {
+                work.add(() -> registerTemplate("template-timing"));
+            }
+            for (java.util.concurrent.Future<JsonNode> future : pool.invokeAll(work)) {
+                assertThat(future.get().path("templateCode").asText()).isEqualTo("template-timing");
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_template_version", Integer.class)).isEqualTo(1);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_template", Integer.class)).isEqualTo(1);
+        sql.execute("CREATE TRIGGER s02_injected BEFORE INSERT ON research_strategy_template_version FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='injected'");
+        try {
+            assertThat(post("", Map.of("templateCode", "template-position", "version", "1.0.0")).path("code").asInt()).isNotZero();
+        } finally {
+            sql.execute("DROP TRIGGER s02_injected");
+        }
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_template WHERE code='template-position'", Integer.class)).isZero();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_template_version WHERE template_code='template-position'", Integer.class)).isZero();
+        registerTemplate("template-position");
+    }
+
+    /** 测试受信目录升级，真实S-04/事务/SQL不替代；用户API仍不接收定义。 */
+    private com.exchange.platform.research.service.StrategyTemplateService serviceWith(JsonNode definition) {
+        com.exchange.platform.research.service.support.StrategyTemplateCatalog trusted =
+            org.mockito.Mockito.mock(com.exchange.platform.research.service.support.StrategyTemplateCatalog.class);
+        org.mockito.Mockito.when(trusted.require(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString())).thenReturn(definition);
+        return new com.exchange.platform.research.service.impl.StrategyTemplateServiceImpl(
+            research.getBean(com.exchange.platform.research.mapper.StrategyTemplateMapper.class),
+            research.getBean(com.exchange.platform.research.service.StrategyImplementationService.class), trusted,
+            research.getBean(ObjectMapper.class), research.getBean(java.time.Clock.class),
+            research.getBean(org.springframework.transaction.PlatformTransactionManager.class));
+    }
+
+    /** 返回本例目录副本供受信升级测试，不修改生产目录。 */
+    private JsonNode definition(String code) throws Exception {
+        for (JsonNode item : catalog()) {
+            if (code.equals(item.path("templateCode").asText())) {
+                return item.deepCopy();
+            }
+        }
+        throw new IllegalArgumentException(code);
+    }
+
+    /** 模板与实现身份分开，旧读不随升级或复用而改变。 */
+    @Test
+    void immutableVersionsReuseAndDefinitionCapabilityRejections() throws Exception {
+        registerImplementations();
+        JsonNode original = registerTemplate("template-timing");
+        com.exchange.platform.research.api.request.StrategyTemplateRegisterRequest request =
+            new com.exchange.platform.research.api.request.StrategyTemplateRegisterRequest("template-timing", "1.0.0");
+        ObjectNode changed = (ObjectNode) definition("template-timing");
+        changed.put("name", "同版本冲突");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> serviceWith(changed).register(request))
+            .hasMessageContaining("同模板版本异内容");
+        changed.put("version", "2.0.0");
+        serviceWith(changed).register(new com.exchange.platform.research.api.request.StrategyTemplateRegisterRequest("template-timing", "2.0.0"));
+        assertThat(get("/template-timing/versions/1.0.0").path("data")).isEqualTo(original);
+        changed.put("templateCode", "template-timing-alias").put("version", "1.0.0");
+        serviceWith(changed).register(new com.exchange.platform.research.api.request.StrategyTemplateRegisterRequest("template-timing-alias", "1.0.0"));
+        assertThat(sql.queryForObject("SELECT COUNT(DISTINCT implementation_digest) FROM research_strategy_template_version", Integer.class)).isEqualTo(1);
+        for (String mismatch : List.of("stage", "digest", "parameters", "capabilities")) {
+            ObjectNode invalid = (ObjectNode) definition("template-position");
+            if (mismatch.equals("stage")) {
+                invalid.put("stage", "TIMING");
+            }
+            if (mismatch.equals("digest")) {
+                invalid.put("implementationDigest", "0".repeat(64));
+            }
+            if (mismatch.equals("parameters")) {
+                invalid.putArray("parameters");
+            }
+            if (mismatch.equals("capabilities")) {
+                ((ObjectNode) invalid.path("capabilities")).putArray("events").add("EXIT_RISK");
+            }
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> serviceWith(invalid).register(
+                new com.exchange.platform.research.api.request.StrategyTemplateRegisterRequest("template-position", "1.0.0")))
+                .hasMessageContaining("不符");
+        }
+    }
+
+    /** 原字节和HTTP依赖失效时仍读原定义，拒绝新增引用。 */
+    @Test
+    void unavailableDependenciesAndHttpFailuresNeverCreateReferences() throws Exception {
+        registerImplementations();
+        JsonNode original = registerTemplate("template-timing");
+        String artifactDigest = original.path("implementationDigest").asText();
+        byte[] content = sql.queryForObject("SELECT content FROM research_strategy_artifact WHERE digest=?", byte[].class, artifactDigest);
+        for (String fault : List.of("missing", "corrupt", "identity", "digest", "declaration", "status", "checker", "timeout")) {
+            if (fault.equals("missing")) {
+                sql.update("DELETE FROM research_strategy_artifact WHERE digest=?", artifactDigest);
+            } else if (fault.equals("corrupt")) {
+                sql.update("UPDATE research_strategy_artifact SET content=? WHERE digest=?", new byte[] {1, 2}, artifactDigest);
+            } else {
+                Files.writeString(directory.resolve("control.json"), json.writeValueAsString(Map.of("mode", fault)));
+            }
+            assertThat(post("", Map.of("templateCode", "template-timing", "version", "1.0.0")).path("code").asInt()).isNotZero();
+            JsonNode row = get("/template-timing/versions/1.0.0").path("data");
+            assertThat(row.path("parameters")).isEqualTo(original.path("parameters"));
+            assertThat(row.path("availability").asText()).isEqualTo("UNAVAILABLE");
+            sql.update("INSERT INTO research_strategy_artifact(digest,content,created_at) VALUES(?,?,NOW(6)) ON DUPLICATE KEY UPDATE content=VALUES(content)", artifactDigest, content);
+            Files.writeString(directory.resolve("control.json"), "{}");
+        }
+        assertThat(post("/template-timing/versions/1.0.0/checks", null).path("data").path("availability").asText()).isEqualTo("REFERENCEABLE");
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_template_version", Integer.class)).isEqualTo(1);
+    }
+
+    /** 重启和部署目录移除后从SQL原读原模板及制品。 */
+    @Test
+    void restartAndDeploymentRemovalPreserveOriginalDefinitionAndBytes() throws Exception {
+        registerImplementations();
+        JsonNode original = registerTemplate("template-selection");
+        Files.delete(directory.resolve("selection_v1_1.json"));
+        research.close();
+        startResearch();
+        assertThat(get("/template-selection/versions/1.0.0").path("data")).isEqualTo(original);
+        assertThat(post("/template-selection/versions/1.0.0/checks", null).path("data").path("availability").asText()).isEqualTo("REFERENCEABLE");
+        byte[] actual = sql.queryForObject("SELECT content FROM research_strategy_artifact WHERE digest=?", byte[].class, original.path("implementationDigest").asText());
+        assertThat(actual).isEqualTo(Files.readAllBytes(Path.of("../../../data-server/app/strategy_builtins/selection_v1_1.json")));
+    }
+    /** Chrome→Vite→正式Gateway→research→真实Python→MySQL，并整页重载原身份。 */
+    @Test
+    void browserRegistersAndReloadsOriginalThroughGateway() throws Exception {
+        int gatewayPort = freePort();
+        int frontendPort = freePort();
+        Path gatewayJar = Path.of("../../gateway-server/target/gateway-server-1.0.0-SNAPSHOT.jar").toAbsolutePath().normalize();
+        ProcessBuilder builder = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin/java").toString(), "-jar", gatewayJar.toString(),
+            "--server.address=127.0.0.1", "--server.port=" + gatewayPort,
+            "--spring.cloud.gateway.globalcors.cors-configurations.[/**].allowedOrigins[0]=http://127.0.0.1:" + frontendPort,
+            "--logging.level.root=ERROR");
+        builder.environment().put("RESEARCH_SERVICE_URL", "http://127.0.0.1:" + researchPort);
+        Process gateway = builder.redirectErrorStream(true).redirectOutput(directory.resolve("gateway.log").toFile()).start();
+        try {
+            waitFor(() -> http.getForEntity("http://127.0.0.1:" + gatewayPort + "/actuator/health", String.class).getStatusCode().is2xxSuccessful());
+            Path result = directory.resolve("browser-result.json");
+            ProcessBuilder browser = new ProcessBuilder("node", "--test", "tests/strategy-template.browser.cjs")
+                .directory(Path.of("../../../frontend").toAbsolutePath().normalize().toFile());
+            browser.environment().put("STRATEGY_GATEWAY_URL", "http://127.0.0.1:" + gatewayPort);
+            browser.environment().put("STRATEGY_E2E_RESULT_FILE", result.toString());
+            browser.environment().put("STRATEGY_FRONTEND_PORT", Integer.toString(frontendPort));
+            Process node = browser.redirectErrorStream(true).redirectOutput(directory.resolve("browser.log").toFile()).start();
+            processes.add(node);
+            assertThat(node.waitFor(120, TimeUnit.SECONDS)).as("Chrome在120秒内完成").isTrue();
+            assertThat(node.exitValue()).as(Files.readString(directory.resolve("browser.log"))).isZero();
+            JsonNode browserResult = json.readTree(Files.readString(result));
+            String fixedDigest = browserResult.path("implementationDigest").asText();
+            assertThat(sql.queryForObject("SELECT implementation_digest FROM research_strategy_template_version WHERE template_code='template-composite'", String.class)).isEqualTo(fixedDigest);
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_template_version", Integer.class)).isEqualTo(6);
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_template", Integer.class)).isEqualTo(6);
+            assertThat(sql.queryForObject("SELECT content FROM research_strategy_artifact WHERE digest=?", byte[].class, fixedDigest))
+                .isEqualTo(Files.readAllBytes(Path.of("../../../data-server/app/strategy_builtins/composite_v1.json")));
+        } finally {
+            stop(gateway);
+        }
+    }
+
+    /** 永久证据只输出内容身份和数量，不拷贝连接凭据。 */
+    @AfterAll
+    void close() throws Exception {
+        if (research != null) {
+            research.close();
+        }
+        for (int i = processes.size() - 1; i >= 0; i--) {
+            stop(processes.get(i));
+        }
+        if (directory != null) {
+            System.out.println("S02 isolated evidence: " + directory);
+        }
+    }
+
+    /** 每例复制生产制品，故障测试只能操作这些临时副本。 */
+    private void resetFiles() throws Exception {
+        try (java.util.stream.Stream<Path> files = Files.list(Path.of("../../../data-server/app/strategy_builtins"))) {
+            for (Path file : files.filter(path -> path.toString().endsWith(".json")).toList()) {
+                Files.copy(file, directory.resolve(file.getFileName()), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+        }
+        Files.writeString(directory.resolve("control.json"), "{}");
+    }
+
+    /** 读取真实HTTP封装。 */
+    private JsonNode get(String suffix) throws Exception {
+        return json.readTree(http.getForObject(root() + suffix, String.class));
+    }
+
+    /** 保留4xx/5xx的正式错误体以断言拒绝，不把异常当通过。 */
+    private JsonNode post(String suffix, Object body) throws Exception {
+        try {
+            return json.readTree(http.exchange(root() + suffix, HttpMethod.POST, new HttpEntity<>(body), String.class).getBody());
+        } catch (org.springframework.web.client.HttpStatusCodeException failure) {
+            return json.readTree(failure.getResponseBodyAsString());
+        }
+    }
+
+    /** 一次性research URL随重启更新端口。 */
+    private String root() {
+        return "http://127.0.0.1:" + researchPort + "/api/v1/research/strategy-templates";
+    }
+
+    /** 只指向此实例的隔离schema，全部Flyway迁移由正式工程运行。 */
+    private String jdbcUrl() {
+        return "jdbc:mysql://127.0.0.1:" + mysqlPort + "/s02_test?useSSL=false&serverTimezone=GMT%2B8";
+    }
+
+    /** 获取空闲回环端口。 */
+    private int freePort() throws Exception {
+        try (ServerSocket socket = new ServerSocket(0, 0, java.net.InetAddress.getLoopbackAddress())) {
+            return socket.getLocalPort();
+        }
+    }
+
+    /** 启动并记录本任务拥有的子进程以便异常收尾。 */
+    private Process spawn(String log, String... command) throws Exception {
+        Process process = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(directory.resolve(log).toFile()).start();
+        processes.add(process);
+        return process;
+    }
+
+    /** 有界等待真实服务就绪，失败保留隔离日志路径。 */
+    private void waitFor(Ready ready) throws Exception {
+        long deadline = System.nanoTime() + Duration.ofSeconds(50).toNanos();
+        while (System.nanoTime() < deadline) {
+            try {
+                if (ready.get()) {
+                    return;
+                }
+            } catch (Exception ignored) {
+                // 启动窗口允许连接尚未建立；超时统一失败。
+            }
+            Thread.sleep(100);
+        }
+        throw new IllegalStateException("隔离服务未就绪，日志:" + directory);
+    }
+
+    /** 停止本任务进程及其子进程，不触及已有项目服务。 */
+    private void stop(Process process) throws Exception {
+        if (!process.isAlive()) {
+            return;
+        }
+        process.descendants().forEach(ProcessHandle::destroy);
+        process.destroy();
+        if (!process.waitFor(10, TimeUnit.SECONDS)) {
+            process.descendants().forEach(ProcessHandle::destroyForcibly);
+            process.destroyForcibly().waitFor();
+        }
+    }
+
+    /** 可抛异常的真实就绪条件。 */
+    private interface Ready {
+        /** 返回服务是否已经可接受请求。 */
+        boolean get() throws Exception;
+    }
+}

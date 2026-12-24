@@ -18,7 +18,15 @@ CHECKER = "strategy-inspector-v1"
 PROTOCOL = "strategy-declaration-v1"
 ROOT = Path(__file__).resolve().parents[1] / "strategy_builtins"
 # 服务端显式目录，客户端编码从不参与路径构造。
-CATALOG = {("builtin-selection", "1.0.0"): ROOT / "selection_v1.json"}
+CATALOG = {
+    ("builtin-selection", "1.0.0"): ROOT / "selection_v1.json",
+    ("builtin-selection", "1.1.0"): ROOT / "selection_v1_1.json",
+    ("builtin-timing", "1.0.0"): ROOT / "timing_v1.json",
+    ("builtin-position", "1.0.0"): ROOT / "position_v1.json",
+    ("builtin-exit-risk", "1.0.0"): ROOT / "exit_risk_v1.json",
+    ("builtin-complete", "1.0.0"): ROOT / "complete_v1.json",
+    ("builtin-composite", "1.0.0"): ROOT / "composite_v1.json",
+}
 CODE = re.compile(r"[a-z][a-z0-9-]{0,63}\Z")
 DECIMAL = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?\Z")
 SAFE_INTEGER = 9007199254740991
@@ -258,7 +266,17 @@ def validate_declaration(declaration, code, version):
     )
     choices(declaration["events"], {"DECISION", "EXIT_RISK"}, "events")
     choices(declaration["assetTypes"], {"STOCK", "INDEX"}, "assetTypes")
-    require(declaration["validator"] == "selection-config-v1", "validator", "未知受控检查协议")
+    validators = {
+        ("STAGE", "SELECTION"): "selection-config-v2",
+        ("STAGE", "TIMING"): "timing-config-v1",
+        ("STAGE", "POSITION"): "position-config-v1",
+        ("STAGE", "EXIT_RISK"): "exit-risk-config-v1",
+    }
+    expected_validator = validators[(kind, stage)] if kind == "STAGE" else (
+        "composite-config-v1" if code == "builtin-composite" else "complete-config-v1"
+    )
+    # v1已保留制品的历史声明继续可读/复查；新受控校验器必须匹配所属阶段。
+    require(declaration["validator"] in ("selection-config-v1", expected_validator), "validator", "未知受控检查协议")
     expected_input = "selection-input-v1" if kind == "STAGE" and stage == "SELECTION" else "strategy-context-v1"
     expected_output = {
         "SELECTION": "candidates-v1",

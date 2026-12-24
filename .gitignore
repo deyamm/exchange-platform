@@ -60,6 +60,7 @@ backend/**/test/**/*
 !backend/invest-research/invest-research-server/src/test/java/com/exchange/platform/research/TradingDayWindowTest.java
 !backend/invest-research/invest-research-server/src/test/java/com/exchange/platform/research/StrategyDeclarationRulesTest.java
 !backend/invest-research/invest-research-server/src/test/java/com/exchange/platform/research/StrategyImplementationIntegrationTest.java
+!backend/invest-research/invest-research-server/src/test/java/com/exchange/platform/research/StrategyTemplateIntegrationTest.java
 !backend/gateway-server/src/test/
 !backend/gateway-server/src/test/java/
 !backend/gateway-server/src/test/java/com/
@@ -124,6 +125,7 @@ frontend/tests/*
 !frontend/tests/portfolio-gateway.browser.cjs
 !frontend/tests/account-gateway.browser.cjs
 !frontend/tests/strategy-implementation.browser.cjs
+!frontend/tests/strategy-template.browser.cjs
 
 npm-debug.log*
 yarn-debug.log*

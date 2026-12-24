@@ -1,0 +1,25 @@
+package com.exchange.platform.research.mapper;
+
+import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Insert;
+import org.apache.ibatis.annotations.Param;
+import java.time.LocalDateTime;
+import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.exchange.platform.research.entity.StrategyTemplateVersion;
+
+/** S-02版本及稳定身份锁；SQL不覆盖已发布快照。 */
+public interface StrategyTemplateMapper extends BaseMapper<StrategyTemplateVersion> {
+    /** 主档唯一键串行同一模板身份的并发登记，不覆盖类型阶段。 */
+    @Insert("INSERT INTO research_strategy_template(code,kind,stage,source,created_at) VALUES(#{code},#{kind},#{stage},'BUILTIN',#{time}) "
+        + "ON DUPLICATE KEY UPDATE code=VALUES(code)")
+    int lockIdentity(@Param("code") String code, @Param("kind") String kind, @Param("stage") String stage,
+            @Param("time") LocalDateTime time);
+
+    /** 锁后复核稳定身份所属阶段。 */
+    @Select("SELECT CONCAT(kind,':',COALESCE(stage,'')) FROM research_strategy_template WHERE code=#{code}")
+    String identity(@Param("code") String code);
+
+    /** 提交前锁定已检查的原实现版本，避免悬挂或替换引用。 */
+    @Select("SELECT digest FROM research_strategy_implementation_version WHERE implementation_code=#{code} AND version=#{version} FOR UPDATE")
+    String lockImplementation(@Param("code") String code, @Param("version") String version);
+}

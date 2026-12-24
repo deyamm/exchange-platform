@@ -224,6 +224,7 @@ test('受信内置登记、只读定义、显式检查及刷新原身份', { tim
     await waitFor(
       `document.querySelector('.detail code')?.textContent===${JSON.stringify(digest)}`,
     );
+    await waitFor(`document.querySelector('.detail')?.innerText.includes('固定参数定义')`);
     assert.equal(await evaluate(`new URL(location.href).searchParams.get('version')`), '1.0.0');
     assert.equal(
       await evaluate(`document.querySelector('.detail').innerText.includes('固定参数定义')`),
