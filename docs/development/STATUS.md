@@ -169,18 +169,12 @@ P/S/B/H 共29模块的原始 NOT_STARTED 判定依据见TASK-KNW-001；后续仅
 
 | 成果 | 当前状态及证据 |
 | --- | --- |
-| 工程/知识/公共能力/Standards/Context | 文件与前期静态核验记录存在，入口见 [PROJECT](../context/PROJECT.md)；部分旧导航指向已删除P-01知识/DTO，见ISSUE-015；业务验证范围以上表为准 |
+| 工程/知识/公共能力/Standards/Context | 入口及历史证据见 [PROJECT](../context/PROJECT.md#start)；高频失时导航已由[TASK-KNW-005](tasks/common/TASK-KNW-005.md)增量修正；业务验证范围以上表为准 |
 | research工程准备 | D1 G1～G4已落地P主档/草稿/配置/理论估值，D2/G1新增H资金API/事务、V5迁移及页面；任务内运行证据见各任务；TASK-INT-001已通过真实UI→Gateway→隔离P/M/A/Python→原快照SQL回看及独立复审；live及完整采集发布未验 |
 | Development | 本次交付及实际验证见 [TASK-KNW-001](tasks/common/TASK-KNW-001.md) |
-| AGENTS / 项目Skills | TASK-KNW-002已逐份静态核对与INDEX单任务/授权/交接的衔接，未发现立项必须先改写的冲突；实际开发/审查/交接闭环尚未运行验证，ISSUE-015 |
+| AGENTS / 项目Skills | [TASK-KNW-005](tasks/common/TASK-KNW-005.md)完成全仓结构审计、G2只读流程模拟及文档优化复核；真实业务执行效果未验证，ISSUE-015保留剩余边界 |
 | D0出口 / D1任务规划 | D0完整出口仍待相关导航/详细契约处理；D1的TASK-INT-001及其隔离适用真实集成场景已完成并通过独立复审。来源live/完整M发布边界见TASK-REV-001建议文件；均不外推整模块/阶段或后续功能 |
 | D2规划及G1～G5 | [TASK-KNW-003](plans/TASK-KNW-003.md)继续有效；G1～G4各授权任务范围已交付。G5集成及停用守卫修复由[TASK-REV-002](tasks/integration/TASK-REV-002.md)独立复审PASSED，[TASK-INT-002](tasks/integration/TASK-INT-002.md)为DONE；D2阶段明示范围已交付、必要独立/真实集成/业务验收出口PASSED。H各模块完整范围仍PARTIAL，不含后续策略、真实历史使用方、P派生及高级分析 |
 | D3规划及G1 | [TASK-KNW-004](plans/TASK-KNW-004.md)计划继续有效，G1本任务实现/必要测试及开发自验已完成；G2～G5未实施，D3整阶段独立验收未执行，不标阶段完成 |
 
 不另维护阶段百分比。阶段是否完成按 ROADMAP 门槛及本表证据推导；当前唯一任务及下一步只读 CURRENT。发现验证失效时保留历史任务证据，将对应当前维度调整为 NOT_RUN（明确待复验）或已知 FAILED；不得删除既有失败以获取通过状态。
-
-2026-12-23 D2/G5增量：同账户资金、成交、权益、清仓、日终、收益及原事实重载已有集成证据，待处理卖单绕过停用守卫已修复并通过自检。详见[TASK-INT-002](tasks/integration/TASK-INT-002.md#verification)；[TASK-REV-002](tasks/integration/TASK-REV-002.md)现已DONE并给出独立PASSED，D2明示适用阶段出口通过，H整域/完整模块不提升为完成。
-
-2026-12-23 D3规划历史增量：[TASK-KNW-004](plans/TASK-KNW-004.md)完成四开发功能组及一次阶段集成的规划，不改ROADMAP；规划交接时G1为PLANNED，尚无业务实现或验证。随后开发增量见下条。后续相关发布须处理ISSUE-010，历史可运行声明受ISSUE-001约束。
-
-2026-12-23 D3/G1开发增量：[TASK-S-04-001](tasks/S/TASK-S-04-001.md#verification)在54833fd加本任务工作区完成。S Java最终专项50项、Python47项（S11/P-H36）通过；较早Java组合运行中P/H68项通过、总体因S早期两项失败退出1，S修复后专项50项通过，不虚报单次118项全绿。真实隔离HTTP/SQL/Chrome、前端构建及静态检查通过；属于开发自检/真实集成，无独立task-review或D3整阶段验收。S-04及目标能力仅PARTIAL，其他模块状态不因回归提升；GitNexus detect_changes未获执行许可记NOT_RUN。下一建议TASK-S-02-001已生成PLANNED，不自动启动。

@@ -1,0 +1,1243 @@
+{
+  "baseline": "9457bd2e60e64abfcaec304956bda059ba6c7b22",
+  "token_method": "ceil(Unicode characters / 2); estimate, not actual model tokens",
+  "before_inventory": {
+    "files": 131,
+    "chars": 1066055,
+    "groups": {
+      ".agents": {
+        "files": 4,
+        "chars": 3520
+      },
+      "AGENTS.md": {
+        "files": 1,
+        "chars": 2207
+      },
+      "docs/.gitkeep": {
+        "files": 1,
+        "chars": 0
+      },
+      "docs/acceptance": {
+        "files": 4,
+        "chars": 43399
+      },
+      "docs/baseline": {
+        "files": 6,
+        "chars": 196093
+      },
+      "docs/bootstrap": {
+        "files": 4,
+        "chars": 33379
+      },
+      "docs/context": {
+        "files": 4,
+        "chars": 50940
+      },
+      "docs/contracts": {
+        "files": 8,
+        "chars": 25024
+      },
+      "docs/decisions": {
+        "files": 2,
+        "chars": 1130
+      },
+      "docs/development": {
+        "files": 29,
+        "chars": 235269
+      },
+      "docs/knowledge": {
+        "files": 56,
+        "chars": 380590
+      },
+      "docs/standards": {
+        "files": 11,
+        "chars": 71820
+      },
+      "docs/tmp.md": {
+        "files": 1,
+        "chars": 22684
+      }
+    }
+  },
+  "after_inventory": {
+    "files": 133,
+    "chars": 1089352,
+    "groups": {
+      "AGENTS.md": {
+        "files": 1,
+        "chars": 1555
+      },
+      ".agents": {
+        "files": 5,
+        "chars": 9714
+      },
+      "docs/.gitkeep": {
+        "files": 1,
+        "chars": 0
+      },
+      "docs/acceptance": {
+        "files": 4,
+        "chars": 43399
+      },
+      "docs/baseline": {
+        "files": 6,
+        "chars": 196093
+      },
+      "docs/bootstrap": {
+        "files": 4,
+        "chars": 33379
+      },
+      "docs/context": {
+        "files": 4,
+        "chars": 51298
+      },
+      "docs/contracts": {
+        "files": 8,
+        "chars": 25024
+      },
+      "docs/decisions": {
+        "files": 2,
+        "chars": 1130
+      },
+      "docs/development": {
+        "files": 30,
+        "chars": 252843
+      },
+      "docs/knowledge": {
+        "files": 56,
+        "chars": 380716
+      },
+      "docs/standards": {
+        "files": 11,
+        "chars": 71392
+      },
+      "docs/tmp.md": {
+        "files": 1,
+        "chars": 22809
+      }
+    }
+  },
+  "links": {
+    "checked_local_paths": 1951,
+    "missing": [
+      {
+        "path": "docs/baseline/existing/数据应用与分析概要设计说明_V1.3.md",
+        "line": 62,
+        "target": "数据应用与分析接口设计说明_V1.2.md"
+      },
+      {
+        "path": "docs/baseline/existing/数据应用与分析概要设计说明_V1.3.md",
+        "line": 63,
+        "target": "数据应用与分析数据库设计说明_V1.2.md"
+      },
+      {
+        "path": "docs/baseline/existing/数据应用与分析概要设计说明_V1.3.md",
+        "line": 64,
+        "target": "数据应用与分析文档修订说明_2026-12-12.md"
+      }
+    ],
+    "scope": "local file paths only; not headings, semantics, or remote URLs"
+  },
+  "read_sets": {
+    "before": {
+      "project-start": {
+        "files": 6,
+        "selections": 6,
+        "chars": 25342,
+        "estimate_tokens": 12671,
+        "items": [
+          {
+            "path": "AGENTS.md",
+            "chars": 2207,
+            "bytes": 4637,
+            "line_count": 107,
+            "estimate_tokens": 1104
+          },
+          {
+            "path": ".agents/skills/project-start/SKILL.md",
+            "chars": 734,
+            "bytes": 1486,
+            "line_count": 52,
+            "estimate_tokens": 367
+          },
+          {
+            "path": "docs/context/PROJECT.md",
+            "chars": 8789,
+            "bytes": 15305,
+            "line_count": 127,
+            "estimate_tokens": 4395
+          },
+          {
+            "path": "docs/development/INDEX.md",
+            "chars": 8603,
+            "bytes": 18267,
+            "line_count": 158,
+            "estimate_tokens": 4302
+          },
+          {
+            "path": "docs/development/CURRENT.md",
+            "chars": 1116,
+            "bytes": 2104,
+            "line_count": 13,
+            "estimate_tokens": 558
+          },
+          {
+            "path": "docs/development/tasks/S/TASK-S-02-001.md",
+            "chars": 3893,
+            "bytes": 8019,
+            "line_count": 84,
+            "estimate_tokens": 1947
+          }
+        ]
+      },
+      "task-development": {
+        "files": 35,
+        "selections": 53,
+        "chars": 116172,
+        "estimate_tokens": 58086,
+        "items": [
+          {
+            "path": ".agents/skills/task-development/SKILL.md",
+            "chars": 1112,
+            "bytes": 2606,
+            "line_count": 91,
+            "estimate_tokens": 556
+          },
+          {
+            "path": "docs/development/templates/MODULE_TASK.md",
+            "chars": 3018,
+            "bytes": 6564,
+            "line_count": 114,
+            "estimate_tokens": 1509
+          },
+          {
+            "path": "docs/development/plans/TASK-KNW-004.md",
+            "chars": 10382,
+            "bytes": 21961,
+            "line_count": 144,
+            "estimate_tokens": 5191
+          },
+          {
+            "path": "docs/standards/INDEX.md",
+            "chars": 6847,
+            "bytes": 13567,
+            "line_count": 130,
+            "estimate_tokens": 3424
+          },
+          {
+            "path": "docs/knowledge/capabilities/INDEX.md",
+            "chars": 7428,
+            "bytes": 13080,
+            "line_count": 77,
+            "estimate_tokens": 3714
+          },
+          {
+            "path": "docs/development/ROADMAP.md",
+            "heading": "^### 阶段3：",
+            "chars": 814,
+            "bytes": 1917,
+            "line_count": 18,
+            "estimate_tokens": 407
+          },
+          {
+            "path": "docs/development/STATUS.md",
+            "rows": [
+              "| S-02 |",
+              "| S-04 |"
+            ],
+            "chars": 483,
+            "bytes": 759,
+            "line_count": 2,
+            "estimate_tokens": 242
+          },
+          {
+            "path": "docs/development/ISSUES.md",
+            "rows": [
+              "| ISSUE-001 |",
+              "| ISSUE-003 |",
+              "| ISSUE-010 |",
+              "| ISSUE-013 |",
+              "| ISSUE-018 |"
+            ],
+            "chars": 1704,
+            "bytes": 2825,
+            "line_count": 5,
+            "estimate_tokens": 852
+          },
+          {
+            "path": "docs/context/BUSINESS.md",
+            "heading": "^### S：",
+            "chars": 598,
+            "bytes": 1320,
+            "line_count": 12,
+            "estimate_tokens": 299
+          },
+          {
+            "path": "docs/context/DEPENDENCIES.md",
+            "heading": "^## 1\\.",
+            "chars": 611,
+            "bytes": 1473,
+            "line_count": 16,
+            "estimate_tokens": 306
+          },
+          {
+            "path": "docs/context/DEPENDENCIES.md",
+            "heading": "^### 3\\.2 ",
+            "chars": 2790,
+            "bytes": 5140,
+            "line_count": 40,
+            "estimate_tokens": 1395
+          },
+          {
+            "path": "docs/knowledge/modules/S/S-04.md",
+            "chars": 2620,
+            "bytes": 4995,
+            "line_count": 37,
+            "estimate_tokens": 1310
+          },
+          {
+            "path": "docs/contracts/strategy-implementation-v1.md",
+            "chars": 3638,
+            "bytes": 6508,
+            "line_count": 39,
+            "estimate_tokens": 1819
+          },
+          {
+            "path": "docs/baseline/planned/投资研究与管理需求规格说明书_V1.0.md",
+            "heading": "^### 8.6 ",
+            "chars": 437,
+            "bytes": 1173,
+            "line_count": 13,
+            "estimate_tokens": 219
+          },
+          {
+            "path": "docs/baseline/planned/投资研究与管理需求规格说明书_V1.0.md",
+            "heading": "^### 8.7 ",
+            "chars": 263,
+            "bytes": 761,
+            "line_count": 6,
+            "estimate_tokens": 132
+          },
+          {
+            "path": "docs/baseline/planned/投资研究与管理需求规格说明书_V1.0.md",
+            "heading": "^### 8.8 ",
+            "chars": 178,
+            "bytes": 510,
+            "line_count": 4,
+            "estimate_tokens": 89
+          },
+          {
+            "path": "docs/baseline/planned/投资研究与管理需求规格说明书_V1.0.md",
+            "heading": "^### 8.9 ",
+            "chars": 347,
+            "bytes": 843,
+            "line_count": 15,
+            "estimate_tokens": 174
+          },
+          {
+            "path": "docs/baseline/planned/投资研究与管理需求规格说明书_V1.0.md",
+            "heading": "^##### 10\\.2\\.1\\.2 ",
+            "chars": 527,
+            "bytes": 1287,
+            "line_count": 24,
+            "estimate_tokens": 264
+          },
+          {
+            "path": "docs/baseline/planned/投资研究与管理需求规格说明书_V1.0.md",
+            "heading": "^### 14\\.4 ",
+            "chars": 512,
+            "bytes": 1306,
+            "line_count": 9,
+            "estimate_tokens": 256
+          },
+          {
+            "path": "docs/baseline/planned/投资研究与管理概要设计说明_V1.0.md",
+            "heading": "^#### 6\\.5\\.1 ",
+            "chars": 489,
+            "bytes": 1421,
+            "line_count": 8,
+            "estimate_tokens": 245
+          },
+          {
+            "path": "docs/baseline/planned/投资研究与管理概要设计说明_V1.0.md",
+            "heading": "^#### 6\\.5\\.3 ",
+            "chars": 348,
+            "bytes": 947,
+            "line_count": 11,
+            "estimate_tokens": 174
+          },
+          {
+            "path": "docs/baseline/planned/投资研究与管理概要设计说明_V1.0.md",
+            "heading": "^#### 6\\.5\\.4 ",
+            "chars": 282,
+            "bytes": 778,
+            "line_count": 10,
+            "estimate_tokens": 141
+          },
+          {
+            "path": "docs/baseline/planned/投资研究与管理概要设计说明_V1.0.md",
+            "heading": "^#### 6\\.5\\.5 ",
+            "chars": 468,
+            "bytes": 1240,
+            "line_count": 12,
+            "estimate_tokens": 234
+          },
+          {
+            "path": "docs/baseline/planned/投资研究与管理概要设计说明_V1.0.md",
+            "heading": "^#### 6\\.5\\.6 ",
+            "chars": 211,
+            "bytes": 583,
+            "line_count": 4,
+            "estimate_tokens": 106
+          },
+          {
+            "path": "docs/baseline/planned/投资研究与管理概要设计说明_V1.0.md",
+            "heading": "^#### 7\\.2\\.2 ",
+            "chars": 102,
+            "bytes": 276,
+            "line_count": 4,
+            "estimate_tokens": 51
+          },
+          {
+            "path": "docs/baseline/planned/投资研究与管理概要设计说明_V1.0.md",
+            "heading": "^### 6\\.6 ",
+            "chars": 363,
+            "bytes": 1057,
+            "line_count": 8,
+            "estimate_tokens": 182
+          },
+          {
+            "path": "docs/standards/architecture.md",
+            "heading": "^## 4\\.",
+            "chars": 3571,
+            "bytes": 7624,
+            "line_count": 112,
+            "estimate_tokens": 1786
+          },
+          {
+            "path": "docs/standards/api.md",
+            "heading": "^## 4\\.",
+            "chars": 4185,
+            "bytes": 8424,
+            "line_count": 122,
+            "estimate_tokens": 2093
+          },
+          {
+            "path": "docs/standards/database.md",
+            "heading": "^## 4\\.",
+            "chars": 3796,
+            "bytes": 7861,
+            "line_count": 112,
+            "estimate_tokens": 1898
+          },
+          {
+            "path": "docs/standards/frontend.md",
+            "heading": "^## 4\\.",
+            "chars": 4519,
+            "bytes": 9298,
+            "line_count": 132,
+            "estimate_tokens": 2260
+          },
+          {
+            "path": "docs/standards/java.md",
+            "heading": "^## 4\\.",
+            "chars": 5188,
+            "bytes": 10113,
+            "line_count": 132,
+            "estimate_tokens": 2594
+          },
+          {
+            "path": "docs/standards/python.md",
+            "heading": "^## 4\\.",
+            "chars": 4663,
+            "bytes": 9686,
+            "line_count": 132,
+            "estimate_tokens": 2332
+          },
+          {
+            "path": "docs/standards/testing.md",
+            "heading": "^## 4\\.",
+            "chars": 3516,
+            "bytes": 7435,
+            "line_count": 102,
+            "estimate_tokens": 1758
+          },
+          {
+            "path": "docs/standards/security.md",
+            "heading": "^## 4\\.",
+            "chars": 3553,
+            "bytes": 7766,
+            "line_count": 112,
+            "estimate_tokens": 1777
+          },
+          {
+            "path": "docs/standards/git.md",
+            "heading": "^## 4\\.",
+            "chars": 3375,
+            "bytes": 7165,
+            "line_count": 112,
+            "estimate_tokens": 1688
+          },
+          {
+            "path": "docs/standards/gitnexus.md",
+            "chars": 1730,
+            "bytes": 1730,
+            "line_count": 31,
+            "estimate_tokens": 865
+          },
+          {
+            "path": "docs/knowledge/capabilities/investment-reuse-map.md",
+            "heading": "^## 2\\.",
+            "chars": 1087,
+            "bytes": 2343,
+            "line_count": 12,
+            "estimate_tokens": 544
+          },
+          {
+            "path": "docs/knowledge/capabilities/PSBH_DATA_REQUIREMENTS.md",
+            "heading": "^### 2\\.4 ",
+            "chars": 474,
+            "bytes": 994,
+            "line_count": 7,
+            "estimate_tokens": 237
+          },
+          {
+            "path": "docs/knowledge/capabilities/engineering-and-frontend.md",
+            "heading": "^## CAP-01：",
+            "chars": 1534,
+            "bytes": 2260,
+            "line_count": 11,
+            "estimate_tokens": 767
+          },
+          {
+            "path": "docs/knowledge/capabilities/engineering-and-frontend.md",
+            "heading": "^## CAP-02：",
+            "chars": 1242,
+            "bytes": 1948,
+            "line_count": 11,
+            "estimate_tokens": 621
+          },
+          {
+            "path": "docs/knowledge/capabilities/engineering-and-frontend.md",
+            "heading": "^## CAP-21：",
+            "chars": 1501,
+            "bytes": 2375,
+            "line_count": 12,
+            "estimate_tokens": 751
+          },
+          {
+            "path": "docs/knowledge/capabilities/engineering-and-frontend.md",
+            "heading": "^## CAP-22：",
+            "chars": 1260,
+            "bytes": 2106,
+            "line_count": 11,
+            "estimate_tokens": 630
+          },
+          {
+            "path": "docs/knowledge/capabilities/execution-and-lifecycle.md",
+            "heading": "^## CAP-16：",
+            "chars": 1285,
+            "bytes": 2217,
+            "line_count": 11,
+            "estimate_tokens": 643
+          },
+          {
+            "path": "docs/knowledge/capabilities/execution-and-lifecycle.md",
+            "heading": "^## CAP-19：",
+            "chars": 1554,
+            "bytes": 2242,
+            "line_count": 10,
+            "estimate_tokens": 777
+          },
+          {
+            "path": "docs/knowledge/capabilities/metrics-and-temporal.md",
+            "heading": "^## CAP-06：",
+            "chars": 2076,
+            "bytes": 2927,
+            "line_count": 11,
+            "estimate_tokens": 1038
+          },
+          {
+            "path": "docs/knowledge/capabilities/metrics-and-temporal.md",
+            "heading": "^## CAP-07：",
+            "chars": 2950,
+            "bytes": 4384,
+            "line_count": 24,
+            "estimate_tokens": 1475
+          },
+          {
+            "path": "docs/knowledge/capabilities/metrics-and-temporal.md",
+            "heading": "^## CAP-08：",
+            "chars": 2241,
+            "bytes": 3492,
+            "line_count": 14,
+            "estimate_tokens": 1121
+          },
+          {
+            "path": "backend/invest-research/invest-research-server/src/main/java/com/exchange/platform/research/service/impl/StrategyImplementationServiceImpl.java",
+            "lines": [
+              1,
+              145
+            ],
+            "chars": 7581,
+            "bytes": 7893,
+            "line_count": 145,
+            "estimate_tokens": 3791
+          },
+          {
+            "path": "data-server/app/service/strategy_implementation.py",
+            "lines": [
+              1,
+              85
+            ],
+            "chars": 2991,
+            "bytes": 3449,
+            "line_count": 85,
+            "estimate_tokens": 1496
+          },
+          {
+            "path": "backend/invest-research/invest-research-server/src/main/resources/db/migration/V9__strategy_implementations.sql",
+            "chars": 1823,
+            "bytes": 1887,
+            "line_count": 42,
+            "estimate_tokens": 912
+          },
+          {
+            "path": "data-server/app/api/v1/strategy_implementation_api.py",
+            "chars": 576,
+            "bytes": 710,
+            "line_count": 21,
+            "estimate_tokens": 288
+          },
+          {
+            "path": "frontend/src/router/route.ts",
+            "lines": [
+              130,
+              148
+            ],
+            "chars": 737,
+            "bytes": 753,
+            "line_count": 19,
+            "estimate_tokens": 369
+          },
+          {
+            "path": "data-server/tests/test_strategy_implementation.py",
+            "rows": [
+              "    def test_"
+            ],
+            "chars": 592,
+            "bytes": 592,
+            "line_count": 11,
+            "estimate_tokens": 296
+          }
+        ]
+      },
+      "task-closeout": {
+        "files": 2,
+        "selections": 3,
+        "chars": 2526,
+        "estimate_tokens": 1263,
+        "items": [
+          {
+            "path": ".agents/skills/task-closeout/SKILL.md",
+            "chars": 966,
+            "bytes": 2210,
+            "line_count": 86,
+            "estimate_tokens": 483
+          },
+          {
+            "path": "docs/development/INDEX.md",
+            "heading": "^## 8\\.",
+            "chars": 1203,
+            "bytes": 2695,
+            "line_count": 19,
+            "estimate_tokens": 602
+          },
+          {
+            "path": "docs/development/INDEX.md",
+            "heading": "^## 9\\.",
+            "chars": 357,
+            "bytes": 917,
+            "line_count": 5,
+            "estimate_tokens": 179
+          }
+        ]
+      }
+    },
+    "after": {
+      "project-start": {
+        "files": 6,
+        "selections": 6,
+        "chars": 8292,
+        "estimate_tokens": 4146,
+        "items": [
+          {
+            "path": "AGENTS.md",
+            "chars": 1555,
+            "bytes": 3515,
+            "line_count": 42,
+            "estimate_tokens": 778
+          },
+          {
+            "path": ".agents/skills/project-start/SKILL.md",
+            "chars": 901,
+            "bytes": 1969,
+            "line_count": 27,
+            "estimate_tokens": 451
+          },
+          {
+            "path": "docs/context/PROJECT.md",
+            "heading": "^## 1\\.",
+            "chars": 865,
+            "bytes": 1715,
+            "line_count": 11,
+            "estimate_tokens": 433
+          },
+          {
+            "path": "docs/development/INDEX.md",
+            "heading": "^## 启动路由",
+            "chars": 609,
+            "bytes": 1482,
+            "line_count": 15,
+            "estimate_tokens": 305
+          },
+          {
+            "path": "docs/development/CURRENT.md",
+            "chars": 469,
+            "bytes": 857,
+            "line_count": 7,
+            "estimate_tokens": 235
+          },
+          {
+            "path": "docs/development/tasks/S/TASK-S-02-001.md",
+            "chars": 3893,
+            "bytes": 8019,
+            "line_count": 84,
+            "estimate_tokens": 1947
+          }
+        ]
+      },
+      "task-development": {
+        "files": 34,
+        "selections": 58,
+        "chars": 96112,
+        "estimate_tokens": 48056,
+        "items": [
+          {
+            "path": ".agents/skills/task-development/SKILL.md",
+            "chars": 1174,
+            "bytes": 2800,
+            "line_count": 37,
+            "estimate_tokens": 587
+          },
+          {
+            "path": "docs/development/plans/TASK-KNW-004.md",
+            "heading": "^## 2\\.",
+            "chars": 304,
+            "bytes": 794,
+            "line_count": 6,
+            "estimate_tokens": 152
+          },
+          {
+            "path": "docs/development/plans/TASK-KNW-004.md",
+            "heading": "^## 5\\.",
+            "chars": 1607,
+            "bytes": 4027,
+            "line_count": 12,
+            "estimate_tokens": 804
+          },
+          {
+            "path": "docs/development/plans/TASK-KNW-004.md",
+            "heading": "^## 8\\.",
+            "chars": 1154,
+            "bytes": 2612,
+            "line_count": 16,
+            "estimate_tokens": 577
+          },
+          {
+            "path": "docs/development/plans/TASK-KNW-004.md",
+            "heading": "^## 10\\.",
+            "chars": 1126,
+            "bytes": 2681,
+            "line_count": 15,
+            "estimate_tokens": 563
+          },
+          {
+            "path": "docs/standards/INDEX.md",
+            "heading": "^## 3\\.",
+            "chars": 683,
+            "bytes": 1665,
+            "line_count": 21,
+            "estimate_tokens": 342
+          },
+          {
+            "path": "docs/standards/INDEX.md",
+            "heading": "^## 5\\.",
+            "chars": 1423,
+            "bytes": 2589,
+            "line_count": 19,
+            "estimate_tokens": 712
+          },
+          {
+            "path": "docs/standards/INDEX.md",
+            "heading": "^## 6\\.",
+            "chars": 457,
+            "bytes": 1183,
+            "line_count": 9,
+            "estimate_tokens": 229
+          },
+          {
+            "path": "docs/knowledge/capabilities/INDEX.md",
+            "heading": "^## 1\\.",
+            "chars": 609,
+            "bytes": 1333,
+            "line_count": 13,
+            "estimate_tokens": 305
+          },
+          {
+            "path": "docs/knowledge/capabilities/INDEX.md",
+            "rows": [
+              "| 工程基础 |",
+              "| 版本与结果管理 |",
+              "| 前端交互与展示 |"
+            ],
+            "chars": 747,
+            "bytes": 1081,
+            "line_count": 3,
+            "estimate_tokens": 374
+          },
+          {
+            "path": "docs/development/ROADMAP.md",
+            "heading": "^### 阶段3：",
+            "chars": 814,
+            "bytes": 1917,
+            "line_count": 18,
+            "estimate_tokens": 407
+          },
+          {
+            "path": "docs/development/STATUS.md",
+            "rows": [
+              "| S-02 |",
+              "| S-04 |"
+            ],
+            "chars": 483,
+            "bytes": 759,
+            "line_count": 2,
+            "estimate_tokens": 242
+          },
+          {
+            "path": "docs/development/ISSUES.md",
+            "rows": [
+              "| ISSUE-001 |",
+              "| ISSUE-003 |",
+              "| ISSUE-010 |",
+              "| ISSUE-013 |",
+              "| ISSUE-018 |"
+            ],
+            "chars": 1704,
+            "bytes": 2825,
+            "line_count": 5,
+            "estimate_tokens": 852
+          },
+          {
+            "path": "docs/context/BUSINESS.md",
+            "heading": "^### S：",
+            "chars": 598,
+            "bytes": 1320,
+            "line_count": 12,
+            "estimate_tokens": 299
+          },
+          {
+            "path": "docs/context/DEPENDENCIES.md",
+            "heading": "^## 1\\.",
+            "chars": 611,
+            "bytes": 1473,
+            "line_count": 16,
+            "estimate_tokens": 306
+          },
+          {
+            "path": "docs/context/DEPENDENCIES.md",
+            "heading": "^### 3\\.2 ",
+            "chars": 2845,
+            "bytes": 5245,
+            "line_count": 40,
+            "estimate_tokens": 1423
+          },
+          {
+            "path": "docs/knowledge/modules/S/S-04.md",
+            "chars": 2620,
+            "bytes": 4995,
+            "line_count": 37,
+            "estimate_tokens": 1310
+          },
+          {
+            "path": "docs/contracts/strategy-implementation-v1.md",
+            "chars": 3638,
+            "bytes": 6508,
+            "line_count": 39,
+            "estimate_tokens": 1819
+          },
+          {
+            "path": "docs/baseline/planned/投资研究与管理需求规格说明书_V1.0.md",
+            "heading": "^### 8.6 ",
+            "chars": 437,
+            "bytes": 1173,
+            "line_count": 13,
+            "estimate_tokens": 219
+          },
+          {
+            "path": "docs/baseline/planned/投资研究与管理需求规格说明书_V1.0.md",
+            "heading": "^### 8.7 ",
+            "chars": 263,
+            "bytes": 761,
+            "line_count": 6,
+            "estimate_tokens": 132
+          },
+          {
+            "path": "docs/baseline/planned/投资研究与管理需求规格说明书_V1.0.md",
+            "heading": "^### 8.8 ",
+            "chars": 178,
+            "bytes": 510,
+            "line_count": 4,
+            "estimate_tokens": 89
+          },
+          {
+            "path": "docs/baseline/planned/投资研究与管理需求规格说明书_V1.0.md",
+            "heading": "^### 8.9 ",
+            "chars": 347,
+            "bytes": 843,
+            "line_count": 15,
+            "estimate_tokens": 174
+          },
+          {
+            "path": "docs/baseline/planned/投资研究与管理需求规格说明书_V1.0.md",
+            "heading": "^##### 10\\.2\\.1\\.2 ",
+            "chars": 527,
+            "bytes": 1287,
+            "line_count": 24,
+            "estimate_tokens": 264
+          },
+          {
+            "path": "docs/baseline/planned/投资研究与管理需求规格说明书_V1.0.md",
+            "heading": "^### 14\\.4 ",
+            "chars": 512,
+            "bytes": 1306,
+            "line_count": 9,
+            "estimate_tokens": 256
+          },
+          {
+            "path": "docs/baseline/planned/投资研究与管理概要设计说明_V1.0.md",
+            "heading": "^#### 6\\.5\\.1 ",
+            "chars": 489,
+            "bytes": 1421,
+            "line_count": 8,
+            "estimate_tokens": 245
+          },
+          {
+            "path": "docs/baseline/planned/投资研究与管理概要设计说明_V1.0.md",
+            "heading": "^#### 6\\.5\\.3 ",
+            "chars": 348,
+            "bytes": 947,
+            "line_count": 11,
+            "estimate_tokens": 174
+          },
+          {
+            "path": "docs/baseline/planned/投资研究与管理概要设计说明_V1.0.md",
+            "heading": "^#### 6\\.5\\.4 ",
+            "chars": 282,
+            "bytes": 778,
+            "line_count": 10,
+            "estimate_tokens": 141
+          },
+          {
+            "path": "docs/baseline/planned/投资研究与管理概要设计说明_V1.0.md",
+            "heading": "^#### 6\\.5\\.5 ",
+            "chars": 468,
+            "bytes": 1240,
+            "line_count": 12,
+            "estimate_tokens": 234
+          },
+          {
+            "path": "docs/baseline/planned/投资研究与管理概要设计说明_V1.0.md",
+            "heading": "^#### 6\\.5\\.6 ",
+            "chars": 211,
+            "bytes": 583,
+            "line_count": 4,
+            "estimate_tokens": 106
+          },
+          {
+            "path": "docs/baseline/planned/投资研究与管理概要设计说明_V1.0.md",
+            "heading": "^#### 7\\.2\\.2 ",
+            "chars": 102,
+            "bytes": 276,
+            "line_count": 4,
+            "estimate_tokens": 51
+          },
+          {
+            "path": "docs/baseline/planned/投资研究与管理概要设计说明_V1.0.md",
+            "heading": "^### 6\\.6 ",
+            "chars": 363,
+            "bytes": 1057,
+            "line_count": 8,
+            "estimate_tokens": 182
+          },
+          {
+            "path": "docs/standards/architecture.md",
+            "heading": "^## 4\\.",
+            "chars": 3571,
+            "bytes": 7624,
+            "line_count": 112,
+            "estimate_tokens": 1786
+          },
+          {
+            "path": "docs/standards/api.md",
+            "heading": "^## 4\\.",
+            "chars": 4185,
+            "bytes": 8424,
+            "line_count": 122,
+            "estimate_tokens": 2093
+          },
+          {
+            "path": "docs/standards/database.md",
+            "heading": "^## 4\\.",
+            "chars": 3796,
+            "bytes": 7861,
+            "line_count": 112,
+            "estimate_tokens": 1898
+          },
+          {
+            "path": "docs/standards/frontend.md",
+            "heading": "^## 4\\.",
+            "chars": 4519,
+            "bytes": 9298,
+            "line_count": 132,
+            "estimate_tokens": 2260
+          },
+          {
+            "path": "docs/standards/java.md",
+            "heading": "^## 4\\.",
+            "chars": 5188,
+            "bytes": 10113,
+            "line_count": 132,
+            "estimate_tokens": 2594
+          },
+          {
+            "path": "docs/standards/python.md",
+            "heading": "^## 4\\.",
+            "chars": 4663,
+            "bytes": 9686,
+            "line_count": 132,
+            "estimate_tokens": 2332
+          },
+          {
+            "path": "docs/standards/testing.md",
+            "heading": "^## 4\\.",
+            "chars": 3516,
+            "bytes": 7435,
+            "line_count": 102,
+            "estimate_tokens": 1758
+          },
+          {
+            "path": "docs/standards/security.md",
+            "heading": "^## 4\\.",
+            "chars": 3553,
+            "bytes": 7766,
+            "line_count": 112,
+            "estimate_tokens": 1777
+          },
+          {
+            "path": "docs/standards/git.md",
+            "heading": "^## 4\\.",
+            "chars": 3375,
+            "bytes": 7165,
+            "line_count": 112,
+            "estimate_tokens": 1688
+          },
+          {
+            "path": "docs/standards/gitnexus.md",
+            "chars": 1118,
+            "bytes": 2394,
+            "line_count": 21,
+            "estimate_tokens": 559
+          },
+          {
+            "path": "docs/knowledge/capabilities/investment-reuse-map.md",
+            "heading": "^## 2\\.",
+            "chars": 1087,
+            "bytes": 2343,
+            "line_count": 12,
+            "estimate_tokens": 544
+          },
+          {
+            "path": "docs/knowledge/capabilities/PSBH_DATA_REQUIREMENTS.md",
+            "heading": "^### 2\\.4 ",
+            "chars": 474,
+            "bytes": 994,
+            "line_count": 7,
+            "estimate_tokens": 237
+          },
+          {
+            "path": "docs/knowledge/capabilities/engineering-and-frontend.md",
+            "heading": "^## CAP-01：",
+            "chars": 1534,
+            "bytes": 2260,
+            "line_count": 11,
+            "estimate_tokens": 767
+          },
+          {
+            "path": "docs/knowledge/capabilities/engineering-and-frontend.md",
+            "heading": "^## CAP-02：",
+            "chars": 1242,
+            "bytes": 1948,
+            "line_count": 11,
+            "estimate_tokens": 621
+          },
+          {
+            "path": "docs/knowledge/capabilities/engineering-and-frontend.md",
+            "heading": "^## CAP-21：",
+            "chars": 1501,
+            "bytes": 2375,
+            "line_count": 12,
+            "estimate_tokens": 751
+          },
+          {
+            "path": "docs/knowledge/capabilities/engineering-and-frontend.md",
+            "heading": "^## CAP-22：",
+            "chars": 1260,
+            "bytes": 2106,
+            "line_count": 11,
+            "estimate_tokens": 630
+          },
+          {
+            "path": "docs/knowledge/capabilities/execution-and-lifecycle.md",
+            "heading": "^## CAP-16：",
+            "chars": 1285,
+            "bytes": 2217,
+            "line_count": 11,
+            "estimate_tokens": 643
+          },
+          {
+            "path": "docs/knowledge/capabilities/execution-and-lifecycle.md",
+            "heading": "^## CAP-19：",
+            "chars": 1554,
+            "bytes": 2242,
+            "line_count": 10,
+            "estimate_tokens": 777
+          },
+          {
+            "path": "docs/knowledge/capabilities/metrics-and-temporal.md",
+            "heading": "^## CAP-06：",
+            "chars": 2076,
+            "bytes": 2927,
+            "line_count": 11,
+            "estimate_tokens": 1038
+          },
+          {
+            "path": "docs/knowledge/capabilities/metrics-and-temporal.md",
+            "heading": "^## CAP-07：",
+            "chars": 2950,
+            "bytes": 4384,
+            "line_count": 24,
+            "estimate_tokens": 1475
+          },
+          {
+            "path": "docs/knowledge/capabilities/metrics-and-temporal.md",
+            "heading": "^## CAP-08：",
+            "chars": 2241,
+            "bytes": 3492,
+            "line_count": 14,
+            "estimate_tokens": 1121
+          },
+          {
+            "path": "backend/invest-research/invest-research-server/src/main/java/com/exchange/platform/research/service/impl/StrategyImplementationServiceImpl.java",
+            "lines": [
+              1,
+              145
+            ],
+            "chars": 7581,
+            "bytes": 7893,
+            "line_count": 145,
+            "estimate_tokens": 3791
+          },
+          {
+            "path": "data-server/app/service/strategy_implementation.py",
+            "lines": [
+              1,
+              85
+            ],
+            "chars": 2991,
+            "bytes": 3449,
+            "line_count": 85,
+            "estimate_tokens": 1496
+          },
+          {
+            "path": "backend/invest-research/invest-research-server/src/main/resources/db/migration/V9__strategy_implementations.sql",
+            "chars": 1823,
+            "bytes": 1887,
+            "line_count": 42,
+            "estimate_tokens": 912
+          },
+          {
+            "path": "data-server/app/api/v1/strategy_implementation_api.py",
+            "chars": 576,
+            "bytes": 710,
+            "line_count": 21,
+            "estimate_tokens": 288
+          },
+          {
+            "path": "frontend/src/router/route.ts",
+            "lines": [
+              130,
+              148
+            ],
+            "chars": 737,
+            "bytes": 753,
+            "line_count": 19,
+            "estimate_tokens": 369
+          },
+          {
+            "path": "data-server/tests/test_strategy_implementation.py",
+            "rows": [
+              "    def test_"
+            ],
+            "chars": 592,
+            "bytes": 592,
+            "line_count": 11,
+            "estimate_tokens": 296
+          }
+        ]
+      },
+      "task-closeout": {
+        "files": 2,
+        "selections": 3,
+        "chars": 2865,
+        "estimate_tokens": 1433,
+        "items": [
+          {
+            "path": ".agents/skills/task-closeout/SKILL.md",
+            "chars": 929,
+            "bytes": 2341,
+            "line_count": 25,
+            "estimate_tokens": 465
+          },
+          {
+            "path": "docs/development/INDEX.md",
+            "heading": "^## 8\\.",
+            "chars": 1579,
+            "bytes": 3699,
+            "line_count": 27,
+            "estimate_tokens": 790
+          },
+          {
+            "path": "docs/development/INDEX.md",
+            "heading": "^## 9\\.",
+            "chars": 357,
+            "bytes": 917,
+            "line_count": 5,
+            "estimate_tokens": 179
+          }
+        ]
+      }
+    }
+  }
+}

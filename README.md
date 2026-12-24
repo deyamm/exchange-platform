@@ -1,4 +1,6 @@
 # 个人辅助交易平台
+
+项目身份与工程导航见 [PROJECT](docs/context/PROJECT.md#start)，当前任务/交接见 [CURRENT](docs/development/CURRENT.md)。以下M/A进展为早期说明，不作为当前状态依据。
 后端 springboot、springcloud
 
 前端 vue3、vite、typescript

@@ -41,6 +41,8 @@
 
 ## 3. 证据与核验边界
 
+本节工具状态/统计是2026-12-20历史证据，首次复用只读相关能力行和专项；当前MCP/索引按具体任务核验，不为复用自动重跑历史查询。能力协议/边界在专项维护，动态实现/验证状态见STATUS，旧模块候选表只作溯源，不作为第二份当前CAP目录。
+
 输入知识覆盖 [M-01～04 候选](../modules/M/03-01-common-capabilities.md)、[M-05～07 候选](../modules/M/03-02-common-capabilities.md)、[M-08～09 候选](../modules/M/03-03-common-capabilities.md)、[A-01～06 候选](../modules/A/03-04-common-capabilities.md)、[A-07～12 候选](../modules/A/03-05-common-capabilities.md)、[A-13～15 候选](../modules/A/03-06-common-capabilities.md)及其模块正文、问题记录。旧知识是定位线索；当前源码、路由、测试文件优先用于确认实现存在与边界。
 
 投资复用分析以[需求规格 V1.0](../../baseline/planned/投资研究与管理需求规格说明书_V1.0.md)和[概要设计 V1.0](../../baseline/planned/投资研究与管理概要设计说明_V1.0.md)为准。两份文件定义的投资业务模块和目标机制不代表当前已实现；具体能力仍需核对源码、数据覆盖及运行验证。项目级导航见 [Context PROJECT](../../context/PROJECT.md)，目标业务模块入口见 [Context BUSINESS](../../context/BUSINESS.md)。

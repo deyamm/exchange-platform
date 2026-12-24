@@ -2,22 +2,16 @@
 
 定位：项目身份、总体范围、工程概览与按需知识导航；适用新的开发、探索和审查窗口。核验代码基线：`master@cbecc5c00e86cd8b2f4d48905f9731debad49b3a`；最后核验：2026-12-20（Asia/Shanghai）。文档状态：项目级上下文已完成静态核验；实现存在、历史验证与目标设计分别表达，不作为全平台验收证明。
 
-## 1. 项目是什么
+<a id="start"></a>
+## 1. 启动摘要（首次只读本节）
 
-exchange-platform 是个人辅助交易平台，以数据采集及分析为基础，支持市场研究，并向组合研究、策略定义与运行、历史回测及模拟投资扩展。目标是把可信数据、投资逻辑、配置决策和可追溯结果联系起来；当前范围不包含真实券商交易。
+exchange-platform 是个人辅助交易平台，六域 M 采集、A 分析、P 组合、S 策略、B 回测、H 模拟账户；不接实盘券商。53模块/17子系统及业务边界唯一见 [BUSINESS](BUSINESS.md#modules)。独立组合支持股票/指数研究，账户交易为股票/现金；投资非范围含实盘、日内实时净值、杠杆做空、多组合分账、在线代码编辑/自由编排及独立优化/风控系统，详见 BUSINESS。
 
-| 业务域 | 总体职责与建设基础 |
-| --- | --- |
-| M 数据采集与管理 | 已有采集配置、任务执行、Dataset 资产/元数据及查询追溯基础，部分闭环仍有缺口 |
-| A 数据应用与分析 | 已有标的/主数据、指标、市场详情、条件分析、规则标签和原结果机制，验证覆盖有边界 |
-| P 资产组合管理 | 目标为独立组合配置、生效、日级理论净值/分析及账户组合视图 |
-| S 投资策略管理 | 目标为模板、实现、不可变策略版本、统一运行、投资决策及依据 |
-| B 回测管理 | 目标为历史时钟、专属历史账户编排和原结果分析 |
-| H 账户与持仓管理 | 目标为统一日常/历史模拟账户、成交、资金/持仓、快照与收益 |
+工程入口：`frontend/src` 为 Vue/TypeScript 页面、API及类型；`backend` 为 Java服务/事务/业务事实，M采集、A分析、research承接P/H和S适用范围；`data-server/app` 为 FastAPI受控读取、计算及声明检查；MySQL/Redis、HTTP/JSON协作。research已存在Controller/Service/Mapper、V1～V9迁移及相应页面，不能再按骨架理解，也不能据此称全部投资功能完成。
 
-当前投资需求共 29 模块；与 M 9、A 15 合计 **53 模块、17 子系统**。完整名称和业务边界唯一维护在 [BUSINESS](BUSINESS.md#modules)，本入口不维护完成百分比或当前任务。research 目前是工程骨架和少量 DTO，尚无组合业务闭环的实现证据。
+本入口不维护进度。实现/验证摘要看 [STATUS](../development/STATUS.md) 相关行，当前指针看 [CURRENT](../development/CURRENT.md)，完整证据看任务；最新授权优先于旧任务中“等待授权”文字，授权只在其明确范围生效。目标以正式需求/设计及明确适用决定为准，源码证明现状，历史测试不证明当前通过。
 
-主要场景包括采集形成数据资产、指标配置与条件分析，以及独立自定义组合、独立策略组合、历史回测和日常模拟账户。独立组合支持股票与指数研究配置；指数不参与模拟证券交易，账户交易对象为股票及现金。投资本期非范围包括实盘券商、实时日内净值、杠杆做空、多组合独立分账、在线代码编辑、自由流程编排及独立策略优化/风控系统；详见 [BUSINESS 范围](BUSINESS.md)。
+按用户任务/当前任务“依据”直接进入章节；只有缺定位时再读本文件[导航](#navigation)或详细 Context。启动管理只读 [Development 启动路由](../development/INDEX.md#startup)。以下版本/基线为低频参考，不是初始化必读清单；2026-12-23在9457bd2仅增量修正失时导航及research入口，未重验全平台。
 
 <a id="evidence"></a>
 ## 2. 输入与证据怎么理解
@@ -57,7 +51,7 @@ backend/
   common/                      core 与 service-starter
   data-collection/              api / client / server
   data-analytics/               api / client / server
-  invest-research/              api / client / server（骨架及少量 DTO）
+  invest-research/              api / client / server（P/H及受信S业务入口）
   data-service-client/          Java 到 FastAPI
   gateway-server/               HTTP 网关
 data-server/
@@ -86,14 +80,14 @@ GitNexus 通过 Docker HTTP MCP 提供动态代码定位和影响分析；已绑
 | 业务架构 | [BUSINESS](BUSINESS.md) | 六域、子系统、53 模块、业务对象和流程导航 |
 | 技术架构 | [ARCHITECTURE](ARCHITECTURE.md) | 当前工程、Java/Python 协作、数据存储及目标技术机制 |
 | 依赖与集成 | [DEPENDENCIES](DEPENDENCIES.md) | 使用方方向、必需/可选关系、数据及能力前置条件 |
-| 模块实现 | [M 模块知识](../knowledge/modules/M/)、[A 模块知识](../knowledge/modules/A/)、[P-01 模块入口](../knowledge/modules/P/P-01.md)；单模块从 BUSINESS 表进入 | M/A 的具体实现、入口、限制和验证范围；P-01 说明目标职责及当前工程证据 |
+| 模块实现 | [M 模块知识](../knowledge/modules/M/)、[A 模块知识](../knowledge/modules/A/)、[P模块](../knowledge/modules/P/)、[H模块](../knowledge/modules/H/)、[S模块](../knowledge/modules/S/)；单模块从 BUSINESS 表进入 | 模块实现入口、不变量及限制；各P/H/S模块从 BUSINESS 表进入，动态状态看 STATUS |
 | 公共能力 | [capabilities/INDEX](../knowledge/capabilities/INDEX.md)、[投资复用映射](../knowledge/capabilities/investment-reuse-map.md)、[复用缺口](../bootstrap/REUSE_GAP_ANALYSIS.md) | 24 项 CAP 的接口/使用条件及 29 投资模块的复用判断 |
-| 实际业务流程 | [BUSINESS 流程导航](BUSINESS.md#flows)→模块 §6 / 投资概要 §6 | knowledge/workflows、knowledge/domains 目录存在但为空，尚无流程或业务域级知识文件，不生成虚假链接 |
+| 实际业务流程 | [BUSINESS 流程导航](BUSINESS.md#flows)→模块 §6 / 投资概要 §6 | 已有[日常H流程](../knowledge/workflows/h-daily-account.md)；其他流程查模块/设计，domains暂无文件，不预建空文档 |
 | 开发规范 | [standards/INDEX](../standards/INDEX.md)→架构、API、数据库、前端、Java、Python、测试、安全、Git | 具体规则及适用状态；投资业务规则以需求和概要设计为准 |
-| 接口及数据契约 | [根 contracts](../../contracts/)、[DataServiceClient](../../backend/data-service-client/src/main/java/com/exchange/platform/data/client/DataServiceClient.java)、[Python schemas](../../data-server/app/schemas/)、各 Java api/Controller | 实际交换契约；YAML 与路由完整一致性待核验。docs/contracts 已有空目录，尚无契约文件 |
-| 技术决策 | 当前投资概要 §3/4/12、standards 未决条目 | docs/decisions 尚不存在，作为规划入口以普通路径说明，不生成有效链接 |
-| 后续开发管理 | 规划路径 docs/development/INDEX.md、ROADMAP.md、STATUS.md、CURRENT.md | docs/development 为空目录，上述文件不存在；后续承接路线、任务、状态与问题，本次不创建 |
-| 验收证据 | 模块 issues 与 bootstrap 内已有记录；[testing](../standards/testing.md)说明级别 | docs/acceptance 为空目录；现有历史记录不等于当前全平台验收 |
+| 接口及数据契约 | [根 contracts](../../contracts/)、[DataServiceClient](../../backend/data-service-client/src/main/java/com/exchange/platform/data/client/DataServiceClient.java)、[Python schemas](../../data-server/app/schemas/)、各 Java api/Controller | [局部契约](../contracts/)维护已交付P/H/S协议；YAML与路由完整同步性仍需按变更核验 |
+| 技术决策 | 当前投资概要 §3/4/12、standards 未决条目 | [decisions](../decisions/)维护已确认范围决定；决定需明确适用域，不将D1范围自动推广H |
+| 后续开发管理 | [Development](../development/INDEX.md#startup) | 已有路线、阶段plans、任务、当前状态及问题；详细证据不在本入口重复 |
+| 验收证据 | 模块 issues 与 bootstrap 内已有记录；[testing](../standards/testing.md)说明级别 | [acceptance](../acceptance/)已有H阶段证据及必要静态审计度量；记录仅在其明示范围成立 |
 | 全局指令与任务流程 | [AGENTS.md](../../AGENTS.md)、[项目 Skills 目录](../../.agents/skills/) | 指令及流程各自归属，不由 Context 编排；现有文件不表示本次建设或验收了新流程体系 |
 
 ## 6. 按任务加载知识

@@ -20,7 +20,7 @@
 | ISSUE-012 | ENVIRONMENT | MEDIUM | D1浏览器→Gateway→P/M/A/Python→持久快照/页面原读已补证；完整M采集/A发布与供应商live覆盖仍未验 | D1隔离用例具备真实链证据，原G1任务仍PAUSED；剩余环境覆盖不得外推全模块/生产使用 | IN_PROGRESS | [TASK-P-01-001](tasks/P/TASK-P-01-001.md)、[TASK-INT-001](tasks/integration/TASK-INT-001.md#verification) | 2026-12-22：28项Java（含P集成22）、19项Python、14次真实Chrome经生产Gateway到同一隔离P/M/A查询切片/Python，页面整页重载后按原ID/日期/18位净值对账SQL；主档基础CRUD/复制/归档有页面和DB证据。外部权益仍为fixture、M/A发布批次为隔离种子，不冒报完整采集发布/live；TASK-INT-001独立复审PASSED且任务DONE，原G1不自动恢复或关闭 |
 | ISSUE-013 | DECISION | MEDIUM | 投资全局部署/制品存储等方案仍待定，H G1本地事务及精度已具体落地 | S-04等后续详细设计；不阻止已验证的G1本地账户事务 | OPEN | [TASK-H-01-001](tasks/H/TASK-H-01-001.md) | 沿research现有MySQL/Flyway新增H表，无新基础设施；账户行锁/唯一键/原响应、本地回滚、2位金额及18位份额契约已验证；[局部契约](../contracts/h-account-funds.md)。不外推制品或全局选型已确认 |
 | ISSUE-014 | DECISION | MEDIUM | M/A 设计分别为 review/draft，完整性验收与修订权威源需明确 | M/A 剩余功能及最终验收；不否定源码可证实的已有能力 | OPEN | 未立项 | [ARCH-Q2](../standards/architecture.md#arch-q2)、[PROJECT 输入](../context/PROJECT.md#evidence)；确认有效设计来源及变更依据 |
-| ISSUE-015 | TECH_DEBT | LOW | Context仍将Development描述为空，部分导航/旧STATUS引用已删除P-01知识和DTO；流程静态衔接已有补证，真实任务闭环待验证 | 影响导航可信度及D0完整退出，不阻止已补核输入的D1规划 | OPEN | [TASK-KNW-002](plans/TASK-KNW-002.md)（核验） | 已静态核对AGENTS及4 Skills与INDEX衔接，未发现立项冲突；本次修正CURRENT/STATUS失时事实，其他知识导航未授权维护，剩余见下文 |
+| ISSUE-015 | TECH_DEBT | LOW | 高频Context失时导航已按实际P/H/S入口修正；真实开发后的加载效率/长期维护效果尚待验证 | 不阻止明确授权范围；静态审计不能代替真实业务流程验收 | OPEN | [TASK-KNW-005](tasks/common/TASK-KNW-005.md) | 2026-12-23已完成结构/引用检查及G2前后只读模拟；保留其他旧模块/标准历史边界，不声称全仓现状均重验。下一次获授权真实开发按更新流程验证后再判关闭 |
 | ISSUE-016 | DECISION | MEDIUM | 用户已授权D3规划及首任务立项，业务开发仍逐项授权 | KNW-004规划DONE，不自动授权D3实现或D4～9 | OPEN | [TASK-KNW-004](plans/TASK-KNW-004.md)、[TASK-S-04-001](tasks/S/TASK-S-04-001.md) | 2026-12-23本次明确授权project-start、在KNW-004完善D3计划并创建首任务；G1为PLANNED、等待开发授权。D2适用出口PASSED保持；TASK-REV-001未启动、P-01仍PAUSED，不外推整模块完成或其他业务授权 |
 | ISSUE-017 | TECH_DEBT | MEDIUM | 结果留存/规模、A 详情占位和来源诊断仍有缺口 | A-07～09/13～15、未来 S/B/H 查询 | OPEN | 未立项 | [A 分析 I-01～10/14](../knowledge/modules/A/03-05-issues.md)、[A 查询 I-01～09](../knowledge/modules/A/03-06-issues.md)、GAP-09；按调用场景补证，任务修复与结果规模验证 |
 | ISSUE-018 | ENVIRONMENT | LOW | 历史MCP staleness/流程资源限制；G2刷新后detect_changes及context存在跨语言符号误连，不能直接作为真实调用范围 | 代码图证据可信范围；对当前H任务可用实际源码/测试补核，不阻止收尾 | OPEN | TASK-KNW-001、[TASK-KNW-002](plans/TASK-KNW-002.md)、[TASK-P-02-001](tasks/P/TASK-P-02-001.md) | G2 Docker索引到51fa0f9，wrapper contentDrift/runner=current；detect_changes报告19文件54符号983流程/critical，queryPortfolioCapabilities的context误连无关M/A与Java事务。rg核验实际仅组合页调用、函数只有格式变化，公共实现未改；PortfolioService impact为LOW/3个research直接依赖。G3强制重建后CLI Mapper impact恢复LOW/2个research依赖；最终detect CLI24文件41符号1004流程critical、MCP43符号930流程critical，getPortfolioConfigurations context uid误指datatype/view.ts，实际仅组合配置组件调用。服务类UNKNOWN及异常图以接口/注入/前端源码和真实回归补核；完整证据见[TASK-P-03-001§14](tasks/P/TASK-P-03-001.md)。MCP旧缓存仍保留。保留限制，不为修工具扩大本任务，历史流程资源未复验 |
@@ -32,6 +32,11 @@
 | ISSUE-024 | DEFECT | HIGH | PENDING卖单无现金预留时可绕过账户停用守卫 | H-01/D2出口缺陷已修复并独立验证 | CLOSED | [TASK-INT-002](tasks/integration/TASK-INT-002.md)、[TASK-REV-002](tasks/integration/TASK-REV-002.md) | 2026-12-23：原失败期望40901实际0；锁内补本户PENDING检查。REV-002独立复跑68项H/P真实共享回归，含拒绝时账户版本/冻结不变、取消后停用成功，结果通过；D2适用出口解除 |
 
 ## 2. 重要事项处理边界
+
+<a id="history"></a>
+## 历史背景及证据（按需读取）
+
+以下为既有任务历史快照，不覆盖上表当前问题状态；后续结果更新上表对应行并链接任务，不继续追加重复工具流水。
 
 ISSUE-024（DEFECT/HIGH，H-01，2026-12-23独立验证关闭）：INT-002发现原停用仅核验现金预留，PENDING卖单可绕过；修复前真实HTTP期望40901、实际0，退出1。AccountServiceImpl同账户锁内补本户PENDING检查，不改HTTP/表结构。REV-002接收串行交接，独立核查修复/调用方并复跑68项H/P共享回归通过，拒绝前后账户View不变、取消后停用成功，对账一致；原自检与最终独立证据分列于[D2报告](../acceptance/h-d2-review.md)，不删除原失败历史。
 

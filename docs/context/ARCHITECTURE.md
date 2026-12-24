@@ -12,7 +12,9 @@ flowchart LR
   FE[Vue 前端] -->|HTTP JSON| GW[Java Gateway]
   GW --> AJ[Java analytics]
   GW --> MJ[Java collection]
-  GW --> RJ[Java research 工程骨架]
+  GW --> RJ[Java research P/H/S]
+  RJ -->|Feign| PY
+  RJ --> DBR[(MySQL 投资业务事实)]
   AJ -->|Feign| PY[FastAPI data-server]
   MJ -->|Feign| PY
   PY -->|采集结果 HTTP 回调| MJ
@@ -26,7 +28,7 @@ flowchart LR
   PY --> EXT[AkShare Tushare 等数据源]
 ```
 
-图展示源码已有调用或配置关系，不证明部署在线；MySQL 节点是逻辑归属，不意味着已核验物理独立实例。research 已有启动类和网关路由、MySQL/Redis 配置，尚无当前业务 Controller/Service/Mapper 或迁移，不能据骨架描述 P/S/B/H 可运行能力。前端鉴权/菜单模板及网关 CORS 配置不证明全平台服务授权或生产身份体系已完成。
+图展示源码已有调用或配置关系，不证明部署在线；MySQL 节点是逻辑归属，不意味着已核验物理独立实例。2026-12-23在9457bd2增量核对：research已有P/H/S Controller/Service/Mapper及V1～V9迁移，P/H/S页面与跨语言入口可定位；详细实现/验证范围见[STATUS](../development/STATUS.md)及模块知识，本次未重跑业务测试。前端鉴权/菜单模板及网关 CORS 配置不证明全平台服务授权或生产身份体系已完成。
 
 ## 2. 实际工程组成
 
@@ -36,7 +38,7 @@ flowchart LR
 | Java 公共层 | backend/common/{common-core,common-service-starter}/ | 公共响应/分页/异常、枚举、Web/MyBatis 自动装配 | [聚合 POM](../../backend/pom.xml)、[CAP-01/02](../knowledge/capabilities/engineering-and-frontend.md)；不拥有具体业务事实 |
 | 采集服务 | backend/data-collection/ 下 api、client、server | Java 配置、任务、调度、Dataset 和归集 | [server](../../backend/data-collection/data-collection-server/)、MySQL、Python；动态 MASTER 参数使用 A client |
 | 分析服务 | backend/data-analytics/ 下 api、client、server | Java 主数据发布、指标/规则、分析编排和结果 | [server](../../backend/data-analytics/data-analytics-server/)、M Dataset、Python、MySQL、Redis |
-| 投资骨架 | backend/invest-research/ 下 api、client、server | Java 启动/配置骨架及 Portfolio 请求/响应 DTO | [README](../../backend/invest-research/README.md)、[InvestResearchApplication](../../backend/invest-research/invest-research-server/src/main/java/com/exchange/platform/research/InvestResearchApplication.java)；已有配置，业务链待建设 |
+| 投资服务 | backend/invest-research/ 下 api、client、server | Java P/H及S受信实现业务事实、事务与版本 | [README](../../backend/invest-research/README.md)、[InvestResearchApplication](../../backend/invest-research/invest-research-server/src/main/java/com/exchange/platform/research/InvestResearchApplication.java)；实际接口及限制见[模块知识](BUSINESS.md#modules) |
 | Python client | backend/data-service-client/ | OpenFeign 接口与结构化 DTO | [DataServiceClient](../../backend/data-service-client/src/main/java/com/exchange/platform/data/client/DataServiceClient.java)；供 Java 调 FastAPI |
 | 网关 | backend/gateway-server/ | Spring Cloud Gateway，按业务前缀转发 | [配置](../../backend/gateway-server/src/main/resources/application.yml)；analytics/collection/research 默认 8081/8082/8083 |
 | 数据服务 | data-server/ | FastAPI/Pydantic、SQLAlchemy、pandas；采集和受控计算同进程组织 | [main.py](../../data-server/main.py)、[environment.yml](../../data-server/environment.yml)；MySQL、Redis、Java 回调及第三方源 |
@@ -46,7 +48,7 @@ flowchart LR
 
 ## 3. 前端架构
 
-业务按 `src/views/collectionconfig`、`collectionexecute`、`collectionMonitor`、`appconfig`、`appdisplay` 等目录组织，API 方法在 `src/api`，契约在 `src/types`。菜单位置不改变业务身份：例如 `appconfig/filtering` 是 A-10。当前没有组合业务页面及其前端 API；投资业务仍按正式模块设计建设。
+业务按 `src/views/collectionconfig`、`collectionexecute`、`collectionMonitor`、`appconfig`、`appdisplay` 等目录组织，API 方法在 `src/api`，契约在 `src/types`。菜单位置不改变业务身份：例如 `appconfig/filtering` 是 A-10。已有 `views/portfolio`、`views/account`、`views/strategy` 及对应API/类型，具体路由见 `router/route.ts`；后续投资范围按设计建设。
 
 [router/index.ts](../../frontend/src/router/index.ts) 使用 hash history；[route.ts](../../frontend/src/router/route.ts)、frontEnd/backEnd 路由初始化支持前端/后端菜单模式，部署实际菜单另核验。Pinia 主要管理用户、主题、路由等全局状态；分析草稿、分页和成功结果主要保留在页面及 Composable。页面 loading 并不是后端任务运行终态。
 
@@ -121,7 +123,7 @@ Dataset 的稳定身份、结构版本或映射摘要不等于物理数据内容
 
 ## 9. 新增业务目标技术架构
 
-以下全部为**已确认设计或实现前置条件**，依据投资概要 §4～7、§9、§11～12；不增加具体类、URI 或物理表。现有 research 工程骨架可承接后续建设，但不据此决定全部投资域永久部署归属。
+以下表达**已确认目标设计与实现前置条件**，依据投资概要 §4～7、§9、§11～12；建设判断是目标分类，不是当前未实现清单。P/H/S已有局部落地，动态实现/验证只查[STATUS](../development/STATUS.md)及模块知识；research当前部署归属不决定全部投资域永久部署方案。
 
 目标分工：展示层编辑业务配置；应用层拥有主档/不可变版本、可信计划、生效/任务与事务提交；Python 计算层统一指标、策略、权重、估值、成交核算及绩效算法；受限运行环境只读受控数据并返回决策；所属业务保存长期原事实。临时缓存独立于永久版本、制品和账务。
 
