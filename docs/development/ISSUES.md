@@ -15,7 +15,7 @@
 | ISSUE-007 | TECH_DEBT | HIGH | M 同版本可变、当前 handler/映射、回调无可靠投递/终态防重；不具历史重放和全链路事务保证 | M-01/05～09；不得把采集任务直接当投资运行平台 | OPEN | 未立项 | [M 配置 Q-01～13](../knowledge/modules/M/03-01-issues.md)、[M 执行 E-02～12](../knowledge/modules/M/03-02-issues.md)；复用受影响链路前核验，独立修复与回归后关闭 |
 | ISSUE-008 | CAPABILITY_GAP | MEDIUM | M-04 规则管理未接通，ruleCodesJson 不自动形成执行规则 | M-01/04/06；仅使用清洗规则的场景受阻，不是全部投资模块前置 | OPEN | 未立项 | [M-04](../knowledge/modules/M/M-04.md)、M 执行 E-06；规则定义/版本/绑定/执行闭环验收 |
 | ISSUE-009 | DEFECT | MEDIUM | 既有页面与服务契约存在静态缺口：视图字段、追溯 URL/字段、监控筛选等 | A-01/04、M-08/09；阻止相关页面闭环验收 | OPEN | 未立项 | [A 配置 I-02～04](../knowledge/modules/A/03-04-issues.md)、[M 查询 E-02～09](../knowledge/modules/M/03-03-issues.md)；隔离 HTTP/页面复现、修复与回归 |
-| ISSUE-010 | DECISION | HIGH | A 条件组的设计顺序合并与实际 AND 优先语义不一致 | A-10/11、S 复用条件语义；阻止该语义未经确认进入新发布契约 | OPEN | 未立项 | [A 分析 I-11](../knowledge/modules/A/03-05-issues.md)；记录权威业务解释并补反例验证，不在管理文件改算法 |
+| ISSUE-010 | DECISION | HIGH | A混合条件正式语义已确认先AND再OR，并同步A概要对应条文 | A-10/11、S复用条件语义；旧配置/制品和持久结果不迁移、不重算 | CLOSED | [TASK-S-03-002](tasks/S/TASK-S-03-002.md#verification) | [确认决定](../decisions/2026-12-24-condition-precedence.md)、[A分析I-11](../knowledge/modules/A/03-05-issues.md)；用户确认、设计/契约同步及Java/Python反例回归均完成 |
 | ISSUE-011 | SECURITY | HIGH | 现有缓存/历史结果与部分来源无用户维度，模板鉴权入口不能证明全平台对象授权 | A-06/13及新 S/B/H 结果；共享使用与部署开放前核验 | OPEN | 未立项 | [A 查询 I-03](../knowledge/modules/A/03-06-issues.md)、[安全规范](../standards/security.md) SEC-Q1；H G1仅服务器配置个人owner+日常/历史守卫，客户端伪造归属拒绝已验，不构成多用户可信主体或全平台IAM；开放共享部署前仍须明确对象授权及隔离验证 |
 | ISSUE-012 | ENVIRONMENT | MEDIUM | D1浏览器→Gateway→P/M/A/Python→持久快照/页面原读已补证；完整M采集/A发布与供应商live覆盖仍未验 | D1隔离用例具备真实链证据，原G1任务仍PAUSED；剩余环境覆盖不得外推全模块/生产使用 | IN_PROGRESS | [TASK-P-01-001](tasks/P/TASK-P-01-001.md)、[TASK-INT-001](tasks/integration/TASK-INT-001.md#verification) | 2026-12-22：28项Java（含P集成22）、19项Python、14次真实Chrome经生产Gateway到同一隔离P/M/A查询切片/Python，页面整页重载后按原ID/日期/18位净值对账SQL；主档基础CRUD/复制/归档有页面和DB证据。外部权益仍为fixture、M/A发布批次为隔离种子，不冒报完整采集发布/live；TASK-INT-001独立复审PASSED且任务DONE，原G1不自动恢复或关闭 |
 | ISSUE-013 | DECISION | MEDIUM | 投资全局部署/制品存储等方案仍待定，H G1本地事务及精度已具体落地 | S-04等后续详细设计；不阻止已验证的G1本地账户事务 | OPEN | [TASK-H-01-001](tasks/H/TASK-H-01-001.md) | 沿research现有MySQL/Flyway新增H表，无新基础设施；账户行锁/唯一键/原响应、本地回滚、2位金额及18位份额契约已验证；[局部契约](../contracts/h-account-funds.md)。不外推制品或全局选型已确认 |
@@ -46,7 +46,9 @@ ISSUE-002/005：按首次使用方拆分建设，不要求预先完成通用平�
 
 ISSUE-004/013：当前 Registry、BackgroundTasks 或静态 Python 检查不构成安全沙箱。阶段3只登记受信内置实现和固定制品依赖；任何上传/开发端自定义执行，包括检查中的试运行，都必须有真实隔离边界。建议阶段5完成受限实现接入及专项验收，再开放完整自定义回测。资源和存储选型由后续详细设计确认；关闭需直接/传递引用保护、越界访问拒绝、超限回收及失败不入账证据。
 
-ISSUE-010/014：反例 `A OR B AND C`，当 A=TRUE、B=C=FALSE 时，顺序左合并为 FALSE，实际优先级计算为 TRUE。当前不能凭 management 文档改变已有 DSL 或正式设计；后续复用任务需确认语义及旧配置兼容安排。关闭需权威确认记录、契约/设计同步及对应反例回归。
+ISSUE-010：用户于2026-12-24确认混合条件先AND再OR；反例 `A OR B AND C` 在 A=TRUE、B=C=FALSE 时为TRUE。已同步A概要§6.5.3、S发布契约与[决定](../decisions/2026-12-24-condition-precedence.md)，Java/Python反例和混合组合回归通过，证据见关联任务；不改既有算法、不迁移旧配置或重算持久结果。
+
+ISSUE-014：上述专项确认不等于M/A全部review/draft设计已获完整修订授权；其他功能的有效设计来源及最终验收依据仍待确认。
 
 ISSUE-015/016（2026-12-21增量）：TASK-KNW-002已核验AGENTS及4项目Skills与INDEX的启动/授权/单任务/交接静态衔接，并修正CURRENT/STATUS已失时的工作区、DTO及知识入口事实。PROJECT/BUSINESS/DEPENDENCIES/能力复用映射等处仍有旧P-01知识链接及Development为空描述，本次不扩展修改其他知识；后续按授权对齐，并在真实开发/审查/交接中验证后再判断ISSUE-015关闭。用户已明确选D1作本次规划，不再把“只能先重建AGENTS/Skills”作为当前动作；首个业务实现及后续阶段仍须各自授权，不能以静态衔接通过宣称D0整体验收。
 

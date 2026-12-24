@@ -24,3 +24,12 @@ class ImplementationInspection(BaseModel):
         if (self.artifact_base64 is None) != (self.expected_digest is None):
             raise ValueError("artifactBase64与expectedDigest必须同时提供")
         return self
+
+
+class StrategyParameterCheck(BaseModel):
+    """Internal immutable-artifact validation request; no physical bindings or paths."""
+
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True,
+                              extra="forbid", strict=True)
+    inspection: ImplementationInspection
+    values: dict

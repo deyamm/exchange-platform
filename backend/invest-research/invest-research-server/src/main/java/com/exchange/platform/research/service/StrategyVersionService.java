@@ -1,0 +1,17 @@
+package com.exchange.platform.research.service;
+
+import com.exchange.platform.common.core.page.PageResult;
+import com.exchange.platform.research.api.response.StrategyView;
+import com.exchange.platform.research.api.response.StrategyVersionView;
+import com.fasterxml.jackson.databind.JsonNode;
+
+/** S-03 publication and history; independent of Runner, accounts and portfolios. */
+public interface StrategyVersionService {
+    StrategyVersionView publish(String id, String version, long revision);
+    StrategyVersionView get(String id, String version);
+    PageResult<StrategyVersionView> list(String id, int pageNo, int pageSize);
+    JsonNode compare(String id, String left, String right);
+    JsonNode check(String id, String version, String environment, String asOf);
+    StrategyView restore(String id, String version, long revision);
+    StrategyView copy(String id, String version, String code, String name);
+}

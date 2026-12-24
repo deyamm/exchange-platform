@@ -38,6 +38,10 @@ public interface DataServiceClient {
     com.exchange.platform.data.client.dto.StrategyImplementationInspectionResult inspectStrategyImplementation(
             @RequestBody com.exchange.platform.data.client.dto.StrategyImplementationInspection request);
 
+    /** S-03 controlled full validation of retained immutable declaration; no artifact execution. */
+    @PostMapping("/research/strategy-implementations/parameters/check")
+    com.fasterxml.jackson.databind.JsonNode checkStrategyParameters(@RequestBody com.fasterxml.jackson.databind.JsonNode request);
+
     /** H-07消费原资金及日终快照，Python纯计算不提交账务状态。 */
     @PostMapping("/research/account-returns/evaluate")
     com.exchange.platform.data.client.dto.AccountReturnResult evaluateAccountReturns(

@@ -24,7 +24,10 @@ async def fault_boundary(request, call_next):
     """只有显式control.json模式故障注入；正常场景完整走生产检查。"""
     control = DIRECTORY / "control.json"
     mode = json.loads(control.read_text()).get("mode") if control.exists() else None
-    if request.url.path.endswith("/inspect") and mode:
+    if request.url.path.endswith("/parameters/check") and mode == "slow-parameters":
+        (DIRECTORY / "parameter-entered").write_text("entered")
+        await asyncio.sleep(0.5)
+    if request.url.path.endswith("/inspect") and mode and mode != "slow-parameters":
         if mode == "timeout":
             await asyncio.sleep(2)
             return JSONResponse({"detail": "injected timeout"}, status_code=504)

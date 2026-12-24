@@ -28,4 +28,6 @@ public class MetricDatasetExecutionView {
     private Map<String, String> fieldTypes;
     /** 数据集来源时间事实。 */
     private DatasetTemporalMetadataView temporalMetadata;
+    /** Optional additive definition identity for immutable consumers; excludes credentials and data-content claims. */
+    private Map<String, Object> definitionIdentity;
 }

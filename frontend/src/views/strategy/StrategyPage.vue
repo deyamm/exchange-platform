@@ -183,6 +183,12 @@
         >
       </el-form>
     </el-card>
+    <StrategyHistory
+      v-if="source && editing && !detailLoading"
+      :key="source.id"
+      :strategy="source"
+      @restored="loadDetail"
+    />
     <el-alert v-if="!editing && actionError" :title="actionError" type="error" :closable="false" />
   </div>
 </template>
@@ -201,6 +207,7 @@ import {
 } from '/@/api/strategy/strategyApi';
 import { queryStrategyTemplates } from '/@/api/strategy/templateApi';
 import StrategyParameterField from './StrategyParameterField.vue';
+import StrategyHistory from './StrategyHistory.vue';
 import type { StrategyDraft, StrategyDraftReference, StrategyView } from '/@/types/strategy';
 import type { StrategyTemplateView } from '/@/types/strategyTemplate';
 

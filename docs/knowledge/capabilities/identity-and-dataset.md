@@ -68,6 +68,8 @@ flowchart TD
 
 **P-04首用增量**：PortfolioValuationData直接经DataCollectionClient冻结固定股票/指数日线执行元数据，Python PortfolioValuationService实际调用DatasetReadService.query_rows，逐标的/精确日读取两行上限以识别重复，校验完整身份/时间映射，不另建行情仓库。原计划/消费行随P快照保存。真实M查询切片、SQL与Python HTTP已在[TASK-P-04-001](../../development/tasks/P/TASK-P-04-001.md#verification)验证；供应商覆盖、完整采集发布和历史内容版本仍未据此获得保证。
 
+D3/G4增量：`MetricDatasetExecutionView`兼容增加`definitionIdentity`，M生产DatasetService填充类型定义版本、存储映射身份、来源状态及不含凭据的端点/库摘要，既有读取字段/调用语义不变。A/S首次消费用于发布冻结和失效诊断，见[策略版本契约](../../contracts/strategy-version-v1.md)；不代表源内容快照、历史成员或行情覆盖已建成。
+
 <a id="cap-05"></a>
 ## CAP-05：主数据发布、值标准化与已发布查询
 

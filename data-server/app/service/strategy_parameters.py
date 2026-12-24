@@ -26,6 +26,12 @@ def validate_builtin_parameters(validator: str, values: dict) -> dict:
     declaration = json.loads((ROOT / filename).read_text(encoding="utf-8"))[
         "declaration"
     ]
+    return validate_declared_parameters(declaration, values)
+
+
+def validate_declared_parameters(declaration: dict, values: dict) -> dict:
+    """Validate retained declarations without executing code or replacing fixed defaults."""
+    validator = declaration["validator"]
     resolved = _object(values, declaration["parameters"], "parameters")
     if validator == "exit-risk-config-v1":
         if Decimal(resolved["min-exposure"]) > Decimal(resolved["max-exposure"]):

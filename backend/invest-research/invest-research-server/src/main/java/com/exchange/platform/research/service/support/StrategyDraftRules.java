@@ -25,6 +25,19 @@ public final class StrategyDraftRules {
         }
     }
 
+    /** Publication resolves a separate effective object and rejects every remaining draft gap. */
+    public static ObjectNode complete(JsonNode values, JsonNode definitions, String validator) {
+        try {
+            ArrayNode missing = JsonNodeFactory.instance.arrayNode();
+            ObjectNode effective = object(values, definitions, "parameters", missing);
+            crossParameters(effective, validator, missing, "parameters");
+            require(missing.isEmpty(), "发布缺少必填参数或依赖:" + missing);
+            return effective;
+        } catch (IllegalArgumentException invalid) {
+            throw new BusinessException(40001, invalid.getMessage());
+        }
+    }
+
     /** Unknown keys and explicit null are errors; absent required/dependency fields are diagnostic draft gaps. */
     private static ObjectNode object(JsonNode values, JsonNode definitions, String path, ArrayNode missing) {
         require(values.isObject(), path + ":须为对象");
@@ -38,7 +51,7 @@ public final class StrategyDraftRules {
                 resolved.set(code, resolve(values.get(code), definition, path + "." + code, missing));
             } else if ("DEFAULT".equals(definition.path("missingPolicy").asText())) {
                 // Scratch only: never overwrite the saved raw draft with defaults.
-                resolved.set(code, definition.path("defaultValue").deepCopy());
+                resolved.set(code, resolve(definition.path("defaultValue"), definition, path + "." + code, missing));
             } else if (definition.path("required").asBoolean() || "REJECT".equals(definition.path("missingPolicy").asText())) {
                 gap(missing, path + "." + code);
             }

@@ -11,6 +11,8 @@
 - **输入输出**：AppMetric + MetricDatasetExecutionView→dataType、semanticType、methods、geometricModes、inputScale、outputUnit、displayUnit/displayScale、periods/reportTypes/defaultPeriod 等只读能力；temporal() 将逻辑时间字段映射到物理 period/available/version 列。
 - **关键约束**：来源字段类型从 Dataset 获取；单位用 CNY、PERCENT、RATIO 等协议编码，不将展示 `%` 当源单位编码。输入倍率以十进制字符串传递，PERCENT 源值×0.01 进入比例计算，展示转换与常量必须一致。FINANCIAL 的报告类型与可用时间控制采样；财务 Dataset 的 `availableTimeColumn` 统一绑定 `ann_date`，按该日 `00:00:00` 可见，不能使用次日零点或报告期末；缺少时间映射或不支持的周期拒绝，不任意扩大能力。指标主档是当前配置，不是不可变指标版本仓库。
 - **对应测试**：[MetricAnalysisServiceTest](../../../backend/data-analytics/data-analytics-server/src/test/java/com/exchange/platform/analytics/service/MetricAnalysisServiceTest.java) 的 coarsePolicyAndRightDependenciesAreCollected/能力拒绝等；[DatasetTemporalMetadataTest](../../../backend/data-collection/data-collection-server/src/test/java/com/exchange/platform/collection/service/DatasetTemporalMetadataTest.java)；[temporal-metric.test.cjs](../../../frontend/tests/temporal-metric.test.cjs)；[dataset-metric-metadata.test.cjs](../../../frontend/tests/dataset-metric-metadata.test.cjs)。其中不是所有文件均为策略发布语义测试。
+D3/G4增量：A所属`StrategyMetricController → StrategyMetricServiceImpl`新增只读定义解析，`StrategyMetricClient`供S消费，复用上述单位/类型/时间能力与M受控绑定，不依赖A-server内部Service。S按[固定版本契约](../../contracts/strategy-version-v1.md)保存当次定义/来源描述；A/M复读比较是乐观复核，不是不可变指标仓库或分布式快照。条件按[确认决定](../../decisions/2026-12-24-condition-precedence.md)先AND再OR，既有内核与旧配置原义保持。
+
 - **后续场景与建议**：S-02/03 的指标引用、S-05/B-02 时点计算依赖**直接复用**现有解析；发布版本固化完整依赖、增加资产/周期做**兼容扩展**。**不应复用**当前指标编码作为完整历史计算版本保证。
 
 <a id="cap-07"></a>

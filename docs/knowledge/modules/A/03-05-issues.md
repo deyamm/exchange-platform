@@ -18,7 +18,7 @@
 | I-08 | A-09；契约不一致 | Java 指数详情/行情/成分/成分页的 tradeDate 为必传，前端 API 和 Python 声明可选。漏传的 Java 请求会被参数校验拒绝；页面空串传输/无行情下链路尚未实测。成分概览 page/pageSize 参数未用于服务调用。[TC] [IA] [API] |
 | I-09 | A-09；分页/缓存限制 | Java Page 只设置 records 不设置 total；页面依赖初次 totalCount。Redis 成分 List 未设 TTL；空结果不形成存在标记，分页可反复建缓存；页长未上限约束。[TJ] [IC] [ICON] [ICACHE] |
 | I-10 | A-09/10/11；范围版本差异 | 普通成分查询不按日期；申万详情 L1/L2 可展开 L3，而全量代码接口直接读指定指数，忽略 publisher/level。按 asOfTime 求指标不固定历史成员，代码注释的历史承诺不可替代实际 SQL。[BR] [ICODE] [IWEIGHT] [MT] |
-| I-11 | A-10/11；业务语义差异 | 设计 §6.5.3 说按配置顺序依次合并；Evaluator 按 AND 优先、再 OR。例 A=TRUE、B=FALSE、C=FALSE，A OR B AND C：顺序左合并 FALSE，实际优先级 TRUE。应先确定业务定义再统一设计/实现，本任务未修复。[D] [LOGIC] |
+| I-11 | A-10/11；业务语义差异 | 2026-12-24用户确认先AND再OR，A概要§6.5.3已按[正式决定](../../../decisions/2026-12-24-condition-precedence.md)同步；反例A=TRUE、B=C=FALSE时A OR B AND C为TRUE。既有算法/旧配置不迁移、历史结果不重算；双端回归及ISSUE-010结论见[TASK-S-03-002](../../../development/tasks/S/TASK-S-03-002.md#verification)。[D] [LOGIC] |
 | I-12 | A-11；测试契约不一致 | analysis-pagination 第 366 行用例调用 copyRule，当前页面无该函数/复制动作；连带 execution/filtering 导入该用例失败。记录既有失败，不据此宣称核心排序失败。[NP] [RP] [NE] [NF] |
 | I-13 | A-12；测试契约不一致 | market-target 第 93 行用例向 addTarget 传对象；当前 addTarget 无参并从 searchTarget.value 读取，期望添加记录实际为空。需未来适配夹具后核验实际交互。[NT] [CP] |
 | I-14 | A-12；身份/精度限制 | 后端未逐个确认证券代码实际类型与存在性；名称找不到回退编码。变化率在前端用 Number，不能继承 Decimal 字符串的高精度保证。[CJ] [CV] [CG] |

@@ -10,6 +10,31 @@ from app.service.strategy_parameters import validate_builtin_parameters as valid
 
 
 class StrategyTemplateTest(unittest.TestCase):
+    def test_retained_parameter_http_contract_and_original_defaults(self):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from app.api.v1.strategy_implementation_api import router
+        import base64
+        from unittest.mock import patch
+
+        app = FastAPI()
+        app.include_router(router, prefix="/api/v1")
+        raw = service.CATALOG[("builtin-selection", "1.0.0")].read_bytes()
+        body = {"inspection": {"schemaVersion": 1, "implementationCode": "builtin-selection",
+                "version": "1.0.0", "artifactBase64": base64.b64encode(raw).decode(),
+                "expectedDigest": hashlib.sha256(raw).hexdigest()},
+                "values": {"include-suspended": False}}
+        with TestClient(app) as client, patch.dict(service.CATALOG, {("builtin-selection", "1.0.0"): Path("/missing/deployment")}):
+            result = client.post("/api/v1/research/strategy-implementations/parameters/check", json=body)
+            self.assertEqual(200, result.status_code, result.text)
+            self.assertEqual({"include-suspended": False, "max-candidates": 50}, result.json()["effective"])
+            self.assertEqual({"include-suspended": False}, body["values"])
+            body["values"]["physicalTable"] = "untrusted"
+            self.assertEqual(422, client.post("/api/v1/research/strategy-implementations/parameters/check", json=body).status_code)
+            body["values"] = {}
+            body["inspection"]["expectedDigest"] = "0" * 64
+            self.assertEqual(422, client.post("/api/v1/research/strategy-implementations/parameters/check", json=body).status_code)
+
     def test_catalog_matches_real_artifacts(self):
         catalog = json.loads(
             (

@@ -589,6 +589,22 @@ public class DatasetServiceImpl implements DatasetService, DatasetExecutionServi
         view.setFieldTypes(currentFields.stream().collect(Collectors.toMap(DataTypeFieldView::getFieldCode,
                 DataTypeFieldView::getFieldType, (left, right) -> left)));
         view.setTemporalMetadata(temporalMetadata(context.businessMetadata().getOrDefault(dataset.getId(), Map.of())));
+        Map<String, Object> identity = new LinkedHashMap<>();
+        identity.put("dataTypeCode", dataset.getDataTypeCode());
+        identity.put("dataTypeVersion", dataset.getDataTypeVersionNo());
+        identity.put("storageMappingCode", mapping.getStorageMappingCode());
+        identity.put("sourceStatus", source.getStatus().name());
+        // A stable locator fingerprint detects endpoint/database changes without publishing host or credentials.
+        try {
+            String locator = JSON.toJSONString(List.of(Objects.toString(source.getDataSourceType(), ""),
+                Objects.toString(source.getHost(), ""), Objects.toString(source.getPort(), ""),
+                Objects.toString(source.getDatabaseName(), "")));
+            identity.put("sourceLocatorDigest", java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                .digest(locator.getBytes(java.nio.charset.StandardCharsets.UTF_8))));
+        } catch (java.security.NoSuchAlgorithmException unavailable) {
+            throw new IllegalStateException("SHA-256不可用", unavailable);
+        }
+        view.setDefinitionIdentity(identity);
         return view;
     }
 

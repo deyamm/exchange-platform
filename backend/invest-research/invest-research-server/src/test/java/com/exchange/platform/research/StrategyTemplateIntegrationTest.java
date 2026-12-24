@@ -50,6 +50,9 @@ class StrategyTemplateIntegrationTest {
     private ConfigurableApplicationContext research;
     private JdbcTemplate sql;
     private String digest;
+    private ConfigurableApplicationContext collection;
+    private ConfigurableApplicationContext analytics;
+    private int analyticsPort;
 
     /** 单写入隔离数据库，不读取任何项目默认库或修改受信工程制品。 */
     @BeforeAll
@@ -87,6 +90,7 @@ class StrategyTemplateIntegrationTest {
         python.environment().put("S02_FIXTURE_DIRECTORY", directory.toString());
         processes.add(python.redirectErrorStream(true).redirectOutput(directory.resolve("python.log").toFile()).start());
         waitFor(() -> http.getForEntity("http://127.0.0.1:" + pythonPort + "/api/v1/research/strategy-implementations/builtins", String.class).getStatusCode().is2xxSuccessful());
+        startMetadata();
         startResearch();
     }
 
@@ -101,6 +105,7 @@ class StrategyTemplateIntegrationTest {
             "--spring.flyway.locations=filesystem:src/main/resources/db/migration", "--spring.cache.type=none",
             "--spring.redis.host=127.0.0.1", "--spring.redis.port=" + redisPort,
             "--task-handler.base-url=http://127.0.0.1:" + pythonPort,
+            "--analytics.base-url=http://127.0.0.1:" + analyticsPort,
             "--feign.client.config.default.connectTimeout=1000", "--feign.client.config.default.readTimeout=600",
             "--portfolio.valuation.scheduler-enabled=false", "--account.order.scheduler-enabled=false");
         researchPort = ((ServletWebServerApplicationContext) research).getWebServer().getPort();
@@ -110,12 +115,14 @@ class StrategyTemplateIntegrationTest {
     /** 每例只清理隔离S表和部署副本。 */
     @BeforeEach
     void reset() throws Exception {
-        for (String table : List.of("research_strategy_draft", "research_strategy", "research_strategy_template_version", "research_strategy_template",
+        for (String table : List.of("research_strategy_dependency", "research_strategy_version", "research_strategy_draft", "research_strategy", "research_strategy_template_version", "research_strategy_template",
                 "research_strategy_implementation_check", "research_strategy_implementation_version",
                 "research_strategy_artifact", "research_strategy_implementation")) {
             sql.update("DELETE FROM " + table);
         }
         resetFiles();
+        sql.update("DELETE FROM app_metric");
+        seedMetadata();
     }
 
     /** G3 consumes real registered templates and persists identity/draft without optional investment objects. */
@@ -556,6 +563,8 @@ class StrategyTemplateIntegrationTest {
     /** 永久证据只输出内容身份和数量，不拷贝连接凭据。 */
     @AfterAll
     void close() throws Exception {
+        if (analytics != null) { analytics.close(); }
+        if (collection != null) { collection.close(); }
         if (research != null) {
             research.close();
         }
@@ -649,4 +658,216 @@ class StrategyTemplateIntegrationTest {
         /** 返回服务是否已经可接受请求。 */
         boolean get() throws Exception;
     }
+
+    /** Actual M binding service, backed by the same disposable MySQL with production schema. */
+    @org.springframework.boot.test.context.TestConfiguration(proxyBeanMethods=false)
+    @org.springframework.boot.autoconfigure.EnableAutoConfiguration
+    @org.mybatis.spring.annotation.MapperScan(basePackages="com.exchange.platform.collection.mapper")
+    @org.springframework.context.annotation.Import({com.exchange.platform.collection.controller.DatasetController.class,
+        com.exchange.platform.collection.service.impl.DatasetServiceImpl.class})
+    static class CollectionSlice { }
+
+    /** Actual A resolution service and Feign M adapter; no metadata stubs in the publication chain. */
+    @org.springframework.boot.test.context.TestConfiguration(proxyBeanMethods=false)
+    @org.springframework.boot.autoconfigure.EnableAutoConfiguration
+    @org.mybatis.spring.annotation.MapperScan(basePackages="com.exchange.platform.analytics.mapper")
+    @org.springframework.context.annotation.Import({com.exchange.platform.analytics.controller.StrategyMetricController.class,
+        com.exchange.platform.analytics.service.impl.StrategyMetricServiceImpl.class,
+        com.exchange.platform.analytics.client.CollectionDatasetMetadataClient.class})
+    static class AnalyticsSlice { }
+
+    private void startMetadata() {
+        org.flywaydb.core.Flyway.configure().dataSource(jdbcUrl(), "root", "")
+            .locations("filesystem:src/main/resources/db/migration").load().migrate();
+        var scripts = new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator();
+        String m = "../../data-collection/data-collection-server/src/main/resources/db/migration/";
+        for (String migration : List.of("V4__create_data_type_version_table.sql", "V10__create_task_template_version_table.sql",
+                "V15__create_execution_config_snapshot_table.sql", "V12__create_storage_mapping_table.sql",
+                "V13__create_storage_column_mapping_table.sql", "V17__create_dataset_table.sql", "V22__create_data_source_table.sql",
+                "V25__alter_dataset_for_management.sql", "V26__create_dataset_metadata_table.sql",
+                "V27__alter_storage_mapping_add_dataset_fields.sql", "V28__alter_execution_snapshot_add_dataset_code.sql",
+                "V31__add_dataset_asset_type.sql")) {
+            scripts.addScript(new org.springframework.core.io.FileSystemResource(m + migration));
+        }
+        scripts.addScript(new org.springframework.core.io.FileSystemResource(
+            "../../data-analytics/data-analytics-server/src/main/resources/db/migration/V1__application_config_management.sql"));
+        scripts.execute(new DriverManagerDataSource(jdbcUrl(), "root", ""));
+        collection = metadataContext(CollectionSlice.class, "--collection-unused=true");
+        int port = ((ServletWebServerApplicationContext) collection).getWebServer().getPort();
+        analytics = metadataContext(AnalyticsSlice.class, "--collection-metadata.base-url=http://127.0.0.1:" + port);
+        analyticsPort = ((ServletWebServerApplicationContext) analytics).getWebServer().getPort();
+    }
+
+    private ConfigurableApplicationContext metadataContext(Class<?> configuration, String extra) {
+        return new SpringApplicationBuilder(configuration).run("--server.address=127.0.0.1", "--server.port=0",
+            "--spring.config.name=s03-isolated-metadata", "--spring.datasource.dynamic.enabled=false",
+            "--spring.datasource.url=" + jdbcUrl(), "--spring.datasource.username=root", "--spring.datasource.password=",
+            "--spring.flyway.enabled=false", "--spring.cache.type=none", "--spring.redis.host=127.0.0.1",
+            "--spring.redis.port=" + redisPort, "--logging.level.root=ERROR",
+            "--mybatis-plus.configuration.default-enum-type-handler=com.baomidou.mybatisplus.core.handlers.MybatisEnumTypeHandler", extra);
+    }
+
+    /** Definitions are isolated SQL fixtures; no market reads or external source access occurs. */
+    private void seedMetadata() {
+        for (String table : List.of("dataset_metadata", "dataset", "storage_column_mapping", "storage_mapping", "data_source_config", "data_type_version")) {
+            sql.update("DELETE FROM " + table);
+        }
+        sql.update("INSERT INTO data_source_config(data_source_code,data_source_name,data_source_type,host,port,username,password,database_name,status,created_at,updated_at) VALUES ('FIXTURE','Isolated','MYSQL','127.0.0.1',?,'root','','s02_test',1,NOW(),NOW())", mysqlPort);
+        String fields = "[{\"fieldCode\":\"full_symbol\",\"fieldType\":\"VARCHAR\"},{\"fieldCode\":\"trade_date\",\"fieldType\":\"DATE\"},{\"fieldCode\":\"close\",\"fieldType\":\"DECIMAL\"}]";
+        sql.update("INSERT INTO data_type_version(version,data_type_code,field_schema_content,created_at,updated_at) VALUES(1,'STOCK',?,NOW(),NOW())", fields);
+        sql.update("INSERT INTO storage_mapping(storage_mapping_code,task_config_code,data_source_code,physical_schema_name,physical_table_name,created_at,updated_at) VALUES('PRICE','PRICE','FIXTURE','s02_test','price_stock',NOW(),NOW())");
+        sql.update("INSERT INTO dataset(dataset_code,dataset_name,asset_type,data_type_code,data_type_version_no,storage_mapping_code,dataset_status,created_at,updated_at) VALUES('DS_PRICE','Prices','STOCK','STOCK',1,'PRICE',1,NOW(),NOW())");
+        Long datasetId = sql.queryForObject("SELECT id FROM dataset WHERE dataset_code='DS_PRICE'", Long.class);
+        for (Map.Entry<String,String> entry : Map.of("data_time_field","trade_date","data_granularity","{\"unit\":\"DAY\",\"interval\":1}","dataset_category","MARKET").entrySet()) {
+            sql.update("INSERT INTO dataset_metadata(dataset_id,metadata_group,metadata_key,metadata_name,metadata_value,created_at,updated_at) VALUES(?,'BUSINESS',?,?,?,NOW(),NOW())", datasetId, entry.getKey(), entry.getKey(), entry.getValue());
+        }
+        for (String field : List.of("full_symbol", "trade_date", "close")) {
+            sql.update("INSERT INTO storage_column_mapping(storage_mapping_code,data_type_field_code,physical_column_name,created_at,updated_at) VALUES('PRICE',?,?,NOW(),NOW())", field, field);
+        }
+        for (String code : List.of("A", "B", "C")) {
+            sql.update("INSERT INTO app_metric(metric_code,metric_name,target_type,unit,semantic_type,dataset_code,field_code,status) VALUES(?,?,'STOCK','CNY','PRICE','DS_PRICE','close',1)", code, code);
+        }
+    }
+
+    private String strategiesRoot() { return root().replace("strategy-templates", "strategies"); }
+    private JsonNode strategyPost(String suffix, Object body) throws Exception {
+        try { return json.readTree(http.postForObject(strategiesRoot() + suffix, body, String.class)); }
+        catch (org.springframework.web.client.HttpStatusCodeException failure) { return json.readTree(failure.getResponseBodyAsString()); }
+    }
+    private JsonNode strategyGet(String suffix) throws Exception { return json.readTree(http.getForObject(strategiesRoot()+suffix, String.class)); }
+    private JsonNode createComplete(String code, String template, Object values) throws Exception {
+        JsonNode response = strategyPost("", Map.of("code",code,"name",code,"styleTags",List.of(),"draft",Map.of("mode","COMPLETE",
+            "template",Map.of("templateCode",template,"version","1.0.0","values",values),
+            "events",Map.of("DECISION",Map.of("unit","TRADING_DAY","interval",1),"EXIT_RISK",Map.of("unit","TRADING_DAY","interval",1)))));
+        assertThat(response.path("code").asInt()).as(response.toString()).isZero();
+        return response.path("data");
+    }
+    private JsonNode release(String id, String version, long revision) throws Exception {
+        return strategyPost("/"+id+"/versions",Map.of("version",version,"expectedRevision",revision));
+    }
+
+    /** Full real chain freezes original/default/metric/physical source and keeps history readable after upgrades. */
+    @Test
+    void publicationFreezesDependenciesHistoryCopiesAndInvalidation() throws Exception {
+        registerImplementations(); registerTemplate("template-complete");
+        List<Map<String,String>> conditions = List.of(
+            Map.of("metric-code","A","operator","GT","threshold","0.000000000000000001"),
+            Map.of("metric-code","B","operator","GT","threshold","0","connector","OR"),
+            Map.of("metric-code","C","operator","GT","threshold","0","connector","AND"));
+        JsonNode created = createComplete("release-core","template-complete",Map.of("universe",List.of("600000.SH"),"decision-conditions",conditions));
+        String id = created.path("id").asText();
+        JsonNode response = release(id,"1.0.0",0);
+        assertThat(response.path("code").asInt()).as(response.toString()).isZero();
+        JsonNode original = response.path("data").path("snapshot");
+        assertThat(original.at("/raw/template/values").has("target-exposure")).isFalse();
+        assertThat(original.at("/effective/template/values/target-exposure").asText()).isEqualTo("1");
+        assertThat(original.at("/metrics/A/binding/tableName").asText()).isEqualTo("price_stock");
+        assertThat(original.at("/conditionGroups/0/conditions/0/nextOperator").asText()).isEqualTo("OR");
+        assertThat(original.at("/conditionGroups/0/conditions/1/nextOperator").asText()).isEqualTo("AND");
+        assertThat(original.path("conditionSemantics").asText()).isEqualTo("AND_BEFORE_OR_V1");
+        assertThat(release(id,"1.0.0",0).path("code").asInt()).isEqualTo(40901);
+        Files.delete(directory.resolve("complete_v1.json"));
+        assertThat(strategyPost("/"+id+"/versions/1.0.0/check",Map.of()).at("/data/dependenciesComplete").asBoolean()).isTrue();
+        resetFiles();
+        JsonNode restored = strategyPost("/"+id+"/versions/1.0.0/draft",Map.of("expectedRevision",0));
+        assertThat(restored.path("data").path("revision").asInt()).isEqualTo(1);
+        assertThat(strategyPost("/"+id+"/versions/1.0.0/draft",Map.of("expectedRevision",0)).path("code").asInt()).isEqualTo(40901);
+        JsonNode copied = strategyPost("/"+id+"/versions/1.0.0/copies",Map.of("code","release-copy","name","Copy"));
+        assertThat(copied.path("code").asInt()).isZero();
+        assertThat(strategyGet("/"+copied.path("data").path("id").asText()+"/versions").at("/data/total").asInt()).isZero();
+        sql.update("UPDATE app_metric SET metric_name='Upgraded' WHERE metric_code='A'");
+        sql.update("UPDATE storage_mapping SET physical_table_name='price_changed' WHERE storage_mapping_code='PRICE'");
+        assertThat(release(id,"1.1.0",1).path("code").asInt()).isZero();
+        assertThat(strategyGet("/"+id+"/versions/compare?left=1.0.0&right=1.1.0").path("data").size()).isPositive();
+        assertThat(strategyGet("/"+id+"/versions/1.0.0").at("/data/snapshot")).isEqualTo(original);
+        assertThat(strategyPost("/"+id+"/versions/1.0.0/check",Map.of()).at("/data/dependenciesComplete").asBoolean()).isFalse();
+        sql.update("DELETE FROM research_strategy_artifact");
+        strategyPost("/"+id+"/status",Map.of("active",false));
+        research.close(); startResearch();
+        assertThat(strategyGet("/"+id+"/versions/1.0.0").at("/data/snapshot")).isEqualTo(original);
+        assertThat(strategyPost("/"+id+"/versions/1.1.0/check",Map.of()).at("/data/runnable").asBoolean()).isFalse();
+    }
+
+    /** Composite closure persists exact published versions; missing, self, cycles and atomic edge failures reject. */
+    @Test
+    void compositeClosureConcurrencyAndRollback() throws Exception {
+        registerImplementations(); registerTemplate("template-complete"); registerTemplate("template-composite");
+        JsonNode child = createComplete("child-fixed","template-complete",Map.of("universe",List.of("600000.SH")));
+        String childId = child.path("id").asText();
+        assertThat(release(childId,"1.0.0",0).path("code").asInt()).isZero();
+        JsonNode parent = createComplete("parent-fixed","template-composite",Map.of("children",List.of(Map.of("strategy-code","child-fixed","version","1.0.0","budget-weight","0.999999999999999999"))));
+        String id = parent.path("id").asText();
+        sql.execute("CREATE TRIGGER fail_strategy_edge BEFORE INSERT ON research_strategy_dependency FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='injected edge failure'");
+        try { assertThat(release(id,"1.0.0",0).path("code").asInt()).isNotZero(); }
+        finally { sql.execute("DROP TRIGGER fail_strategy_edge"); }
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_version WHERE strategy_id=?",Integer.class,id)).isZero();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_dependency",Integer.class)).isZero();
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            var first = pool.submit(() -> release(id,"1.0.0",0));
+            var second = pool.submit(() -> release(id,"1.0.0",0));
+            assertThat(List.of(first.get().path("code").asInt(),second.get().path("code").asInt())).containsExactlyInAnyOrder(0,40901);
+        } finally { pool.shutdownNow(); }
+        assertThat(strategyGet("/"+id+"/versions/1.0.0").at("/data/snapshot/closure")).hasSize(1);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_dependency",Integer.class)).isEqualTo(1);
+        JsonNode grand = createComplete("grand-fixed","template-composite",Map.of("children",List.of(Map.of("strategy-code","parent-fixed","version","1.0.0","budget-weight","1"))));
+        assertThat(release(grand.path("id").asText(),"1.0.0",0).at("/data/snapshot/closure")).hasSize(2);
+        JsonNode self = createComplete("self-fixed","template-composite",Map.of("children",List.of(Map.of("strategy-code","self-fixed","version","1.0.0","budget-weight","1"))));
+        assertThat(release(self.path("id").asText(),"1.0.0",0).path("code").asInt()).isNotZero();
+        // An older version may not be used to introduce a transitive reference back to the same identity.
+        JsonNode current = strategyGet("/"+childId).path("data");
+        ObjectNode update = (ObjectNode) current.deepCopy();
+        for (String key : List.of("id","revision","status","mode","validation","references","updatedAt")) { update.remove(key); }
+        update.put("expectedRevision",0);
+        update.set("draft",grand.path("draft"));
+        JsonNode changed = json.readTree(http.exchange(strategiesRoot()+"/"+childId,HttpMethod.PUT,new HttpEntity<>(update),String.class).getBody());
+        assertThat(changed.path("code").asInt()).as(changed.toString()).isZero();
+        assertThat(release(childId,"2.0.0",1).path("code").asInt()).isNotZero();
+    }
+
+    /** Both construction modes publish independently; no P/H/B or Runner is needed. */
+    @Test
+    void stagePublicationRequiredGapsAndStrictInputs() throws Exception {
+        registerImplementations();
+        for (JsonNode definition : catalog()) { registerTemplate(definition.path("templateCode").asText()); }
+        JsonNode empty = createComplete("missing-core","template-complete",Map.of());
+        assertThat(release(empty.path("id").asText(),"1.0.0",0).path("code").asInt()).isNotZero();
+        Map<String,Object> stages = new java.util.LinkedHashMap<>();
+        for (String stage : List.of("SELECTION","TIMING","POSITION","EXIT_RISK")) {
+            stages.put(stage,Map.of("templateCode","template-"+stage.toLowerCase().replace('_','-'),"version","1.0.0","values",Map.of()));
+        }
+        JsonNode created = strategyPost("",Map.of("code","stage-release","name","Stage","styleTags",List.of(),"draft",Map.of("mode","STAGE","stages",stages,
+            "events",Map.of("DECISION",Map.of("unit","TRADING_DAY","interval",1),"EXIT_RISK",Map.of("unit","TRADING_DAY","interval",2)))));
+        String id = created.path("data").path("id").asText();
+        assertThat(created.path("code").asInt()).as(created.toString()).isZero();
+        JsonNode released = release(id,"1.0.0",0);
+        assertThat(released.path("code").asInt()).as(released.toString()).isZero();
+        assertThat(released.at("/data/snapshot/effective/stages/SELECTION/values/include-suspended").asBoolean()).isFalse();
+        assertThat(strategyPost("/"+id+"/versions",Map.of("version","2.0.0","expectedRevision","0")).path("code").asInt()).isEqualTo(40001);
+        assertThat(release(id,"latest",0).path("code").asInt()).isNotZero();
+        assertThat(release(id,"2.0.0",130).path("code").asInt()).isEqualTo(40901);
+    }
+
+
+    /** A real edit while Python validates must invalidate the old publish revision before any version insert. */
+    @Test
+    void publicationRejectsRevisionChangedDuringRemoteValidation() throws Exception {
+        registerImplementations(); registerTemplate("template-complete");
+        JsonNode created = createComplete("edit-race","template-complete",Map.of("universe",List.of("600000.SH")));
+        String id = created.path("id").asText();
+        Files.deleteIfExists(directory.resolve("parameter-entered"));
+        Files.writeString(directory.resolve("control.json"),"{\"mode\":\"slow-parameters\"}");
+        var pool = Executors.newSingleThreadExecutor();
+        try {
+            var pending = pool.submit(() -> release(id,"1.0.0",0));
+            waitFor(() -> Files.exists(directory.resolve("parameter-entered")));
+            Map<String,Object> update = Map.of("code","edit-race","name","Edited","styleTags",List.of(),"methodTags",List.of(),
+                "description","","draft",created.path("draft"),"expectedRevision",0);
+            JsonNode edited = json.readTree(http.exchange(strategiesRoot()+"/"+id,HttpMethod.PUT,new HttpEntity<>(update),String.class).getBody());
+            assertThat(edited.path("code").asInt()).as(edited.toString()).isZero();
+            assertThat(pending.get().path("code").asInt()).isEqualTo(40901);
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_version WHERE strategy_id=?",Integer.class,id)).isZero();
+        } finally { pool.shutdownNow(); resetFiles(); }
+    }
+
 }

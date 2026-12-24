@@ -279,6 +279,45 @@ test('策略草稿选择固定模板、保存并刷新原读', { timeout: 90000 
     await waitFor(
       `document.body.innerText.includes('browser-complete') && document.body.innerText.includes('停用')`,
     );
+    // G4: prepare a valid persisted draft through the real gateway, then publish via the product UI.
+    await evaluate(`(async()=>{
+      await fetch('/api/v1/research/strategies/${persisted.id}/status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({active:true})});
+      const current=(await(await fetch('/api/v1/research/strategies/${persisted.id}')).json()).data;
+      const draft=structuredClone(current.draft);draft.template.values.universe=['600000.SH'];
+      draft.events={DECISION:{unit:'TRADING_DAY',interval:1},EXIT_RISK:{unit:'TRADING_DAY',interval:1}};
+      const body={code:current.code,name:current.name,description:current.description,styleTags:current.styleTags,methodTags:current.methodTags,draft,expectedRevision:current.revision};
+      const r=await(await fetch('/api/v1/research/strategies/${persisted.id}',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json();
+      if(r.code!==0)throw Error(JSON.stringify(r));
+    })()`);
+    await reload();
+    await waitFor(`document.querySelector('.history input[placeholder="例如 1.0.0"]')`);
+    await evaluate(
+      `(()=>{const el=document.querySelector('.history input[placeholder="例如 1.0.0"]');el.value='1.0.0';el.dispatchEvent(new Event('input',{bubbles:true}));})()`,
+    );
+    await click('发布固定版本');
+    await waitFor(`document.querySelector('.el-message-box')?.textContent.includes('发布确认')`);
+    await click('确定', "document.querySelector('.el-message-box')");
+    await waitFor(`document.querySelector('.history .el-table')?.innerText.includes('1.0.0')`);
+    await click('查看原版本');
+    await waitFor(
+      `[...document.querySelectorAll('.history .el-collapse-item__header')].some(el=>el.textContent.includes('原版本 1.0.0'))`,
+    );
+    await evaluate(
+      `[...document.querySelectorAll('.history .el-collapse-item__header')].find(el=>el.textContent.includes('原版本 1.0.0')).click()`,
+    );
+    await waitFor(
+      `document.querySelector('.history pre')?.textContent.includes('AND_BEFORE_OR_V1')`,
+    );
+    await click('复查可用性');
+    await waitFor(`document.querySelector('.history')?.textContent.includes('本次可用性观测')`);
+    await click('建立草稿');
+    await waitFor(
+      `document.querySelector('.el-message-box')?.textContent.includes('历史建立草稿')`,
+    );
+    await click('确定', "document.querySelector('.el-message-box')");
+    await waitFor(`document.body.innerText.includes('browser-complete · 草稿修订 2')`);
+    await reload();
+    await waitFor(`document.querySelector('.history .el-table')?.innerText.includes('1.0.0')`);
     await fs.writeFile(
       resultFile,
       JSON.stringify({ stage: staged, complete: persisted, copy: copied }),
