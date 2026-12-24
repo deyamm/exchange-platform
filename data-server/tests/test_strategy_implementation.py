@@ -50,6 +50,17 @@ class StrategyImplementationTest(unittest.TestCase):
                     with self.assertRaises((service.DeclarationError, ValueError)):
                         service.validate_declaration(case["declaration"], "builtin-selection", "1.0.0")
 
+    def test_legacy_selection_validator_is_stage_scoped(self):
+        root = Path(__file__).resolve().parents[1] / "app/strategy_builtins"
+        for name in ("selection_v1_1.json", "position_v1.json", "exit_risk_v1.json", "complete_v1.json"):
+            declaration = json.loads((root / name).read_text())["declaration"]
+            declaration["validator"] = "selection-config-v1"
+            if name == "selection_v1_1.json":
+                service.validate_declaration(declaration, declaration["implementationCode"], declaration["version"])
+            else:
+                with self.assertRaises((service.DeclarationError, ValueError)):
+                    service.validate_declaration(declaration, declaration["implementationCode"], declaration["version"])
+
     def test_builtin_actual_content_and_fixed_definition(self):
         result = service.inspect_implementation(self.request())
         self.assertEqual("PASSED", result["declarationStatus"])

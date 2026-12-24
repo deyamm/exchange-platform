@@ -4,11 +4,12 @@
 
 | 字段 | 内容 |
 | --- | --- |
-| 编号 / 类型 / 状态 | TASK-REV-003 / REVIEW / PLANNED；仅建议建档，未启动 |
+| 编号 / 类型 / 状态 | TASK-REV-003 / REVIEW / DONE；D3适用范围PASSED |
 | 域 / 子系统 / 阶段 | S策略配置管理，S-01～04的D3适用范围；D3/G5 |
 | 实施任务 | [G1](../S/TASK-S-04-001.md)、[G2](../S/TASK-S-02-001.md)、[G3](../S/TASK-S-03-001.md)、[G4](../S/TASK-S-03-002.md) |
 | 建档基线 | master@be9fc3577b3c8df30f51932cee83f16d5da5239d，加G4未提交成果；审查启动重新核对Git |
-| 授权 / 独立性 | 本轮只授权生成下一建议任务，未授权启动审查、扩大实现、提交或推送；须后续明确授权并由新窗口串行接管 |
+| 授权 / 独立性 | 用户明确授权project-start、D3范围task-development（实际代码、必要测试、复用判断、自检）及task-closeout；本任务独立复核G1～G4/G5并修复审查发现。未授权暂存/提交/推送；不生成D4计划 |
+| 实际启动基线 | master@07f6c84482a2ee5a5408d41723612eef0f614a05；G4全部47路径已提交，启动工作区/暂存区干净，旧未提交说明已失效 |
 
 ## 2. 审查对象及范围
 
@@ -56,7 +57,7 @@
 
 ## 13. 测试及验证证据
 
-尚未执行本任务任何检查/测试。授权后使用既有JUnit、py311/Python unittest、Node及Chrome夹具，实际重跑G4任务§9所列必要范围并补审查发现。逐项记录基线、命令/cwd、解释器、真实依赖、退出码/数量、跳过和外部覆盖限制。旧报告不冒充本次证据；本地被忽略的A/M辅助测试需核对可用性。
+本次基线及完整命令、退出码、数量和限制见§21。必要Java/JUnit、Python 3.11 unittest、Node、前端构建及Chrome→Gateway→research→隔离MySQL闭环均已重跑；初次沙箱内Socket/TestClient失败分别记录为环境限制/中断，获批沙箱外复跑结果作为最终证据，不隐藏早期结果。G4报告引用的本地A/M忽略测试仍未改变跟踪策略。
 
 ## 14. 已有功能影响及回归
 
@@ -68,11 +69,11 @@
 
 ## 16. 审查发现及严重程度
 
-未审查，无预填发现。实际问题按BLOCKER/HIGH/MEDIUM/LOW和受阻范围记录，不能因缺验证预填通过，也不以整阶段标签掩盖局部失败。
+发现一项MEDIUM缺陷：旧`selection-config-v1`被Java与Python无条件接受于所有类型/阶段。将POSITION声明的validator替换为旧选股协议后，声明被接受，导致仓位固定权重等专属跨参数规则可被绕过。已收窄兼容范围并用双端正反样本复验；其余G1～G4审查未发现可确认缺陷。
 
 ## 17. 需要修复的事项
 
-尚未判定。必要修复串行交回原开发/FIX范围，记录审查基线变化和复验条件，不能同时启动两个写入窗口。
+已按本轮task-development授权在本任务内修复：Python`validate_declaration`及Java`StrategyDeclarationRules`仅允许STAGE/SELECTION使用旧validator；补Python/Java测试，确保SELECTION兼容且POSITION、EXIT_RISK、COMPLETE错配拒绝；修正共用声明样例中COMPLETE原先错误使用选股validator。修复后Java/Python必要套件均通过。
 
 ## 18. 需要人工确认的事项
 
@@ -80,12 +81,31 @@
 
 ## 19. 审查结论
 
-未执行，尚无PASSED/CONDITIONAL/FAILED结论。只有D3全部适用正式覆盖、独立复核及真实闭环证据满足，才判本阶段出口；不等同S全域/D4/D5完成。
+D3/G5适用范围结论：PASSED。按需求§8.6～8.9、§10.2.1.1～4、§14.4及计划§5～10逐项复核了S-01～04正式D3覆盖、模块边界、A/M及CAP复用、契约、事务/版本、精度/缺省、隔离、真实浏览器与数据库闭环。D3适用正式范围均有实现及必要验证，无阻止出口的未解决缺陷。S-04完整模块、S-02的D5来源、D4 Runner/停止运行验收、历史成员/内容覆盖及D5隔离均未因此标完成。
 
 ## 20. 后续处理建议及交接
 
-当前仅PLANNED，不设置CURRENT活动任务、不运行服务或测试。待用户授权后由新审查窗口project-start → task-review → task-closeout；通过后再建议D4首项，不自动启动。
+任务DONE，唯一活动任务已清除。G1～G4实施及本次复核/修复成果未暂存、未提交、未推送。后续D4/D5需按ROADMAP及授权独立立项；本任务按用户要求不生成D4计划。
 
 ### 当前恢复检查点
 
-无本任务实现/验证成果或运行进程。第一步核对[G4检查点](../S/TASK-S-03-002.md#checkpoint)、实际Git及索引，保护未提交成果；本文件不授予接管、暂存、提交或推送权限。
+审查/修复完成，无仍运行的测试或服务。起始HEAD为`07f6c84482a2ee5a5408d41723612eef0f614a05`，最终仅有本报告、CURRENT/STATUS/ISSUES、S-04知识、Java/Python声明校验与测试及共享样例的本地修改；暂存区为空，未授权提交/推送。GitNexus索引单写入器已在代码修复后刷新，源码同HEAD；随后只有Markdown状态/任务/知识变化。ISSUE-018的跨语言、DI、入口及分支预算限制继续适用。
+
+<a id="implementation"></a>
+## 21. 实际复核、修复及验证结果
+
+### 复用与自检
+
+沿用research所属声明/参数校验入口及固定schema，不新增通用validator框架。Python继续复用既有受信validator映射，Java继续在同一共享声明检查器独立复核；通过小范围准入条件确保历史selection协议不跨阶段。按需求及契约源码交叉核验G1～G4；A/M只读元数据冻结、S本域事实和跨域归属与正式边界相符。`StrategyVersionServiceImpl`发布锁内会调用远端A元数据复核，可能增加锁等待；属现有设计的远程乐观复核边界，未形成已复现正确性故障，不扩大修改。
+
+### 测试证据
+
+| 检查 | 基线/命令与cwd | 结果与范围 |
+|---|---|---|
+| Python规则及既有回归 | HEAD `07f6c84` + 本任务源码；`/home/deyam/anaconda3/envs/py311/bin/python -m unittest -v tests.test_strategy_templates tests.test_strategy_implementation tests.test_expression_evaluator`，cwd `data-server` | 沙箱内TestClient初次挂起并终止；获批沙箱外最终退出0，38 tests OK（原范围37项+阶段validator正反例1项），含真实HTTP夹具、原字节/参数规则、表达式三态与精度；`/tmp/rev003-python-final3.log` |
+| Java/A/M模块及真实G5 | HEAD `07f6c84` +本任务源码；`mvn -o -B -ntp -pl invest-research/invest-research-server -am -Dtest=StrategyTemplateIntegrationTest,StrategyImplementationIntegrationTest,StrategyDraftRulesTest,StrategyDeclarationRulesTest,StrategyIdentityServiceTest,ScreeningConditionTest,MetricAnalysisServiceTest,DatasetTemporalMetadataTest -Danalytics.python=/home/deyam/anaconda3/envs/py311/bin/python -Dsurefire.failIfNoSpecifiedTests=false test`，cwd `backend` | 首次沙箱Socket限制及错配样例失败均保留；获批沙箱外修复后退出0/BUILD SUCCESS：research74项、A13项、M3项，共90项，失败/错误/skip均0；G5内含两模式真实发布、A/M冻结/变化复查、升级与旧原读、并发/回滚/传递闭包，以及Chrome→Vite→Gateway→research→Python→隔离MySQL实际浏览器操作；`/tmp/rev003-java-final2.log` |
+| Node前端逻辑 | `node --test frontend/tests/strategy-identity.test.cjs frontend/tests/strategy-history.test.cjs`，cwd仓库根 | 退出0，2个测试文件通过；覆盖身份/草稿及历史页异步世代/失败保留；非真实浏览器证据 |
+| 前端构建 | `npm run build -- --outDir /tmp/rev003-frontend-final`，cwd `frontend` | 退出0；构建通过，不等同独立TypeScript全类型检查 |
+| 差异与图 | `git diff --check`退出0；Docker单writer `gitnexus-docker analyze --index-only --pdg`退出0；`detect_changes --scope compare --base_ref 54833fd`完成 | 修复源码刷新后40,252 nodes/227,327 edges/1,183 flows；全D3比较134文件/379符号/151影响符号，风险标签critical；`validate_declaration` impact亦报114项/critical且混入无关Portfolio等同名/通用流程。MCP旧staleness未即时更新。以实际清单、源码调用、契约和必要测试核定，不把宽泛图扩散视为D3缺陷或图空视为无影响；图截断/跨语言限制继续适用。随后仅文档变化，未重复重建 |
+
+真实闭环仅限隔离MySQL/Redis、临时受控A/M定义、受信部署制品和本地Gateway/Chrome；无生产库、live行情、全量历史成员/披露水位、Runner或自定义代码隔离验收。实施实现/修复与本次独立复核、真实集成证据分列；D3适用出口通过不表示S模块完整实现。

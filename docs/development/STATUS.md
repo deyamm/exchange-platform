@@ -81,10 +81,10 @@ FAILED 保留已知失败/错误，包含旧夹具失配，须结合问题归因
 
 | 模块编号 | 模块名称 | 实现状态 | 独立验证 | 集成验证 | 业务验收 | 阻塞 | 最近任务 | 证据或剩余范围 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| S-01 | 投资策略管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-S-03-002](tasks/S/TASK-S-03-002.md#verification)（DONE，仅G4） | G3稳定身份/标签/筛选/编辑/草稿复制/启停沿用，G4接入原版本列表/详情/比较、历史建草稿及指定历史复制；真实HTTP/SQL及所列浏览器操作开发自验通过。G5独立验收、D4已有运行停止联验仍未执行；[知识](../knowledge/modules/S/S-01.md) |
-| S-02 | 策略模板管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-S-03-002](tasks/S/TASK-S-03-002.md#verification)（DONE，G4首用） | G2六个固定内置模板及G3两模式递归表单沿用，G4发布冻结原模板/实现及参数定义，升级/失效不改旧快照；Java/Python真实首用与回归通过。G5独立验收及D5上传/开发端来源仍待后续；[知识](../knowledge/modules/S/S-02.md) |
-| S-03 | 策略配置与版本管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-S-03-002](tasks/S/TASK-S-03-002.md#verification)（DONE，仅G4） | 两模式完整校验、原值/生效值分离、可信A/M依赖冻结、综合传递闭包、原子发布/并发/回滚及历史管理已交付；Java89、Python37、Node文件2项及构建通过。真实A/M/S/Python、HTTP/SQL和所列Chrome操作自验通过；未独立task-review或D3/G5整体验收，条件先AND再OR，Runner/历史覆盖不冒报可运行；[知识](../knowledge/modules/S/S-03.md) |
-| S-04 | 策略实现与接入管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-S-03-002](tasks/S/TASK-S-03-002.md#verification)（DONE，G4首用） | 固定实现/原字节/声明及validator沿用，新增原制品声明参数检查HTTP用于发布，两端实际值/摘要一致才冻结；部署移除后原读、制品失效和G1回归通过。G5独立验收、D4 Runner及D5上传/开发端/隔离/清理仍待后续；[知识](../knowledge/modules/S/S-04.md) |
+| S-01 | 投资策略管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-REV-003](tasks/integration/TASK-REV-003.md#implementation)（D3/G5适用范围通过） | G3稳定身份/标签/筛选/编辑/草稿复制/启停，G4原版本列表/详情/比较、历史建草稿及指定历史复制；本次独立复核及真实G5链通过。D4已有运行停止联验及模块剩余范围另计；[知识](../knowledge/modules/S/S-01.md) |
+| S-02 | 策略模板管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-REV-003](tasks/integration/TASK-REV-003.md#implementation)（D3/G5适用范围通过） | G2六个固定内置模板及递归表单；G4原定义/实现固定及升级失效不改快照，G5独立复核和真实链通过。D5上传/开发端来源仍待后续；[知识](../knowledge/modules/S/S-02.md) |
+| S-03 | 策略配置与版本管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-REV-003](tasks/integration/TASK-REV-003.md#implementation)（D3/G5适用范围通过） | 两模式完整校验、原值/生效值、可信A/M冻结、闭包、事务/并发/历史已独立复核；真实隔离MySQL、Python、Gateway/Chrome及升级失效链通过。混合条件先AND再OR；Runner/指定时点历史覆盖不冒报可运行；[知识](../knowledge/modules/S/S-03.md) |
+| S-04 | 策略实现与接入管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-REV-003](tasks/integration/TASK-REV-003.md#implementation)（D3/G5适用范围通过） | 固定实现/原字节/声明，双端阶段专属validator及G4参数检查独立复核/真实链通过。旧selection-config-v1仅兼容选股声明。D4 Runner及D5上传/开发端/隔离/清理仍待后续；[知识](../knowledge/modules/S/S-04.md) |
 | S-05 | 策略运行管理 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
 | S-06 | 投资决策管理 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
 | S-07 | 策略运行分析 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
@@ -175,6 +175,6 @@ P/S/B/H 共29模块的原始 NOT_STARTED 判定依据见TASK-KNW-001；后续仅
 | AGENTS / 项目Skills | [TASK-KNW-005](tasks/common/TASK-KNW-005.md)完成全仓结构审计、G2只读流程模拟及文档优化复核；真实业务执行效果未验证，ISSUE-015保留剩余边界 |
 | D0出口 / D1任务规划 | D0完整出口仍待相关导航/详细契约处理；D1的TASK-INT-001及其隔离适用真实集成场景已完成并通过独立复审。来源live/完整M发布边界见TASK-REV-001建议文件；均不外推整模块/阶段或后续功能 |
 | D2规划及G1～G5 | [TASK-KNW-003](plans/TASK-KNW-003.md)继续有效；G1～G4各授权任务范围已交付。G5集成及停用守卫修复由[TASK-REV-002](tasks/integration/TASK-REV-002.md)独立复审PASSED，[TASK-INT-002](tasks/integration/TASK-INT-002.md)为DONE；D2阶段明示范围已交付、必要独立/真实集成/业务验收出口PASSED。H各模块完整范围仍PARTIAL，不含后续策略、真实历史使用方、P派生及高级分析 |
-| D3规划及G1～G4 | [TASK-KNW-004](plans/TASK-KNW-004.md)计划继续有效；G1受信实现、G2固定模板、G3身份/草稿及[TASK-S-03-002](tasks/S/TASK-S-03-002.md)的G4发布/可信依赖/历史已完成各自任务明示范围和必要开发验证。G5独立审查与阶段验收未实施，D3不标完成；下一建议[TASK-REV-003](tasks/integration/TASK-REV-003.md)仅PLANNED，未启动 |
+| D3规划及G1～G5 | [TASK-KNW-004](plans/TASK-KNW-004.md)计划继续有效；G1～G4各任务范围已交付；[TASK-REV-003](tasks/integration/TASK-REV-003.md)独立复核D3正式适用覆盖、真实隔离Java/Python/MySQL与Gateway/Chrome闭环并通过，发现的阶段validator错配已在双端修复/回归。D3明示范围出口通过；S-04完整范围、S-02 D5来源、D4/D5不随之完成。|
 
 不另维护阶段百分比。阶段是否完成按 ROADMAP 门槛及本表证据推导；当前唯一任务及下一步只读 CURRENT。发现验证失效时保留历史任务证据，将对应当前维度调整为 NOT_RUN（明确待复验）或已知 FAILED；不得删除既有失败以获取通过状态。

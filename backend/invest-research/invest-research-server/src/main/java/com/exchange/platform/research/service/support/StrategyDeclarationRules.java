@@ -51,7 +51,10 @@ public final class StrategyDeclarationRules {
                 case "POSITION" -> "position-config-v1";
                 default -> "exit-risk-config-v1";
             };
-        check(Set.of("selection-config-v1", validator).contains(text(declaration, "validator")), "validator", "未知受控检查协议");
+        String declaredValidator = text(declaration, "validator");
+        boolean legacySelection = kind.equals("STAGE") && "SELECTION".equals(stage)
+            && declaredValidator.equals("selection-config-v1");
+        check(legacySelection || validator.equals(declaredValidator), "validator", "未知受控检查协议");
         String input = "SELECTION".equals(stage) ? "selection-input-v1" : "strategy-context-v1";
         String output = stage == null ? "investment-decision-v1" : Map.of("SELECTION", "candidates-v1",
             "TIMING", "entry-signal-v1", "POSITION", "target-weights-v1", "EXIT_RISK", "exit-signal-v1").get(stage);

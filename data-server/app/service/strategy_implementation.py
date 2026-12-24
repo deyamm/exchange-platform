@@ -276,7 +276,8 @@ def validate_declaration(declaration, code, version):
         "composite-config-v1" if code == "builtin-composite" else "complete-config-v1"
     )
     # v1已保留制品的历史声明继续可读/复查；新受控校验器必须匹配所属阶段。
-    require(declaration["validator"] in ("selection-config-v1", expected_validator), "validator", "未知受控检查协议")
+    legacy_selection = kind == "STAGE" and stage == "SELECTION" and declaration["validator"] == "selection-config-v1"
+    require(legacy_selection or declaration["validator"] == expected_validator, "validator", "未知受控检查协议")
     expected_input = "selection-input-v1" if kind == "STAGE" and stage == "SELECTION" else "strategy-context-v1"
     expected_output = {
         "SELECTION": "candidates-v1",
