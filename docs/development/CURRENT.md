@@ -1,7 +1,7 @@
 # 当前开发交接
 
-当前无活动开发任务。上一任务[TASK-H-09-001](tasks/H/TASK-H-09-001.md#handoff)为DONE：D4/G4历史固定绑定、采用/原方案、真实H成交/实际状态及原反馈已交付，验证及失败修复主存[任务§9](tasks/H/TASK-H-09-001.md#verification)。H-09及相关模块仍PARTIAL，D4独立阶段/业务验收尚未执行。
+当前无活动开发任务；上一完成任务[TASK-REV-004](tasks/integration/TASK-REV-004.md)已DONE，D4/G5明示适用出口PASSED。2026-12-25授权的真实集成、独立出口复核、必要实现/测试/收尾均完成，依据[D4有效计划G5](plans/TASK-KNW-006.md#integration)，不生成D5计划。S/H整模块仍PARTIAL，D5～D7及全历史来源/IAM不在本次出口。
 
-下一建议[TASK-REV-004](tasks/integration/TASK-REV-004.md)仅PLANNED、待明确授权，不自动启动；按[D4有效计划G5](plans/TASK-KNW-006.md#integration)独立集成与出口审查。TASK-P-01-001继续PAUSED，TASK-REV-001未启动，不恢复其他业务。
+TASK-P-01-001继续PAUSED，TASK-REV-001未启动，不恢复其他业务；等待下一任务明确授权。审查/验证及恢复检查点主存[任务交接](tasks/integration/TASK-REV-004.md#handoff)。
 
-实际基线仍为`master@d901ed5d7e00435a813d179dbc4cf27f09df52f5`。H09本组代码/测试/迁移/契约/知识及下一TASK全部未暂存/未提交，保护现有成果；未授权stage/commit/push。GitNexus最终代码索引/图限制、测试环境及进程收回以[任务§10～11](tasks/H/TASK-H-09-001.md#handoff)为准；下一窗口先重核Git/授权/动态状态。
+实际基线`master@5e3087135f0f337802bedfa21d5a44586c06d1cd`，启动工作区/暂存区干净；本窗口成果保留未提交，未授权stage/commit/push。GitNexus已单writer重建至同HEAD；测试harness服务/浏览器已收回，最终状态、证据和边界见当前任务。

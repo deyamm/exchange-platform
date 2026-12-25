@@ -73,6 +73,14 @@ public class StrategyRunnerServiceImpl implements StrategyRunnerService {
     @Override
     public StrategyRunnerResult evaluate(String strategyId, String version, JsonNode event,
             JsonNode investmentState, JsonNode priorState, java.util.function.Consumer<JsonNode> retainPlan) {
+        return evaluate(strategyId, version, event, investmentState, priorState, retainPlan, response -> { });
+    }
+
+    /** Retains only the parsed DTO; transport error bodies never enter original business evidence. */
+    @Override
+    public StrategyRunnerResult evaluate(String strategyId, String version, JsonNode event,
+            JsonNode investmentState, JsonNode priorState, java.util.function.Consumer<JsonNode> retainPlan,
+            java.util.function.Consumer<StrategyRunnerResult> retainResponse) {
         StrategyVersionView root = versions.get(strategyId, version);
         validateEvent(event, root.id());
         LocalDateTime logicalTime = LocalDateTime.parse(event.path("logicalTime").asText());
@@ -108,6 +116,7 @@ public class StrategyRunnerServiceImpl implements StrategyRunnerService {
         } catch (feign.FeignException failure) {
             throw new BusinessException(50201, "Runner或受控数据服务不可用，未生成决策");
         }
+        retainResponse.accept(result);
         Set<String> targets = new HashSet<>();
         for (JsonNode asset : assets) {
             LocalDate day = logicalTime.toLocalDate();

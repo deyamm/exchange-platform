@@ -22,6 +22,12 @@ public interface AccountOrderService {
     AccountOrderPreviewView historicalPreview(AccountService.HistoricalContext context, String accountId, AccountOrderRequest request);
     /** 受信历史委托复用原核算和幂等事务。 */
     AccountOrderView historicalSubmit(AccountService.HistoricalContext context, String accountId, AccountOrderRequest request);
+    /** 已采用且本窗口到期的原H方案预览；不改变新委托的严格下一窗口。 */
+    AccountOrderPreviewView historicalPlanPreview(AccountService.HistoricalContext context,
+            String accountId, String executionId, AccountOrderRequest request);
+    /** 复核原方案资格后在其生效窗口生成委托，沿原核算事务执行。 */
+    AccountOrderView historicalPlanSubmit(AccountService.HistoricalContext context,
+            String accountId, String executionId, AccountOrderRequest request);
     /** 受信历史权益/成交同步，不替换全局Clock。 */
     void historicalSynchronize(AccountService.HistoricalContext context, String accountId);
 

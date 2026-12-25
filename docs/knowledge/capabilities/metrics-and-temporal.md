@@ -50,10 +50,11 @@ D3/G4增量：A所属`StrategyMetricController → StrategyMetricServiceImpl`新
 - **输入输出**：samplePeriod、aggregation、financial、observation 等结构加 asOf/calendar/来源可见记录→按轴对齐的原值、聚合值、条件及证据；日历读取 cal_date/is_open/pretrade_date，缺失或前一交易日链不合法则失败。
 - **关键约束**：CALENDAR/TRADE_BAR/REPORT_PERIOD 不能互换。财务按能力声明的报告类型与年度轴取样，公告日当天 `00:00:00` 起可见，不拼装旧连续季度轴；严格观察 ALL 不能跳过未知期间。详情 resolve_trade_date 未指定日期用 17:30 收盘就绪口径，显式日期保持原义但仍先查日历；它不是 09:15 配置生效窗口，也不保证该日有行情。日历发布与校验不能替代历史成分、公司行为及价格就绪事实。
 - **对应测试**：[MetricAnalysisCalendarTest](../../../backend/data-analytics/data-analytics-server/src/test/java/com/exchange/platform/analytics/service/MetricAnalysisCalendarTest.java)、[TradeCalendarMasterDataTest](../../../backend/data-analytics/data-analytics-server/src/test/java/com/exchange/platform/analytics/service/TradeCalendarMasterDataTest.java)、[test_expression_evaluator.py](../../../data-server/tests/test_expression_evaluator.py)、[test_metric_analysis_service.py](../../../data-server/tests/test_metric_analysis_service.py)。这些覆盖窗口、修订、日历及可见性，不覆盖 planned 的 09:15 生效/成交闭环。
-- **后续场景与建议**：S 条件与 B 预热/历史指标沿 CAP-07 **直接复用**；P-03已有下述首用实现；H-09生效、B-02历史事件时钟、H-04公司行为先后序仍需按首次真实调用**兼容扩展或新增建设**。**不应复用**工作日 cron、当前日期默认值或详情 17:30 判定替代历史逻辑时钟。
+- **后续场景与建议**：S 条件与 B 预热/历史指标沿 CAP-07 **直接复用**；P-03及H历史已有下述实际消费；B-02多日历史编排仍待D6。**不应复用**工作日 cron、当前日期默认值或详情 17:30 判定替代历史逻辑时钟。
 
 
 - **P-03首次消费增量（TASK-P-03-001）**：research的`PublishedTradingCalendar`复用已发布日历HTTP查询，新增无状态`TradingDayWindow`取严格晚于受信提交时间的首个交易日09:15；分页/缺日/前交易日链拒绝，归档截止复用日历。规则、P→真实A生产查询切片/MySQL及配置事务证据见[任务§12](../../development/tasks/P/TASK-P-03-001.md#verification)和[配置契约](../../contracts/portfolio-configuration.md)。A/Python时间表达式及17:30详情口径未修改；该局部实现没有升级为跨域统一运行服务，不证明H成交/权益或G4估值已验证。
+- **H历史消费（D4/G4～G5）**：H直接复用PublishedTradingCalendar/TradingDayWindow及原权益/成交同步，不复制日历；新采用/新委托严格下一09:15，原已采用方案经H原事实校验在生效窗口执行。精确09:15/休市、权益先于数量方案、真实成交与下一实际状态证据见[REV-004](../../development/tasks/integration/TASK-REV-004.md#verification)及[H契约](../../contracts/h-historical-execution-v1.md)。370自然日查找窗口、缺日/来源拒绝及显式fixture边界保持，不证明完整B或全历史覆盖。
 
 <a id="cap-09"></a>
 ## CAP-09：筛选、排行与多目标对比

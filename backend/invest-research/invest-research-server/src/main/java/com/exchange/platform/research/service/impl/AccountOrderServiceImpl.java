@@ -42,6 +42,7 @@ public class AccountOrderServiceImpl implements AccountOrderService {
     private final AccountOrderMapper orders;
     private final AccountPositionMapper positions;
     private final AccountActionMapper actions;
+    private final AccountExecutionMapper executions;
     private final AccountSnapshotHeadMapper snapshotHeads;
     private final AccountService accountService;
     private final PortfolioMemberResolver stocks;
@@ -61,6 +62,7 @@ public class AccountOrderServiceImpl implements AccountOrderService {
             AccountOrderMapper orders,
             AccountPositionMapper positions,
             AccountActionMapper actions,
+            AccountExecutionMapper executions,
             AccountSnapshotHeadMapper snapshotHeads,
             AccountService accountService,
             PortfolioMemberResolver stocks,
@@ -77,6 +79,7 @@ public class AccountOrderServiceImpl implements AccountOrderService {
         this.orders = orders;
         this.positions = positions;
         this.actions = actions;
+        this.executions = executions;
         this.snapshotHeads = snapshotHeads;
         this.accountService = accountService;
         this.stocks = stocks;
@@ -104,6 +107,15 @@ public class AccountOrderServiceImpl implements AccountOrderService {
             Account account,
             AccountOrderRequest request,
             AccountService.HistoricalContext context) {
+        return preview(account, request, context, null);
+    }
+
+    /** 只有已采用的到期H方案可以指定原生效日；新请求一律严格下一窗口。 */
+    private AccountOrderPreviewView preview(
+            Account account,
+            AccountOrderRequest request,
+            AccountService.HistoricalContext context,
+            LocalDate planDate) {
         String side = side(request.side());
         BigDecimal quantity = quantity(request.quantity(), side);
         String code = stockCode(request.assetCode());
@@ -113,13 +125,7 @@ public class AccountOrderServiceImpl implements AccountOrderService {
                         java.time.LocalDate,
                         com.exchange.platform.research.service.support.TradingDayWindow.Day>
                 calendar = calendars.read(today, true);
-        LocalDate effective =
-                context != null
-                                && submitted.equals(window.cutover(today))
-                                && calendar.get(today) != null
-                                && calendar.get(today).open()
-                        ? today
-                        : window.next(submitted, calendar);
+        LocalDate effective = planDate == null ? window.next(submitted, calendar) : planDate;
         com.exchange.platform.research.service.support.TradingDayWindow.Day day =
                 calendar.get(effective);
         if (day == null || day.previousTradingDate() == null) {
@@ -180,6 +186,15 @@ public class AccountOrderServiceImpl implements AccountOrderService {
             String accountId,
             AccountOrderRequest request,
             AccountService.HistoricalContext context) {
+        return submit(accountId, request, context, null);
+    }
+
+    /** 原委托身份、预留及成交算法共享，方案资格由显式受信入口复核。 */
+    private AccountOrderView submit(
+            String accountId,
+            AccountOrderRequest request,
+            AccountService.HistoricalContext context,
+            LocalDate planDate) {
         Account account = executionAccount(accountId, true, context);
         String eventId = identity(request.eventId());
         String payload =
@@ -215,7 +230,7 @@ public class AccountOrderServiceImpl implements AccountOrderService {
         if (request.version() == null || !request.version().equals(account.getVersion())) {
             throw new BusinessException(40902, "账户已变化，请刷新后重试");
         }
-        AccountOrderPreviewView preview = preview(account, request, context);
+        AccountOrderPreviewView preview = preview(account, request, context, planDate);
         if (request.previewFingerprint() == null
                 || !request.previewFingerprint().equals(preview.fingerprint())) {
             throw new BusinessException(40902, "行情或生效日已变化，请重新预览");
@@ -991,6 +1006,43 @@ public class AccountOrderServiceImpl implements AccountOrderService {
             AccountService.HistoricalContext context, String id, AccountOrderRequest request) {
         Objects.requireNonNull(context);
         return submit(id, request, context);
+    }
+
+    @Override
+    /** 只为原已采用方案在到期窗口报价，不接受任意历史日期覆盖。 */
+    public AccountOrderPreviewView historicalPlanPreview(
+            AccountService.HistoricalContext context, String id, String executionId,
+            AccountOrderRequest request) {
+        Account account = executionAccount(id, false, context);
+        return preview(account, request, context, duePlan(context, id, executionId, request));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    /** 账户锁内再次检查原方案，防止新的09:15请求借道当日成交。 */
+    public AccountOrderView historicalPlanSubmit(
+            AccountService.HistoricalContext context, String id, String executionId,
+            AccountOrderRequest request) {
+        executionAccount(id, true, context);
+        return submit(id, request, context, duePlan(context, id, executionId, request));
+    }
+
+    /** 从H保存的采用事实证明本窗口已生效，不能仅凭调用方context放行。 */
+    private LocalDate duePlan(AccountService.HistoricalContext context, String id,
+            String executionId, AccountOrderRequest request) {
+        AccountExecution plan = executions.selectById(executionId);
+        if (plan == null || !id.equals(plan.getAccountId())
+                || !context.attemptId().equals(plan.getAttemptId())
+                || !"ADOPTED".equals(plan.getAdoptionStatus())
+                || !"PENDING_WINDOW".equals(plan.getExecutionStatus())
+                || plan.getEffectiveDate() == null
+                || !context.businessTime().toInstant().equals(window.cutover(plan.getEffectiveDate()))
+                || !plan.getDecisionTime().isBefore(plan.getEffectiveDate().atTime(9, 15))
+                || !Objects.equals(request.eventId(),
+                        "H09:" + executionId + ":" + request.assetCode() + ":" + request.side())) {
+            throw new BusinessException(40901, "历史委托缺少本窗口有效的原采用方案");
+        }
+        return plan.getEffectiveDate();
     }
 
     @Override

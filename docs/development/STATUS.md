@@ -82,12 +82,12 @@ FAILED 保留已知失败/错误，包含旧夹具失配，须结合问题归因
 | 模块编号 | 模块名称 | 实现状态 | 独立验证 | 集成验证 | 业务验收 | 阻塞 | 最近任务 | 证据或剩余范围 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | S-01 | 投资策略管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-S-05-002](tasks/S/TASK-S-05-002.md#verification)（D4/G2增量）；D3出口仍见REV-003 | 原身份/草稿及D3版本消费保持；G2补启停世代、停用再启用的迟到拒绝及显式实例停止联验，原D3相关回归通过。后续完整运行环境及模块范围另计；[知识](../knowledge/modules/S/S-01.md) |
-| S-02 | 策略模板管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-REV-003](tasks/integration/TASK-REV-003.md#implementation)（D3/G5适用范围通过） | G2六个固定内置模板及递归表单；G4原定义/实现固定及升级失效不改快照，G5独立复核和真实链通过。D5上传/开发端来源仍待后续；[知识](../knowledge/modules/S/S-02.md) |
+| S-02 | 策略模板管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-REV-004](tasks/integration/TASK-REV-004.md#verification)（D4/G5适用范围通过） | 六个固定2.0.1执行模板/制品及原字节保留，真实登记/Runner/升级失效和浏览器链通过；D5上传/开发端来源、清理保护和完整模块仍待后续；[知识](../knowledge/modules/S/S-02.md) |
 | S-03 | 策略配置与版本管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-REV-003](tasks/integration/TASK-REV-003.md#implementation)（D3/G5适用范围通过） | 两模式完整校验、原值/生效值、可信A/M冻结、闭包、事务/并发/历史已独立复核；真实隔离MySQL、Python、Gateway/Chrome及升级失效链通过。混合条件先AND再OR；Runner/指定时点历史覆盖不冒报可运行；[知识](../knowledge/modules/S/S-03.md) |
-| S-04 | 策略实现与接入管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-REV-003](tasks/integration/TASK-REV-003.md#implementation)（D3/G5适用范围通过） | 固定实现/原字节/声明，双端阶段专属validator及G4参数检查独立复核/真实链通过。旧selection-config-v1仅兼容选股声明。D4/G1另增六个2.0.0固定执行候选并真实发布计算；D5上传/开发端/隔离/清理仍待后续；[知识](../knowledge/modules/S/S-04.md) |
-| S-05 | 策略运行管理 | PARTIAL | PARTIAL | PARTIAL | NOT_RUN | NONE | [TASK-H-09-001](tasks/H/TASK-H-09-001.md#verification) | G1/G2运行、G3原读及G4生产H历史时钟/实际状态适配已接通，S→H锁序及迟到/失效守卫有真实SQL/HTTP回归。P/日常D7、B多日D6及D4/G5独立出口未完成；[知识](../knowledge/modules/S/S-05.md) |
-| S-06 | 投资决策管理 | PARTIAL | PARTIAL | PARTIAL | NOT_RUN | NONE | [TASK-H-09-001](tasks/H/TASK-H-09-001.md#verification) | G3原决策/依据/反馈消费者及页面保持；G4新增首个生产H原反馈provider，真实采用/方案/委托/成交/实际状态可按原Scope/身份/修订追溯。P/日常D7及D4/G5独立验收后续；[知识](../knowledge/modules/S/S-06.md) |
-| S-07 | 策略运行分析 | PARTIAL | PARTIAL | PARTIAL | NOT_RUN | NONE | [TASK-S-06-001](tasks/S/TASK-S-06-001.md#verification) | G3概况、实例/事件/worker尝试分页/原ID详情/异常页面及取消过期迟到输出原读已验证；原参数/计划/来源/指标不重算。H原反馈G4已接入；实际清理及清理后专项D5、G5独立出口及差异/表现D7/D8未完成；[知识](../knowledge/modules/S/S-07.md) |
+| S-04 | 策略实现与接入管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-REV-004](tasks/integration/TASK-REV-004.md#verification)（D4/G5适用范围通过） | 固定实现/原字节/声明，双端阶段validator及2.0.1执行摘要/运行源码匹配，旧2.0.0原读但当前构建拒绝执行；D5上传/开发端/隔离/清理仍待后续；[知识](../knowledge/modules/S/S-04.md) |
+| S-05 | 策略运行管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-REV-004](tasks/integration/TASK-REV-004.md#verification)（D4/G5适用范围通过） | G1/G2运行、G3原读、V16重启边界及G4生产H历史时钟/实际状态适配经真实MySQL/HTTP/Chrome回归；P/日常D7、B多日D6、D5清理及完整模块仍待后续；[知识](../knowledge/modules/S/S-05.md) |
+| S-06 | 投资决策管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-REV-004](tasks/integration/TASK-REV-004.md#verification)（D4/G5适用范围通过） | G3原决策/依据/反馈消费者及页面、G4 H原反馈provider及G5离线原读/身份/修订/成交引用经真实链核验；P/日常D7及完整模块仍待后续；[知识](../knowledge/modules/S/S-06.md) |
+| S-07 | 策略运行分析 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-REV-004](tasks/integration/TASK-REV-004.md#verification)（D4/G5适用范围通过） | G3概况/原ID详情/异常和原读、G4 H反馈及G5真实浏览器离线原读/成功失败记录已核验；实际清理D5、差异/表现D7/D8及完整模块仍待后续；[知识](../knowledge/modules/S/S-07.md) |
 
 ### B 域
 
@@ -104,12 +104,12 @@ FAILED 保留已知失败/错误，包含旧夹具失配，须结合问题归因
 
 | 模块编号 | 模块名称 | 实现状态 | 独立验证 | 集成验证 | 业务验收 | 阻塞 | 最近任务 | 证据或剩余范围 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| H-01 | 账户管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-H-09-001](tasks/H/TASK-H-09-001.md#verification) | D2适用范围经REV-002独立验收；D4历史固定策略/版本/安排、唯一实例及task/attempt隔离已实现并真实验证。日常策略/带仓更换及P派生D7、D4/G5独立出口仍待后续；整模块未完成。[知识](../knowledge/modules/H/H-01.md) |
-| H-02 | 资金管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-H-09-001](tasks/H/TASK-H-09-001.md#verification) | D2原资金/预留/份额/成交/权益现金保持；D4显式HistoricalContext复用原事务，历史真实成交/回款及SQL整体回滚、日常回归已验。完整B收益链D6及多用户安全后续，整模块未完成。[知识](../knowledge/modules/H/H-02.md) |
-| H-03 | 模拟交易管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-H-09-001](tasks/H/TASK-H-09-001.md#verification) | D2指定数量及原预览/成交能力保持；D4真实历史受信preview/submit/synchronize、先卖真实回款后买、拒绝/同点重试和原订单已验。普通HTTP/批次排除历史；日常策略D7及D4独立出口后续。[知识](../knowledge/modules/H/H-03.md) |
-| H-04 | 公司行为管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-H-09-001](tasks/H/TASK-H-09-001.md#verification) | D2分红/送股/转增及原账保持，独立拆股按决定排除；D4真实历史权益先于数量方案且仅应用一次有SQL/HTTP证据。供应商事实为显式fixture，不提升全历史来源；D6完整链及D4独立出口后续。[知识](../knowledge/modules/H/H-04.md) |
-| H-09 | 账户投资执行管理 | PARTIAL | PARTIAL | PARTIAL | NOT_RUN | NONE | [TASK-H-09-001](tasks/H/TASK-H-09-001.md#verification)（DONE） | D4/G4历史四项子范围：固定绑定/采用拒绝/原方案/09:15自动确认及实际反馈已实现，真实S→H核算/SQL/HTTP和必要失败恢复通过开发自检。日常人工交互/换策略D7未建；G5独立阶段验收NOT_RUN，整模块仍PARTIAL；[知识](../knowledge/modules/H/H-09.md) |
-| H-05 | 持仓核算 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-H-09-001](tasks/H/TASK-H-09-001.md#verification) | D2原数量/成本/费用/收益事实保持；D4历史真实成交/权益后数量与实际状态、原取得日/持有天数和缺价拒绝已验证。完整B多日/收益D6、日常策略D7及D4独立出口后续。[知识](../knowledge/modules/H/H-05.md) |
+| H-01 | 账户管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-REV-004](tasks/integration/TASK-REV-004.md#verification)（D4/G5适用范围通过） | D2范围及D4历史固定策略/版本/安排、唯一实例、task/attempt隔离经独立真实链核验；日常策略/带仓更换、P派生D7及完整模块仍待后续。[知识](../knowledge/modules/H/H-01.md) |
+| H-02 | 资金管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-REV-004](tasks/integration/TASK-REV-004.md#verification) | D2原资金/预留/份额/成交/权益现金保持；D4历史真实成交/回款及SQL整体回滚、日常回归经独立真实核验。完整B收益链D6及多用户安全后续，整模块未完成。[知识](../knowledge/modules/H/H-02.md) |
+| H-03 | 模拟交易管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-REV-004](tasks/integration/TASK-REV-004.md#verification) | D2指定数量及原预览/成交能力保持；D4新委托严格下一窗口、原到期方案/先卖后买/拒绝/重试/原订单经独立真实核验。普通HTTP/批次排除历史；日常策略D7及完整模块后续。[知识](../knowledge/modules/H/H-03.md) |
+| H-04 | 公司行为管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-REV-004](tasks/integration/TASK-REV-004.md#verification) | D2分红/送股/转增及原账保持，独立拆股按决定排除；D4历史权益先于数量方案且仅一次经独立SQL/HTTP核验。供应商事实为显式fixture，不提升全历史来源；D6完整链后续。[知识](../knowledge/modules/H/H-04.md) |
+| H-09 | 账户投资执行管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-REV-004](tasks/integration/TASK-REV-004.md#verification)（D4/G5适用范围通过） | D4/G4历史四项子范围及G5精确09:15/休市/权益/先卖后买/原反馈/离线原读经独立真实链核验；日常人工交互/换策略D7、完整来源与模块仍待后续。[知识](../knowledge/modules/H/H-09.md) |
+| H-05 | 持仓核算 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-REV-004](tasks/integration/TASK-REV-004.md#verification) | D2原数量/成本/费用/收益事实保持；D4历史真实成交/权益后数量与实际状态、原取得日/持有天数和缺价拒绝经独立核验。完整B多日/收益D6、日常策略D7及完整模块后续。[知识](../knowledge/modules/H/H-05.md) |
 | H-06 | 资产与持仓快照管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-INT-002](tasks/integration/TASK-INT-002.md)（DONE） | 日终主明细/修订/后续失效/原读已有G5同账户和Chrome证据；历史证券/B调用归D6、P适配归D7；D2适用范围经REV-002独立验收通过，整模块剩余范围不据此完成。[知识](../knowledge/modules/H/H-06.md) |
 | H-07 | 账户收益分析 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-INT-002](tasks/integration/TASK-INT-002.md)（DONE） | 原份额收益/断段/可选基准/STALE及Chrome原值已集成，生产未知口径明确不可比较；D6历史/B、D7引用及后续高级分析未完成；D2适用范围经REV-002独立验收通过，整模块剩余范围不据此完成。[知识](../knowledge/modules/H/H-07.md) |
 | H-08 | 多账户资产汇总 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
@@ -129,7 +129,7 @@ P/S/B/H 共29模块的原始 NOT_STARTED 判定依据见TASK-KNW-001；后续仅
 | CAP-05 | 发布、标准化与查询 | UNVERIFIED | PARTIAL | [TASK-P-03-001](tasks/P/TASK-P-03-001.md) | ISSUE-001 | [能力条目](../knowledge/capabilities/identity-and-dataset.md#cap-05)；G2/G3已验真实Feign→A生产查询切片/SQL股票、指数及跨页日历；完整采集发布及真实来源覆盖未验 |
 | CAP-06 | 来源、类型、单位与计算能力 | IMPLEMENTED | PARTIAL | [TASK-S-03-002](tasks/S/TASK-S-03-002.md#verification) | ISSUE-006 | [能力条目](../knowledge/capabilities/metrics-and-temporal.md#cap-06)；A新增只读策略指标解析，S真实冻结定义/单位/时间/来源并复查；既有求值算法不变，不提供历史内容 |
 | CAP-07 | 可信计划和求值 | IMPLEMENTED | PARTIAL | [TASK-S-05-001](tasks/S/TASK-S-05-001.md#verification) | ISSUE-001/006 | [能力条目](../knowledge/capabilities/metrics-and-temporal.md#cap-07)；S按原发布编译可信全目标计划，实际Java→Python→SQL/Evaluator首用及34项共享回归通过；不是全历史内容快照或A全模块验收 |
-| CAP-08 | 时间轴与交易日历 | IMPLEMENTED | PARTIAL | [TASK-P-03-001](tasks/P/TASK-P-03-001.md) | ISSUE-002 | [能力条目](../knowledge/capabilities/metrics-and-temporal.md#cap-08)；A日历直接复用，P-03新增无状态09:15首用规则与拒绝/边界验证；未声称H成交或历史时钟已接入 |
+| CAP-08 | 时间轴与交易日历 | IMPLEMENTED | PARTIAL | [TASK-REV-004](tasks/integration/TASK-REV-004.md#verification) | ISSUE-002 | [能力条目](../knowledge/capabilities/metrics-and-temporal.md#cap-08)；A日历/P严格下一09:15规则由H历史实际复用，精确窗口/休市/权益先行/成交经独立核验；完整B与全历史覆盖未验 |
 | CAP-09 | 分析业务编排 | IMPLEMENTED | FAILED | — | ISSUE-006 | [能力条目](../knowledge/capabilities/metrics-and-temporal.md#cap-09)；当前交互分析已建，Node旧契约失败，策略完整输出另扩 |
 | CAP-10 | 模板/handler注册 | PARTIAL | UNKNOWN | — | ISSUE-007 | [能力条目](../knowledge/capabilities/execution-and-lifecycle.md#cap-10)；当前registry可用，同版本可变，不是策略插件 |
 | CAP-11 | 转换与清洗 | PARTIAL | PARTIAL | — | ISSUE-008 | [能力条目](../knowledge/capabilities/execution-and-lifecycle.md#cap-11)；三类基础清洗有探针，管理规则闭环缺失 |
@@ -154,11 +154,11 @@ P/S/B/H 共29模块的原始 NOT_STARTED 判定依据见TASK-KNW-001；后续仅
 | 投资环境资产能力 | NOT_STARTED | NOT_RUN | — | ISSUE-002 | 概要§4.4；阶段1 P-01/02，兼容扩展CAP-03 |
 | 交易日生效窗口、参考价及权益数据适配 | PARTIAL | PARTIAL | [TASK-H-03-003](tasks/H/TASK-H-03-003.md) | ISSUE-002 | P/H复用日历和中性日线绑定；H生产适配已用真实单股指定日期核验，已证现金分红参考价、有效报价及缺价拒绝；D4历史H首用见TASK-H-09-001，不推导全市场、完整M/A发布或D6长区间完成 |
 | 十进制权重、理论估值及公司行为计算 | PARTIAL | PARTIAL | [TASK-P-04-001](tasks/P/TASK-P-04-001.md) | ISSUE-005 | P-02精确规则、P-04 Decimal理论净值/分红送转/漂移/等权及修订已实现并通过任务内独立/真实服务切片验证；非H通用账户内核，未来H首次消费再核边界 |
-| 模拟成交及统一账户核算 | PARTIAL | PARTIAL | [TASK-H-07-001](tasks/H/TASK-H-07-001.md#verification) | ISSUE-005 | G1资金及G2成交/权益/持仓已交付；G3原日终/修订、G4消费原份额及快照收益已有真实隔离HTTP/事务/页面原读证据。D4历史策略使用方已沿原核算首用，D4/G5独立出口及D6完整B链后置，不视为完整公共CAP |
+| 模拟成交及统一账户核算 | PARTIAL | PARTIAL | [TASK-REV-004](tasks/integration/TASK-REV-004.md#verification) | ISSUE-005 | D2资金/成交/权益/持仓/原日终/收益保持；D4历史策略沿原核算首用并通过G5独立真实协作，D6完整B链、全历史来源及完整公共能力仍待后续 |
 | 账户净值、现金流调整及收益计算 | PARTIAL | PARTIAL | [TASK-H-07-001](tasks/H/TASK-H-07-001.md#verification) | ISSUE-005 | G4消费唯一H份额/现金流及原日终资产，精确净值/区间与当前段累计收益、盈亏/净入金核对、异常断段已实现；HTTP/SQL/Chrome及18位尾数通过任务内验证，历史/B及跨消费者、阶段独立验收仍待后续 |
 | 不可变版本及代码制品引用 | PARTIAL | PARTIAL | [TASK-S-03-002](tasks/S/TASK-S-03-002.md#verification) | ISSUE-003 | 固定实现原字节、模板及策略版本/传递闭包已交付；原字节SQL对照、并发/冲突/回滚/升级/重启及部署移除后原读通过；清理保护仍后置；G1运行按固定算法身份单独准入，不作为完整公共制品平台 |
 | 历史时点成员与内容可见性扩展 | PARTIAL | PARTIAL | [TASK-S-05-001](tasks/S/TASK-S-05-001.md#verification) | ISSUE-001 | G1按存续/固定覆盖/时钟、ann_date当天零点及预热/未来记录拒绝完成首用；动态历史成员/全区间修订证据与压缩复权适配未开放 |
-| 统一策略Runner、事件证据和实例隔离 | PARTIAL | PARTIAL | [TASK-S-06-001](tasks/S/TASK-S-06-001.md#verification) | ISSUE-003 | G1/G2计算/可靠提交及G3原读/页面保持；G4真实H环境/反馈首用通过开发自验，D5～7其余边界及D4/G5独立验收未完成，不提升为完整公共CAP |
+| 统一策略Runner、事件证据和实例隔离 | PARTIAL | PARTIAL | [TASK-REV-004](tasks/integration/TASK-REV-004.md#verification) | ISSUE-003 | G1/G2计算/可靠提交、G3原读/页面及G4真实H环境/反馈首用通过G5独立真实链验收；D5～7其余边界未完成，不提升为完整公共CAP |
 | 受限代码隔离运行 | NOT_STARTED | NOT_RUN | — | ISSUE-004 | 概要§6.6；阶段5 S-04/05 |
 | 可选基准区间收益与比较 | PARTIAL | PARTIAL | [TASK-H-07-001](tasks/H/TASK-H-07-001.md#verification) | ISSUE-005 | G4固定BD-09受控读取及共同日期/同起点/超额、未配置/缺行/未知口径等降级已实现；确认口径隔离样本通过，生产口径字段缺失保持BASIS_UNKNOWN，未宣称真实基准正式比较或B/P复用通过 |
 | 正式投资风险指标与归因扩展 | NOT_STARTED | NOT_RUN | — | ISSUE-005 | 概要§6.9；阶段6 B-04首次风险指标，阶段8补归因 |
@@ -176,6 +176,6 @@ P/S/B/H 共29模块的原始 NOT_STARTED 判定依据见TASK-KNW-001；后续仅
 | D0出口 / D1任务规划 | D0完整出口仍待相关导航/详细契约处理；D1的TASK-INT-001及其隔离适用真实集成场景已完成并通过独立复审。来源live/完整M发布边界见TASK-REV-001建议文件；均不外推整模块/阶段或后续功能 |
 | D2规划及G1～G5 | [TASK-KNW-003](plans/TASK-KNW-003.md)继续有效；G1～G4各授权任务范围已交付。G5集成及停用守卫修复由[TASK-REV-002](tasks/integration/TASK-REV-002.md)独立复审PASSED，[TASK-INT-002](tasks/integration/TASK-INT-002.md)为DONE；D2阶段明示范围已交付、必要独立/真实集成/业务验收出口PASSED。H各模块完整范围仍PARTIAL，不含后续策略、真实历史使用方、P派生及高级分析 |
 | D3规划及G1～G5 | [TASK-KNW-004](plans/TASK-KNW-004.md)计划继续有效；G1～G4各任务范围已交付；[TASK-REV-003](tasks/integration/TASK-REV-003.md)独立复核D3正式适用覆盖、真实隔离Java/Python/MySQL与Gateway/Chrome闭环并通过，发现的阶段validator错配已在双端修复/回归。D3明示范围出口通过；S-04完整范围、S-02 D5来源、D4/D5不随之完成。|
-| D4规划及G1～G4 | [TASK-KNW-006](plans/TASK-KNW-006.md#groups)有效；G1～G4各授权任务范围已交付，G4真实H历史采用/成交/反馈与必要回归见[TASK-H-09-001](tasks/H/TASK-H-09-001.md#verification)。G5 [TASK-REV-004](tasks/integration/TASK-REV-004.md)仅PLANNED待授权，独立阶段/业务验收NOT_RUN，D4尚未判定完成。 |
+| D4规划及G1～G5 | [TASK-KNW-006](plans/TASK-KNW-006.md#groups)有效；G1～G4各授权任务范围已交付，G4真实H历史采用/成交/反馈见[TASK-H-09-001](tasks/H/TASK-H-09-001.md#verification)；G5 [TASK-REV-004](tasks/integration/TASK-REV-004.md#verification)已DONE，185项Java/73项Python及真实Gateway/Chrome H原读通过，D4明示适用出口PASSED。S/H整模块、live/全历史来源、D5～D7/IAM仍不随之完成。 |
 
 不另维护阶段百分比。阶段是否完成按 ROADMAP 门槛及本表证据推导；当前唯一任务及下一步只读 CURRENT。发现验证失效时保留历史任务证据，将对应当前维度调整为 NOT_RUN（明确待复验）或已知 FAILED；不得删除既有失败以获取通过状态。

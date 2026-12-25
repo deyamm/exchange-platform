@@ -15,4 +15,9 @@ public interface StrategyRunnerService {
     /** Retains the exact trusted plan before HTTP, so failed attempts retain their original calculation basis. */
     StrategyRunnerResult evaluate(String strategyId, String version, JsonNode event,
             JsonNode investmentState, JsonNode priorState, java.util.function.Consumer<JsonNode> retainPlan);
+
+    /** Captures the parsed original response before protocol/source rechecks may reject committing it. */
+    StrategyRunnerResult evaluate(String strategyId, String version, JsonNode event,
+            JsonNode investmentState, JsonNode priorState, java.util.function.Consumer<JsonNode> retainPlan,
+            java.util.function.Consumer<StrategyRunnerResult> retainResponse);
 }

@@ -507,7 +507,7 @@ class StrategyTemplateIntegrationTest {
     /** 无投资业务对象时验证类型、能力、分页及严格产品输入。 */
     @Test
     void fixedCatalogFiltersAndStrictExternalProtocol() throws Exception {
-        assertThat(get("/builtins").path("data").size()).isEqualTo(12);
+        assertThat(get("/builtins").path("data").size()).isEqualTo(18);
         assertThat(post("", Map.of("templateCode", "template-timing", "version", "1.0.0")).path("code").asInt()).isEqualTo(40401);
         registerImplementations();
         for (JsonNode definition : catalog()) {
@@ -1031,7 +1031,7 @@ class StrategyTemplateIntegrationTest {
         ObjectNode stages = json.createObjectNode();
         for (String name : List.of("selection", "timing", "position", "exit-risk")) {
             stages.putObject(name.toUpperCase().replace('-', '_')).put("templateCode", "template-" + name)
-                .put("version", "2.0.0").putObject("values");
+                .put("version", "2.0.1").putObject("values");
         }
         ObjectNode selection = (ObjectNode) stages.path("SELECTION").path("values");
         selection.put("include-suspended", true).put("max-candidates", 250);
@@ -1190,9 +1190,9 @@ class StrategyTemplateIntegrationTest {
     private void registerExecutableTemplates() throws Exception {
         for (String name : List.of("selection", "timing", "position", "exit-risk", "complete", "composite")) {
             String response = http.postForObject(root().replace("strategy-templates", "strategy-implementations"),
-                Map.of("implementationCode", "builtin-" + name, "version", "2.0.0"), String.class);
+                Map.of("implementationCode", "builtin-" + name, "version", "2.0.1"), String.class);
             assertThat(json.readTree(response).path("code").asInt()).as(response).isZero();
-            JsonNode registered = post("", Map.of("templateCode", "template-" + name, "version", "2.0.0"));
+            JsonNode registered = post("", Map.of("templateCode", "template-" + name, "version", "2.0.1"));
             assertThat(registered.path("code").asInt()).as(registered.toString()).isZero();
         }
     }
@@ -1200,7 +1200,7 @@ class StrategyTemplateIntegrationTest {
     /** Creates and publishes a real complete strategy with exact executable template references. */
     private JsonNode executableComplete(String code, String template, Object values) throws Exception {
         JsonNode created = strategyPost("", Map.of("code", code, "name", code, "styleTags", List.of(), "draft", Map.of(
-            "mode", "COMPLETE", "template", Map.of("templateCode", template, "version", "2.0.0", "values", values),
+            "mode", "COMPLETE", "template", Map.of("templateCode", template, "version", "2.0.1", "values", values),
             "events", Map.of("DECISION", Map.of("unit", "TRADING_DAY", "interval", 1),
                 "EXIT_RISK", Map.of("unit", "TRADING_DAY", "interval", 1)))));
         assertThat(created.path("code").asInt()).as(created.toString()).isZero();
@@ -1316,7 +1316,7 @@ class StrategyTemplateIntegrationTest {
     private JsonNode executableStages(String code, Map<String, Object> values) throws Exception {
         ObjectNode stages = json.createObjectNode();
         for (String stage : List.of("SELECTION", "TIMING", "POSITION", "EXIT_RISK")) {
-            stages.putObject(stage).put("templateCode", "template-" + stage.toLowerCase().replace('_', '-')).put("version", "2.0.0")
+            stages.putObject(stage).put("templateCode", "template-" + stage.toLowerCase().replace('_', '-')).put("version", "2.0.1")
                 .set("values", json.valueToTree(values.getOrDefault(stage, Map.of())));
         }
         JsonNode created = strategyPost("", Map.of("code", code, "name", code, "styleTags", List.of(), "draft", Map.of(
@@ -1508,6 +1508,17 @@ class StrategyTemplateIntegrationTest {
         sql.update("UPDATE runtime_environment_fixture SET ready=false WHERE object_id='browser-original-failed'");
         runtime().execute(failedEvent.id());
         String failedRun = sql.queryForObject("SELECT id FROM research_strategy_run WHERE event_id=?", String.class, failedEvent.id());
+        runOriginalBrowser(Map.of(
+                "STRATEGY_ORIGINAL_IDS", String.join(",", ids),
+                "STRATEGY_FAILED_RUN", failedRun,
+                "STRATEGY_FAILED_EVENT", failedEvent.id(),
+                "STRATEGY_CONTROL_INSTANCE", failedInstance.id()), "original");
+        assertThat(sql.queryForObject("SELECT status FROM research_strategy_instance WHERE id=?",
+                String.class, failedInstance.id())).isEqualTo("STOPPED");
+    }
+
+    /** 两种真实原读场景共用既有Gateway和Chrome装配，未增加替代查询服务。 */
+    private void runOriginalBrowser(Map<String, String> originalIds, String prefix) throws Exception {
         int gatewayPort = freePort();
         int frontendPort = freePort();
         ProcessBuilder gatewayBuilder = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin/java").toString(), "-jar",
@@ -1516,22 +1527,18 @@ class StrategyTemplateIntegrationTest {
             "--spring.cloud.gateway.globalcors.cors-configurations.[/**].allowedOrigins[0]=http://127.0.0.1:" + frontendPort,
             "--logging.level.root=ERROR");
         gatewayBuilder.environment().put("RESEARCH_SERVICE_URL", "http://127.0.0.1:" + researchPort);
-        Process gateway = gatewayBuilder.redirectErrorStream(true).redirectOutput(directory.resolve("original-gateway.log").toFile()).start();
+        Process gateway = gatewayBuilder.redirectErrorStream(true).redirectOutput(directory.resolve(prefix + "-gateway.log").toFile()).start();
         try {
             waitFor(() -> http.getForEntity("http://127.0.0.1:" + gatewayPort + "/actuator/health", String.class).getStatusCode().is2xxSuccessful());
             ProcessBuilder browserBuilder = new ProcessBuilder("node", "--test", "tests/strategy-runtime.browser.cjs")
                 .directory(Path.of("../../../frontend").toAbsolutePath().normalize().toFile());
             browserBuilder.environment().put("STRATEGY_GATEWAY_URL", "http://127.0.0.1:" + gatewayPort);
             browserBuilder.environment().put("STRATEGY_FRONTEND_PORT", Integer.toString(frontendPort));
-            browserBuilder.environment().put("STRATEGY_ORIGINAL_IDS", String.join(",", ids));
-            browserBuilder.environment().put("STRATEGY_FAILED_RUN", failedRun);
-            browserBuilder.environment().put("STRATEGY_FAILED_EVENT", failedEvent.id());
-            browserBuilder.environment().put("STRATEGY_CONTROL_INSTANCE", failedInstance.id());
-            Process browser = browserBuilder.redirectErrorStream(true).redirectOutput(directory.resolve("original-browser.log").toFile()).start();
+            browserBuilder.environment().putAll(originalIds);
+            Process browser = browserBuilder.redirectErrorStream(true).redirectOutput(directory.resolve(prefix + "-browser.log").toFile()).start();
             processes.add(browser);
             assertThat(browser.waitFor(100, TimeUnit.SECONDS)).as("Chrome original query finishes within 100s").isTrue();
-            assertThat(browser.exitValue()).as(Files.readString(directory.resolve("original-browser.log"))).isZero();
-            assertThat(sql.queryForObject("SELECT status FROM research_strategy_instance WHERE id=?", String.class, failedInstance.id())).isEqualTo("STOPPED");
+            assertThat(browser.exitValue()).as(Files.readString(directory.resolve(prefix + "-browser.log"))).isZero();
         } finally {
             stop(gateway);
         }
@@ -1620,7 +1627,7 @@ class StrategyTemplateIntegrationTest {
     @Test
     void runtimeLateResultFencesStopCancelActivationStateAndToken() throws Exception {
         JsonNode published = runtimePublication("runtime-late");
-        for (String fault : List.of("stop", "cancel", "activation", "environment", "token")) {
+        for (String fault : List.of("stop", "cancel", "activation", "environment", "token", "coverage")) {
             com.exchange.platform.research.api.response.StrategyInstanceView instance = runtimeInstance(published, "late-" + fault, "INDEPENDENT_PORTFOLIO");
             com.exchange.platform.research.api.response.StrategyEventView event = runtime().manual(instance.id(), "DECISION");
             java.util.concurrent.ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -1639,6 +1646,8 @@ class StrategyTemplateIntegrationTest {
                     identities.setActive(instance.strategyId(), true);
                 } else if ("environment".equals(fault)) {
                     sql.update("UPDATE runtime_environment_fixture SET state_json=JSON_SET(state_json,'$.revision',1) WHERE object_id=?", instance.executionObjectId());
+                } else if ("coverage".equals(fault)) {
+                    Files.writeString(directory.resolve("runner-coverage.json"), "[]");
                 } else {
                     sql.update("UPDATE research_strategy_run SET lease_token='replaced-token' WHERE event_id=?", event.id());
                 }
@@ -1653,6 +1662,7 @@ class StrategyTemplateIntegrationTest {
                 Files.writeString(directory.resolve("runner-release"), "release");
                 worker.shutdownNow();
                 Files.writeString(directory.resolve("control.json"), "{}");
+                writeRunnerCoverage(null);
             }
         }
     }
@@ -1798,6 +1808,43 @@ class StrategyTemplateIntegrationTest {
     }
 
     /** Transport fixture never alters computation; each held result was produced by the real Python core. */
+    @Test
+    void runtimeSameDayRestartSkipsStoppedIntervalAndRetainsLaterSchedule() throws Exception {
+        JsonNode publication = runtimePublication("runtime-restart");
+        String object = "same-day-restart";
+        ObjectNode state = runnerCashState().put("executionObjectId", object)
+                .put("asOf", "2026-12-24T09:00:00");
+        sql.update("INSERT INTO runtime_environment_fixture VALUES(?,?,?,?,?,?,true,true)",
+                object, "INDEPENDENT_PORTFOLIO", "restart-attempt", publication.path("id").asText(),
+                "2026-12-24 10:00:00", state.toString());
+        com.exchange.platform.research.api.response.StrategyInstanceView instance = runtime().create(
+                new com.exchange.platform.research.api.request.StrategyInstanceCreateRequest(
+                        publication.path("strategyId").asText(), "1.0.0", "INDEPENDENT_PORTFOLIO",
+                        object, "restart-attempt",
+                        json.valueToTree(Map.of("DECISION", "14:00:00", "EXIT_RISK", "18:00:00"))));
+        sql.update("UPDATE research_strategy_instance SET created_at='2026-12-24 00:00:00' WHERE id=?", instance.id());
+        instance = runtime().control(instance.id(), instance.revision(), true);
+        instance = runtime().control(instance.id(), instance.revision(), false);
+        sql.update("UPDATE runtime_environment_fixture SET logical_time='2026-12-24 15:00:00' WHERE object_id=?", object);
+        instance = runtime().control(instance.id(), instance.revision(), true);
+        // Service restart must read the persisted boundary rather than an in-memory flag.
+        research.close();
+        startResearch();
+        runtime().tick();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_event WHERE instance_id=?",
+                Integer.class, instance.id())).isZero();
+        assertThat(sql.queryForObject("SELECT schedule_not_before FROM research_strategy_instance WHERE id=?",
+                java.time.LocalDateTime.class, instance.id()))
+                .isEqualTo(java.time.LocalDateTime.parse("2026-12-24T15:00:00"));
+        sql.update("UPDATE runtime_environment_fixture SET logical_time='2026-12-24 18:01:00' WHERE object_id=?", object);
+        runtime().tick();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_event WHERE instance_id=? AND event_type='DECISION'",
+                Integer.class, instance.id())).isZero();
+        assertThat(sql.queryForObject("SELECT status FROM research_strategy_event WHERE instance_id=? AND event_type='EXIT_RISK'",
+                String.class, instance.id())).isEqualTo("SUCCEEDED");
+    }
+
+    /** Transport fixture never alters computation; each held result was produced by the real Python core. */
     private void holdRunner() throws Exception {
         Files.deleteIfExists(directory.resolve("runner-entered"));
         Files.deleteIfExists(directory.resolve("runner-release"));
@@ -1811,7 +1858,7 @@ class StrategyTemplateIntegrationTest {
         registerExecutableTemplates();
         writeRunnerCoverage(null);
         JsonNode created = strategyPost("", Map.of("code", "runtime-period", "name", "runtime-period", "styleTags", List.of(), "draft", Map.of(
-            "mode", "COMPLETE", "template", Map.of("templateCode", "template-complete", "version", "2.0.0", "values",
+            "mode", "COMPLETE", "template", Map.of("templateCode", "template-complete", "version", "2.0.1", "values",
                 Map.of("universe", List.of("000001.SZ"), "target-exposure", "0.5")),
             "events", Map.of("DECISION", Map.of("unit", "TRADING_DAY", "interval", 2),
                 "EXIT_RISK", Map.of("unit", "TRADING_DAY", "interval", 1)))));
@@ -2662,40 +2709,36 @@ class StrategyTemplateIntegrationTest {
         assertThat(refused.path("reason").asText()).contains("STALE");
     }
 
-    /** 精确09:15可立即确认；卖出被真实H拒绝后不得按预计回款发出买单。 */
+    /** 已生效方案在09:15成交；卖出被真实H拒绝后不得按预计回款发出买单。 */
     @Test
-    void historicalHExactWindowAndRejectedSalePreventUnfundedBuy() throws Exception {
+    void historicalHRejectedSalePreventsUnfundedBuy() throws Exception {
         JsonNode publication = hPublication("h-exact", "0.8", List.of("000001.SZ", "000002.SZ"));
         String id = hAccount("exact", "one", "1000.00");
         com.exchange.platform.research.api.response.StrategyInstanceView instance =
-                history()
-                        .bind(
-                                hc("exact", "one", "2026-12-23T09:14:00"),
-                                id,
-                                publication.path("strategyId").asText(),
-                                "1.0.0",
-                                json.valueToTree(
-                                        Map.of("DECISION", "09:15:00", "EXIT_RISK", "09:14:00")));
+                hBind(publication, id, "exact", "one");
+        String decision = hDecision(instance.id(), "2026-12-23T09:14:00");
+        JsonNode execution = history().adopt(hc("exact", "one", "2026-12-23T09:14:00"), id, decision);
         com.exchange.platform.research.service.AccountService.HistoricalContext first =
                 hc("exact", "one", "2026-12-23T09:15:00");
         history().advance(first, id);
-        String decision = hDecision(instance.id(), "2026-12-23T09:15:00");
-        JsonNode execution = history().adopt(first, id, decision);
-        assertThat(execution.path("executionStatus").asText()).isEqualTo("COMPLETED");
+        assertThat(history().execution(first, id, execution.path("id").asText())
+                .path("executionStatus").asText()).isEqualTo("COMPLETED");
         assertThat(accounts().historical(first, id).cash()).isEqualTo("200.00");
         sql.update(
                 "UPDATE type_exchange_data.h_price SET close=20 WHERE full_symbol='000001.SZ' AND"
                         + " trade_date='2026-12-23'");
         com.exchange.platform.research.service.AccountService.HistoricalContext next =
-                hc("exact", "one", "2026-12-24T09:15:00");
+                hc("exact", "one", "2026-12-24T09:14:00");
         history().advance(next, id);
-        String nextDecision = hDecision(instance.id(), "2026-12-24T09:15:00");
+        String nextDecision = hDecision(instance.id(), "2026-12-24T09:14:00");
+        JsonNode pending = history().adopt(next, id, nextDecision);
         JsonNode result;
         Files.writeString(directory.resolve("control.json"), "{\"mode\":\"reject-h-sale\"}");
         com.exchange.platform.research.service.AccountService.HistoricalContext window =
                 hc("exact", "one", "2026-12-24T09:15:00");
         try {
-            result = history().adopt(window, id, nextDecision);
+            history().advance(window, id);
+            result = history().execution(window, id, pending.path("id").asText());
         } finally {
             Files.writeString(directory.resolve("control.json"), "{}");
         }
@@ -2717,6 +2760,101 @@ class StrategyTemplateIntegrationTest {
                                 Integer.class,
                                 id))
                 .isEqualTo(2);
+    }
+
+    /** 真实H成交后的原反馈经Gateway/Chrome回看，Runner和市场离线仍可按原ID读取。 */
+    @Test
+    void historicalHBrowserReadsOriginalFeedbackWithRunnerAndMarketOffline() throws Exception {
+        JsonNode publication = hPublication("h-browser", "0.5", List.of("000001.SZ"));
+        String id = hAccount("browser", "one", "1000.00");
+        com.exchange.platform.research.api.response.StrategyInstanceView instance =
+                hBind(publication, id, "browser", "one");
+        String decision = hDecision(instance.id(), "2026-12-23T09:14:00");
+        JsonNode adoption = history().adopt(hc("browser", "one", "2026-12-23T09:14:00"), id, decision);
+        com.exchange.platform.research.service.AccountService.HistoricalContext cutover =
+                hc("browser", "one", "2026-12-23T09:15:00");
+        history().advance(cutover, id);
+        JsonNode execution = history().execution(cutover, id, adoption.path("id").asText());
+        assertThat(execution.path("executionStatus").asText()).isEqualTo("COMPLETED");
+        String orderId = execution.at("/result/orders/0/orderId").asText();
+        JsonNode originalOrder = history().originalOrder(cutover, id, orderId);
+        JsonNode originalDecision = originalGet("/decisions/" + decision);
+        JsonNode originalFeedback = originalGet("/decisions/" + decision + "/feedback");
+        history().advance(hc("browser", "one", "2026-12-24T09:14:00"), id);
+        com.exchange.platform.research.api.response.StrategyEventView failedEvent = runtime().trigger(
+                instance.id(), "DECISION", java.time.LocalDateTime.parse("2026-12-24T09:14:00"), "HISTORICAL");
+        Files.writeString(directory.resolve("runner-coverage.json"), "[]");
+        runtime().execute(failedEvent.id());
+        assertThat(runtime().event(failedEvent.id()).status()).isEqualTo("FAILED");
+        String failedRun = sql.queryForObject("SELECT id FROM research_strategy_run WHERE event_id=?",
+                String.class, failedEvent.id());
+        String runId = originalDecision.path("record").path("runId").asText();
+        int originalRuns = sql.queryForObject("SELECT COUNT(*) FROM research_strategy_run", Integer.class);
+        int originalOrders = sql.queryForObject("SELECT COUNT(*) FROM research_account_order", Integer.class);
+        sql.update("UPDATE research_strategy SET status='INACTIVE'");
+        sql.update("UPDATE research_strategy_artifact SET content=X''");
+        sql.update("DELETE FROM app_metric");
+        sql.update("DELETE FROM type_exchange_data.h_price");
+        stop(pythonProcess);
+        try {
+            runOriginalBrowser(Map.of(
+                    "STRATEGY_ORIGINAL_IDS", decision,
+                    "STRATEGY_H_EXECUTION", adoption.path("id").asText(),
+                    "STRATEGY_H_ORDER", orderId,
+                    "STRATEGY_FAILED_RUN", failedRun,
+                    "STRATEGY_FAILED_EVENT", failedEvent.id(),
+                    "STRATEGY_H_RUN", runId), "h-offline");
+            assertThat(originalGet("/decisions/" + decision)).isEqualTo(originalDecision);
+            assertThat(originalGet("/decisions/" + decision + "/feedback")).isEqualTo(originalFeedback);
+            assertThat(history().execution(cutover, id, adoption.path("id").asText())).isEqualTo(execution);
+            assertThat(history().originalOrder(cutover, id, orderId)).isEqualTo(originalOrder);
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_run", Integer.class)).isEqualTo(originalRuns);
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_order", Integer.class)).isEqualTo(originalOrders);
+        } finally {
+            pythonProcess = pythonBuilder.redirectOutput(ProcessBuilder.Redirect.appendTo(directory.resolve("python.log").toFile())).start();
+            processes.add(pythonProcess);
+            waitFor(() -> http.getForEntity("http://127.0.0.1:" + pythonPort
+                    + "/api/v1/research/strategy-implementations/builtins", String.class).getStatusCode().is2xxSuccessful());
+        }
+    }
+
+    /** 新决策与普通历史新委托的09:15边界一致；此前到期方案不受影响。 */
+    @Test
+    void historicalHExactCutoverNewDecisionAndOrderWaitForNextWindow() throws Exception {
+        JsonNode publication = hPublication("h-cutover", "0.5", List.of("000001.SZ"));
+        String id = hAccount("cutover", "one", "1000.00");
+        com.exchange.platform.research.api.response.StrategyInstanceView instance = history().bind(
+                hc("cutover", "one", "2026-12-23T09:14:00"), id,
+                publication.path("strategyId").asText(), "1.0.0",
+                json.valueToTree(Map.of("DECISION", "09:15:00", "EXIT_RISK", "09:14:00")));
+        com.exchange.platform.research.service.AccountService.HistoricalContext cutover =
+                hc("cutover", "one", "2026-12-23T09:15:00");
+        history().advance(cutover, id);
+        String decision = hDecision(instance.id(), "2026-12-23T09:15:00");
+        JsonNode pending = history().adopt(cutover, id, decision);
+        assertThat(pending.path("executionStatus").asText()).isEqualTo("PENDING_WINDOW");
+        assertThat(pending.path("effectiveDate").asText()).isEqualTo("2026-12-24");
+        assertThat(accounts().historical(cutover, id).cash()).isEqualTo("1000.00");
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_order", Integer.class)).isZero();
+        com.exchange.platform.research.service.AccountOrderService orders =
+                research.getBean(com.exchange.platform.research.service.AccountOrderService.class);
+        com.exchange.platform.research.api.request.AccountOrderRequest request =
+                new com.exchange.platform.research.api.request.AccountOrderRequest(
+                        "new-at-cutover", "000001.SZ", "BUY", "1", 0L);
+        assertThat(orders.historicalPreview(cutover, id, request).effectiveDate()).isEqualTo("2026-12-24");
+        com.exchange.platform.research.api.request.AccountOrderRequest planRequest =
+                new com.exchange.platform.research.api.request.AccountOrderRequest(
+                        "H09:" + pending.path("id").asText() + ":000001.SZ:BUY",
+                        "000001.SZ", "BUY", "1", 0L);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> orders.historicalPlanPreview(
+                cutover, id, pending.path("id").asText(), planRequest))
+                .isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class);
+        com.exchange.platform.research.service.AccountService.HistoricalContext next =
+                hc("cutover", "one", "2026-12-24T09:15:00");
+        history().advance(next, id);
+        assertThat(history().execution(next, id, pending.path("id").asText())
+                .path("executionStatus").asText()).isEqualTo("COMPLETED");
+        assertThat(accounts().historical(next, id).cash()).isEqualTo("500.00");
     }
 
     /** 收盘后策略结果须等待下一开市日09:15，不在显式休市日成交。 */

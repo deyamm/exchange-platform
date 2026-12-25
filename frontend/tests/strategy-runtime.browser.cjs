@@ -1,4 +1,4 @@
-/** Chrome→Vite→Gateway→research verifies the strategy editor, draft read and status retention. */
+/** Chrome→Vite→Gateway→research reads original S evidence and real H feedback. */
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
@@ -15,7 +15,8 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
   const failedRun = process.env.STRATEGY_FAILED_RUN;
   const failedEvent = process.env.STRATEGY_FAILED_EVENT;
   const controlInstance = process.env.STRATEGY_CONTROL_INSTANCE;
-  assert.ok(gateway && frontendPort && ids.length === 3, '由隔离Java用例提供Gateway配置');
+  const historicalExecution = process.env.STRATEGY_H_EXECUTION;
+  assert.ok(gateway && frontendPort && ids.length === (historicalExecution ? 1 : 3), '由隔离Java用例提供Gateway配置');
   const frontend = path.resolve(__dirname, '..');
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 's03-browser-'));
   const entry = path.join(directory, 'entry.js');
@@ -214,6 +215,36 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
       }
       throw Error('original route navigation did not finish');
     };
+    if (historicalExecution) {
+      await navigate({ kind: 'decisions', id: ids[0] });
+      await waitFor(`document.querySelector('.feedback')?.textContent.includes(${JSON.stringify(historicalExecution)})`);
+      await waitFor(`document.querySelector('.feedback')?.textContent.includes('COMPLETED')`);
+      const feedbackText = await evaluate(`document.querySelector('.feedback').textContent`);
+      assert.ok(feedbackText.includes('ADOPTED'));
+      assert.ok(feedbackText.includes(process.env.STRATEGY_H_ORDER));
+      for (const reference of ['CONFIGURATION', 'PLAN', 'RESULT', 'ORDER', 'TRADE', 'INVESTMENT_STATE']) {
+        assert.ok(feedbackText.includes(reference), reference);
+      }
+      assert.equal(await evaluate(`document.querySelectorAll('.controls').length`), 0);
+      await reload();
+      await waitFor(`document.querySelector('.feedback')?.textContent.includes(${JSON.stringify(historicalExecution)})`);
+      assert.ok((await evaluate('location.search')).includes(ids[0]));
+      await click('刷新原反馈');
+      await waitFor(`!document.querySelector('.feedback .el-loading-mask')`);
+      assert.equal(await evaluate(`document.querySelector('.feedback').textContent`), feedbackText);
+      await navigate({ kind: 'runs', id: process.env.STRATEGY_H_RUN });
+      await waitFor(`document.querySelector('.original-identity')?.textContent.includes(${JSON.stringify(process.env.STRATEGY_H_RUN)})`);
+      await waitFor(`document.querySelector('.original')?.textContent.includes('SUCCEEDED')`);
+      await navigate({ kind: 'runs', id: failedRun });
+      await waitFor(`document.querySelector('.original-identity')?.textContent.includes(${JSON.stringify(failedRun)})`);
+      await waitFor(`document.querySelector('.original')?.textContent.includes('FAILED')`);
+      assert.ok(await evaluate(`document.querySelector('.original')?.textContent.includes('NOT_RETAINED')`));
+      assert.equal(await evaluate(`document.querySelectorAll('.configuration').length`), 0);
+      await navigate({ kind: 'events', id: failedEvent });
+      await waitFor(`document.querySelector('.original-identity')?.textContent.includes(${JSON.stringify(failedEvent)})`);
+      assert.ok(await evaluate(`document.querySelector('.original-links')?.textContent.includes('本事件全部尝试')`));
+      return;
+    }
     await navigate({ kind: 'decisions', id: ids[0], pageSize: '1' });
     await waitFor(
       `document.querySelector('.original-identity')?.textContent.includes(${JSON.stringify(

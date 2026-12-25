@@ -25,6 +25,7 @@ public class StrategyInstance {
     private String activeObjectKey;
     private String activeEventId;
     private java.time.LocalDate scheduleDate;
+    private java.time.LocalDateTime scheduleNotBefore;
     private java.time.LocalDateTime createdAt;
     private java.time.LocalDateTime updatedAt;
 }

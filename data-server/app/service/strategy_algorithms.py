@@ -110,8 +110,8 @@ def exit_targets(values, state, metrics):
     """Exit eligibility is based on actual holdings, never previous target weights."""
     exited = set()
     for code, holding in state["holdings"].items():
-        if certain(condition(values["exit-conditions"], code, metrics, "FALSE")) or (
-                holding["holdingDays"] >= values["max-hold-days"]):
+        if (holding["holdingDays"] >= values["max-hold-days"]
+                or certain(condition(values["exit-conditions"], code, metrics, "FALSE"))):
             exited.add(code)
     return exited
 

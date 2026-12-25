@@ -22,13 +22,13 @@
 
 同一实例最多一个计算占用，待处理事件按逻辑时间及同点EXIT_RISK优先；计算仍由G1负责退出优先。MySQL实例锁串行状态推进，事件/尝试锁内均使用当前锁定读，避免Repeatable Read旧快照。成功提交每逻辑事件最多一条原决策。晚于已提交状态的旧事件重试不能倒退状态，G1拒绝未来priorState。
 
-租约使用数据库`UTC_TIMESTAMP(6)+8h`，默认180秒，部署可设`strategy.runtime.lease-seconds=30..600`；无心跳或无限续租。超时结果安全拒绝；未返回的到期占用由下一worker把旧尝试EXPIRED并重排同一事件、新建attempt。若原持有者先检测到到期并返回，则原尝试EXPIRED、事件FAILED，按失败流程显式重试。停止/取消不承诺杀死远程HTTP；它们立即使旧响应不可提交。实例停止同时取消未claim事件，释放有效对象占用；重启实例从受信当前日恢复安排，不补跑显式停止期间事件。
+租约使用数据库`UTC_TIMESTAMP(6)+8h`，默认180秒，部署可设`strategy.runtime.lease-seconds=30..600`；无心跳或无限续租。超时结果安全拒绝；未返回的到期占用由下一worker把旧尝试EXPIRED并重排同一事件、新建attempt。若原持有者先检测到到期并返回，则原尝试EXPIRED、事件FAILED，按失败流程显式重试。停止/取消不承诺杀死远程HTTP；它们立即使旧响应不可提交。实例停止同时取消未claim事件，释放有效对象占用；重启实例从受信当前日恢复安排；V16的`schedule_not_before`保存精确受信重启时点，仅显式重启设置，首次启动仍沿原当日受理规则。调度过滤与触发事务内复核共同拒绝早于该边界的新事件，已有原事件保持原身份/终态，不补跑显式停止期间事件；当日后续安排及服务重启后的边界继续有效。
 
 既有Spring scheduler默认每5秒tick，可用`strategy.runtime.scheduler-enabled=false`关闭；每次扫描20个实例、每实例最多补5个自然日，持久schedule_date恢复服务离线期间的漏触发，日历缺失不推进游标。历史实例不由机器调度器造事件。每轮处理最多20个PENDING或已到期RUNNING事件，未到期占用不会挤占恢复查询；多进程以SQL锁和唯一键兜底，内存游标不承担可靠性。
 
 ## 原子提交与原证据
 
-事务边界为claim/输入留存/最终提交，G1编译、M/A读取和Python HTTP均在事务外。G1兼容增加`validate`及带`retainPlan`回调的evaluate；原evaluate签名继续可用。HTTP前保存完整原计划，含原发布/子版本、原制品字节、实际生效参数、候选、coverage及metricPlans；失败编译仍保留事件、固定版本引用和异常，不伪造未产生的计划。
+事务边界为claim/输入留存/最终提交，G1编译、M/A读取和Python HTTP均在事务外。G1兼容增加`validate`及带`retainPlan`回调的evaluate；原evaluate签名继续可用；另增`retainResponse`回调，在解码原DTO后、协议/来源/固定依赖复查前捕获返回值。复查拒绝时也沿原12MiB限制留存已返回原响应，不保存任意Feign错误正文，不据原VALID响应形成决策。HTTP前保存完整原计划，含原发布/子版本、原制品字节、实际生效参数、候选、coverage及metricPlans；失败编译仍保留事件、固定版本引用和异常，不伪造未产生的计划。
 
 提交重新锁实例、事件和尝试，复核RUNNING、实例修订、当前attempt、token、数据库租约；按固定顺序锁根/传递子策略启停世代及原模板/实现/制品，比较原快照/摘要。S-01新增`activation_revision`，仅实际启停转换递增，停用后再启用也拒绝旧结果。环境锁内比较完整投资状态；所有可能阻塞的准入锁后再次验证租约。
 

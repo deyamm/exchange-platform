@@ -160,6 +160,9 @@ public class StrategyRuntimeServiceImpl implements StrategyRuntimeService {
                     requireSameState(admittedState, adapter(instance).lock(instance, admittedTime));
                     instance.setStatus("RUNNING");
                     instance.setScheduleDate(admittedTime.toLocalDate());
+                    if (instance.getRevision() > 0) {
+                        instance.setScheduleNotBefore(admittedTime);
+                    }
                     instance.setActiveObjectKey(StrategyRunnerProtocol.hash(json.createArrayNode()
                         .add(instance.getEnvironment()).add(instance.getExecutionObjectId())));
                 } else {
@@ -221,6 +224,10 @@ public class StrategyRuntimeServiceImpl implements StrategyRuntimeService {
             StrategyEvent existing = events.logical(id, type, logical);
             if (existing != null) {
                 return view(existing);
+            }
+            if (instance.getScheduleNotBefore() != null
+                    && logical.isBefore(instance.getScheduleNotBefore())) {
+                throw conflict("停止期间的已过安排不能在重启后补跑");
             }
             if (parse(instance.getStateJson()).has("asOf")
                     && logical.isBefore(LocalDateTime.parse(parse(instance.getStateJson()).path("asOf").asText()))) {
@@ -290,6 +297,8 @@ public class StrategyRuntimeServiceImpl implements StrategyRuntimeService {
             return;
         }
         StrategyRunnerResult result = null;
+        java.util.concurrent.atomic.AtomicReference<StrategyRunnerResult> received =
+            new java.util.concurrent.atomic.AtomicReference<>();
         try {
             StrategyInstance instance = claim.instance();
             JsonNode fixed = transaction.execute(status -> {
@@ -314,12 +323,12 @@ public class StrategyRuntimeServiceImpl implements StrategyRuntimeService {
                     guard(claim);
                     claim.run().setPlanJson(bounded(plan));
                     runs.updateById(claim.run());
-                }));
+                }), received::set);
             StrategyRunnerResult computed = result;
             transaction.executeWithoutResult(status -> commit(claim, fixed, investment, computed));
         } catch (RuntimeException failure) {
             // Commit SQL errors roll back first. A separate short transaction records failure, never a half decision.
-            StrategyRunnerResult response = result;
+            StrategyRunnerResult response = result == null ? received.get() : result;
             transaction.executeWithoutResult(status -> fail(claim, response, failure));
             LOG.warn("策略事件未提交 eventId={} runId={} cause={}", id, claim.run().getId(), failure.getClass().getSimpleName());
         }
@@ -578,7 +587,9 @@ public class StrategyRuntimeServiceImpl implements StrategyRuntimeService {
                 if (time.isAfter(last)) {
                     last = time;
                 }
-                if (trading.open() && !time.isAfter(current)) {
+                if (trading.open() && !time.isAfter(current)
+                        && (instance.getScheduleNotBefore() == null
+                            || !time.isBefore(instance.getScheduleNotBefore()))) {
                     trigger(instance.getId(), type, time, "SCHEDULED");
                 }
             }

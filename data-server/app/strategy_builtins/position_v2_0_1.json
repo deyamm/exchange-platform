@@ -1,0 +1,153 @@
+{
+  "declaration": {
+    "schemaVersion": 1,
+    "implementationCode": "builtin-position",
+    "version": "2.0.1",
+    "name": "内置仓位管理执行",
+    "source": "BUILTIN",
+    "kind": "STAGE",
+    "stage": "POSITION",
+    "protocolVersion": "strategy-declaration-v1",
+    "inputContract": "strategy-context-v1",
+    "outputContract": "target-weights-v1",
+    "validator": "position-config-v1",
+    "parameters": [
+      {
+        "code": "allocation-method",
+        "name": "权重分配方式",
+        "type": "ENUM",
+        "required": true,
+        "missingPolicy": "DEFAULT",
+        "options": [
+          "EQUAL",
+          "SCORE",
+          "MARKET_CAP",
+          "FIXED"
+        ],
+        "defaultValue": "EQUAL",
+        "description": "固定绝对权重或等权/评分/市值相对分配；本组仅固化定义。"
+      },
+      {
+        "code": "target-exposure",
+        "name": "配置仓位",
+        "type": "DECIMAL",
+        "required": true,
+        "missingPolicy": "DEFAULT",
+        "min": "0",
+        "max": "1",
+        "defaultValue": "1",
+        "description": "非现金目标配置比例，1表示100%，0是显式零仓位。"
+      },
+      {
+        "code": "fixed-weights",
+        "name": "固定绝对权重",
+        "type": "LIST",
+        "required": false,
+        "missingPolicy": "DEFAULT",
+        "items": {
+          "code": "allocation",
+          "name": "固定绝对权重",
+          "type": "OBJECT",
+          "required": true,
+          "missingPolicy": "REJECT",
+          "fields": [
+            {
+              "code": "target-code",
+              "name": "完整标的编码",
+              "type": "STRING",
+              "required": true,
+              "missingPolicy": "REJECT",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "完整标的编码；按固定类型、范围和缺省规则填写，定义不可由用户修改。"
+            },
+            {
+              "code": "weight",
+              "name": "配置权重",
+              "type": "DECIMAL",
+              "required": true,
+              "missingPolicy": "REJECT",
+              "min": "0",
+              "max": "1",
+              "description": "固定绝对权重比例，1表示100%，禁止浮点。"
+            }
+          ],
+          "description": "固定绝对权重；按固定类型、范围和缺省规则填写，定义不可由用户修改。"
+        },
+        "minLength": 0,
+        "maxLength": 100,
+        "defaultValue": [],
+        "description": "FIXED分配须非空，标的唯一且总和不得超过配置仓位。"
+      },
+      {
+        "code": "basis-metric",
+        "name": "评分或市值依据指标",
+        "type": "STRING",
+        "required": false,
+        "missingPolicy": "OMIT",
+        "minLength": 1,
+        "maxLength": 100,
+        "description": "SCORE或MARKET_CAP分配必须提供的逻辑依据指标。"
+      },
+      {
+        "code": "rebalance-deviation",
+        "name": "调整偏离阈值",
+        "type": "DECIMAL",
+        "required": false,
+        "missingPolicy": "DEFAULT",
+        "min": "0",
+        "max": "1",
+        "defaultValue": "0",
+        "description": "调整偏离阈值；按固定类型、范围和缺省规则填写，定义不可由用户修改。"
+      }
+    ],
+    "environments": [
+      "INDEPENDENT_PORTFOLIO",
+      "DAILY_ACCOUNT",
+      "HISTORICAL_BACKTEST"
+    ],
+    "events": [
+      "DECISION"
+    ],
+    "assetTypes": [
+      "STOCK"
+    ],
+    "dataDependencies": [
+      {
+        "code": "market-assets",
+        "required": true,
+        "capability": "CURRENT"
+      },
+      {
+        "code": "metric-series",
+        "required": true,
+        "capability": "POINT_IN_TIME"
+      }
+    ],
+    "runtimeDependencies": [
+      {
+        "name": "python",
+        "version": "3.11.15"
+      },
+      {
+        "name": "pydantic",
+        "version": "2.13.2"
+      }
+    ]
+  },
+  "configurationChecker": "\"\"\"Retained trusted parameter checker; no market reading or investment execution.\"\"\"\nimport re\nfrom decimal import Decimal, localcontext\nSAFE_INTEGER = 9007199254740991\nDECIMAL = re.compile(r\"-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?\\Z\")\nFIXED_VALIDATOR = 'position-config-v1'\nFIXED_DECLARATION = {'schemaVersion': 1, 'implementationCode': 'builtin-position', 'version': '2.0.1', 'name': '内置仓位管理执行', 'source': 'BUILTIN', 'kind': 'STAGE', 'stage': 'POSITION', 'protocolVersion': 'strategy-declaration-v1', 'inputContract': 'strategy-context-v1', 'outputContract': 'target-weights-v1', 'validator': 'position-config-v1', 'parameters': [{'code': 'allocation-method', 'name': '权重分配方式', 'type': 'ENUM', 'required': True, 'missingPolicy': 'DEFAULT', 'options': ['EQUAL', 'SCORE', 'MARKET_CAP', 'FIXED'], 'defaultValue': 'EQUAL', 'description': '固定绝对权重或等权/评分/市值相对分配；本组仅固化定义。'}, {'code': 'target-exposure', 'name': '配置仓位', 'type': 'DECIMAL', 'required': True, 'missingPolicy': 'DEFAULT', 'min': '0', 'max': '1', 'defaultValue': '1', 'description': '非现金目标配置比例，1表示100%，0是显式零仓位。'}, {'code': 'fixed-weights', 'name': '固定绝对权重', 'type': 'LIST', 'required': False, 'missingPolicy': 'DEFAULT', 'items': {'code': 'allocation', 'name': '固定绝对权重', 'type': 'OBJECT', 'required': True, 'missingPolicy': 'REJECT', 'fields': [{'code': 'target-code', 'name': '完整标的编码', 'type': 'STRING', 'required': True, 'missingPolicy': 'REJECT', 'minLength': 1, 'maxLength': 100, 'description': '完整标的编码；按固定类型、范围和缺省规则填写，定义不可由用户修改。'}, {'code': 'weight', 'name': '配置权重', 'type': 'DECIMAL', 'required': True, 'missingPolicy': 'REJECT', 'min': '0', 'max': '1', 'description': '固定绝对权重比例，1表示100%，禁止浮点。'}], 'description': '固定绝对权重；按固定类型、范围和缺省规则填写，定义不可由用户修改。'}, 'minLength': 0, 'maxLength': 100, 'defaultValue': [], 'description': 'FIXED分配须非空，标的唯一且总和不得超过配置仓位。'}, {'code': 'basis-metric', 'name': '评分或市值依据指标', 'type': 'STRING', 'required': False, 'missingPolicy': 'OMIT', 'minLength': 1, 'maxLength': 100, 'description': 'SCORE或MARKET_CAP分配必须提供的逻辑依据指标。'}, {'code': 'rebalance-deviation', 'name': '调整偏离阈值', 'type': 'DECIMAL', 'required': False, 'missingPolicy': 'DEFAULT', 'min': '0', 'max': '1', 'defaultValue': '0', 'description': '调整偏离阈值；按固定类型、范围和缺省规则填写，定义不可由用户修改。'}], 'environments': ['INDEPENDENT_PORTFOLIO', 'DAILY_ACCOUNT', 'HISTORICAL_BACKTEST'], 'events': ['DECISION'], 'assetTypes': ['STOCK'], 'dataDependencies': [{'code': 'market-assets', 'required': True, 'capability': 'CURRENT'}, {'code': 'metric-series', 'required': True, 'capability': 'POINT_IN_TIME'}], 'runtimeDependencies': [{'name': 'python', 'version': '3.11.15'}, {'name': 'pydantic', 'version': '2.13.2'}]}\n\nclass DeclarationError(ValueError):\n    \"\"\"可定位且不包含本机路径的声明错误。\"\"\"\n\n    def __init__(self, path, message):\n        \"\"\"只保留受控字段位置和原因。\"\"\"\n        super().__init__(message)\n        self.path = path\n\n\ndef require(condition, path, message):\n    \"\"\"将所有受控拒绝转换为同一字段诊断。\"\"\"\n    if not condition:\n        raise DeclarationError(path, message)\n\n\ndef number(value, kind, path):\n    \"\"\"精确十进制只从文本构造，布尔不充当整数。\"\"\"\n    if kind == \"INTEGER\":\n        require(type(value) is int and abs(value) <= SAFE_INTEGER, path, \"须为安全整数\")\n        return Decimal(value)\n    require(isinstance(value, str) and len(value) <= 128 and DECIMAL.fullmatch(value), path, \"须为有限十进制文本\")\n    return Decimal(value)\n\n\ndef validate_value(value, definition, path):\n    \"\"\"验证实际默认值及其递归结构，保留false/零/空集合语义。\"\"\"\n    kind = definition[\"type\"]\n    if kind in (\"INTEGER\", \"DECIMAL\"):\n        actual = number(value, kind, path)\n        for key, accepted in ((\"min\", lambda a, b: a >= b), (\"max\", lambda a, b: a <= b)):\n            if key in definition:\n                require(accepted(actual, number(definition[key], kind, path)), path, \"数值超出范围\")\n    elif kind in (\"STRING\", \"ENUM\"):\n        require(isinstance(value, str), path, \"须为字符串\")\n        if kind == \"ENUM\":\n            require(value in definition[\"options\"], path, \"不属于可选值\")\n    elif kind == \"BOOLEAN\":\n        require(type(value) is bool, path, \"须为布尔值\")\n    elif kind == \"LIST\":\n        require(isinstance(value, list) and len(value) <= 1000, path, \"须为有界列表\")\n        for index, item in enumerate(value):\n            validate_value(item, definition[\"items\"], f\"{path}[{index}]\")\n    elif kind == \"OBJECT\":\n        require(isinstance(value, dict), path, \"须为对象\")\n        fields = {field[\"code\"]: field for field in definition[\"fields\"]}\n        require(set(value) <= set(fields), path, \"对象包含未知字段\")\n        for code, field in fields.items():\n            if code in value:\n                require(\n                    all(dep in value for dep in field.get(\"dependsOn\", [])),\n                    path + \".\" + code,\n                    \"依赖字段缺失\"\n                )\n                validate_value(value[code], field, path + \".\" + code)\n            else:\n                require(field[\"missingPolicy\"] != \"REJECT\", path + \".\" + code, \"缺少字段\")\n    if kind in (\"STRING\", \"LIST\"):\n        require(len(value) >= definition.get(\"minLength\", 0), path, \"长度不足\")\n        require(len(value) <= definition.get(\"maxLength\", 1000), path, \"长度超限\")\n\n\ndef validate_builtin_parameters(validator: str, values: dict) -> dict:\n    \"\"\"固定入口解析默认值并校验跨参数关系；不解析策略、指标或物理数据。\"\"\"\n    if validator != FIXED_VALIDATOR:\n        raise ValueError(\"未知检查协议\")\n    declaration = FIXED_DECLARATION\n    resolved = _object(values, declaration[\"parameters\"], \"parameters\")\n    if validator == \"exit-risk-config-v1\":\n        if Decimal(resolved[\"min-exposure\"]) > Decimal(resolved[\"max-exposure\"]):\n            raise ValueError(\"最低仓位不能高于最高仓位\")\n    if validator == \"composite-config-v1\":\n        children = resolved[\"children\"]\n        # 十进制文本最长128位、最多64项，精度须覆盖加总而不按默认28位舍入。\n        with localcontext() as context:\n            context.prec = 256\n            total = sum((Decimal(child[\"budget-weight\"]) for child in children), Decimal(0))\n        if total <= 0 or total > 1:\n            raise ValueError(\"综合子策略预算权重总和须大于0且不超过1\")\n        identities = [(child[\"strategy-code\"], child[\"version\"]) for child in children]\n        if len(set(identities)) != len(identities) or any(\n            not re.fullmatch(r\"[a-z][a-z0-9-]{0,63}\", code)\n            or not re.fullmatch(r\"[0-9]{1,4}\\.[0-9]{1,4}\\.[0-9]{1,4}\", version)\n            for code, version in identities\n        ):\n            raise ValueError(\"子策略引用必须唯一且固定版本\")\n    if validator == \"position-config-v1\":\n        method = resolved[\"allocation-method\"]\n        if method == \"FIXED\" and not resolved[\"fixed-weights\"]:\n            raise ValueError(\"固定分配须填写绝对权重\")\n        if method in (\"SCORE\", \"MARKET_CAP\") and \"basis-metric\" not in resolved:\n            raise ValueError(\"相对分配缺少可信指标编码\")\n        weights = resolved[\"fixed-weights\"]\n        codes = [item[\"target-code\"] for item in weights]\n        with localcontext() as context:\n            context.prec = 256\n            total = sum((Decimal(item[\"weight\"]) for item in weights), Decimal(0))\n        if len(set(codes)) != len(codes) or total > Decimal(resolved[\"target-exposure\"]):\n            raise ValueError(\"固定权重重复或合计超过配置仓位\")\n    return resolved\n\n\ndef _object(values: dict, definitions: list, path: str) -> dict:\n    \"\"\"递归区分未填、默认和显式false/0/空值，不按字段排列决定依赖。\"\"\"\n    if not isinstance(values, dict) or set(values) - {item[\"code\"] for item in definitions}:\n        raise ValueError(f\"未知配置项或非对象:{path}\")\n    resolved = {}\n    for definition in definitions:\n        code = definition[\"code\"]\n        if code in values:\n            actual = values[code]\n        elif definition[\"missingPolicy\"] == \"DEFAULT\":\n            actual = definition[\"defaultValue\"]\n        elif definition[\"missingPolicy\"] == \"OMIT\":\n            continue\n        else:\n            raise ValueError(f\"缺少必填配置:{path}.{code}\")\n        resolved[code] = _resolve(actual, definition, f\"{path}.{code}\")\n    for definition in definitions:\n        if definition[\"code\"] in resolved and any(dep not in resolved for dep in definition.get(\"dependsOn\", [])):\n            raise ValueError(f\"依赖配置缺失:{path}.{definition['code']}\")\n    return resolved\n\n\ndef _resolve(value, definition: dict, path: str):\n    \"\"\"复用S-04严格类型/精确数值验证，嵌套默认也形成独立返回对象。\"\"\"\n    if definition[\"type\"] == \"OBJECT\" and isinstance(value, dict):\n        value = _object(value, definition[\"fields\"], path)\n    elif definition[\"type\"] == \"LIST\" and isinstance(value, list):\n        value = [_resolve(item, definition[\"items\"], f\"{path}[{index}]\") for index, item in enumerate(value)]\n    validate_value(value, definition, path)\n    return value\n\n\ndef validate_parameters(values):\n    \"\"\"Validate only this fixed declaration, without reading deployment files.\"\"\"\n    return validate_builtin_parameters(FIXED_VALIDATOR, values)\n",
+  "execution": {
+    "protocolVersion": "strategy-runner-v1",
+    "algorithm": "position-v1",
+    "algorithmSource": "\"\"\"Fixed trusted algorithms for S-05. No I/O, clock, code loading or business writes.\n\nThe complete source of this module is retained in each executable artifact. The\nrunner compares those bytes with this deployed module before calling functions.\nChanging a rule therefore requires new implementation/template versions.\n\"\"\"\n\nfrom decimal import Decimal, localcontext, ROUND_DOWN\n\nfrom app.service.analytics.expression_evaluator import compare, logic, number\n\nQUANTUM = Decimal(\"0.000000000000000001\")\n\n\nclass NoDecision(ValueError):\n    \"\"\"Unknown inputs or conflicting strategy rules cannot become a target.\"\"\"\n\n\ndef decimal(value):\n    \"\"\"S weights are exact text with at most 18 fractional digits, never floats.\"\"\"\n    if not isinstance(value, str) or len(value) > 128:\n        raise ValueError(\"decimal text required\")\n    parsed = number(value)\n    if parsed.as_tuple().exponent < -18:\n        raise ValueError(\"weight precision exceeds 18 fractional digits\")\n    return parsed\n\n\ndef text(value):\n    \"\"\"Serialize weights without exponent notation or binary conversion.\"\"\"\n    return format(value, \"f\")\n\n\ndef condition(items, code, metrics, empty=\"TRUE\"):\n    \"\"\"Use A's three-valued comparisons and AND-before-OR semantics.\"\"\"\n    if not items:\n        return empty\n    run, runs = \"TRUE\", []\n    for index, item in enumerate(items):\n        value = metrics.get(code, {}).get(item[\"metric-code\"])\n        left = {\"status\": \"MISSING\" if value is None else \"VALID\", \"value\": value}\n        right = {\"status\": \"VALID\", \"value\": item[\"threshold\"]}\n        truth = compare(left, right, {\"GE\": \"GTE\", \"LE\": \"LTE\"}.get(\n            item[\"operator\"], item[\"operator\"]))\n        if index and item[\"connector\"] == \"OR\":\n            runs.append(run)\n            run = \"TRUE\"\n        run = logic(run, truth, \"AND\")\n    result = \"FALSE\"\n    for run in [*runs, run]:\n        result = logic(result, run, \"OR\")\n    return result\n\n\ndef certain(truth):\n    \"\"\"An unknown stage must not silently narrow the universe or trigger trades.\"\"\"\n    if truth == \"UNKNOWN\":\n        raise NoDecision(\"UNKNOWN_CONDITION\")\n    return truth == \"TRUE\"\n\n\ndef validate_weights(weights, universe):\n    \"\"\"Platform rules only; full implementations receive no stage constraints.\"\"\"\n    if not isinstance(weights, dict) or len(weights) > 10000:\n        raise ValueError(\"invalid target weights\")\n    total = Decimal(0)\n    for code, weight in weights.items():\n        if code not in universe:\n            raise ValueError(\"unknown or non-stock output identity:\" + code)\n        value = decimal(weight)\n        if value < 0 or value > 1:\n            raise ValueError(\"weight outside [0,1]\")\n        total += value\n    if total > 1:\n        raise ValueError(\"security weights exceed one\")\n    return total\n\n\ndef allocate(codes, exposure, method, metrics, basis=None, fixed=None):\n    \"\"\"Relative allocation conserves exposure; final target receives the tail.\"\"\"\n    exposure = decimal(exposure)\n    if method == \"FIXED\":\n        weights = {row[\"target-code\"]: row[\"weight\"] for row in fixed}\n        if len(weights) != len(fixed) or set(weights) - set(codes):\n            raise NoDecision(\"FIXED_TARGET_NOT_ELIGIBLE\")\n        if sum((decimal(w) for w in weights.values()), Decimal(0)) > exposure:\n            raise NoDecision(\"FIXED_EXPOSURE_CONFLICT\")\n        return weights\n    if not codes:\n        if exposure == 0:\n            return {}\n        raise NoDecision(\"NO_ELIGIBLE_TARGETS\")\n    values = [Decimal(1) if method == \"EQUAL\" else metrics.get(code, {}).get(basis)\n              for code in codes]\n    if any(value is None for value in values):\n        raise NoDecision(\"MISSING_ALLOCATION_BASIS\")\n    values = [number(value) for value in values]\n    if any(value < 0 for value in values) or sum(values) <= 0:\n        raise NoDecision(\"INVALID_ALLOCATION_BASIS\")\n    total, used, result = sum(values), Decimal(0), {}\n    for index, (code, value) in enumerate(zip(codes, values)):\n        weight = (exposure - used if index == len(codes) - 1 else\n                  (exposure * value / total).quantize(QUANTUM, rounding=ROUND_DOWN))\n        used += weight\n        result[code] = text(weight)\n    return result\n\n\ndef exit_targets(values, state, metrics):\n    \"\"\"Exit eligibility is based on actual holdings, never previous target weights.\"\"\"\n    exited = set()\n    for code, holding in state[\"holdings\"].items():\n        if (holding[\"holdingDays\"] >= values[\"max-hold-days\"]\n                or certain(condition(values[\"exit-conditions\"], code, metrics, \"FALSE\"))):\n            exited.add(code)\n    return exited\n\n\ndef stage_constraints(weights, risk):\n    \"\"\"Do not auto-relax hard limits or implicitly normalize a conflict.\"\"\"\n    amounts = [decimal(w) for w in weights.values() if decimal(w) > 0]\n    exposure = sum(amounts, Decimal(0))\n    if (exposure < decimal(risk[\"min-exposure\"])\n            or exposure > decimal(risk[\"max-exposure\"])\n            or 1 - exposure < decimal(risk[\"min-cash-weight\"])\n            or len(amounts) > risk[\"max-targets\"]\n            or any(w > decimal(risk[\"max-target-weight\"]) for w in amounts)):\n        raise NoDecision(\"STAGE_HARD_CONSTRAINT_CONFLICT\")\n\n\ndef stages(values, event, risk_due, universe, metrics, state):\n    \"\"\"Risk first; ordinary stages cannot buy back an exit in the same event.\"\"\"\n    selection, timing, position, risk = (values[key] for key in (\n        \"SELECTION\", \"TIMING\", \"POSITION\", \"EXIT_RISK\"))\n    current = {code: row[\"weight\"] for code, row in state[\"holdings\"].items()}\n    exited = exit_targets(risk, state, metrics) if risk_due else set()\n    evidence = {\"EXIT_RISK\": {\"due\": risk_due, \"exited\": sorted(exited)}}\n    if event == \"EXIT_RISK\":\n        weights = {code: weight for code, weight in current.items() if code not in exited}\n        stage_constraints(weights, risk)\n        return weights, evidence\n    if decimal(position[\"target-exposure\"]) == 0:\n        stage_constraints({}, risk)\n        return {}, dict(evidence, POSITION={\"explicitZeroExposure\": True})\n    eligible = []\n    for code, asset in sorted(universe.items()):\n        if (asset[\"exchangeCode\"] not in selection[\"markets\"]\n                or selection[\"universe\"] and code not in selection[\"universe\"]\n                or code in selection[\"excluded-targets\"] or code in exited):\n            continue\n        if not selection[\"include-suspended\"]:\n            if asset.get(\"suspended\") is None:\n                raise NoDecision(\"SUSPENSION_COVERAGE_MISSING:\" + code)\n            if asset[\"suspended\"]:\n                continue\n        if (certain(condition(selection[\"admission-conditions\"], code, metrics))\n                and not certain(condition(selection[\"exclusion-conditions\"], code, metrics, \"FALSE\"))\n                and certain(condition(selection[\"filter-conditions\"], code, metrics))):\n            eligible.append(code)\n    ranking = selection.get(\"ranking\")\n    if ranking:\n        basis = ranking[\"metric-code\"]\n        if any(metrics.get(code, {}).get(basis) is None for code in eligible):\n            raise NoDecision(\"MISSING_RANKING_INPUT\")\n        # Secondary identity order stays ascending for both directions.\n        eligible.sort(key=lambda code: ((-1 if ranking[\"direction\"] == \"DESC\" else 1)\n                                       * number(metrics[code][basis]), code))\n    candidates = eligible[:selection[\"max-candidates\"]]\n    evidence[\"SELECTION\"] = {\"eligibleCount\": len(eligible), \"candidates\": candidates,\n                             \"explicitLimit\": selection[\"max-candidates\"]}\n    allowed = []\n    for code in candidates:\n        reference = timing.get(\"market-reference\", {}).get(\"target-code\", code)\n        if (certain(condition(timing[\"market-conditions\"], reference, metrics))\n                and certain(condition(timing[\"target-conditions\"], code, metrics))):\n            allowed.append(code)\n    evidence[\"TIMING\"] = {\"entryAllowed\": allowed, \"lookbackDays\": timing[\"lookback-days\"]}\n    # A negative entry signal preserves existing actual holdings, including ones\n    # outside new-entry eligibility. Explicit exits always take precedence.\n    retained = {code: weight for code, weight in current.items()\n                if code not in exited and code not in allowed}\n    remaining = decimal(position[\"target-exposure\"]) - sum(\n        (decimal(w) for w in retained.values()), Decimal(0))\n    if remaining < 0:\n        raise NoDecision(\"RETAINED_EXPOSURE_CONFLICT\")\n    weights = dict(retained)\n    if allowed:\n        weights.update(allocate(allowed, text(remaining), position[\"allocation-method\"],\n                                metrics, position.get(\"basis-metric\"), position[\"fixed-weights\"]))\n    elif not retained and not exited and decimal(position[\"target-exposure\"]) > 0:\n        raise NoDecision(\"NO_ENTRY_SIGNAL\")\n    stage_constraints(weights, risk)\n    evidence[\"POSITION\"] = {\"method\": position[\"allocation-method\"], \"weights\": weights}\n    deviation = decimal(position[\"rebalance-deviation\"])\n    if not exited and deviation > 0 and all(\n            abs(decimal(weights.get(code, \"0\")) - decimal(current.get(code, \"0\"))) < deviation\n            for code in set(weights) | set(current)):\n        stage_constraints(current, risk)\n        return current, dict(evidence, belowDeviation=True)\n    return weights, evidence\n\n\ndef complete(values, event, universe, metrics, state):\n    \"\"\"Minimal complete strategy: explicit universe, conditions and equal budget.\n\n    Risk-only events check its own conditions on actual holdings. No standard\n    selection/risk-template constraints are injected into complete decisions.\n    \"\"\"\n    if event == \"EXIT_RISK\":\n        weights = {code: row[\"weight\"] for code, row in state[\"holdings\"].items()\n                   if certain(condition(values[\"decision-conditions\"], code, metrics))}\n        return weights, {\"algorithm\": \"complete-v1\", \"event\": event}\n    codes = [code for code in values[\"universe\"] if code in universe]\n    if len(codes) != len(values[\"universe\"]) or len(set(codes)) != len(codes):\n        raise NoDecision(\"COMPLETE_UNIVERSE_UNAVAILABLE\")\n    codes = [code for code in codes if certain(condition(values[\"decision-conditions\"], code, metrics))]\n    weights = allocate(sorted(codes), values[\"target-exposure\"], \"EQUAL\", metrics)\n    return weights, {\"algorithm\": \"complete-v1\", \"event\": event, \"selected\": sorted(codes)}\n\n\ndef merge(values, children, state, metrics):\n    \"\"\"Budget-weighted sum without child accounts or hidden normalization.\"\"\"\n    weights = {}\n    for reference, child in zip(values[\"children\"], children):\n        budget = decimal(reference[\"budget-weight\"])\n        for code, weight in child.items():\n            weights[code] = weights.get(code, Decimal(0)) + budget * decimal(weight)\n    exited = {code for code in set(weights) | set(state[\"holdings\"])\n              if certain(condition(values[\"exit-conditions\"], code, metrics, \"FALSE\"))}\n    for code in exited:\n        weights.pop(code, None)\n    for code in values[\"prohibited-targets\"]:\n        if code in weights:\n            # Prohibit additions while allowing existing actual holdings to stay.\n            weights[code] = min(weights[code], decimal(state[\"holdings\"].get(code, {}).get(\"weight\", \"0\")))\n    if sum(weights.values(), Decimal(0)) > decimal(values[\"max-exposure\"]):\n        raise NoDecision(\"COMPOSITE_EXPOSURE_CONFLICT\")\n    # Products can have 36 fractional digits. Round down independently so a tail\n    # can never breach a child budget; retain the remainder as explicit cash.\n    return {code: text(weight.quantize(QUANTUM, rounding=ROUND_DOWN))\n            for code, weight in sorted(weights.items()) if weight > 0}, {\n                \"algorithm\": \"composite-v1\", \"exited\": sorted(exited)}\n\n\ndef calculate(function, *args):\n    \"\"\"All arithmetic, including sums and constraint checks, has explicit precision.\"\"\"\n    with localcontext() as context:\n        context.prec = 256\n        return function(*args)\n",
+    "runtimeSources": {
+      "runner": "a9d301b66e562d9747c41d7ba4b054924be98f8307c4c123e5ae8be9f3abe3b9",
+      "evaluator": "7617426cfe66f1902dbc91a7bd45b94a1fa6a22dad1506df2f52be9d4b269865",
+      "reader": "3b2f5f7dadcf6bf362b853d26257b4658b01fc4fc000107301cb98534a912c80",
+      "parameters": "b9e6b5ce5e673bb2c0ce36155f1b850024ed2a4698df10a4b969d31c04a8f08e",
+      "calendar": "b9109705f73d0e2a6f3dd373a1107e1510059bb41805f3e8c172641696dbad25",
+      "schema": "46c2f2db30ba17ee70be54560b91a85257cbc459707a8b58a2075589f20674bf",
+      "metricSchema": "8a78c15cfbb7f8404263eda61bc01ef458a54db614df1909922ed36822773aaf"
+    }
+  }
+}

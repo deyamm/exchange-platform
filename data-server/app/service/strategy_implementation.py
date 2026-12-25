@@ -28,6 +28,8 @@ CATALOG = {
     ("builtin-composite", "1.0.0"): ROOT / "composite_v1.json",
     **{("builtin-" + name, "2.0.0"): ROOT / (name.replace("-", "_") + "_v2.json")
        for name in ("selection", "timing", "position", "exit-risk", "complete", "composite")},
+    **{("builtin-" + name, "2.0.1"): ROOT / (name.replace("-", "_") + "_v2_0_1.json")
+       for name in ("selection", "timing", "position", "exit-risk", "complete", "composite")},
 }
 CODE = re.compile(r"[a-z][a-z0-9-]{0,63}\Z")
 DECIMAL = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?\Z")

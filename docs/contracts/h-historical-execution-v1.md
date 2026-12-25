@@ -24,11 +24,11 @@ V15 `research_account_execution`按decisionId全局唯一；保存account/instan
 
 VALID合法配置才产生普通调仓；HOLD无论有无configuration都记录NO_ACTION，NO_DECISION记录拒绝，FAILED没有可采用S原决策。显式全现金以原合法配置为准，持有股票时可生成卖出方案，不能从null/未知推导清仓。新VALID替代尚未确认旧方案时，旧原记录保留CANCELLED和新decision引用。
 
-09:15之前采用则PENDING_WINDOW；该日精确09:15采用可立即自动确认；之后按原统一严格下一窗口规则选择下一开市日。确认时先完成公司行为，保存真实账户修订、实际状态、参考价/行情输入证据、生效日及Python sizing原输入/输出。配置不改写、不归一化；股票/CNY限制沿H现有边界，指数不可交易。
+新采用统一按严格下一09:15窗口选择生效日：09:15之前可在该开市日生效，恰好09:15及之后均进入下一开市日。此前已采用且到期的方案才在本窗口自动确认；不能把新决策采用和旧方案确认混为同一时点行为。确认时先完成公司行为，保存真实账户修订、实际状态、参考价/行情输入证据、生效日及Python sizing原输入/输出。配置不改写、不归一化；股票/CNY限制沿H现有边界，指数不可交易。
 
 `h-rebalance-v1`是新增H纯计算，Java调用`POST /api/v1/research/accounting/rebalance/evaluate`：cash/fee单位CNY、quantities单位股、prices为每股CNY、weights为绝对比例Decimal文本。目标按权益后总资产×权重/参考价向下取整数股；卖出可包含送转余股。代码按完整身份稳定排序，先卖后买，费用及可用现金限制买入，零数量保留原因。金额HALF_EVEN到分，数量/比例18位，原S权重不变；省略权重表示目标0而不是遗漏数据。
 
-Java按原行顺序沿H历史preview→submit→synchronize，先复核真实卖出FILLED及回款，再允许买入。每笔委托eventId固定于execution/stock/side，原H订单/资金事件及成交继续各自幂等。部分或不足记录PARTIAL及原因/实际状态；无假成交。整次确认SQL/HTTP失败回滚全部新增账务/委托/权益，另事务只保存待执行方案diagnostic修订，保留原身份在同点重试；过期窗口不自动补成交。
+Java按原行顺序沿显式`historicalPlanPreview/Submit`→historicalSynchronize；方案入口复核H原execution的account/attempt、ADOPTED/PENDING、原decisionTime严格早于生效切换、精确到期窗口和固定委托eventId，才能使用原effectiveDate。普通`historicalPreview/Submit`保持新委托严格下一窗口规则。执行继续先复核真实卖出FILLED及回款，再允许买入。每笔委托eventId固定于execution/stock/side，原H订单/资金事件及成交继续各自幂等。部分或不足记录PARTIAL及原因/实际状态；无假成交。整次确认SQL/HTTP失败回滚全部新增账务/委托/权益，另事务只保存待执行方案diagnostic修订，保留原身份在同点重试；过期窗口不自动补成交。
 
 ## 原读及反馈
 
@@ -36,4 +36,4 @@ Java按原行顺序沿H历史preview→submit→synchronize，先复核真实卖
 
 `HistoricalFeedbackProvider`实现[strategy-original-query-v1](strategy-original-query-v1.md)首个生产owner，按S构造的五项Scope精确读取原采用；无原采用返回AWAITING_FEEDBACK。稳定source=H/feedbackId=executionId，revision随原业务处理/诊断更新。CONFIGURATION/PLAN/RESULT引用H execution，ORDER/TRADE引用原H orderId（仅FILLED有TRADE），INVESTMENT_STATE引用execution结果中的原状态ID。references最多100，优先保留原RESULT/PLAN/实际状态，订单引用是有界预览，完整明细通过RESULT/PLAN及originalOrder读取；不复制S资产账。
 
-本契约不包含日常策略账户/人工确认/带仓更换（D7）、B任务多日编排及完整日终/收益/基准继承（D6）、P环境或D5用户代码隔离。实现及三维验证见任务/STATUS；D4/G5仍需独立阶段审查。
+本契约不包含日常策略账户/人工确认/带仓更换（D7）、B任务多日编排及完整日终/收益/基准继承（D6）、P环境或D5用户代码隔离。实现及三维验证见任务/STATUS；D4/G5独立阶段证据见[TASK-REV-004](../development/tasks/integration/TASK-REV-004.md)。

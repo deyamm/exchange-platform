@@ -48,7 +48,7 @@ def inspect_execution(inspection):
             or execution["algorithm"] != ALGORITHMS.get(declaration["implementationCode"])
             or execution["algorithmSource"] != Path(algorithms.__file__).read_text(encoding="utf-8")
             or execution["runtimeSources"] != runtime_sources()
-            or declaration["version"] != "2.0.0"):
+            or declaration["version"] != "2.0.1"):
         raise ValueError("EXECUTION_NOT_SUPPORTED_FOR_FIXED_ARTIFACT")
     return declaration, result["digest"], execution["algorithm"]
 

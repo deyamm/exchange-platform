@@ -23,6 +23,7 @@ public interface StrategyInstanceMapper extends BaseMapper<StrategyInstance> {
     /** Explicit null assignment releases an instance; MyBatis NOT_NULL updates cannot do this safely. */
     @Update("UPDATE research_strategy_instance SET status=#{status},revision=#{revision},state_json=#{stateJson},"
         + "active_object_key=#{activeObjectKey},active_event_id=#{activeEventId},schedule_date=#{scheduleDate},"
+        + "schedule_not_before=#{scheduleNotBefore},"
         + "updated_at=#{updatedAt} WHERE id=#{id}")
     int save(StrategyInstance instance);
 

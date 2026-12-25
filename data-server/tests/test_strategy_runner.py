@@ -15,6 +15,8 @@ from app.service.strategy_implementation import CATALOG
 from app.service.strategy_parameters import validate_declared_parameters
 from app.service.strategy_runner import StrategyRunner
 from app.service import strategy_algorithms as algorithms
+from app.schemas.strategy_implementation import ImplementationInspection
+from app.service.strategy_implementation import inspect_implementation
 
 
 def fixed(mode="COMPLETE", values=None, identity="ROOT", interval=1):
@@ -29,12 +31,12 @@ def fixed(mode="COMPLETE", values=None, identity="ROOT", interval=1):
                     environments=["INDEPENDENT_PORTFOLIO", "DAILY_ACCOUNT", "HISTORICAL_BACKTEST"], assetTypes=["STOCK"])
     artifacts = {}
     for name in names:
-        content = CATALOG[("builtin-" + name, "2.0.0")].read_bytes()
+        content = CATALOG[("builtin-" + name, "2.0.1")].read_bytes()
         bundle = json.loads(content)
         declaration = bundle["declaration"]
         stage = declaration["stage"] or "COMPLETE"
         import hashlib
-        template = dict(templateCode="template-" + name, version="2.0.0", parameters=declaration["parameters"],
+        template = dict(templateCode="template-" + name, version="2.0.1", parameters=declaration["parameters"],
                         implementationDigest=hashlib.sha256(content).hexdigest())
         snapshot["templates"][stage] = template
         snapshot["implementations"][stage] = declaration
@@ -42,12 +44,12 @@ def fixed(mode="COMPLETE", values=None, identity="ROOT", interval=1):
         if mode == "COMPLETE" and not raw:
             raw = {"universe": ["000001.SZ", "600000.SH"], "target-exposure": "0.8"}
         resolved = validate_declared_parameters(declaration, raw)
-        ref = dict(templateCode=template["templateCode"], version="2.0.0", values=resolved)
+        ref = dict(templateCode=template["templateCode"], version="2.0.1", values=resolved)
         if mode == "STAGE":
             snapshot["effective"].setdefault("stages", {})[stage] = ref
         else:
             snapshot["effective"]["template"] = ref
-        artifacts[stage] = dict(schemaVersion=1, implementationCode="builtin-" + name, version="2.0.0",
+        artifacts[stage] = dict(schemaVersion=1, implementationCode="builtin-" + name, version="2.0.1",
                                 artifactBase64=base64.b64encode(content).decode(), expectedDigest=template["implementationDigest"])
     return dict(versionId=identity, snapshot=snapshot, artifacts=artifacts)
 
@@ -277,6 +279,31 @@ class StrategyRunnerTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(algorithms.NoDecision):
             algorithms.stages(values, "EXIT_RISK", True, {asset["assetCode"]: asset for asset in value["assets"]},
                               {}, value["investmentState"])
+
+    async def test_due_maximum_holding_exit_dominates_unknown_optional_condition(self):
+        value = plan("STAGE", {"EXIT_RISK": {"max-hold-days": 5, "exit-conditions": [
+            {"metric-code": "MISSING", "operator": "GT", "threshold": "0"}]}})
+        value["investmentState"].update(cashWeight="0.4", holdings={
+            "000001.SZ": {"weight": "0.6", "holdingDays": 5}})
+        values = {stage: ref["values"] for stage, ref in value["versions"]["ROOT"]["snapshot"]["effective"]["stages"].items()}
+        weights, evidence = algorithms.stages(values, "EXIT_RISK", True,
+            {asset["assetCode"]: asset for asset in value["assets"]}, {}, value["investmentState"])
+        self.assertEqual(weights, {})
+        self.assertEqual(evidence["EXIT_RISK"]["exited"], ["000001.SZ"])
+
+    async def test_previous_algorithm_bytes_remain_readable_without_silent_upgrade(self):
+        from app.service.strategy_runner import inspect_execution
+        import hashlib
+
+        content = CATALOG[("builtin-exit-risk", "2.0.0")].read_bytes()
+        request = ImplementationInspection(schemaVersion=1, implementationCode="builtin-exit-risk",
+            version="2.0.0", artifactBase64=base64.b64encode(content).decode(),
+            expectedDigest=hashlib.sha256(content).hexdigest())
+        retained = inspect_implementation(request)
+        self.assertEqual(retained["artifactStatus"], "PRESENT")
+        self.assertEqual(retained["artifactBase64"], base64.b64encode(content).decode())
+        with self.assertRaisesRegex(ValueError, "EXECUTION_NOT_SUPPORTED_FOR_FIXED_ARTIFACT"):
+            inspect_execution(request)
 
     async def test_original_declaration_cannot_be_silently_executed(self):
         value = plan()

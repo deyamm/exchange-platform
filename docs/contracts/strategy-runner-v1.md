@@ -6,7 +6,7 @@
 
 Java内部服务`StrategyRunnerService.evaluate(strategyId, version, event, investmentState, priorState)`读取S-03原发布版本，不接收策略参数覆盖。没有对应Java产品Controller。`DataServiceClient.evaluateStrategy`调用Python内部`POST /api/v1/research/strategy-runner/evaluate`，直接返回`StrategyRunnerResult`，不包外部ApiResponse。DTO与Python严格模型分别位于`data-service-client/.../dto/StrategyRunner{Plan,Result}.java`及`app/schemas/strategy_runner.py`。
 
-四阶段及完整/综合共六种新实现、模板均为`2.0.0`；旧声明版本的字节、默认值和发布引用保持原义。新制品在既有`declaration/configurationChecker`之外增加：
+四阶段及完整/综合首批六种执行实现/模板为`2.0.0`，D4/G5修复新增六种`2.0.1`，当前部署仅准入明确匹配的新构建；`2.0.0`及旧声明版本的字节、默认值和发布引用保持原义，不静默绑定新算法。原版本检查/原运行回看仍成立，重新执行旧构建明确返回不支持；协议不装载历史任意构建。新制品在既有`declaration/configurationChecker`之外增加：
 
 | execution字段 | 固定含义 |
 | --- | --- |
@@ -15,7 +15,7 @@ Java内部服务`StrategyRunnerService.evaluate(strategyId, version, event, inve
 | algorithmSource | `strategy_algorithms.py`完整受信算法源码，随原制品保留 |
 | runtimeSources | 计算生命周期、参数、reader/Evaluator等受信运行源码的SHA-256身份 |
 
-运行先复核原字节/声明/精确依赖/原发布生效值，再比较保留源码和运行构建身份；只调用部署工程中固定函数，不import/exec制品文本。部署不再支持该固定构建时明确拒绝；本协议不提供历史任意构建装载器。规则或依赖代码升级须新增实现/模板版本，不能更新已登记`2.0.0`字节。S-04静态检查和S-03依赖复查仍不承诺某时点可运行，真实执行准入单独判定。
+运行先复核原字节/声明/精确依赖/原发布生效值，再比较保留源码和运行构建身份；只调用部署工程中固定函数，不import/exec制品文本。部署不再支持该固定构建时明确拒绝；本协议不提供历史任意构建装载器。规则或依赖代码升级须新增实现/模板版本，不能更新已登记版本的字节。S-04静态检查和S-03依赖复查仍不承诺某时点可运行，真实执行准入单独判定。
 
 ## 计划、时钟与状态
 
@@ -51,7 +51,7 @@ G1返回的新状态只是一份计算产物。它不证明事件占用、租约
 
 ## 算法与结果
 
-阶段组合按退出优先，再选择、择时和仓位。选择对完整存续范围做市场/固定范围/条件/确定排序后使用显式候选数；相同评分按编码升序破并列。条件复用TRUE/FALSE/UNKNOWN和先AND再OR；UNKNOWN不默默缩小候选或触发交易。无入场许可保留实际持仓，显式退出不得在同事件买回。仓位支持EQUAL/SCORE/MARKET_CAP/FIXED；相对分配为仓位×依据/总依据，缺失、负值、零合计拒绝，末目标承接18位截断尾差。阶段最终检查声明的数量、单股比例、仓位、现金等硬约束，冲突不归一化修复。
+阶段组合按退出优先，再选择、择时和仓位。选择对完整存续范围做市场/固定范围/条件/确定排序后使用显式候选数；相同评分按编码升序破并列。条件复用TRUE/FALSE/UNKNOWN和先AND再OR；UNKNOWN不默默缩小候选或触发交易；`2.0.1`先判断已到最长持有期的确定退出，该TRUE条件不受可选主动退出条件UNKNOWN阻断。未到最长持有期仍对UNKNOWN明确返回无有效决策，不将缺失必要来源伪装为可用。无入场许可保留实际持仓，显式退出不得在同事件买回。仓位支持EQUAL/SCORE/MARKET_CAP/FIXED；相对分配为仓位×依据/总依据，缺失、负值、零合计拒绝，末目标承接18位截断尾差。阶段最终检查声明的数量、单股比例、仓位、现金等硬约束，冲突不归一化修复。
 
 完整内置算法按明确universe/decision-conditions等权生成目标；不注入阶段约束。综合按固定顺序运行到期子版本、隔离子状态、按预算相乘相加、合并重复证券，再应用父退出/禁止加仓及总体限制。乘积最多36位，小数向下保留18位、余数留现金，不突破子预算。父/子没有独立资金账户。
 

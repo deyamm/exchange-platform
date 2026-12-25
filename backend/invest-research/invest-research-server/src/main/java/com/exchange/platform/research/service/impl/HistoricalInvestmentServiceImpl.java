@@ -309,12 +309,7 @@ public class HistoricalInvestmentServiceImpl implements HistoricalInvestmentServ
                                                 com.exchange.platform.research.service.support
                                                         .TradingDayWindow.Day>
                                         days = calendars.read(date, true);
-                                LocalDate effective =
-                                        c.businessTime().toInstant().equals(window.cutover(date))
-                                                        && days.get(date) != null
-                                                        && days.get(date).open()
-                                                ? date
-                                                : window.next(c.businessTime().toInstant(), days);
+                                LocalDate effective = window.next(c.businessTime().toInstant(), days);
                                 e.setEffectiveDate(effective);
                                 e.setAdoptionStatus("ADOPTED");
                                 e.setExecutionStatus("PENDING_WINDOW");
@@ -445,11 +440,12 @@ public class HistoricalInvestmentServiceImpl implements HistoricalInvestmentServ
                             quantity.stripTrailingZeros().toPlainString(),
                             current.getVersion());
             com.exchange.platform.research.api.response.AccountOrderPreviewView preview =
-                    trades.historicalPreview(c, a.getId(), request);
+                    trades.historicalPlanPreview(c, a.getId(), e.getId(), request);
             com.exchange.platform.research.api.response.AccountOrderView order =
-                    trades.historicalSubmit(
+                    trades.historicalPlanSubmit(
                             c,
                             a.getId(),
+                            e.getId(),
                             new AccountOrderRequest(
                                     key,
                                     line.assetCode(),
