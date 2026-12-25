@@ -80,4 +80,4 @@ GitNexus 绑定 `exchange-platform`（容器路径 `/workspace`），初始索�
 
 D4/G4历史首用：[H-09](../modules/H/H-09.md)直接复用CAP-01/02、04/05/08及H原账、权益/成交；兼容扩展显式HistoricalContext和DataServiceClient纯数量计算，不新增通用账户平台/CAP编号。S生产历史适配与原反馈消费不复制H账本，完整来源覆盖/D6/D7不因首用提升；证据主存[TASK-H-09-001](../../development/tasks/H/TASK-H-09-001.md)。
 
-D5/G1候选检查首用：[S-04](../modules/S/S-04.md)复用CAP-01/02工程和原声明/参数/精确权重规则，兼容新增独立`StrategyCandidateClient`检查超时及V17候选观测。新增最小OS执行器仅服务S-04，尚不登记为通用沙箱CAP；G2/G3复用前须满足[受限检查契约](../../contracts/strategy-custom-check-v1.md)及G1独立安全审查，不能以SDK样例宣称CAP-04/07全历史来源或全站IAM已验收。
+D5/G1候选检查首用：[S-04](../modules/S/S-04.md)复用CAP-01/02工程和原声明/参数/精确权重规则，兼容新增独立`StrategyCandidateClient`检查超时及V17候选观测。新增最小OS执行器仅服务S-04，尚不登记为通用沙箱CAP；[G1独立审查](../../development/tasks/integration/TASK-REV-005.md#findings)发现启动期服务死亡回收和直接Python严格协议缺陷，G2/G3复用前须修复、独立复验并满足[受限检查契约](../../contracts/strategy-custom-check-v1.md)。不能以SDK样例宣称CAP-04/07全历史来源或全站IAM已验收。

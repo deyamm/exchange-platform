@@ -1,7 +1,7 @@
 # 当前开发交接
 
-唯一上一任务：[TASK-S-04-002](tasks/S/TASK-S-04-002.md)，D5/G1实现及自检已交付，状态REVIEW，等待独立G1安全审查；本组仍未DONE，S-04/阶段仍PARTIAL。范围、证据、遗留及Git保护清单见[任务检查点](tasks/S/TASK-S-04-002.md#handoff)。
+当前无活动任务。唯一上一任务：[TASK-REV-005](tasks/integration/TASK-REV-005.md#handoff)，审查工作DONE、结论**FAILED**。112项Java通过，Python最终50方法中47通过、3方法/5断言失败；服务死亡启动竞态与直接Python严格JSON缺陷见ISSUE-025/026。
 
-唯一下一任务：[TASK-REV-005](tasks/integration/TASK-REV-005.md)，PLANNED，仅生成建议文件、**未启动**，需串行交接及相应审查授权。审查范围是G1，不自动启动G2。P-01继续PAUSED，REV-001未启动。
+唯一下一建议：[TASK-FIX-001](tasks/S/TASK-FIX-001.md)，**PLANNED，仅建档、未启动**。先修复并独立复验G1，再判实施任务[TASK-S-04-002](tasks/S/TASK-S-04-002.md#handoff)的REVIEW等待条件；G2～G5未启动，S-04/D5未完成。P-01继续PAUSED，REV-001未启动。
 
-起始`master@882e29efabf4c4f841d7228ec208c5a9d11abfd2`；本任务成果未提交、暂存为空，未授权stage/commit/push；保护全部新增/修改工作区路径。GitNexus最终索引及漂移限制详见实施任务§12。无本窗口遗留测试/服务进程。
+本次基线`master@77339a859779c4c60a569206958c0529be7922f5`，G1原成果已提交；本次仅测试/文档修改留工作区，暂存为空，未执行stage/commit/push。完整保护清单、索引限制及验证边界主存REV-005检查点；无本窗口遗留业务测试/服务进程。

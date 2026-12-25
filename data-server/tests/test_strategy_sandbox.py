@@ -239,6 +239,15 @@ class StrategySandboxTest(unittest.TestCase):
         launcher = subprocess.Popen([sys.executable, "-B", "-c", code], stdout=subprocess.DEVNULL,
                                     stderr=subprocess.DEVNULL, close_fds=True)
         descendants = set()
+        handles = {}
+
+        def alive(pid, start):
+            try:
+                fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+                return fields[19] == start and fields[0] != "Z"
+            except OSError:
+                return False
+
         deadline = time.monotonic() + 3
         try:
             while time.monotonic() < deadline:
@@ -250,29 +259,39 @@ class StrategySandboxTest(unittest.TestCase):
                     except OSError:
                         continue
                     descendants.update(int(child) for child in children)
+                    for child in children:
+                        child = int(child)
+                        if child not in handles:
+                            try:
+                                handles[child] = Path(f"/proc/{child}/stat").read_text().rsplit(")", 1)[1].split()[19]
+                            except OSError:
+                                pass
                     pending.extend(int(child) for child in children if int(child) not in pending)
                 if len(descendants) >= 2:
                     break
-                time.sleep(0.02)
+                time.sleep(0.002)
             self.assertGreaterEqual(len(descendants), 2)
-        finally:
             launcher.kill()
             launcher.wait()
-        deadline = time.monotonic() + 3
-        active = descendants
-        while time.monotonic() < deadline:
-            active = set()
-            for pid in descendants:
+            deadline = time.monotonic() + 3
+            active = set(handles)
+            while time.monotonic() < deadline:
+                active = {pid for pid, start in handles.items() if alive(pid, start)}
+                if not active:
+                    break
+                time.sleep(0.02)
+            self.assertEqual(set(), active, "service death left live isolation descendants")
+        finally:
+            if launcher.poll() is None:
+                launcher.kill()
+                launcher.wait()
+            # Check start time before cleaning up only this test's still-live descendants.
+            for pid, start in handles.items():
                 try:
-                    status = Path(f"/proc/{pid}/status").read_text()
-                    if "State:\tZ" not in status:
-                        active.add(pid)
-                except OSError:
+                    if alive(pid, start):
+                        os.kill(pid, signal.SIGKILL)
+                except ProcessLookupError:
                     pass
-            if not active:
-                break
-            time.sleep(0.02)
-        self.assertEqual(set(), active)
         self.assertEqual("PASSED", sandbox.run_candidate(self.source())["status"])
 
     def test_http_authorization_limits_and_resource_download(self):
