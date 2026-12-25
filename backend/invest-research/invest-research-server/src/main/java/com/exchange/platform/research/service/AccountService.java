@@ -36,6 +36,10 @@ public interface AccountService {
     /** 所属任务及尝试严格匹配才能查询历史状态。 */
     AccountView historical(HistoricalContext context, String id);
 
+    /** Trusted history only; shares the existing funds transaction, never exposed by Controller. */
+    AccountView historicalFunds(HistoricalContext context, String id, String operation, String eventId,
+        String relatedId, String amount, String eventType);
+
     /** 可信任务/尝试和显式历史业务时点，不从普通HTTP绑定。 */
     record HistoricalContext(String taskId, String attemptId, OffsetDateTime businessTime) {
     }

@@ -39,7 +39,7 @@ configuration沿原协议：weights/exposure/cashWeight均为绝对比例Decimal
 
 producer返回至多100个Feedback，每条携带`source,feedbackId,revision`及与Scope一致的五项身份、`adoptionStatus(PENDING/ADOPTED/REJECTED),executionStatus,effectiveAt,reason,references`。executionStatus由owner定义、长度有界，effectiveAt未生效可null。每条references≤100，kind限CONFIGURATION/PLAN/ORDER/TRADE/INVESTMENT_STATE/RESULT/PERFORMANCE，id为原业务ID文本（不执行任意URL）。实际状态/配置/方案/订单/成交/绩效通过所属原引用读取；S不重算收益或保存金额账。
 
-幂等身份为Scope下的`(source,feedbackId)`：producer负责原引用稳定、修订及实际业务状态真实性；S单次响应中相同内容去重，同身份不同修订/内容冲突、异决策/实例/环境/对象/attempt或非法引用拒绝。owner可在后续原查询返回更新后的revision，不在S另建历史反馈账。producer失败、null、超限或冲突不返回“暂无反馈”空成功。G3仅交付消费者协议和独立测试，尚无生产H/P/B反馈provider；真实H首用及原账对照归D4/G4/G5。
+幂等身份为Scope下的`(source,feedbackId)`：producer负责原引用稳定、修订及实际业务状态真实性；S单次响应中相同内容去重，同身份不同修订/内容冲突、异决策/实例/环境/对象/attempt或非法引用拒绝。owner可在后续原查询返回更新后的revision，不在S另建历史反馈账。producer失败、null、超限或冲突不返回“暂无反馈”空成功。G3消费者已由D4/G4的生产`HistoricalFeedbackProvider`首用，H采用/方案/订单/成交及实际状态均读原引用，协议见[h-historical-execution-v1](h-historical-execution-v1.md)；G5独立阶段复核另计，P/日常仍待后续。
 
 ## 页面与控制
 

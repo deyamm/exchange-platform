@@ -13,6 +13,7 @@ import com.exchange.platform.research.api.response.*;
 import com.exchange.platform.research.entity.*;
 import com.exchange.platform.research.mapper.*;
 import com.exchange.platform.research.service.AccountService;
+import com.exchange.platform.research.service.support.HistoricalAccountGuard;
 import com.exchange.platform.research.service.support.AccountBenchmarkResolver;
 import com.exchange.platform.research.service.support.AccountMarketData;
 import com.exchange.platform.research.service.support.PublishedTradingCalendar;
@@ -342,7 +343,12 @@ public class AccountServiceImpl implements AccountService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public AccountView reserve(String id, String eventId, String reservationId, String amount) {
-        Account account = dailyAccount(id, true);
+        return reserve(id, eventId, reservationId, amount, null);
+    }
+
+    /** 日常或可信历史共用的原资金预留事务体。 */
+    private AccountView reserve(String id, String eventId, String reservationId, String amount, HistoricalContext context) {
+        Account account = executionAccount(id, context);
         eventId = identity(eventId);
         reservationId = identity(reservationId);
         BigDecimal value = money(amount, true);
@@ -368,7 +374,7 @@ public class AccountServiceImpl implements AccountService {
         reservation.setUpdatedAt(now());
         reservations.insert(reservation);
         account.setFrozen(account.getFrozen().add(value));
-        touch(account, now());
+        touch(account, context == null ? now() : utc(context.businessTime().toInstant()));
         return record(account, eventId, "RESERVE", reservationId, payload, "资金预留", BigDecimal.ZERO,
             value, account.getCash(), account.getShares(), null);
     }
@@ -377,21 +383,27 @@ public class AccountServiceImpl implements AccountService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public AccountView release(String id, String eventId, String reservationId) {
-        return finishReservation(id, eventId, reservationId, null);
+        return finishReservation(id, eventId, reservationId, null, null);
     }
 
     /** {@inheritDoc} */
     @Override
     @Transactional(rollbackFor = Exception.class)
     public AccountView settle(String id, String eventId, String reservationId, String amount) {
-        return finishReservation(id, eventId, reservationId, money(amount, true));
+        return finishReservation(id, eventId, reservationId, money(amount, true), null);
     }
 
     /** H证券回款/权益现金在账户行锁和不可变流水中一次记账。 */
     @Override
     @Transactional(rollbackFor = Exception.class)
     public AccountView creditSecurityCash(String id, String eventId, String relatedId, String amount, String eventType) {
-        Account account = dailyAccount(id, true);
+        return creditSecurityCash(id, eventId, relatedId, amount, eventType, null);
+    }
+
+    /** 日常或可信历史共用的原证券回款事务体。 */
+    private AccountView creditSecurityCash(String id, String eventId, String relatedId, String amount,
+            String eventType, HistoricalContext context) {
+        Account account = executionAccount(id, context);
         eventId = identity(eventId);
         relatedId = identity(relatedId);
         if (!Set.of("TRADE_PROCEEDS", "DIVIDEND").contains(eventType)) {
@@ -406,14 +418,14 @@ public class AccountServiceImpl implements AccountService {
         if (before.add(value).compareTo(MAX_CASH) > 0) throw invalid("证券回款后现金超出上限");
         account.setCash(before.add(value));
         account.setValuationKind("SECURITIES");
-        touch(account, now());
+        touch(account, context == null ? now() : utc(context.businessTime().toInstant()));
         return record(account, eventId, eventType, relatedId, payload, eventType,
             value, BigDecimal.ZERO, before, account.getShares(), null);
     }
 
     /** 预留只能从ACTIVE进入一次终态；实际扣款不等于份额赎回。 */
-    private AccountView finishReservation(String id, String eventId, String reservationId, BigDecimal settlement) {
-        Account account = dailyAccount(id, true);
+    private AccountView finishReservation(String id, String eventId, String reservationId, BigDecimal settlement, HistoricalContext context) {
+        Account account = executionAccount(id, context);
         eventId = identity(eventId);
         reservationId = identity(reservationId);
         String kind = settlement == null ? "RELEASE" : "SETTLEMENT";
@@ -440,7 +452,7 @@ public class AccountServiceImpl implements AccountService {
         reservation.setSettledAmount(settlement);
         reservation.setUpdatedAt(now());
         reservations.updateById(reservation);
-        touch(account, now());
+        touch(account, context == null ? now() : utc(context.businessTime().toInstant()));
         return record(account, eventId, kind, reservationId, payload, settlement == null ? "释放资金预留" : "预留实际结算",
             delta, reservation.getAmount().negate(), before, account.getShares(), null);
     }
@@ -527,6 +539,31 @@ public class AccountServiceImpl implements AccountService {
     private AccountReservation reservation(String id, String reservationId) {
         return reservations.selectOne(new QueryWrapper<AccountReservation>().eq("account_id", id)
             .eq("reservation_id", reservationId));
+    }
+
+    /** The history caller supplies all identity and time explicitly; no global or thread clock changes. */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AccountView historicalFunds(HistoricalContext context, String id, String operation, String eventId,
+            String relatedId, String amount, String eventType) {
+        validateContext(context);
+        return switch (operation) {
+            case "RESERVE" -> reserve(id, eventId, relatedId, amount, context);
+            case "RELEASE" -> finishReservation(id, eventId, relatedId, null, context);
+            case "SETTLEMENT" -> finishReservation(id, eventId, relatedId, money(amount, true), context);
+            case "CREDIT" -> creditSecurityCash(id, eventId, relatedId, amount, eventType, context);
+            default -> throw invalid("历史资金操作不受支持");
+        };
+    }
+
+    /** 普通入口保留DAILY/CUSTOM，历史入口精确核验归属。 */
+    private Account executionAccount(String id, HistoricalContext context) {
+        if (context == null) {
+            return dailyAccount(id, true);
+        }
+        Account account = accounts.lockById(id);
+        HistoricalAccountGuard.require(account, context, owner);
+        return account;
     }
 
     /** 日常对象守卫覆盖所有入口；类型不能由客户端字段绕过。 */

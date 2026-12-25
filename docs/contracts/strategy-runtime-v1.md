@@ -6,7 +6,7 @@
 
 `StrategyRuntimeService`为Java内部统一入口。创建固定`strategyId/version/versionId/environment/executionObjectId/environmentAttemptId`及`arrangement`，初始STOPPED；没有换版本、换对象或覆盖参数操作。运行安排恰好覆盖原发布`effective.events`，各值为上海本地`HH:mm:ss`，不改变原版本的交易日周期。实例修订随启停及成功提交递增，Runner状态单独保留自身revision。
 
-环境由服务端`StrategyEnvironmentAdapter`注册，互斥`INDEPENDENT_PORTFOLIO/DAILY_ACCOUNT/HISTORICAL_BACKTEST`；缺适配器明确拒绝，不创建替代P/H对象。G2只有测试目录的SQL环境夹具，真实H历史适配属G4、P/日常属D7。适配器职责：
+环境由服务端`StrategyEnvironmentAdapter`注册，互斥`INDEPENDENT_PORTFOLIO/DAILY_ACCOUNT/HISTORICAL_BACKTEST`；缺适配器明确拒绝，不创建替代P/H对象。G2测试SQL夹具只作隔离用例；G4已接入生产H历史适配，固定H时钟/实际状态和锁序见[h-historical-execution-v1](h-historical-execution-v1.md)，P/日常属D7。适配器职责：
 
 - `logicalTime(instance)`提供受信当前时钟，历史由task/attempt提供，不能按机器日期推进。
 - `read(instance,time)`在事务外校验对象/固定绑定/attempt、可运行性、能力及必要数据就绪，返回G1只读状态。

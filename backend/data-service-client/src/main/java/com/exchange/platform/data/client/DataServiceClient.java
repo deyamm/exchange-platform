@@ -57,6 +57,11 @@ public interface DataServiceClient {
         @RequestBody com.exchange.platform.data.client.dto.AccountCashFlowPlan plan);
 
     /** 计算H模拟全量成交，Python不提交账户状态。 */
+    /** H-09 deterministic sizing, without account writes or source lookup. */
+    @PostMapping("/research/accounting/rebalance/evaluate")
+    com.exchange.platform.data.client.dto.AccountRebalanceResult evaluateAccountRebalance(
+        @RequestBody com.exchange.platform.data.client.dto.AccountRebalancePlan plan);
+
     @PostMapping("/research/accounting/trade/evaluate")
     com.exchange.platform.data.client.dto.AccountTradeResult evaluateAccountTrade(
         @RequestBody com.exchange.platform.data.client.dto.AccountTradePlan plan);

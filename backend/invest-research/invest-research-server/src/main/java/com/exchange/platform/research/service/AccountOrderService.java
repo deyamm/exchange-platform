@@ -18,4 +18,11 @@ public interface AccountOrderService {
     /** 事务内补齐本户已到期权益与委托，供资金流前使用。 */
     void synchronize(String accountId);
     int processDueOrders();
+    /** 受信历史报价预览，显式传入时钟及task/attempt。 */
+    AccountOrderPreviewView historicalPreview(AccountService.HistoricalContext context, String accountId, AccountOrderRequest request);
+    /** 受信历史委托复用原核算和幂等事务。 */
+    AccountOrderView historicalSubmit(AccountService.HistoricalContext context, String accountId, AccountOrderRequest request);
+    /** 受信历史权益/成交同步，不替换全局Clock。 */
+    void historicalSynchronize(AccountService.HistoricalContext context, String accountId);
+
 }

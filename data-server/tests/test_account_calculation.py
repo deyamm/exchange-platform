@@ -69,3 +69,46 @@ class AccountCalculationTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RebalanceTest(unittest.TestCase):
+    def plan(self, **changes):
+        from app.schemas.account_calculation import RebalancePlan
+        values = dict(schemaVersion=1, cash="200.00", fee="0.00", quantities={"000001.SZ": "40", "000002.SZ": "40"},
+                      weights={"000001.SZ": "0.4", "000002.SZ": "0.4"}, prices={"000001.SZ": "20", "000002.SZ": "10"})
+        values.update(changes)
+        return RebalancePlan(**values)
+
+    def test_sell_before_buy_and_exact_cash(self):
+        from app.service.account_calculation import evaluate_rebalance
+        result = evaluate_rebalance(self.plan())
+        self.assertEqual([line.side for line in result.lines], ["SELL", "BUY"])
+        self.assertEqual([line.quantity for line in result.lines], ["12.000000000000000000", "16.000000000000000000"])
+        self.assertEqual(result.total_assets, "1400.00")
+        self.assertEqual(result.cash_after, "280.00")
+
+    def test_cash_and_fee_limit_zero_quantity_are_explicit(self):
+        from app.service.account_calculation import evaluate_rebalance
+        result = evaluate_rebalance(self.plan(cash="10.00", fee="1.00", quantities={}, weights={"000001.SZ": "1"}, prices={"000001.SZ": "10"}))
+        self.assertEqual(result.lines[0].quantity, "0.000000000000000000")
+        self.assertEqual(result.lines[0].reason, "CASH_OR_FEE_LIMIT")
+        self.assertEqual(result.cash_after, "10.00")
+
+    def test_all_cash_liquidates_fractional_bonus(self):
+        from app.service.account_calculation import evaluate_rebalance
+        result = evaluate_rebalance(self.plan(cash="0.00", quantities={"000001.SZ": "10.5"}, weights={}, prices={"000001.SZ": "10"}))
+        self.assertEqual(result.lines[0].quantity, "10.500000000000000000")
+        self.assertEqual(result.cash_after, "105.00")
+
+    def test_price_identity_missing_or_invalid_is_not_zero_assets(self):
+        from app.service.account_calculation import evaluate_rebalance
+        for changes in (dict(prices={}), dict(prices={"000001.SZ": "0", "000002.SZ": "10"}),
+                        dict(weights={"000001.SZ": "1", "000002.SZ": "1"}), dict(cash="NaN")):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                evaluate_rebalance(self.plan(**changes))
+
+    def test_rounding_respects_settlement_not_unrounded_notional(self):
+        from app.service.account_calculation import evaluate_rebalance
+        result = evaluate_rebalance(self.plan(cash="0.01", quantities={}, weights={"000001.SZ": "1"}, prices={"000001.SZ": "0.006"}))
+        self.assertEqual(result.cash_after, "0.00")
+        self.assertEqual(result.lines[0].quantity, "1.000000000000000000")

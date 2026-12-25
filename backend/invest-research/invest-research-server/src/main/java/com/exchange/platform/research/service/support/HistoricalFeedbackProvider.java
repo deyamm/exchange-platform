@@ -1,0 +1,97 @@
+package com.exchange.platform.research.service.support;
+
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.exchange.platform.common.core.exception.BusinessException;
+import com.exchange.platform.research.api.response.StrategyFeedbackView.Feedback;
+import com.exchange.platform.research.api.response.StrategyFeedbackView.Reference;
+import com.exchange.platform.research.entity.AccountExecution;
+import com.exchange.platform.research.mapper.AccountExecutionMapper;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import org.springframework.stereotype.Component;
+
+import java.util.*;
+
+/**
+ * First production feedback owner. Original H references only; this read cannot trade or fetch
+ * market data.
+ */
+@Component
+public class HistoricalFeedbackProvider implements StrategyFeedbackProvider {
+    private final AccountExecutionMapper executions;
+    private final ObjectMapper json;
+
+    public HistoricalFeedbackProvider(AccountExecutionMapper executions, ObjectMapper json) {
+        this.executions = executions;
+        this.json = json;
+    }
+
+    @Override
+    public String environment() {
+        return "HISTORICAL_BACKTEST";
+    }
+
+    @Override
+    public List<Feedback> read(Scope s) {
+        AccountExecution e =
+                executions.selectOne(
+                        new QueryWrapper<AccountExecution>().eq("decision_id", s.decisionId()));
+        if (e == null) {
+            return List.of();
+        }
+        if (!environment().equals(s.environment())
+                || !e.getInstanceId().equals(s.instanceId())
+                || !e.getAccountId().equals(s.executionObjectId())
+                || !e.getAttemptId().equals(s.environmentAttemptId())) {
+            throw new BusinessException(40901, "H原反馈身份不匹配");
+        }
+        List<Reference> refs = new ArrayList<>();
+        refs.add(new Reference("RESULT", e.getId()));
+        if (e.getConfigurationJson() != null) {
+            refs.add(new Reference("CONFIGURATION", e.getId()));
+        }
+        if (e.getPlanJson() != null) {
+            refs.add(new Reference("PLAN", e.getId()));
+        }
+        JsonNode result = parse(e.getResultJson());
+        if (result.hasNonNull("investmentStateId")) {
+            refs.add(new Reference("INVESTMENT_STATE", result.path("investmentStateId").asText()));
+        }
+        for (JsonNode order : result.path("orders")) {
+            // The immutable H execution result links orders and their actual fill statuses.
+            refs.add(new Reference("ORDER", order.path("orderId").asText()));
+            if ("FILLED".equals(order.path("status").asText())) {
+                refs.add(new Reference("TRADE", order.path("orderId").asText()));
+            }
+        }
+        // S protocol permits at most 100 refs; complete order list remains in the original
+        // PLAN/RESULT.
+        if (refs.size() > 100) {
+            refs = new ArrayList<>(refs.subList(0, 100));
+        }
+        return List.of(
+                new Feedback(
+                        "H",
+                        e.getId(),
+                        e.getRevision(),
+                        e.getDecisionId(),
+                        e.getInstanceId(),
+                        environment(),
+                        e.getAccountId(),
+                        e.getAttemptId(),
+                        e.getAdoptionStatus(),
+                        e.getExecutionStatus(),
+                        e.getResultJson() == null ? null : e.getEffectiveDate().atTime(9, 15),
+                        e.getReason(),
+                        List.copyOf(refs)));
+    }
+
+    private JsonNode parse(String s) {
+        try {
+            return s == null ? json.nullNode() : json.readTree(s);
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+}

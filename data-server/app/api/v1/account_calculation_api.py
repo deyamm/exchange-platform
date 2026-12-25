@@ -7,6 +7,8 @@ from app.schemas.account_calculation import (
     CorporateActionResult,
     AccountMarketPlan,
     AccountMarketResult,
+    RebalancePlan,
+    RebalanceResult,
     TradePlan,
     TradeResult,
 )
@@ -40,5 +42,15 @@ async def account_market_api(plan: AccountMarketPlan) -> AccountMarketResult:
     """按时点可见BD-11及有界股票日线求有效价格。"""
     try:
         return await AccountMarketService().evaluate(plan)
+    except (ValueError, ArithmeticError) as failure:
+        raise HTTPException(status_code=422, detail=str(failure)) from failure
+
+
+@router.post("/rebalance/evaluate", response_model=RebalanceResult)
+def account_rebalance_api(plan: RebalancePlan):
+    """H-09 exact Decimal sizing; source visibility and all persistence remain with H."""
+    from app.service.account_calculation import evaluate_rebalance
+    try:
+        return evaluate_rebalance(plan)
     except (ValueError, ArithmeticError) as failure:
         raise HTTPException(status_code=422, detail=str(failure)) from failure

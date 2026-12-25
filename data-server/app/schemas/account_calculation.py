@@ -107,3 +107,33 @@ class AccountEstimateResult(BaseModel):
     total_assets: str
     complete: bool
     diagnostics: list[str] = Field(default_factory=list)
+
+
+class RebalancePlan(BaseModel):
+    """Post-action original facts; quantities are shares, weights are absolute ratios."""
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
+    schema_version: Literal[1]
+    cash: str
+    fee: str
+    quantities: dict[str, str] = Field(max_length=10000)
+    weights: dict[str, str] = Field(max_length=10000)
+    prices: dict[str, str] = Field(max_length=10000)
+
+
+class RebalanceLine(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
+    asset_code: str
+    side: Literal["BUY", "SELL"]
+    quantity: str
+    target_quantity: str
+    target_weight: str
+    reason: str
+
+
+class RebalanceResult(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
+    schema_version: Literal[1] = 1
+    calculation_version: Literal["h-rebalance-v1"] = "h-rebalance-v1"
+    total_assets: str
+    cash_after: str
+    lines: list[RebalanceLine]

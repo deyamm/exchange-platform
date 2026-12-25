@@ -123,3 +123,49 @@ def apply_corporate_action(plan: CorporateActionPlan) -> CorporateActionResult:
             average_cost_after=_text(average_after),
             reference_price=_text(reference),
         )
+
+
+def evaluate_rebalance(plan):
+    """Sell first; integer buys use confirmed-proceeds budget and preserve any unsellable remainder."""
+    from decimal import ROUND_FLOOR
+    from app.schemas.account_calculation import RebalanceLine, RebalanceResult
+
+    codes = set(plan.quantities) | set(plan.weights)
+    if set(plan.prices) != codes or any(not re.fullmatch(r"[0-9]{6}\.(SH|SZ)", code) for code in codes):
+        raise ValueError("incomplete stock price identities")
+    cash = _money(plan.cash, "cash")
+    fee = _money(plan.fee, "fee")
+    with localcontext() as context:
+        context.prec = 80
+        quantities = {code: _decimal(plan.quantities.get(code, "0"), "quantity") for code in codes}
+        weights = {code: _decimal(plan.weights.get(code, "0"), "weight") for code in codes}
+        prices = {code: _decimal(plan.prices[code], "price") for code in codes}
+        if sum(weights.values(), ZERO) > ONE or any(p <= ZERO for p in prices.values()):
+            raise ValueError("invalid weight sum or price")
+        assets = cash + sum((Decimal(_cash(quantities[c] * prices[c])) for c in codes), ZERO)
+        targets = {c: (assets * weights[c] / prices[c]).to_integral_value(rounding=ROUND_FLOOR) for c in codes}
+        lines = []
+        for side in ("SELL", "BUY"):
+            for code in sorted(codes):
+                delta = targets[code] - quantities[code]
+                if side == "SELL" and delta < ZERO:
+                    quantity = -delta
+                    proceeds = Decimal(_cash(quantity * prices[code])) - fee
+                    if proceeds < ZERO:
+                        raise ValueError("sale fee exceeds proceeds")
+                    cash += proceeds
+                elif side == "BUY" and delta > ZERO:
+                    requested = delta.to_integral_value(rounding=ROUND_FLOOR)
+                    affordable = max(ZERO, ((cash - fee) / prices[code]).to_integral_value(rounding=ROUND_FLOOR))
+                    quantity = min(requested, affordable)
+                    # Rounded settlement, rather than unrounded notional, must fit real cash.
+                    while quantity > ZERO and Decimal(_cash(quantity * prices[code])) + fee > cash:
+                        quantity -= ONE
+                    if quantity > ZERO:
+                        cash -= Decimal(_cash(quantity * prices[code])) + fee
+                else:
+                    continue
+                reason = "TARGET_ROUNDING" if side == "SELL" or quantity == delta else "CASH_OR_FEE_LIMIT"
+                lines.append(RebalanceLine(asset_code=code, side=side, quantity=_text(quantity),
+                    target_quantity=_text(targets[code]), target_weight=_text(weights[code]), reason=reason))
+        return RebalanceResult(total_assets=_cash(assets), cash_after=_cash(cash), lines=lines)

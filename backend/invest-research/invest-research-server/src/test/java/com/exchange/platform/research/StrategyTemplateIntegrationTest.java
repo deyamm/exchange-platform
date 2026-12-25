@@ -53,8 +53,47 @@ class StrategyTemplateIntegrationTest {
 
         /** Historical clock is a fixture fact, independent from machine date. */
         @org.springframework.context.annotation.Bean
-        com.exchange.platform.research.service.support.StrategyEnvironmentAdapter historicalRuntimeEnvironment(javax.sql.DataSource source) {
-            return new RuntimeEnvironmentFixture(source, "HISTORICAL_BACKTEST");
+        com.exchange.platform.research.service.support.StrategyEnvironmentAdapter
+                historicalRuntimeEnvironment(
+                        javax.sql.DataSource source,
+                        com.exchange.platform.research.service.support.HistoricalAccountState state) {
+            RuntimeEnvironmentFixture fixture =
+                    new RuntimeEnvironmentFixture(source, "HISTORICAL_BACKTEST");
+            com.exchange.platform.research.service.support.HistoricalEnvironmentAdapter production =
+                    new com.exchange.platform.research.service.support.HistoricalEnvironmentAdapter(
+                            state);
+            return new com.exchange.platform.research.service.support.StrategyEnvironmentAdapter() {
+                /** 按真实ACCT身份选择生产H适配，旧合成对象沿既有夹具。 */
+                private com.exchange.platform.research.service.support.StrategyEnvironmentAdapter owner(
+                        com.exchange.platform.research.entity.StrategyInstance i) {
+                    return i.getExecutionObjectId().startsWith("ACCT") ? production : fixture;
+                }
+
+                /** 声明历史回测环境。 */
+                public String environment() {
+                    return "HISTORICAL_BACKTEST";
+                }
+
+                /** 读取所属环境的可信时钟。 */
+                public java.time.LocalDateTime logicalTime(
+                        com.exchange.platform.research.entity.StrategyInstance i) {
+                    return owner(i).logicalTime(i);
+                }
+
+                /** 读取所属原状态。 */
+                public JsonNode read(
+                        com.exchange.platform.research.entity.StrategyInstance i,
+                        java.time.LocalDateTime t) {
+                    return owner(i).read(i, t);
+                }
+
+                /** 在S提交中锁定所属原状态。 */
+                public JsonNode lock(
+                        com.exchange.platform.research.entity.StrategyInstance i,
+                        java.time.LocalDateTime t) {
+                    return owner(i).lock(i, t);
+                }
+            };
         }
         /** Keep short inspector fault tests; real multi-batch calculation gets its own bounded HTTP deadline. */
         @org.springframework.context.annotation.Bean
@@ -129,20 +168,38 @@ class StrategyTemplateIntegrationTest {
 
     /** 完整research装配，配置明确指向临时服务；启动空P/H表不创建业务对象。 */
     private void startResearch() {
-        research = new SpringApplicationBuilder(ResearchTestApplication.class).run(
-            "--server.address=127.0.0.1", "--server.port=0", "--logging.level.root=ERROR", "--debug=false",
-            "--spring.datasource.dynamic.datasource.sys_invest_research.url=" + jdbcUrl(),
-            "--spring.datasource.dynamic.datasource.sys_invest_research.username=root",
-            "--spring.datasource.dynamic.datasource.sys_invest_research.password=",
-            "--spring.flyway.url=" + jdbcUrl(), "--spring.flyway.user=root", "--spring.flyway.password=",
-            "--spring.flyway.locations=filesystem:src/main/resources/db/migration", "--spring.cache.type=none",
-            "--spring.redis.host=127.0.0.1", "--spring.redis.port=" + redisPort,
-            "--task-handler.base-url=http://127.0.0.1:" + pythonPort,
-            "--analytics.base-url=http://127.0.0.1:" + analyticsPort,
-            "--feign.client.config.default.connectTimeout=1000", "--feign.client.config.default.readTimeout=600",
-            "--portfolio.valuation.scheduler-enabled=false", "--account.order.scheduler-enabled=false",
-            "--strategy.runtime.scheduler-enabled=false",
-            "--strategy.runner.coverage-file=" + directory.resolve("runner-coverage.json"));
+        research =
+                new SpringApplicationBuilder(ResearchTestApplication.class)
+                        .run(
+                                "--server.address=127.0.0.1",
+                                "--server.port=0",
+                                "--logging.level.root=ERROR",
+                                "--debug=false",
+                                "--spring.datasource.dynamic.datasource.sys_invest_research.url="
+                                        + jdbcUrl(),
+                                "--spring.datasource.dynamic.datasource.sys_invest_research.username=root",
+                                "--spring.datasource.dynamic.datasource.sys_invest_research.password=",
+                                "--spring.flyway.url=" + jdbcUrl(),
+                                "--spring.flyway.user=root",
+                                "--spring.flyway.password=",
+                                "--spring.flyway.locations=filesystem:src/main/resources/db/migration",
+                                "--spring.cache.type=none",
+                                "--spring.redis.host=127.0.0.1",
+                                "--spring.redis.port=" + redisPort,
+                                "--task-handler.base-url=http://127.0.0.1:" + pythonPort,
+                                "--analytics.base-url=http://127.0.0.1:" + analyticsPort,
+                                "--collection-metadata.base-url=http://127.0.0.1:"
+                                        + ((ServletWebServerApplicationContext) collection)
+                                                .getWebServer()
+                                                .getPort(),
+                                "--feign.client.config.default.connectTimeout=1000",
+                                "--feign.client.config.default.readTimeout=600",
+                                "--portfolio.valuation.scheduler-enabled=false",
+                                "--account.order.scheduler-enabled=false",
+                                "--strategy.runtime.scheduler-enabled=false",
+                                "--account.history.adapter-enabled=false",
+                                "--strategy.runner.coverage-file="
+                                        + directory.resolve("runner-coverage.json"));
         researchPort = ((ServletWebServerApplicationContext) research).getWebServer().getPort();
     }
 
@@ -150,19 +207,47 @@ class StrategyTemplateIntegrationTest {
     /** 每例只清理隔离S表和部署副本。 */
     @BeforeEach
     void reset() throws Exception {
-        for (String table : List.of("research_strategy_decision", "research_strategy_run", "research_strategy_event", "research_strategy_instance",
-                "research_strategy_dependency", "research_strategy_version", "research_strategy_draft", "research_strategy", "research_strategy_template_version", "research_strategy_template",
-                "research_strategy_implementation_check", "research_strategy_implementation_version",
-                "research_strategy_artifact", "research_strategy_implementation")) {
+        for (String table :
+                List.of(
+                        "research_strategy_decision",
+                        "research_strategy_run",
+                        "research_strategy_event",
+                        "research_strategy_instance",
+                        "research_strategy_dependency",
+                        "research_strategy_version",
+                        "research_strategy_draft",
+                        "research_strategy",
+                        "research_strategy_template_version",
+                        "research_strategy_template",
+                        "research_strategy_implementation_check",
+                        "research_strategy_implementation_version",
+                        "research_strategy_artifact",
+                        "research_strategy_implementation")) {
             sql.update("DELETE FROM " + table);
         }
         resetFiles();
-        for (String file : List.of("runner-entered", "runner-release", "runner-original-result.json")) {
+        for (String table :
+                List.of(
+                        "research_account_execution",
+                        "research_historical_binding",
+                        "research_account_action",
+                        "research_account_order",
+                        "research_account_position",
+                        "research_account_event",
+                        "research_account_reservation",
+                        "research_account")) {
+            sql.update("DELETE FROM " + table);
+        }
+        Files.writeString(directory.resolve("h-events.json"), "[]");
+        for (String file :
+                List.of("runner-entered", "runner-release", "runner-original-result.json")) {
             Files.deleteIfExists(directory.resolve(file));
         }
-        sql.execute("CREATE TABLE IF NOT EXISTS runtime_environment_fixture (object_id VARCHAR(100) PRIMARY KEY,"
-            + "environment VARCHAR(32),attempt_id VARCHAR(100),version_id VARCHAR(40),logical_time DATETIME(6),"
-            + "state_json JSON,ready BOOLEAN,active BOOLEAN) ENGINE=InnoDB");
+        sql.execute(
+                "CREATE TABLE IF NOT EXISTS runtime_environment_fixture (object_id VARCHAR(100)"
+                    + " PRIMARY KEY,environment VARCHAR(32),attempt_id VARCHAR(100),version_id"
+                    + " VARCHAR(40),logical_time DATETIME(6),state_json JSON,ready BOOLEAN,active"
+                    + " BOOLEAN) ENGINE=InnoDB");
         sql.update("DELETE FROM runtime_environment_fixture");
         sql.update("DELETE FROM app_metric");
         seedMetadata();
@@ -1883,5 +1968,792 @@ class StrategyTemplateIntegrationTest {
         runtime().retry(event.id());
         runtime().execute(event.id());
         assertThat(runtime().event(event.id()).status()).isEqualTo("SUCCEEDED");
+    }
+
+    /** 取得真实H历史执行入口；不替换业务服务。 */
+    private com.exchange.platform.research.service.HistoricalInvestmentService history() {
+        return research.getBean(
+                com.exchange.platform.research.service.HistoricalInvestmentService.class);
+    }
+
+    /** 取得真实H账户及资金事务边界。 */
+    private com.exchange.platform.research.service.AccountService accounts() {
+        return research.getBean(com.exchange.platform.research.service.AccountService.class);
+    }
+
+    /** 夹具仅驱动明确上海历史时点。 */
+    private com.exchange.platform.research.service.AccountService.HistoricalContext hc(
+            String task, String attempt, String time) {
+        return new com.exchange.platform.research.service.AccountService.HistoricalContext(
+                task, attempt, java.time.OffsetDateTime.parse(time + "+08:00"));
+    }
+
+    /** 发布真实固定策略，种入显式隔离价格和日历。 */
+    private JsonNode hPublication(String code, String exposure, List<String> universe)
+            throws Exception {
+        seedRunnerInputs();
+        registerExecutableTemplates();
+        writeRunnerCoverage(null);
+        sql.execute(
+                "CREATE TABLE IF NOT EXISTS type_exchange_data.h_price(full_symbol"
+                        + " VARCHAR(32),trade_date DATE,close DECIMAL(28,18),pre_close"
+                        + " DECIMAL(28,18))");
+        sql.update("DELETE FROM type_exchange_data.h_price");
+        for (java.time.LocalDate d = java.time.LocalDate.parse("2026-12-01");
+                !d.isAfter(java.time.LocalDate.parse("2026-12-24"));
+                d = d.plusDays(1)) {
+            if (d.getDayOfWeek().getValue() > 5) {
+                continue;
+            }
+            for (String asset : List.of("000001.SZ", "000002.SZ")) {
+                sql.update("INSERT INTO type_exchange_data.h_price VALUES(?,?,10,10)", asset, d);
+            }
+        }
+        seedExtraRunnerMetric(
+                "DS_STOCK_DAILY_PRICE",
+                "STOCK",
+                "h_price",
+                "MARKET",
+                "H_PRICE",
+                "close",
+                "CNY",
+                "PRICE");
+        sql.update(
+                "UPDATE data_type_version SET"
+                    + " field_schema_content=JSON_ARRAY_APPEND(field_schema_content,'$',JSON_OBJECT('fieldCode','pre_close','fieldType','DECIMAL'))"
+                    + " WHERE data_type_code='DS_STOCK_DAILY_PRICE'");
+        sql.update(
+                "INSERT INTO"
+                    + " storage_column_mapping(storage_mapping_code,data_type_field_code,physical_column_name,created_at,updated_at)"
+                    + " VALUES('DS_STOCK_DAILY_PRICE','pre_close','pre_close',NOW(),NOW())");
+        return executableComplete(
+                code,
+                "template-complete",
+                Map.of("universe", universe, "target-exposure", exposure));
+    }
+
+    /** 由生产H初始化精确task/attempt的历史账户。 */
+    private String hAccount(String task, String attempt, String cash) {
+        return accounts()
+                .initializeHistorical(
+                        hc(task, attempt, "2026-12-23T09:14:00"),
+                        new com.exchange.platform.research.api.request.AccountCreateRequest(
+                                "create-" + task + "-" + attempt,
+                                "H-" + task + "-" + attempt,
+                                "history",
+                                null,
+                                cash,
+                                null))
+                .id();
+    }
+
+    /** 固定发布版本及两个事件安排，交给生产绑定适配。 */
+    private com.exchange.platform.research.api.response.StrategyInstanceView hBind(
+            JsonNode p, String id, String task, String attempt) {
+        return history()
+                .bind(
+                        hc(task, attempt, "2026-12-23T09:14:00"),
+                        id,
+                        p.path("strategyId").asText(),
+                        "1.0.0",
+                        json.valueToTree(Map.of("DECISION", "09:14:00", "EXIT_RISK", "09:14:00")));
+    }
+
+    /** 真实Runner及S原子提交成功后取得原决策身份。 */
+    private String hDecision(String instance, String time) {
+        com.exchange.platform.research.api.response.StrategyEventView event =
+                runtime()
+                        .trigger(
+                                instance,
+                                "DECISION",
+                                java.time.LocalDateTime.parse(time),
+                                "HISTORICAL");
+        runtime().execute(event.id());
+        assertThat(runtime().event(event.id()).status())
+                .as("actual original S decision " + event.id())
+                .isEqualTo("SUCCEEDED");
+        return sql.queryForObject(
+                "SELECT id FROM research_strategy_decision WHERE event_id=?",
+                String.class,
+                event.id());
+    }
+
+    /**
+     * Real H/S/SQL/Python loop and first production feedback; a fixture driver supplies clock only.
+     */
+    @Test
+    void historicalHRealBindingSizingTradesFeedbackAndNextActualState() throws Exception {
+        JsonNode p = hPublication("h-real", "0.8", List.of("000001.SZ", "000002.SZ"));
+        String id = hAccount("real", "one", "1000.00");
+        com.exchange.platform.research.api.response.StrategyInstanceView i =
+                hBind(p, id, "real", "one");
+        String decision = hDecision(i.id(), "2026-12-23T09:14:00");
+        assertThat(originalGet("/decisions/" + decision + "/feedback").path("status").asText())
+                .isEqualTo("AWAITING_FEEDBACK");
+        com.exchange.platform.research.service.AccountService.HistoricalContext before =
+                hc("real", "one", "2026-12-23T09:14:00");
+        JsonNode adopted = history().adopt(before, id, decision);
+        assertThat(adopted.path("executionStatus").asText()).isEqualTo("PENDING_WINDOW");
+        assertThat(history().adopt(before, id, decision)).isEqualTo(adopted);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_order", Integer.class))
+                .isZero();
+        com.exchange.platform.research.service.AccountService.HistoricalContext cut =
+                hc("real", "one", "2026-12-23T09:15:00");
+        history().advance(cut, id);
+        JsonNode first = history().execution(cut, id, adopted.path("id").asText());
+        assertThat(first.path("executionStatus").asText()).isEqualTo("COMPLETED");
+        String originalOrder = first.at("/result/orders/0/orderId").asText();
+        assertThat(
+                        history()
+                                .originalOrder(cut, id, originalOrder)
+                                .at("/result/result/positionAfter")
+                                .asText())
+                .startsWith("40");
+        assertThat(accounts().historical(cut, id).cash()).isEqualTo("200.00");
+        assertThat(
+                        sql.queryForObject(
+                                "SELECT COUNT(*) FROM research_account_order WHERE status='FILLED'",
+                                Integer.class))
+                .isEqualTo(2);
+        assertThat(
+                        originalGet("/decisions/" + decision + "/feedback")
+                                .at("/records/0/executionStatus")
+                                .asText())
+                .isEqualTo("COMPLETED");
+        // Price drift forces a sale of stock 1 and a purchase of stock 2; proceeds must be posted
+        // before the purchase.
+        sql.update(
+                "UPDATE type_exchange_data.h_price SET close=20 WHERE full_symbol='000001.SZ' AND"
+                        + " trade_date='2026-12-23'");
+        com.exchange.platform.research.service.AccountService.HistoricalContext next =
+                hc("real", "one", "2026-12-24T09:14:00");
+        history().advance(next, id);
+        String second = hDecision(i.id(), "2026-12-24T09:14:00");
+        JsonNode actual =
+                storedJson(
+                        "SELECT investment_state_json FROM research_strategy_run WHERE id=(SELECT"
+                                + " run_id FROM research_strategy_decision WHERE id=?)",
+                        second);
+        assertThat(actual.at("/holdings/000001.SZ/quantity").asText()).startsWith("40");
+        assertThat(actual.at("/holdings/000001.SZ/holdingDays").asInt()).isEqualTo(1);
+        JsonNode secondAdopted = history().adopt(next, id, second);
+        com.exchange.platform.research.service.AccountService.HistoricalContext nextCut =
+                hc("real", "one", "2026-12-24T09:15:00");
+        history().advance(nextCut, id);
+        JsonNode finalResult = history().execution(nextCut, id, secondAdopted.path("id").asText());
+        assertThat(finalResult.at("/plan/sizing/lines/0/side").asText()).isEqualTo("SELL");
+        assertThat(finalResult.at("/plan/sizing/lines/1/side").asText()).isEqualTo("BUY");
+        assertThat(finalResult.path("executionStatus").asText()).isEqualTo("COMPLETED");
+        assertThat(
+                        sql.queryForObject(
+                                "SELECT cash FROM research_account WHERE id=?",
+                                java.math.BigDecimal.class,
+                                id))
+                .isEqualByComparingTo("280");
+        long fills = sql.queryForObject("SELECT COUNT(*) FROM research_account_order", Long.class);
+        history().advance(nextCut, id);
+        history().adopt(nextCut, id, second);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_order", Long.class))
+                .isEqualTo(fills);
+        // Original S target remains untouched despite rounding and real H state.
+        assertThat(
+                        originalGet("/decisions/" + second)
+                                .at("/result/configuration/exposure")
+                                .asText())
+                .isEqualTo("0.800000000000000000");
+    }
+
+    /** Exact task/attempt, immutable version, uniqueness, and ordinary HTTP daily exclusions. */
+    @Test
+    void historicalHIsolationFixedBindingConcurrentAdoptionAndDailyGuards() throws Exception {
+        JsonNode p = hPublication("h-isolation", "0.5", List.of("000001.SZ"));
+        String id = hAccount("isolation", "one", "1000.00"),
+                other = hAccount("isolation", "two", "1000.00");
+        java.util.concurrent.ExecutorService workers = Executors.newFixedThreadPool(2);
+        List<
+                        java.util.concurrent.Future<
+                                com.exchange.platform.research.api.response.StrategyInstanceView>>
+                futures = new ArrayList<>();
+        for (int n = 0; n < 2; n++) {
+            futures.add(workers.submit(() -> hBind(p, id, "isolation", "one")));
+        }
+        int succeeded = 0;
+        for (java.util.concurrent.Future<
+                        com.exchange.platform.research.api.response.StrategyInstanceView>
+                future : futures) {
+            try {
+                future.get(30, TimeUnit.SECONDS);
+                succeeded++;
+            } catch (java.util.concurrent.ExecutionException expected) {
+            }
+        }
+        workers.shutdownNow();
+        assertThat(succeeded).isGreaterThanOrEqualTo(1);
+        assertThat(
+                        sql.queryForObject(
+                                "SELECT COUNT(*) FROM research_strategy_instance WHERE"
+                                        + " execution_object_id=?",
+                                Integer.class,
+                                id))
+                .isEqualTo(1);
+        com.exchange.platform.research.api.response.StrategyInstanceView i =
+                hBind(p, id, "isolation", "one");
+        com.exchange.platform.research.api.response.StrategyInstanceView otherInstance =
+                hBind(p, other, "isolation", "two");
+        String d = hDecision(i.id(), "2026-12-23T09:14:00");
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () ->
+                                history()
+                                        .adopt(
+                                                hc("isolation", "two", "2026-12-23T09:14:00"),
+                                                other,
+                                                d))
+                .hasMessageContaining("不匹配");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> accounts().get(id))
+                .isInstanceOf(RuntimeException.class);
+        assertThat(accounts().page(1, 100).total()).isZero();
+        com.exchange.platform.research.api.response.AccountView daily =
+                accounts()
+                        .create(
+                                new com.exchange.platform.research.api.request.AccountCreateRequest(
+                                        "daily", "DAILY", "daily", null, "100.00", null));
+        assertThat(accounts().page(1, 100).total()).isEqualTo(1);
+        com.exchange.platform.research.service.AccountOrderService orderService =
+                research.getBean(com.exchange.platform.research.service.AccountOrderService.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () ->
+                                orderService.preview(
+                                        id,
+                                        new com.exchange.platform.research.api.request
+                                                .AccountOrderRequest(
+                                                "illegal", "000001.SZ", "BUY", "1", 0L)))
+                .isInstanceOf(RuntimeException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () ->
+                                accounts()
+                                        .cashFlow(
+                                                id,
+                                                new com.exchange.platform.research.api.request
+                                                        .AccountCashFlowRequest(
+                                                        "illegal", "DEPOSIT", "1.00", "test")))
+                .isInstanceOf(RuntimeException.class);
+        JsonNode otherVersion =
+                executableComplete(
+                        "h-other", "template-complete", Map.of("universe", List.of("000001.SZ")));
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () ->
+                                history()
+                                        .bind(
+                                                hc("isolation", "one", "2026-12-23T09:14:00"),
+                                                id,
+                                                otherVersion.path("strategyId").asText(),
+                                                "1.0.0",
+                                                json.valueToTree(
+                                                        Map.of(
+                                                                "DECISION",
+                                                                "09:14:00",
+                                                                "EXIT_RISK",
+                                                                "09:14:00"))))
+                .hasMessageContaining("禁止更换");
+        JsonNode adopted = history().adopt(hc("isolation", "one", "2026-12-23T09:14:00"), id, d);
+        history().invalidate(hc("isolation", "one", "2026-12-23T09:14:00"), id);
+        assertThat(
+                        history()
+                                .execution(
+                                        hc("isolation", "one", "2026-12-23T09:14:00"),
+                                        id,
+                                        adopted.path("id").asText())
+                                .path("executionStatus")
+                                .asText())
+                .isEqualTo("CANCELLED");
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> history().advance(hc("isolation", "one", "2026-12-23T09:15:00"), id))
+                .hasMessageContaining("停止");
+        assertThat(orderService.processDueOrders()).isZero();
+        assertThat(accounts().get(daily.id()).cash()).isEqualTo("100.00");
+        assertThat(runtime().instance(otherInstance.id()).status()).isEqualTo("RUNNING");
+    }
+
+    /**
+     * All writes including actions/orders/ledger roll back on a mid-confirmation SQL fault; retry
+     * uses the same plan identity.
+     */
+    @Test
+    void historicalHSqlRollbackMissingPriceAndExpiredWindowRemainRecoverable() throws Exception {
+        JsonNode p = hPublication("h-rollback", "0.5", List.of("000001.SZ"));
+        String id = hAccount("rollback", "one", "1000.00");
+        com.exchange.platform.research.api.response.StrategyInstanceView i =
+                hBind(p, id, "rollback", "one");
+        String d = hDecision(i.id(), "2026-12-23T09:14:00");
+        JsonNode e = history().adopt(hc("rollback", "one", "2026-12-23T09:14:00"), id, d);
+        com.exchange.platform.research.service.AccountService.HistoricalContext cut =
+                hc("rollback", "one", "2026-12-23T09:15:00");
+        sql.execute(
+                "CREATE TRIGGER h09_fail BEFORE INSERT ON research_account_position FOR EACH ROW"
+                        + " SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='H09 rollback injection'");
+        try {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> history().advance(cut, id))
+                    .isInstanceOf(RuntimeException.class);
+        } finally {
+            sql.execute("DROP TRIGGER h09_fail");
+        }
+        assertThat(accounts().historical(cut, id).cash()).isEqualTo("1000.00");
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_order", Integer.class))
+                .isZero();
+        assertThat(
+                        history()
+                                .execution(cut, id, e.path("id").asText())
+                                .path("executionStatus")
+                                .asText())
+                .isEqualTo("PENDING_WINDOW");
+        sql.update("DELETE FROM type_exchange_data.h_price WHERE trade_date='2026-12-22'");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> history().advance(cut, id))
+                .isInstanceOf(RuntimeException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> history().advance(hc("rollback", "one", "2026-12-23T09:16:00"), id))
+                .hasMessageContaining("09:15");
+        sql.update("INSERT INTO type_exchange_data.h_price VALUES('000001.SZ','2026-12-22',10,10)");
+        history().advance(cut, id);
+        assertThat(accounts().historical(cut, id).cash()).isEqualTo("500.00");
+        assertThat(
+                        sql.queryForObject(
+                                "SELECT COUNT(*) FROM research_account_order WHERE status='FILLED'",
+                                Integer.class))
+                .isEqualTo(1);
+    }
+
+    /**
+     * Dividends/bonus are real production computations, applied exactly once before original sizing
+     * and next S state.
+     */
+    @Test
+    void historicalHCorporateActionsPrecedeSizingAndActualState() throws Exception {
+        JsonNode p = hPublication("h-actions", "0.5", List.of("000001.SZ"));
+        String id = hAccount("actions", "one", "1000.00");
+        com.exchange.platform.research.api.response.StrategyInstanceView i =
+                hBind(p, id, "actions", "one");
+        String d = hDecision(i.id(), "2026-12-23T09:14:00");
+        history().adopt(hc("actions", "one", "2026-12-23T09:14:00"), id, d);
+        history().advance(hc("actions", "one", "2026-12-23T09:15:00"), id);
+        sql.update(
+                "UPDATE type_exchange_data.h_price SET close=20 WHERE full_symbol='000001.SZ' AND"
+                        + " trade_date='2026-12-23'");
+        Files.writeString(
+                directory.resolve("h-events.json"),
+                json.writeValueAsString(
+                        List.of(
+                                Map.of(
+                                        "ts_code",
+                                        "000001.SZ",
+                                        "end_date",
+                                        "20251231",
+                                        "ex_date",
+                                        "20261224",
+                                        "div_proc",
+                                        "实施",
+                                        "cash_div_tax",
+                                        "1",
+                                        "stk_div",
+                                        "0.1",
+                                        "stk_bo_rate",
+                                        "0.1",
+                                        "stk_co_rate",
+                                        "0",
+                                        "imp_ann_date",
+                                        "20261222"))));
+        com.exchange.platform.research.service.AccountService.HistoricalContext next =
+                hc("actions", "one", "2026-12-24T09:14:00");
+        history().advance(next, id);
+        String nextDecision = hDecision(i.id(), "2026-12-24T09:14:00");
+        JsonNode adopted = history().adopt(next, id, nextDecision);
+        com.exchange.platform.research.service.AccountService.HistoricalContext cut =
+                hc("actions", "one", "2026-12-24T09:15:00");
+        history().advance(cut, id);
+        JsonNode result = history().execution(cut, id, adopted.path("id").asText());
+        assertThat(result.at("/plan/input/quantities/000001.SZ").asText()).startsWith("55");
+        assertThat(result.at("/plan/input/cash").asText()).isEqualTo("550.00");
+        assertThat(
+                        sql.queryForObject(
+                                "SELECT COUNT(*) FROM research_account_action", Integer.class))
+                .isEqualTo(1);
+        assertThat(
+                        sql.queryForObject(
+                                "SELECT COUNT(*) FROM research_account_event WHERE"
+                                        + " event_type='DIVIDEND'",
+                                Integer.class))
+                .isEqualTo(1);
+        history().advance(cut, id);
+        assertThat(
+                        sql.queryForObject(
+                                "SELECT COUNT(*) FROM research_account_action", Integer.class))
+                .isEqualTo(1);
+    }
+
+    /**
+     * HOLD with/without configuration, unknown data and failed transport never liquidate; explicit
+     * cash does.
+     */
+    @Test
+    void historicalHDecisionKindsAndExplicitCashHaveSeparateAdoption() throws Exception {
+        hPublication("h-kind-base", "0.5", List.of("000001.SZ"));
+        sql.update(
+                "INSERT INTO type_exchange_data.price_stock"
+                        + " VALUES('000001.SZ','2026-12-22',10),('000001.SZ','2026-12-23',1)");
+        JsonNode p =
+                executableComplete(
+                        "h-kinds",
+                        "template-complete",
+                        Map.of(
+                                "universe",
+                                List.of("000001.SZ"),
+                                "target-exposure",
+                                "0.5",
+                                "decision-conditions",
+                                List.of(
+                                        Map.of(
+                                                "metric-code",
+                                                "A",
+                                                "operator",
+                                                "GT",
+                                                "threshold",
+                                                "5"))));
+        writeRunnerCoverage(p.at("/snapshot/metrics/A/binding"));
+        String id = hAccount("kinds", "one", "1000.00");
+        com.exchange.platform.research.api.response.StrategyInstanceView i =
+                hBind(p, id, "kinds", "one");
+        String first = hDecision(i.id(), "2026-12-23T09:14:00");
+        history().adopt(hc("kinds", "one", "2026-12-23T09:14:00"), id, first);
+        history().advance(hc("kinds", "one", "2026-12-23T09:15:00"), id);
+        assertThat(accounts().historical(hc("kinds", "one", "2026-12-23T09:15:00"), id).cash())
+                .isEqualTo("500.00");
+        com.exchange.platform.research.service.AccountService.HistoricalContext next =
+                hc("kinds", "one", "2026-12-24T09:14:00");
+        history().advance(next, id);
+        String unknown = hDecision(i.id(), "2026-12-24T09:14:00");
+        assertThat(originalGet("/decisions/" + unknown).at("/result/status").asText())
+                .isEqualTo("NO_DECISION");
+        assertThat(history().adopt(next, id, unknown).path("adoptionStatus").asText())
+                .isEqualTo("REJECTED");
+        com.exchange.platform.research.api.response.StrategyEventView exit =
+                runtime()
+                        .trigger(
+                                i.id(),
+                                "EXIT_RISK",
+                                java.time.LocalDateTime.parse("2026-12-24T09:14:00"),
+                                "HISTORICAL");
+        runtime().execute(exit.id());
+        String cash =
+                sql.queryForObject(
+                        "SELECT id FROM research_strategy_decision WHERE event_id=?",
+                        String.class,
+                        exit.id());
+        assertThat(
+                        originalGet("/decisions/" + cash)
+                                .at("/result/configuration/allCash")
+                                .asBoolean())
+                .isTrue();
+        history().adopt(next, id, cash);
+        history().advance(hc("kinds", "one", "2026-12-24T09:15:00"), id);
+        assertThat(
+                        sql.queryForObject(
+                                "SELECT SUM(quantity) FROM research_account_position WHERE"
+                                        + " account_id=?",
+                                java.math.BigDecimal.class,
+                                id))
+                .isEqualByComparingTo("0");
+        assertThat(accounts().historical(hc("kinds", "one", "2026-12-24T09:15:00"), id).cash())
+                .isEqualTo("1000.00");
+        // A fresh no-holdings instance produces HOLD+configuration; repeated risk checks are never
+        // ordinary rebalances.
+        String empty = hAccount("kinds", "two", "1000.00");
+        JsonNode cashPublication =
+                executableComplete(
+                        "h-kinds-empty",
+                        "template-complete",
+                        Map.of("universe", List.of("000001.SZ"), "target-exposure", "0"));
+        com.exchange.platform.research.api.response.StrategyInstanceView emptyInstance =
+                hBind(cashPublication, empty, "kinds", "two");
+        history().advance(hc("kinds", "two", "2026-12-24T09:14:00"), empty);
+        String hold = hDecision(emptyInstance.id(), "2026-12-24T09:14:00");
+        assertThat(originalGet("/decisions/" + hold).at("/result/status").asText())
+                .isEqualTo("HOLD");
+        assertThat(
+                        history()
+                                .adopt(hc("kinds", "two", "2026-12-24T09:14:00"), empty, hold)
+                                .path("executionStatus")
+                                .asText())
+                .isEqualTo("NO_ACTION");
+        com.exchange.platform.research.api.response.StrategyEventView risk =
+                runtime()
+                        .trigger(
+                                emptyInstance.id(),
+                                "EXIT_RISK",
+                                java.time.LocalDateTime.parse("2026-12-24T09:14:00"),
+                                "HISTORICAL");
+        runtime().execute(risk.id());
+        String riskDecision =
+                sql.queryForObject(
+                        "SELECT id FROM research_strategy_decision WHERE event_id=?",
+                        String.class,
+                        risk.id());
+        JsonNode riskResult = originalGet("/decisions/" + riskDecision).path("result");
+        assertThat(riskResult.path("status").asText()).isEqualTo("HOLD");
+        assertThat(
+                        history()
+                                .adopt(
+                                        hc("kinds", "two", "2026-12-24T09:14:00"),
+                                        empty,
+                                        riskDecision)
+                                .path("executionStatus")
+                                .asText())
+                .isEqualTo("NO_ACTION");
+        // Unknown source values produce NO_DECISION; the H owner records rejection, never a target
+        // of zero.
+        String missing = hAccount("kinds", "three", "1000.00");
+        com.exchange.platform.research.api.response.StrategyInstanceView mi =
+                hBind(p, missing, "kinds", "three");
+        sql.update("DELETE FROM type_exchange_data.price_stock WHERE trade_date<='2026-12-22'");
+        String noDecision = hDecision(mi.id(), "2026-12-23T09:14:00");
+        assertThat(originalGet("/decisions/" + noDecision).at("/result/status").asText())
+                .isEqualTo("NO_DECISION");
+        assertThat(
+                        history()
+                                .adopt(
+                                        hc("kinds", "three", "2026-12-23T09:14:00"),
+                                        missing,
+                                        noDecision)
+                                .path("adoptionStatus")
+                                .asText())
+                .isEqualTo("REJECTED");
+        long before = sql.queryForObject("SELECT COUNT(*) FROM research_account_order", Long.class);
+        history().advance(hc("kinds", "three", "2026-12-24T09:14:00"), missing);
+        Files.writeString(
+                directory.resolve("control.json"), "{\"mode\":\"oversized-runner-result\"}");
+        try {
+            com.exchange.platform.research.api.response.StrategyEventView failed =
+                    runtime()
+                            .trigger(
+                                    mi.id(),
+                                    "DECISION",
+                                    java.time.LocalDateTime.parse("2026-12-24T09:14:00"),
+                                    "HISTORICAL");
+            runtime().execute(failed.id());
+            assertThat(runtime().event(failed.id()).status()).isEqualTo("FAILED");
+            assertThat(
+                            sql.queryForObject(
+                                    "SELECT COUNT(*) FROM research_strategy_decision WHERE"
+                                            + " event_id=?",
+                                    Integer.class,
+                                    failed.id()))
+                    .isZero();
+            org.assertj.core.api.Assertions.assertThatThrownBy(
+                            () ->
+                                    history()
+                                            .adopt(
+                                                    hc("kinds", "three", "2026-12-24T09:14:00"),
+                                                    missing,
+                                                    failed.id()))
+                    .hasMessageContaining("不匹配");
+        } finally {
+            Files.writeString(directory.resolve("control.json"), "{}");
+        }
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_order", Long.class))
+                .isEqualTo(before);
+    }
+
+    /**
+     * Late production Runner responses cannot cross H attempt invalidation; clock advance cannot
+     * overtake an active run.
+     */
+    @Test
+    void historicalHLateResponseClockAndStoppedAttemptGuards() throws Exception {
+        JsonNode p = hPublication("h-late", "0.5", List.of("000001.SZ"));
+        String id = hAccount("late", "one", "1000.00");
+        com.exchange.platform.research.api.response.StrategyInstanceView i =
+                hBind(p, id, "late", "one");
+        com.exchange.platform.research.api.response.StrategyEventView event =
+                runtime()
+                        .trigger(
+                                i.id(),
+                                "DECISION",
+                                java.time.LocalDateTime.parse("2026-12-23T09:14:00"),
+                                "HISTORICAL");
+        Files.writeString(directory.resolve("control.json"), "{\"mode\":\"hold-runner-result\"}");
+        java.util.concurrent.ExecutorService worker = Executors.newSingleThreadExecutor();
+        java.util.concurrent.Future<?> future = worker.submit(() -> runtime().execute(event.id()));
+        try {
+            waitFor(() -> Files.exists(directory.resolve("runner-entered")));
+            org.assertj.core.api.Assertions.assertThatThrownBy(
+                            () -> history().advance(hc("late", "one", "2026-12-23T09:15:00"), id))
+                    .hasMessageContaining("运行中");
+            org.assertj.core.api.Assertions.assertThatThrownBy(
+                            () ->
+                                    history()
+                                            .invalidate(
+                                                    hc("late", "wrong", "2026-12-23T09:14:00"), id))
+                    .isInstanceOf(RuntimeException.class);
+            assertThat(runtime().instance(i.id()).status()).isEqualTo("RUNNING");
+            history().invalidate(hc("late", "one", "2026-12-23T09:14:00"), id);
+            Files.writeString(directory.resolve("runner-release"), "release");
+            future.get(30, TimeUnit.SECONDS);
+            assertThat(runtime().event(event.id()).status()).isEqualTo("CANCELLED");
+            assertThat(
+                            sql.queryForObject(
+                                    "SELECT COUNT(*) FROM research_strategy_decision WHERE"
+                                            + " event_id=?",
+                                    Integer.class,
+                                    event.id()))
+                    .isZero();
+            assertThat(
+                            sql.queryForObject(
+                                    "SELECT COUNT(*) FROM research_account_order", Integer.class))
+                    .isZero();
+        } finally {
+            Files.writeString(directory.resolve("runner-release"), "release");
+            worker.shutdownNow();
+        }
+    }
+
+    /**
+     * Adoption is serialized by S then H locks; changed actual cash and later S revisions cannot
+     * adopt a stale target.
+     */
+    @Test
+    void historicalHConcurrentAdoptionAndActualRevisionRefusal() throws Exception {
+        JsonNode p = hPublication("h-adopt-race", "0.5", List.of("000001.SZ"));
+        String id = hAccount("race", "one", "1000.00");
+        com.exchange.platform.research.api.response.StrategyInstanceView i =
+                hBind(p, id, "race", "one");
+        String d = hDecision(i.id(), "2026-12-23T09:14:00");
+        com.exchange.platform.research.service.AccountService.HistoricalContext context =
+                hc("race", "one", "2026-12-23T09:14:00");
+        java.util.concurrent.ExecutorService workers = Executors.newFixedThreadPool(2);
+        try {
+            java.util.concurrent.Future<com.fasterxml.jackson.databind.JsonNode> a =
+                    workers.submit(() -> history().adopt(context, id, d));
+            java.util.concurrent.Future<com.fasterxml.jackson.databind.JsonNode> b =
+                    workers.submit(() -> history().adopt(context, id, d));
+            assertThat(a.get(30, TimeUnit.SECONDS)).isEqualTo(b.get(30, TimeUnit.SECONDS));
+        } finally {
+            workers.shutdownNow();
+        }
+        assertThat(
+                        sql.queryForObject(
+                                "SELECT COUNT(*) FROM research_account_execution WHERE"
+                                        + " decision_id=?",
+                                Integer.class,
+                                d))
+                .isEqualTo(1);
+        String other = hAccount("race", "two", "1000.00");
+        com.exchange.platform.research.api.response.StrategyInstanceView oi =
+                hBind(p, other, "race", "two");
+        String od = hDecision(oi.id(), "2026-12-23T09:14:00");
+        accounts()
+                .historicalFunds(
+                        hc("race", "two", "2026-12-23T09:14:00"),
+                        other,
+                        "RESERVE",
+                        "fence",
+                        "fence",
+                        "1.00",
+                        null);
+        JsonNode refused = history().adopt(hc("race", "two", "2026-12-23T09:14:00"), other, od);
+        assertThat(refused.path("adoptionStatus").asText()).isEqualTo("REJECTED");
+        assertThat(refused.path("reason").asText()).contains("STALE");
+    }
+
+    /** 精确09:15可立即确认；卖出被真实H拒绝后不得按预计回款发出买单。 */
+    @Test
+    void historicalHExactWindowAndRejectedSalePreventUnfundedBuy() throws Exception {
+        JsonNode publication = hPublication("h-exact", "0.8", List.of("000001.SZ", "000002.SZ"));
+        String id = hAccount("exact", "one", "1000.00");
+        com.exchange.platform.research.api.response.StrategyInstanceView instance =
+                history()
+                        .bind(
+                                hc("exact", "one", "2026-12-23T09:14:00"),
+                                id,
+                                publication.path("strategyId").asText(),
+                                "1.0.0",
+                                json.valueToTree(
+                                        Map.of("DECISION", "09:15:00", "EXIT_RISK", "09:14:00")));
+        com.exchange.platform.research.service.AccountService.HistoricalContext first =
+                hc("exact", "one", "2026-12-23T09:15:00");
+        history().advance(first, id);
+        String decision = hDecision(instance.id(), "2026-12-23T09:15:00");
+        JsonNode execution = history().adopt(first, id, decision);
+        assertThat(execution.path("executionStatus").asText()).isEqualTo("COMPLETED");
+        assertThat(accounts().historical(first, id).cash()).isEqualTo("200.00");
+        sql.update(
+                "UPDATE type_exchange_data.h_price SET close=20 WHERE full_symbol='000001.SZ' AND"
+                        + " trade_date='2026-12-23'");
+        com.exchange.platform.research.service.AccountService.HistoricalContext next =
+                hc("exact", "one", "2026-12-24T09:15:00");
+        history().advance(next, id);
+        String nextDecision = hDecision(instance.id(), "2026-12-24T09:15:00");
+        JsonNode result;
+        Files.writeString(directory.resolve("control.json"), "{\"mode\":\"reject-h-sale\"}");
+        com.exchange.platform.research.service.AccountService.HistoricalContext window =
+                hc("exact", "one", "2026-12-24T09:15:00");
+        try {
+            result = history().adopt(window, id, nextDecision);
+        } finally {
+            Files.writeString(directory.resolve("control.json"), "{}");
+        }
+        assertThat(result.path("executionStatus").asText()).isEqualTo("PARTIAL");
+        assertThat(result.at("/result/orders").size()).isEqualTo(1);
+        assertThat(result.at("/result/orders/0/status").asText()).isEqualTo("REJECTED");
+        assertThat(accounts().historical(window, id).cash()).isEqualTo("200.00");
+        assertThat(
+                        sql.queryForObject(
+                                "SELECT SUM(frozen_quantity) FROM research_account_position WHERE"
+                                        + " account_id=?",
+                                java.math.BigDecimal.class,
+                                id))
+                .isEqualByComparingTo("0");
+        assertThat(
+                        sql.queryForObject(
+                                "SELECT COUNT(*) FROM research_account_order WHERE account_id=? AND"
+                                        + " side='BUY'",
+                                Integer.class,
+                                id))
+                .isEqualTo(2);
+    }
+
+    /** 收盘后策略结果须等待下一开市日09:15，不在显式休市日成交。 */
+    @Test
+    void historicalHClosedDayWaitsForNextOpenWindow() throws Exception {
+        JsonNode publication = hPublication("h-holiday", "0.5", List.of("000001.SZ"));
+        sql.update(
+                "INSERT INTO md_market_trade_cal"
+                    + " VALUES('2026-12-25',0,'2026-12-24'),('2026-12-26',0,'2026-12-24'),('2026-12-27',0,'2026-12-24'),('2026-12-28',1,'2026-12-24')");
+        String id = hAccount("holiday", "one", "1000.00");
+        com.exchange.platform.research.api.response.StrategyInstanceView instance =
+                history()
+                        .bind(
+                                hc("holiday", "one", "2026-12-23T09:14:00"),
+                                id,
+                                publication.path("strategyId").asText(),
+                                "1.0.0",
+                                json.valueToTree(
+                                        Map.of("DECISION", "18:00:00", "EXIT_RISK", "09:14:00")));
+        com.exchange.platform.research.service.AccountService.HistoricalContext after =
+                hc("holiday", "one", "2026-12-24T18:00:00");
+        history().advance(after, id);
+        String decision = hDecision(instance.id(), "2026-12-24T18:00:00");
+        JsonNode execution = history().adopt(after, id, decision);
+        assertThat(execution.path("effectiveDate").asText()).isEqualTo("2026-12-28");
+        history().advance(hc("holiday", "one", "2026-12-25T09:15:00"), id);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_order", Integer.class))
+                .isZero();
+        com.exchange.platform.research.service.AccountService.HistoricalContext window =
+                hc("holiday", "one", "2026-12-28T09:15:00");
+        history().advance(window, id);
+        assertThat(
+                        history()
+                                .execution(window, id, execution.path("id").asText())
+                                .path("executionStatus")
+                                .asText())
+                .isEqualTo("COMPLETED");
+        assertThat(accounts().historical(window, id).cash()).isEqualTo("500.00");
     }
 }

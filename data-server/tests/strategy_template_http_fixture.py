@@ -35,6 +35,10 @@ async def fault_boundary(request, call_next):
     """只有显式control.json模式故障注入；正常场景完整走生产检查。"""
     control = DIRECTORY / "control.json"
     mode = json.loads(control.read_text()).get("mode") if control.exists() else None
+    if request.url.path.endswith("/trade/evaluate") and mode == "reject-h-sale":
+        body = await request.json()
+        if body.get("side") == "SELL":
+            return JSONResponse({"detail": "injected sale rejection"}, status_code=422)
     if request.url.path.endswith("/parameters/check") and mode == "slow-parameters":
         (DIRECTORY / "parameter-entered").write_text("entered")
         await asyncio.sleep(0.5)
@@ -75,3 +79,27 @@ async def fault_boundary(request, call_next):
             result["checkerVersion"] = "unknown-checker"
         return JSONResponse(result, status_code=response.status_code)
     return await call_next(request)
+
+
+from app.api.v1.account_cash_flow_api import router as cash_router
+from app.api.v1.account_calculation_api import router as account_router
+from app.api.v1 import account_calculation_api
+from app.service.account_market import AccountMarketService
+import pandas as pd
+
+
+class HistoryMarketProvider:
+    """Only external vendor facts are fixtures; Dataset reads and H market logic remain production."""
+    async def dividend(self, **kwargs):
+        source = DIRECTORY / "h-events.json"
+        rows = json.loads(source.read_text()) if source.exists() else []
+        rows = [row for row in rows if row["ts_code"] == kwargs["ts_code"]]
+        return pd.DataFrame(rows, columns=["ts_code", "end_date", "ex_date", "div_proc", "cash_div_tax", "stk_div", "stk_bo_rate", "stk_co_rate", "imp_ann_date"])
+
+    async def suspend_d(self, **kwargs):
+        return pd.DataFrame([], columns=["ts_code", "trade_date", "suspend_type"])
+
+
+account_calculation_api.AccountMarketService = lambda: AccountMarketService(provider=HistoryMarketProvider())
+app.include_router(cash_router, prefix="/api/v1")
+app.include_router(account_router, prefix="/api/v1")
