@@ -84,6 +84,32 @@ class StrategyCandidateProtocolTest(unittest.TestCase):
             self.assertIs(type(model.schema_version), int)
             self.assertEqual(values, model.values)
 
+    def test_wire_byte_limit_and_rejection_redaction(self):
+        """192KiB is a byte limit; malformed envelopes never echo their contents."""
+        app = FastAPI()
+        app.include_router(router)
+        capability = secrets.token_hex(32)
+        marker = "review-only-sensitive-candidate"
+        escaped_duplicate = self.body()[:-1] + ', "\\u0073chemaVersion": 1}'
+        deep = self.body().replace('"values": {}', '"values": {"nested": ' + '[' * 1200 + '0' + ']' * 1200 + '}')
+        valid = self.body().encode()
+        boundary = valid + b" " * (196608 - len(valid))
+        invalid = ((boundary + b" ", 413), (escaped_duplicate, 422), (deep, 422),
+                   (self.body()[:-1] + ', "unknown": "' + marker + '"}', 422))
+        with patch.dict(os.environ, {"STRATEGY_CHECK_ENABLED": "true", "STRATEGY_CHECK_KEY": capability}), \
+                patch("app.api.v1.strategy_candidate_api.inspect_candidate", return_value={"status": "FAILED"}) as execute, \
+                TestClient(app) as client:
+            headers = {"X-Strategy-Check-Key": capability, "Content-Type": "application/json"}
+            for raw, status in invalid:
+                with self.subTest(status=status, length=len(raw)):
+                    response = client.post("/candidate-checks", content=raw, headers=headers)
+                    self.assertEqual(status, response.status_code)
+                    self.assertNotIn(marker, response.text)
+                    self.assertNotIn(capability, response.text)
+                    execute.assert_not_called()
+            self.assertEqual(200, client.post("/candidate-checks", content=boundary, headers=headers).status_code)
+            execute.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

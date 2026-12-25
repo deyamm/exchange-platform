@@ -68,4 +68,4 @@ Python返回 `schemaVersion/checkerVersion/checkId/implementationCode/version/di
 
 Java重新核对身份、摘要、协议、固定限额/依赖、声明、通用参数及阶段/完整输出，拒绝损坏或冒报结果。只白名单保存原检查摘要到V17 `research_strategy_candidate_check`；不保存候选源码/样例状态/参数值，不混入旧版本检查表，不写实现/模板/策略/资产。远程调用失败也生成新的失败观测，绝不借旧PASSED放行；GET原记录不重算。
 
-部署默认关闭；独立审查已发现ISSUE-025/026，须由[TASK-FIX-001](../development/tasks/S/TASK-FIX-001.md)修复并独立复验后才能解除G1等待条件。G2接入、G3Runner、G4清理和G5完整出口不由本协议自动完成。
+部署默认关闭；ISSUE-025/026已由[TASK-FIX-001](../development/tasks/S/TASK-FIX-001.md)修复，并经[TASK-REV-006](../development/tasks/integration/TASK-REV-006.md#verification)在`befcf22`独立复验PASSED，解除本组等待条件。该结论只适用于G1候选检查及明示profile/环境，不自动启用接口。G2接入、G3Runner、G4清理和G5完整出口不由本协议自动完成。

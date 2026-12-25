@@ -4,7 +4,7 @@
 
 | 字段 | 内容 |
 | --- | --- |
-| 编号 / 类型 / 状态 | TASK-FIX-001 / FIX / **REVIEW，代码与开发自检完成，待独立安全复验** |
+| 编号 / 类型 / 状态 | TASK-FIX-001 / FIX / **DONE；REV-006独立复验PASSED，仅本修复范围** |
 | 阶段 / 归属 | D5/G1，S-04策略实现与接入管理 |
 | 来源 | [TASK-REV-005发现R1/R2](../integration/TASK-REV-005.md#findings)，ISSUE-025/026；原实施任务[TASK-S-04-002](TASK-S-04-002.md#handoff)仍等待修复及独立复验 |
 | 建档基线 | `master@77339a859779c4c60a569206958c0529be7922f5`加REV-005未提交测试/文档；启动重核Git及其检查点，不覆盖已有成果 |
@@ -85,11 +85,11 @@
 <a id="handoff"></a>
 ## 9. 收尾与独立复验检查点
 
-本次开发交付与独立安全复验分开。必要独立复验由[TASK-REV-006](../integration/TASK-REV-006.md)承接，仅PLANNED/未启动；FIX和原TASK-S-04-002在独立通过前不能DONE，ISSUE-025/026不能CLOSED，默认关闭且不开放G2。G2～G5和S-04完整模块/D5整阶段未完成。P-01仍PAUSED、REV-001未启动。
+本次开发证据与必要独立复验分开。[TASK-REV-006](../integration/TASK-REV-006.md#verification)于2026-12-25在`befcf22`独立复验PASSED，ISSUE-025/026已验证关闭，本FIX及原TASK-S-04-002明示G1范围转DONE。REV-005历史FAILED保留；默认配置仍关闭，未部署或启用接口。G2～G5和S-04完整模块/D5整阶段未完成。P-01仍PAUSED、REV-001未启动。
 
-完成层级：本次授权的代码修复、复用判断、开发自检/适用真实链回归和知识收尾已交付；任务状态转REVIEW等待必要独立安全结论，当前无活动写入任务。STATUS的G1开发验证按本次通过证据从FAILED重评为PARTIAL，REV-005历史FAILED完整保留，不能由此称独立安全/整模块验收PASSED。ISSUE-025/026置RESOLVED，解除条件仍为REV-006独立通过；不改ROADMAP及正式设计。
+完成层级：本FIX代码/开发自检主存§7～8，后续独立安全结论主存REV-006，不相互冒充。本修复完成不提升整模块验收；STATUS继续PARTIAL，不改ROADMAP及正式设计。当前无活动写入任务，唯一下一建议[TASK-S-04-003](TASK-S-04-003.md)为PLANNED，仅建档待授权。
 
-基线保持`master@120ce820560c4adf0b69db20fbc1647f955f299e`，未授权stage/commit/push，全部FIX生产/测试/知识/任务成果保留工作区；不reset/stash/clean。下一窗口先核对实际Git/本检查点、未跟踪文件及进程，再按REV-006授权范围独立复验；不能把开发自检当独立结论。
+本FIX实施基线为`master@120ce820560c4adf0b69db20fbc1647f955f299e`；REV-006启动重核时FIX的16路径已在`befcf22988775b7c4afe99a2b2a6b9b6c64c2c10`，工作区干净。当前未提交/进程/索引及下一动作唯一见[REV-006检查点](../integration/TASK-REV-006.md#handoff)，不再把下列开发窗口清单当当前未提交事实。
 
 完整保护清单（16路径）：修改`data-server/app/api/v1/strategy_candidate_api.py`、`app/schemas/strategy_candidate.py`、`app/service/strategy_sandbox.py`、`tests/test_strategy_candidate_protocol.py`（后3项相对data-server）；新增`data-server/app/strategy_runtime/guardian.py`、`tests/strategy_lifecycle_fixture.py`、`tests/test_strategy_sandbox_lifecycle.py`（后2项相对data-server）；修改`docs/contracts/strategy-custom-check-v1.md`、`docs/knowledge/capabilities/INDEX.md`、`docs/knowledge/modules/S/S-04.md`、`docs/development/CURRENT.md`、`ISSUES.md`、`STATUS.md`、`tasks/S/TASK-FIX-001.md`、`tasks/S/TASK-S-04-002.md`（后4项相对docs/development）；新增`docs/development/tasks/integration/TASK-REV-006.md`。4个新增文件未被忽略，暂存为空；/tmp日志及索引是派生辅助，不入Git。无生产部署/数据库迁移或下一任务启动。
 
