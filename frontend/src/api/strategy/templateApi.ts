@@ -35,6 +35,7 @@ export function getStrategyTemplate(
 }
 export function checkStrategyTemplate(
   identity: StrategyTemplateBuiltin,
+  capability = '',
 ): Promise<StrategyTemplateView> {
   return http.post(
     root +
@@ -43,5 +44,7 @@ export function checkStrategyTemplate(
       '/versions/' +
       encodeURIComponent(identity.version) +
       '/checks',
+    undefined,
+    { headers: { 'X-Strategy-Check-Key': capability }, timeout: 30000 },
   );
 }

@@ -70,7 +70,7 @@ import {
 } from '/@/api/strategy/versionApi';
 import type { StrategyVersionView } from '/@/api/strategy/versionApi';
 
-const props = defineProps<{ strategy: StrategyView }>();
+const props = defineProps<{ strategy: StrategyView; capability?: string }>();
 const emit = defineEmits<{ (event: 'restored', value: StrategyView): void }>();
 const rows = ref<StrategyVersionView[]>([]);
 const selected = ref<StrategyVersionView>();
@@ -162,7 +162,7 @@ async function publish(): Promise<void> {
       { confirmButtonText: '确定', cancelButtonText: '取消' },
     );
     if (!current()) return;
-    const result = await publishStrategy(id, version, revision);
+    const result = await publishStrategy(id, version, revision, props.capability);
     if (current()) {
       selected.value = result;
       observation.value = undefined;
@@ -181,7 +181,7 @@ async function read(version: string): Promise<void> {
 }
 async function check(version: string): Promise<void> {
   await action(async (id, current) => {
-    const result = await checkStrategyVersion(id, version);
+    const result = await checkStrategyVersion(id, version, props.capability);
     if (current()) observation.value = { version, ...result };
   });
 }
@@ -202,7 +202,7 @@ async function restore(version: string): Promise<void> {
       { confirmButtonText: '确定', cancelButtonText: '取消' },
     );
     if (!current()) return;
-    const result = await restoreStrategyVersion(id, version, revision);
+    const result = await restoreStrategyVersion(id, version, revision, props.capability);
     if (current()) emit('restored', result);
   });
 }
@@ -212,7 +212,7 @@ async function copy(version: string): Promise<void> {
     if (!current()) return;
     const { value: name } = await ElMessageBox.prompt('新策略名称', '复制新策略');
     if (!current()) return;
-    await copyStrategyVersion(id, version, code, name);
+    await copyStrategyVersion(id, version, code, name, props.capability);
   });
 }
 onBeforeUnmount(() => {

@@ -523,7 +523,9 @@ class StrategyTemplateIntegrationTest {
         assertThat(get("?capability=INDEX").path("data").path("total").asInt()).isZero();
         assertThat(get("?keyword=template-position").path("data").path("total").asInt()).isEqualTo(1);
         assertThat(get("?capability=DROP").path("code").asInt()).isEqualTo(40001);
-        assertThat(get("?source=UPLOAD").path("code").asInt()).isEqualTo(40001);
+        assertThat(get("?source=UPLOAD").path("data").path("total").asInt()).isZero();
+        assertThat(get("?source=DEVELOPMENT").path("data").path("total").asInt()).isZero();
+        assertThat(get("?source=CANDIDATE").path("code").asInt()).isEqualTo(40001);
         assertThat(get("?pageSize=101").path("code").asInt()).isEqualTo(40001);
         assertThat(get("/template-timing/versions/latest").path("code").asInt()).isEqualTo(40001);
         assertThat(post("", Map.of("templateCode", "template-timing", "version", "1.0.0", "parameters", List.of())).path("code").asInt()).isEqualTo(40001);

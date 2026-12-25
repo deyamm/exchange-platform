@@ -18,8 +18,13 @@ export function publishStrategy(
   id: string,
   version: string,
   expectedRevision: number,
+  capability = '',
 ): Promise<StrategyVersionView> {
-  return http.post(root(id), { version, expectedRevision });
+  return http.post(
+    root(id),
+    { version, expectedRevision },
+    { headers: { 'X-Strategy-Check-Key': capability }, timeout: 120000 },
+  );
 }
 /** A bounded history list never refreshes dependencies. */
 export function listStrategyVersions(
@@ -44,16 +49,25 @@ export function compareStrategyVersions(
 export function checkStrategyVersion(
   id: string,
   version: string,
+  capability = '',
 ): Promise<Record<string, unknown>> {
-  return http.post(`${fixed(id, version)}/check`);
+  return http.post(`${fixed(id, version)}/check`, undefined, {
+    headers: { 'X-Strategy-Check-Key': capability },
+    timeout: 120000,
+  });
 }
 /** Replace a draft under its revision guard. */
 export function restoreStrategyVersion(
   id: string,
   version: string,
   expectedRevision: number,
+  capability = '',
 ): Promise<StrategyView> {
-  return http.post(`${fixed(id, version)}/draft`, { expectedRevision });
+  return http.post(
+    `${fixed(id, version)}/draft`,
+    { expectedRevision },
+    { headers: { 'X-Strategy-Check-Key': capability }, timeout: 120000 },
+  );
 }
 /** Only historical metadata/raw values are copied to the new identity. */
 export function copyStrategyVersion(
@@ -61,6 +75,11 @@ export function copyStrategyVersion(
   version: string,
   code: string,
   name: string,
+  capability = '',
 ): Promise<StrategyView> {
-  return http.post(`${fixed(id, version)}/copies`, { code, name });
+  return http.post(
+    `${fixed(id, version)}/copies`,
+    { code, name },
+    { headers: { 'X-Strategy-Check-Key': capability }, timeout: 120000 },
+  );
 }

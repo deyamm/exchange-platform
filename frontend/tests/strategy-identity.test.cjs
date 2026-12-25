@@ -199,3 +199,266 @@ test('changing mode discards incompatible stage data without fabricating complet
     h.close();
   }
 });
+
+// Admission shares fixed-identity navigation; retain its late-response regression here.
+{
+  /** Production SFC state regression; real HTTP/SQL/browser coverage is separate. */
+  const assert = require('node:assert/strict');
+  const { readFileSync } = require('node:fs');
+  const path = require('node:path');
+  const vm = require('node:vm');
+  const { createRequire } = require('node:module');
+  const { test } = require('node:test');
+  const root = path.resolve(__dirname, '../..');
+  const frontendRequire = createRequire(path.join(root, 'frontend/package.json'));
+  const ts = frontendRequire('typescript');
+  const vue = frontendRequire('vue');
+  const { parse } = frontendRequire('@vue/compiler-sfc');
+  const deferred = () => {
+    let resolve;
+    const promise = new Promise((yes) => {
+      resolve = yes;
+    });
+    return { promise, resolve };
+  };
+  const settle = () => new Promise(setImmediate);
+
+  /** Parent and child share their real detail generation contract, with HTTP held pending. */
+  function admissionHarness({ delayedFile = false } = {}) {
+    const route = vue.reactive({ query: { code: 'initial', version: '1.0.0' } });
+    const scope = vue.effectScope();
+    const parentExits = [];
+    const childExits = [];
+    const sent = [];
+    const events = [];
+    const callbacks = [];
+    const remote = deferred();
+    const fileRead = deferred();
+    let lists = 0;
+    function load(file, exports, exits, api, globals = {}) {
+      const source = parse(readFileSync(path.join(root, file), 'utf8')).descriptor.scriptSetup
+        .content;
+      const script = ts.transpileModule(source + '\nmodule.exports={' + exports + '};', {
+        compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+      }).outputText;
+      const module = { exports: {} };
+      scope.run(() =>
+        vm.runInNewContext(script, {
+          module,
+          exports: module.exports,
+          Error,
+          Uint8Array,
+          crypto: require('node:crypto').webcrypto,
+          btoa: (value) => Buffer.from(value, 'binary').toString('base64'),
+          ...globals,
+          require(name) {
+            if (name === 'vue')
+              return { ...vue, onMounted() {}, onBeforeUnmount: (fn) => exits.push(fn) };
+            if (name === 'vue-router')
+              return {
+                useRoute: () => route,
+                useRouter: () => ({
+                  replace: async ({ query }) => {
+                    route.query = query;
+                    await vue.nextTick();
+                  },
+                }),
+              };
+            if (name.endsWith('.vue')) return {};
+            if (name.includes('implementationApi')) return api;
+            throw Error('Unexpected import ' + name);
+          },
+        }),
+      );
+      return module.exports;
+    }
+    const parent = load(
+      'frontend/src/views/strategy/StrategyImplementationPage.vue',
+      'admitted,openDetail,detailEpoch,saving',
+      parentExits,
+      {
+        getStrategyImplementation: async (identity) => identity,
+        queryStrategyImplementations: async () => {
+          lists++;
+          return { records: [], total: 0 };
+        },
+      },
+    );
+    const props = {
+      capability: 'key-at-submit',
+      get detailEpoch() {
+        return parent.detailEpoch.value;
+      },
+    };
+    const child = load(
+      'frontend/src/views/strategy/StrategySourceAdmission.vue',
+      'choose,submit,form,error,saving',
+      childExits,
+      {
+        admitStrategySource: (...args) => {
+          sent.push(args);
+          return remote.promise;
+        },
+      },
+      {
+        defineProps: () => props,
+        defineEmits: () => (name, item, epoch) => {
+          events.push([name, item, epoch]);
+          callbacks.push(parent.admitted(item, epoch));
+        },
+      },
+    );
+    child.form.implementationCode = 'identity-at-submit';
+    child.choose({
+      target: {
+        files: [
+          {
+            name: 'source.py',
+            size: 3,
+            arrayBuffer: () =>
+              delayedFile
+                ? fileRead.promise
+                : Promise.resolve(Uint8Array.of(0xef, 0xbb, 0xbf).buffer),
+          },
+        ],
+      },
+    });
+    return {
+      parent,
+      child,
+      props,
+      route,
+      sent,
+      events,
+      remote,
+      fileRead,
+      get lists() {
+        return lists;
+      },
+      async waitForRequest() {
+        for (let i = 0; i < 100 && !sent.length; i++) await settle();
+        assert.equal(sent.length, 1, 'production submit reached admission API');
+      },
+      async complete() {
+        remote.resolve({ implementation: { implementationCode: 'uploaded', version: '1.0.0' } });
+        await settle();
+        await Promise.all(callbacks);
+      },
+      unmountChild() {
+        childExits.splice(0).forEach((exit) => exit());
+      },
+      unmountParent() {
+        parentExits.splice(0).forEach((exit) => exit());
+      },
+      close() {
+        childExits.splice(0).forEach((exit) => exit());
+        parentExits.splice(0).forEach((exit) => exit());
+        scope.stop();
+      },
+    };
+  }
+
+  test('same-generation admission navigates to its fixed identity and refreshes the list', async () => {
+    const h = admissionHarness();
+    try {
+      const submitted = h.child.submit();
+      await h.waitForRequest();
+      await h.complete();
+      await submitted;
+      assert.equal(h.route.query.code, 'uploaded');
+      assert.equal(h.lists, 1);
+      assert.equal(h.child.saving.value, false);
+    } finally {
+      h.close();
+    }
+  });
+
+  test('late admission preserves a newly selected identity and only refreshes the list', async () => {
+    const h = admissionHarness();
+    try {
+      const submitted = h.child.submit();
+      await h.waitForRequest();
+      assert.equal(
+        h.parent.saving.value,
+        false,
+        'navigation remains available while the child submits',
+      );
+      await h.parent.openDetail({ implementationCode: 'new-selection', version: '2.0.0' });
+      await h.complete();
+      await submitted;
+      assert.equal(h.route.query.code, 'new-selection');
+      assert.equal(h.route.query.version, '2.0.0');
+      assert.equal(h.lists, 1);
+    } finally {
+      h.close();
+    }
+  });
+
+  test('unmounted child ignores an admission response already in flight', async () => {
+    const h = admissionHarness();
+    try {
+      const submitted = h.child.submit();
+      await h.waitForRequest();
+      h.unmountChild();
+      await h.complete();
+      await submitted;
+      assert.equal(h.events.length, 0);
+      assert.equal(h.route.query.code, 'initial');
+      assert.equal(h.lists, 0);
+    } finally {
+      h.close();
+    }
+  });
+
+  test('unmounted parent ignores a late admission callback even if the child remains alive', async () => {
+    const h = admissionHarness();
+    try {
+      const submitted = h.child.submit();
+      await h.waitForRequest();
+      h.unmountParent();
+      await h.complete();
+      await submitted;
+      assert.equal(h.events.length, 1);
+      assert.equal(h.route.query.code, 'initial');
+      assert.equal(h.lists, 0);
+    } finally {
+      h.close();
+    }
+  });
+
+  test('file-read delay preserves submitted identity, capability, original bytes and generation', async () => {
+    const h = admissionHarness({ delayedFile: true });
+    try {
+      const epoch = h.parent.detailEpoch.value;
+      const submitted = h.child.submit();
+      h.child.form.implementationCode = 'later-edit';
+      h.props.capability = 'later-key';
+      await h.parent.openDetail({ implementationCode: 'new-selection', version: '2.0.0' });
+      h.fileRead.resolve(Uint8Array.of(0xef, 0xbb, 0xbf).buffer);
+      await h.waitForRequest();
+      assert.equal(h.sent[0][1].implementationCode, 'identity-at-submit');
+      assert.equal(h.sent[0][1].sourceBase64, '77u/');
+      assert.equal(h.sent[0][2], 'key-at-submit');
+      await h.complete();
+      await submitted;
+      assert.equal(h.events[0][2], epoch);
+      assert.equal(h.route.query.code, 'new-selection');
+    } finally {
+      h.close();
+    }
+  });
+
+  test('unmount during file reading prevents a later admission request', async () => {
+    const h = admissionHarness({ delayedFile: true });
+    try {
+      const submitted = h.child.submit();
+      h.unmountChild();
+      h.fileRead.resolve(Uint8Array.of(0xef, 0xbb, 0xbf).buffer);
+      await submitted;
+      assert.equal(h.sent.length, 0);
+      assert.equal(h.events.length, 0);
+    } finally {
+      h.close();
+    }
+  });
+}

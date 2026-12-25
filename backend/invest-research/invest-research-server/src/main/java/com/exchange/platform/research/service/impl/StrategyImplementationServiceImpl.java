@@ -40,11 +40,14 @@ public class StrategyImplementationServiceImpl implements StrategyImplementation
     private final DataServiceClient python;
     private final ObjectMapper json;
     private final Clock clock;
+    private final com.exchange.platform.research.service.support.StrategyCustomChecks custom;
     private final TransactionTemplate transaction;
 
     /** 复用既有数据源事务及HTTP适配，不引入通用制品基础设施。 */
     public StrategyImplementationServiceImpl(StrategyImplementationMapper mapper, DataServiceClient python,
-            ObjectMapper json, Clock clock, PlatformTransactionManager transactions) {
+            ObjectMapper json, Clock clock, PlatformTransactionManager transactions,
+            com.exchange.platform.research.service.support.StrategyCustomChecks custom) {
+        this.custom = custom;
         this.mapper = mapper;
         this.python = python;
         this.json = json.copy().enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
@@ -90,12 +93,16 @@ public class StrategyImplementationServiceImpl implements StrategyImplementation
             String kind = declaration.path("kind").asText();
             String stage = declaration.path("stage").isNull() ? null : declaration.path("stage").asText();
             mapper.lockIdentity(request.implementationCode(), kind, stage, time);
+            String previousSource = mapper.identitySource(request.implementationCode());
+            if (previousSource != null && !"BUILTIN".equals(previousSource)) {
+                throw new BusinessException(40901, "同一实现身份不能改变来源");
+            }
             if (!(kind + ":" + Objects.toString(stage, "")).equals(mapper.identity(request.implementationCode()))) {
                 throw new BusinessException(40901, "同一实现身份不能改变类型或阶段");
             }
             StrategyImplementationVersion existing = find(request.implementationCode(), request.version());
             if (existing != null) {
-                if (!existing.getDigest().equals(result.digest()) || !parse(existing.getDeclarationJson()).equals(declaration)) {
+                if (!"BUILTIN".equals(existing.getSource()) || !existing.getDigest().equals(result.digest()) || !parse(existing.getDeclarationJson()).equals(declaration)) {
                     throw new BusinessException(40901, "同版本异内容，必须创建新版本");
                 }
                 return view(existing);
@@ -130,7 +137,7 @@ public class StrategyImplementationServiceImpl implements StrategyImplementation
         }
         filter(kind, Set.of("STAGE", "COMPLETE"));
         filter(stage, Set.of("SELECTION", "TIMING", "POSITION", "EXIT_RISK"));
-        filter(source, Set.of("BUILTIN"));
+        filter(source, Set.of("BUILTIN", "UPLOAD", "DEVELOPMENT"));
         QueryWrapper<StrategyImplementationVersion> query = new QueryWrapper<>();
         if (keyword != null && !keyword.isBlank()) {
             query.and(group -> group.like("name", keyword.trim()).or().like("implementation_code", keyword.trim()));
@@ -158,6 +165,15 @@ public class StrategyImplementationServiceImpl implements StrategyImplementation
         StrategyImplementationInspectionResult result;
         if (!artifact.equals("PRESENT")) {
             result = failure(code, version, artifact, artifact, "artifact", "固定制品缺失或内容不符");
+        } else if (!"BUILTIN".equals(original.getSource())) {
+            JsonNode checked = custom.inspect(code, version, bytes, original.getDigest(), parse(original.getRegistrationCheckJson()).path("sampleValues"));
+            JsonNode observation = custom.observation(checked);
+            if ("PASSED".equals(checked.path("status").asText())
+                    && !parse(original.getDeclarationJson()).equals(checked.path("declaration"))) {
+                throw new BusinessException(40001, "原声明与受限复查不一致");
+            }
+            record(code, version, observation);
+            return view(original);
         } else {
             result = inspect(new StrategyImplementationInspection(1, code, version,
                 Base64.getEncoder().encodeToString(bytes), original.getDigest()));
@@ -167,6 +183,72 @@ public class StrategyImplementationServiceImpl implements StrategyImplementation
         }
         record(code, version, summary(result));
         return view(original);
+    }
+
+    /** Internal immutable persistence; admission owns the enclosing implementation/template transaction. */
+    @Override
+    public StrategyImplementationView retainCandidate(String code, String version, byte[] bytes, JsonNode check, JsonNode sampleValues, String source) {
+        identity(code, version);
+        if (!Set.of("UPLOAD", "DEVELOPMENT").contains(source)) {
+            throw new BusinessException(40001, "未知受控接入来源");
+        }
+        StrategyDeclarationRules.validateCandidate(check.path("declaration"), code, version);
+        return transaction.execute(status -> {
+            JsonNode declaration = check.path("declaration");
+            String kind = declaration.path("kind").asText();
+            String stage = declaration.path("stage").isNull() ? null : declaration.path("stage").asText();
+            LocalDateTime time = now();
+            mapper.lockIdentity(code, kind, stage, time);
+            // Establish any consistent read only after acquiring the identity lock: a waiter must see the winner.
+            custom.verify(code, version, bytes, check);
+            String previousSource = mapper.identitySource(code);
+            if (!(kind + ":" + Objects.toString(stage, "")).equals(mapper.identity(code))
+                    || previousSource != null && !source.equals(previousSource)) {
+                throw new BusinessException(40901, "实现身份不能改变来源、类型或阶段");
+            }
+            record(code, version, custom.observation(check));
+            StrategyImplementationVersion existing = find(code, version);
+            if (existing != null) {
+                if (!source.equals(existing.getSource()) || !existing.getDigest().equals(check.path("digest").asText())
+                        || !parse(existing.getDeclarationJson()).equals(declaration)
+                        || !Arrays.equals(bytes, content(existing.getDigest()))) {
+                    throw new BusinessException(40901, "同版本异内容或原字节缺失，必须创建新版本");
+                }
+                return view(existing);
+            }
+            String digest = check.path("digest").asText();
+            mapper.retain(digest, bytes, time);
+            if (!Arrays.equals(bytes, content(digest))) {
+                throw new BusinessException(40901, "保留制品内容不符");
+            }
+            StrategyImplementationVersion row = new StrategyImplementationVersion();
+            row.setId(IdGenerator.generate("SIV"));
+            row.setImplementationCode(code);
+            row.setVersion(version);
+            row.setName(declaration.path("name").asText());
+            row.setSource(source);
+            row.setKind(kind);
+            row.setStage(stage);
+            row.setDigest(digest);
+            row.setDeclarationJson(declaration.toString());
+            ObjectNode registration = (ObjectNode) custom.observation(check);
+            registration.set("sampleValues", sampleValues.deepCopy());
+            row.setRegistrationCheckJson(registration.toString());
+            row.setCreatedAt(time);
+            mapper.insert(row);
+            return view(row);
+        });
+    }
+
+    /** Original reads stay available when Python or its execution capability is unavailable. */
+    @Override
+    public byte[] originalContent(String code, String version) {
+        StrategyImplementationVersion row = require(code, version);
+        byte[] bytes = content(row.getDigest());
+        if (!"PRESENT".equals(artifactStatus(bytes, row.getDigest()))) {
+            throw new BusinessException(40001, "原制品缺失或内容不符");
+        }
+        return bytes;
     }
 
     /** 网络、错误协议和错配均保存受控诊断；不将旧成功当实时成功。 */
@@ -238,6 +320,7 @@ public class StrategyImplementationServiceImpl implements StrategyImplementation
     private JsonNode summary(StrategyImplementationInspectionResult result) {
         ObjectNode summary = json.valueToTree(result);
         summary.remove(List.of("artifactBase64", "declaration"));
+        summary.put("artifactFormat", "BUILTIN_BUNDLE_V1");
         summary.put("checkedAt", now().toString());
         summary.put("executionStatus", "NOT_INTEGRATED");
         return summary;

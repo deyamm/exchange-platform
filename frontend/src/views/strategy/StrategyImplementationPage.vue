@@ -5,10 +5,18 @@
         <strong>策略实现与固定版本</strong>
       </template>
       <el-alert
-        title="当前仅支持受信内置实现的登记与声明检查。运行框架尚未接入，检查通过不代表可运行。"
+        title="内置、单文件上传及开发端注册生成固定版本。检查通过仅证明契约与有界样例，自定义正式运行待接入。"
         type="info"
         :closable="false"
       />
+      <el-form-item label="本次受限操作授权密钥"
+        ><el-input
+          v-model="capability"
+          type="password"
+          show-password
+          autocomplete="off"
+          placeholder="仅保存在本页内存，用于自定义检查与原文件读取"
+      /></el-form-item>
       <el-form inline class="filters" @submit.prevent="search">
         <el-form-item label="关键词">
           <el-input v-model="filters.keyword" maxlength="100" placeholder="编码或名称" />
@@ -29,6 +37,14 @@
             />
           </el-select>
         </el-form-item>
+        <el-form-item label="来源"
+          ><el-select v-model="filters.source" clearable
+            ><el-option
+              v-for="(label, key) in sources"
+              :key="key"
+              :label="label"
+              :value="key" /></el-select
+        ></el-form-item>
         <el-form-item>
           <el-button :loading="loading" @click="search">查询</el-button>
         </el-form-item>
@@ -44,7 +60,7 @@
         <el-table-column prop="name" label="名称" min-width="180" />
         <el-table-column prop="version" label="固定版本" width="110" />
         <el-table-column label="来源" width="100">
-          <template #default>系统内置</template>
+          <template #default="{ row }">{{ sources[row.source] || row.source }}</template>
         </el-table-column>
         <el-table-column label="类型 / 阶段" min-width="160">
           <template #default="{ row }">{{ kindLabel(row) }}</template>
@@ -90,6 +106,13 @@
           >
         </el-form-item>
       </el-form>
+      <el-collapse
+        ><el-collapse-item title="单文件上传 / 开发端接入" name="admission"
+          ><StrategySourceAdmission
+            :capability="capability"
+            :detail-epoch="detailEpoch"
+            @admitted="admitted" /></el-collapse-item
+      ></el-collapse>
       <el-alert v-if="actionError" :title="actionError" type="error" :closable="false" />
     </el-card>
 
@@ -102,7 +125,7 @@
         <el-descriptions :column="2" border>
           <el-descriptions-item label="固定身份">{{ identityKey(detail) }}</el-descriptions-item>
           <el-descriptions-item label="来源 / 类型"
-            >系统内置 / {{ kindLabel(detail) }}</el-descriptions-item
+            >{{ sources[detail.source] }} / {{ kindLabel(detail) }}</el-descriptions-item
           >
           <el-descriptions-item label="SHA-256" :span="2"
             ><code>{{ detail.digest }}</code></el-descriptions-item
@@ -130,6 +153,10 @@
             {{ detail.declaration.outputContract }}</el-descriptions-item
           >
         </el-descriptions>
+        <el-button :disabled="contentLoading" @click="readContent(false)">查看原文件</el-button>
+        <el-button :disabled="contentLoading" @click="readContent(true)">下载原文件</el-button>
+        <el-alert v-if="contentError" :title="contentError" type="error" :closable="false" />
+        <pre v-if="originalContent">{{ originalContent }}</pre>
         <h3>固定参数定义</h3>
         <el-table :data="detail.declaration.parameters" row-key="code" empty-text="无参数">
           <el-table-column prop="code" label="编码" min-width="160" />
@@ -188,12 +215,15 @@ import { onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
   checkStrategyImplementation,
+  getStrategyContent,
   getStrategyBuiltins,
   getStrategyImplementation,
   queryStrategyImplementations,
   registerStrategyImplementation,
 } from '/@/api/strategy/implementationApi';
 import type { StrategyBuiltin, StrategyImplementationView } from '/@/types/strategyImplementation';
+
+import StrategySourceAdmission from './StrategySourceAdmission.vue';
 
 /** 固定版本目录及原读详情；操作身份隔离迟到响应。 */
 const route = useRoute();
@@ -202,7 +232,16 @@ const records = ref<StrategyImplementationView[]>([]);
 const detail = ref<StrategyImplementationView | null>(null);
 const builtins = ref<StrategyBuiltin[]>([]);
 const builtinKey = ref('');
-const filters = reactive({ keyword: '', kind: '', stage: '' });
+const filters = reactive({ keyword: '', kind: '', stage: '', source: '' });
+const capability = ref('');
+const originalContent = ref('');
+const contentError = ref('');
+const contentLoading = ref(false);
+const sources: Record<string, string> = {
+  BUILTIN: '系统内置',
+  UPLOAD: '文件上传',
+  DEVELOPMENT: '开发端注册',
+};
 const pageNo = ref(1);
 const total = ref(0);
 const loading = ref(false);
@@ -221,7 +260,7 @@ const stages: Record<string, string> = {
 };
 let active = true;
 let listEpoch = 0;
-let detailEpoch = 0;
+const detailEpoch = ref(0);
 
 /** 固定逻辑身份用于行键、目录选择和刷新恢复。 */
 function identityKey(item: StrategyBuiltin): string {
@@ -298,8 +337,11 @@ async function openDetail(item: StrategyBuiltin): Promise<void> {
 
 /** 切换详情先失效旧数据，避免迟到原版本覆盖新身份。 */
 async function loadDetail(): Promise<void> {
-  const epoch = ++detailEpoch;
+  const epoch = ++detailEpoch.value;
   detail.value = null;
+  originalContent.value = '';
+  contentError.value = '';
+  contentLoading.value = false;
   detailError.value = '';
   detailLoading.value = false;
   if (typeof route.query.code !== 'string' || typeof route.query.version !== 'string') return;
@@ -309,11 +351,11 @@ async function loadDetail(): Promise<void> {
       implementationCode: route.query.code,
       version: route.query.version,
     });
-    if (active && epoch === detailEpoch) detail.value = result;
+    if (active && epoch === detailEpoch.value) detail.value = result;
   } catch (failure) {
-    if (active && epoch === detailEpoch) detailError.value = message(failure);
+    if (active && epoch === detailEpoch.value) detailError.value = message(failure);
   } finally {
-    if (active && epoch === detailEpoch) detailLoading.value = false;
+    if (active && epoch === detailEpoch.value) detailLoading.value = false;
   }
 }
 
@@ -338,18 +380,51 @@ async function registerBuiltin(): Promise<void> {
 /** 显式检查只更新当前身份，登记时原检查由后端保留。 */
 async function recheck(): Promise<void> {
   if (!detail.value || saving.value) return;
-  const epoch = detailEpoch;
+  const epoch = detailEpoch.value;
   const original = detail.value;
   saving.value = true;
   actionError.value = '';
   try {
-    const result = await checkStrategyImplementation(original);
-    if (active && epoch === detailEpoch) detail.value = result;
+    const result = await checkStrategyImplementation(original, capability.value);
+    if (active && epoch === detailEpoch.value) detail.value = result;
     if (active) await loadList();
   } catch (failure) {
     if (active) actionError.value = message(failure);
   } finally {
     if (active) saving.value = false;
+  }
+}
+
+/** Admission refreshes exact identities without starting a strategy. */
+async function admitted(item: StrategyImplementationView, epoch: number): Promise<void> {
+  if (!active) return;
+  if (epoch === detailEpoch.value) await openDetail(item);
+  await loadList();
+}
+
+/** Original reads use the selected identity; late content cannot cross a route change. */
+async function readContent(download: boolean): Promise<void> {
+  if (!detail.value || contentLoading.value) return;
+  const original = detail.value;
+  const epoch = detailEpoch.value;
+  contentLoading.value = true;
+  contentError.value = '';
+  try {
+    const blob = await getStrategyContent(original, capability.value);
+    const text = download ? '' : await blob.text();
+    if (!active || epoch !== detailEpoch.value) return;
+    if (download) {
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${identityKey(original)}.${original.source === 'BUILTIN' ? 'json' : 'py'}`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } else originalContent.value = text;
+  } catch (failure) {
+    if (active && epoch === detailEpoch.value) contentError.value = message(failure);
+  } finally {
+    if (active && epoch === detailEpoch.value) contentLoading.value = false;
   }
 }
 
@@ -373,8 +448,10 @@ onMounted(() => {
 });
 onBeforeUnmount(() => {
   active = false;
+  capability.value = '';
+  originalContent.value = '';
   listEpoch++;
-  detailEpoch++;
+  detailEpoch.value++;
 });
 </script>
 

@@ -41,13 +41,16 @@ public class StrategyVersionServiceImpl implements StrategyVersionService {
     private final DataServiceClient python;
     private final ObjectMapper json;
     private final Clock clock;
+    private final com.exchange.platform.research.service.support.StrategyCustomChecks custom;
     private final TransactionTemplate transaction;
 
     /** Reuses research persistence and A/M/Python adapters without depending on their server internals. */
     public StrategyVersionServiceImpl(StrategyVersionMapper versions, StrategyIdentityMapper identities,
             StrategyDraftMapper drafts, StrategyImplementationMapper artifacts, StrategyIdentityService strategies,
             StrategyTemplateService templates, StrategyMetricClient metrics, DataServiceClient python,
-            ObjectMapper json, Clock clock, PlatformTransactionManager manager) {
+            ObjectMapper json, Clock clock, PlatformTransactionManager manager,
+            com.exchange.platform.research.service.support.StrategyCustomChecks custom) {
+        this.custom = custom;
         this.versions = versions;
         this.identities = identities;
         this.drafts = drafts;
@@ -75,7 +78,9 @@ public class StrategyVersionServiceImpl implements StrategyVersionService {
         ObjectNode snapshot = freeze(original);
         LinkedHashMap<String, StrategyVersion> closure = new LinkedHashMap<>();
         Set<String> direct = new HashSet<>();
-        for (JsonNode child : snapshot.path("effective").path("template").path("values").path("children")) {
+        JsonNode compositeChildren = "builtin-composite".equals(snapshot.path("templates").path("COMPLETE").path("implementationCode").asText())
+            ? snapshot.path("effective").path("template").path("values").path("children") : json.createArrayNode();
+        for (JsonNode child : compositeChildren) {
             StrategyVersion row = versions.byCode(child.path("strategy-code").asText(), child.path("version").asText());
             if (row == null) {
                 throw new BusinessException(40001, "子策略固定版本不存在");
@@ -146,7 +151,7 @@ public class StrategyVersionServiceImpl implements StrategyVersionService {
         Set<String> assets = new TreeSet<>(Set.of("STOCK", "INDEX"));
         Iterator<Map.Entry<String, JsonNode>> refs = references(effective).fields();
         while (refs.hasNext()) {
-            var entry = refs.next();
+            Map.Entry<String, JsonNode> entry = refs.next();
             JsonNode ref = entry.getValue();
             StrategyTemplateView template = templates.check(ref.path("templateCode").asText(), ref.path("version").asText());
             if (!"REFERENCEABLE".equals(template.availability())
@@ -160,26 +165,38 @@ public class StrategyVersionServiceImpl implements StrategyVersionService {
             if (retained == null) {
                 throw new BusinessException(40001, "固定制品原字节缺失");
             }
-            ObjectNode request = json.createObjectNode();
-            request.set("inspection", json.valueToTree(new StrategyImplementationInspection(1, template.implementationCode(),
-                template.implementationVersion(), Base64.getEncoder().encodeToString(retained.getContent()), template.implementationDigest())));
-            request.set("values", ref.path("values"));
-            JsonNode checked;
-            try {
-                checked = python.checkStrategyParameters(request);
-            } catch (feign.FeignException invalid) {
-                throw new BusinessException(40001, "受信参数检查未通过或服务不可用");
-            }
-            if (checked == null || !template.implementationDigest().equals(checked.path("digest").asText())
-                    || !local.equals(checked.path("effective"))) {
-                throw new BusinessException(40001, "双端参数或固定制品检查不一致");
+            JsonNode declaration;
+            if (!"BUILTIN".equals(template.source())) {
+                JsonNode checked = custom.inspect(template.implementationCode(), template.implementationVersion(),
+                    retained.getContent(), template.implementationDigest(), ref.path("values"));
+                custom.verify(template.implementationCode(), template.implementationVersion(), retained.getContent(), checked);
+                declaration = checked.path("declaration");
+                custom.requireFixedDeclaration(template, declaration);
+            } else {
+                ObjectNode request = json.createObjectNode();
+                request.set("inspection", json.valueToTree(new StrategyImplementationInspection(1, template.implementationCode(),
+                    template.implementationVersion(), Base64.getEncoder().encodeToString(retained.getContent()), template.implementationDigest())));
+                request.set("values", ref.path("values"));
+                JsonNode checked;
+                try {
+                    checked = python.checkStrategyParameters(request);
+                } catch (feign.FeignException invalid) {
+                    throw new BusinessException(40001, "受信参数检查未通过或服务不可用");
+                }
+                if (checked == null || !template.implementationDigest().equals(checked.path("digest").asText())
+                        || !local.equals(checked.path("effective"))) {
+                    throw new BusinessException(40001, "双端参数或固定制品检查不一致");
+                }
+                declaration = parseBundle(retained.getContent()).path("declaration");
             }
             ((ObjectNode) ref).set("values", local);
             fixedTemplates.set(entry.getKey(), json.valueToTree(template));
-            fixedImplementations.set(entry.getKey(), parseBundle(retained.getContent()).path("declaration"));
+            fixedImplementations.set(entry.getKey(), declaration);
             environments.retainAll(strings(template.capabilities().path("environments")));
             assets.retainAll(strings(template.capabilities().path("assetTypes")));
-            if (local.has("asset-type")) { assets.retainAll(Set.of(local.path("asset-type").asText())); }
+            if ("BUILTIN".equals(template.source()) && local.has("asset-type")) {
+                assets.retainAll(Set.of(local.path("asset-type").asText()));
+            }
             events.addAll(strings(template.capabilities().path("events")));
         }
         if (!effective.path("events").isObject() || !stringsOfKeys(effective.path("events")).equals(events)) {
@@ -188,13 +205,23 @@ public class StrategyVersionServiceImpl implements StrategyVersionService {
         snapshot.set("environments", json.valueToTree(environments));
         snapshot.set("assetTypes", json.valueToTree(assets));
         Set<String> codes = new TreeSet<>();
-        collectMetrics(effective, codes);
+        ObjectNode trustedValues = effective.deepCopy();
+        references(effective).fields().forEachRemaining(entry -> {
+            if (!"BUILTIN".equals(fixedTemplates.path(entry.getKey()).path("source").asText())) {
+                ObjectNode references = references(trustedValues);
+                references.set(entry.getKey(), json.createObjectNode());
+                if ("COMPLETE".equals(trustedValues.path("mode").asText())) {
+                    trustedValues.set("template", json.createObjectNode());
+                }
+            }
+        });
+        collectMetrics(trustedValues, codes);
         JsonNode trusted = codes.isEmpty() ? json.createObjectNode() : resolveCodes(codes);
         snapshot.set("metrics", trusted);
         // Referenced index indicators do not make an index a tradable asset.
         snapshot.set("assetTypes", json.valueToTree(assets));
         // Frozen executable expression shape reuses A's NONE/constant vocabulary; it is not an evaluation result.
-        snapshot.set("conditionGroups", compileConditions(effective, trusted));
+        snapshot.set("conditionGroups", compileConditions(trustedValues, trusted));
         snapshot.put("historicalCoverage", "UNVERIFIED");
         return snapshot;
     }

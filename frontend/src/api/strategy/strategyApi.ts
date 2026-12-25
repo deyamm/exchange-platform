@@ -18,17 +18,31 @@ export function listStrategies(params: {
 export function getStrategy(id: string): Promise<StrategyView> {
   return http.get(root + '/' + encodeURIComponent(id));
 }
-export function createStrategy(value: StrategySaveRequest): Promise<StrategyView> {
-  return http.post(root, value);
+export function createStrategy(value: StrategySaveRequest, capability = ''): Promise<StrategyView> {
+  return http.post(root, value, {
+    headers: { 'X-Strategy-Check-Key': capability },
+    timeout: 120000,
+  });
 }
-export function updateStrategy(id: string, value: StrategySaveRequest): Promise<StrategyView> {
-  return http.put(root + '/' + encodeURIComponent(id), value);
+export function updateStrategy(
+  id: string,
+  value: StrategySaveRequest,
+  capability = '',
+): Promise<StrategyView> {
+  return http.put(root + '/' + encodeURIComponent(id), value, {
+    headers: { 'X-Strategy-Check-Key': capability },
+    timeout: 120000,
+  });
 }
 export function copyStrategy(
   id: string,
   value: { code: string; name: string },
+  capability = '',
 ): Promise<StrategyView> {
-  return http.post(root + '/' + encodeURIComponent(id) + '/copies', value);
+  return http.post(root + '/' + encodeURIComponent(id) + '/copies', value, {
+    headers: { 'X-Strategy-Check-Key': capability },
+    timeout: 120000,
+  });
 }
 export function setStrategyActive(id: string, active: boolean): Promise<StrategyView> {
   return http.post(root + '/' + encodeURIComponent(id) + '/status', { active });

@@ -9,7 +9,7 @@ export interface StrategyTemplateView extends StrategyTemplateBuiltin {
   description: string;
   kind: 'STAGE' | 'COMPLETE';
   stage: 'SELECTION' | 'TIMING' | 'POSITION' | 'EXIT_RISK' | null;
-  source: 'BUILTIN';
+  source: 'BUILTIN' | 'UPLOAD' | 'DEVELOPMENT';
   parameters: StrategyParameterDefinition[];
   capabilities: Record<string, unknown>;
   implementationCode: string;

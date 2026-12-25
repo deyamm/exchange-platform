@@ -1,12 +1,12 @@
-# S-04 内置实现及制品契约 v1
+# S-04 实现及制品契约 v1
 
-适用 TASK-S-04-001 / D3 G1、TASK-S-02-001 / G2及TASK-S-05-001 / D4 G1兼容扩展。Java research拥有元数据、版本、制品原字节和检查记录；Python检查只静态解析，不写业务表、不导入或执行制品文本，受信运行单独沿[Runner协议](strategy-runner-v1.md)。个人受信部署边界沿现有research，不扩展为共享部署IAM。
+适用 TASK-S-04-001 / D3 G1、TASK-S-02-001 / G2及TASK-S-05-001 / D4 G1兼容扩展。Java research拥有元数据、版本、制品原字节和检查记录；BUILTIN检查只静态解析，不写业务表、不导入或执行制品文本；D5/G2自定义源码按下节复用隔离检查，受信运行单独沿[Runner协议](strategy-runner-v1.md)。个人受信部署边界沿现有research，不扩展为共享部署IAM。
 
 ## 身份与保留
 
-稳定`implementationCode`为小写字母开头的1～64位`[a-z0-9-]`编码，`version`为明确的三段非负整数（各1～4位）。来源仅`BUILTIN`，服务端受信目录选择，客户端不得传路径、入口、声明、摘要或信任标记。`builtin-selection@1.0.0`提供标的选择配置声明及实际参数检查代码；尚无投资运行算法，不可标可执行。
+稳定`implementationCode`为小写字母开头的1～64位`[a-z0-9-]`编码，`version`为明确的三段非负整数（各1～4位）。BUILTIN路径来源固定为`BUILTIN`，服务端受信目录选择，客户端不得传路径、入口、声明、摘要或信任标记。`builtin-selection@1.0.0`提供标的选择配置声明及实际参数检查代码；尚无投资运行算法，不可标可执行。
 
-Python部署目录`app/strategy_builtins`随工程管理，每个版本有独立文件；显式目录映射避免拼接客户端路径。Java登记时复核返回身份、SHA-256与原字节、静态声明和检查结果，同一事务写`research_strategy_implementation`稳定身份、`research_strategy_artifact`独立字节和`research_strategy_implementation_version`原定义。SHA-256只作内容身份/完整性校验。相同版本相同字节幂等返回，同版本异字节冲突；升级只增加版本，类型/阶段归属不得改变。制品表无产品修改/清理/下载入口。服务升级或Python目录移除不删除SQL原字节；查询原定义不需要Python在线，不自动换最新版。
+Python部署目录`app/strategy_builtins`随工程管理，每个版本有独立文件；显式目录映射避免拼接客户端路径。Java登记时复核返回身份、SHA-256与原字节、静态声明和检查结果，同一事务写`research_strategy_implementation`稳定身份、`research_strategy_artifact`独立字节和`research_strategy_implementation_version`原定义。SHA-256只作内容身份/完整性校验。相同版本相同字节幂等返回，同版本异字节冲突；升级只增加版本，类型/阶段归属不得改变。制品表无产品修改/清理入口；D5/G2新增受权原内容读取/下载。服务升级或Python目录移除不删除SQL原字节；查询原定义不需要Python在线，不自动换最新版。
 
 ## 声明
 
@@ -30,10 +30,39 @@ UTF-8单文件JSON制品束，最多128KiB；顶层为`declaration`固定声明�
 | GET `/{code}/versions/{version}` | 原定义、固定摘要、登记检查、最近检查、制品本地完整性；无Python调用，无隐式补齐/重算 |
 | POST `/{code}/versions/{version}/checks` | 无body；从SQL原字节核对并经Python检查声明/精确运行依赖；保存新检查记录，不改固定定义或原检查；Python离线仍可原读 |
 
-内部DataServiceClient前缀`/api/v1/research/strategy-implementations`：GET `/builtins`、POST `/inspect`。请求`schemaVersion=1,implementationCode,version`，可选`artifactBase64,expectedDigest`必须同时提供，仅Java原字节复核使用；缺失时仅显式受信目录查找。响应固定`schemaVersion,checkerVersion,implementationCode,version,digest,artifactBase64,declaration,declarationStatus,artifactStatus,dependencyStatus,diagnostics`。Java重新核对身份/内容/定义/协议，不能信任Python给定PASSED。外部不暴露Base64字节或物理路径。
+内部DataServiceClient前缀`/api/v1/research/strategy-implementations`：GET `/builtins`、POST `/inspect`。请求`schemaVersion=1,implementationCode,version`，可选`artifactBase64,expectedDigest`必须同时提供，仅Java原字节复核使用；缺失时仅显式受信目录查找。响应固定`schemaVersion,checkerVersion,implementationCode,version,digest,artifactBase64,declaration,declarationStatus,artifactStatus,dependencyStatus,diagnostics`。Java重新核对身份/内容/定义/协议，不能信任Python给定PASSED。普通目录/详情响应不暴露Base64字节或物理路径；受权原内容单独由content路径返回。
 
 状态分开：登记事实`REGISTERED`；声明`PASSED/FAILED/NOT_CHECKED`；制品`PRESENT/MISSING/DIGEST_MISMATCH`；运行依赖`SATISFIED/MISSING/INCOMPATIBLE/NOT_CHECKED`；运行能力恒`NOT_INTEGRATED`。检查失败也可保留有效固定定义，但不能作为可引用检查通过版本；初次登记需声明PASSED、制品PRESENT、依赖SATISFIED。诊断为`{code,path,message}`，标识具体声明字段；缺制品/内容不符不丢历史元数据。服务失败与响应错配诊断不含主机路径、凭据或原异常。检查记录只新增，查询展示最近记录，不把旧检查当实时运行保证。
 
-S-02消费固定code/version/digest并复查可用性，S-03固定传递闭包；D4/G1新增六种2.0.0实现及模板，静态检查仍不承诺可运行，执行按事件/覆盖/实际状态另行准入。旧声明字节不自动配算法；D5额外来源/清理仍后置。
+S-02消费固定code/version/digest并复查可用性，S-03固定传递闭包；D4/G1新增六种2.0.0实现及模板，静态检查仍不承诺可运行，执行按事件/覆盖/实际状态另行准入。旧声明字节不自动配算法；D5/G2额外来源见下节，正式自定义Runner与清理分别归G3/G4。
 
 最近检查限定相同原摘要或明确服务失败（无摘要），其他候选字节的失败仍保留审计记录，不冒充原版本最近的成功检查。
+
+<a id="d5-custom"></a>
+## D5/G2 单文件上传与开发端登记
+
+适用[TASK-S-04-003](../development/tasks/S/TASK-S-04-003.md)。`POST /uploads`及`POST /development-registrations`分别由服务器赋值`UPLOAD`、`DEVELOPMENT`来源；与旧BUILTIN分别解释格式，不修改旧JSON束或摘要。两条路径均先按既有`X-Strategy-Check-Key`授权和默认关闭策略，再读取最多196608字节请求；不新增全局IAM或生产启用。客户端JSON字段恰为：
+
+```json
+{
+  "implementationCode": "custom-complete",
+  "version": "1.0.0",
+  "templateCode": "my-complete-template",
+  "templateVersion": "1.0.0",
+  "description": "固定模板说明",
+  "fileName": "complete.py",
+  "sourceBase64": "<原文件Base64>",
+  "expectedDigest": "<原字节SHA-256>",
+  "values": {}
+}
+```
+
+文本字段严格按类型、身份和界限验证；文件名仅`[a-zA-Z0-9_-]{1,100}\.py`，只是客户端显示身份，不选择服务端路径。拒绝调用者自报source、路径、入口、模块、压缩包、多文件、依赖安装及借用checkId。拒绝`builtin-`实现命名空间、`template-builtin-`及当前内置模板目录稳定编码。JSON拒绝重复键/尾随文档，解析树前限制32层/10000 token；源码原字节1～131072字节，不转码、不重写声明。
+
+受限检查复用[候选契约](strategy-custom-check-v1.md)，每次服务器发checkId，检查原摘要、身份、精确Python依赖、固定环境/SDK/限额、双端声明/参数/输出；失败只有source-free候选观测，没有可引用实现/模板。源码中的`source=CANDIDATE`保持原样，它只表示不受信检查声明，不决定登记来源。检查不证明收益、历史行情覆盖或正式运行就绪。
+
+通过后单一本地事务先锁实现身份，再读取/复核本次检查观测（避免MySQL一致性快照早于锁导致并发误拒），复核摘要与原字节、声明和身份来源；保留实现/字节，再由S-02锁内固化模板。身份/模板版本同内容幂等，异内容/跨来源/改阶段40901；模板固化失败回滚新增实现、字节、主档和版本，事务外候选观测保留。SQL原字节和固定定义独立于Python部署；不新建通用制品服务或物理表。
+
+成功`data={implementation,template}`，不直接创建具体策略。`registrationCheck.artifactFormat=PYTHON_SOURCE_V1`与旧`BUILTIN_BUNDLE_V1`区分；自定义登记检查保存checkId/环境/原摘要及用于后续显式复查的sampleValues，观测不保存运行输出/状态或授权密钥。自定义显式checks按SQL原源码和登记样例参数重新隔离检查，新增引用需本次操作授权。查询实现/模板固定定义不执行源码、不调用Python。
+
+`GET /{code}/versions/{version}/content`验证同一专用授权，仅读SQL完整原字节；按来源下载`.py`或`.json`，`application/octet-stream`和`nosniff`，固定安全文件名。Python停止仍可读取；字节缺失/摘要不符明确拒绝，不自动恢复。前端使用文本转义查看及Blob下载，不渲染源码HTML，不持久化操作密钥。实现和模板列表接受三种source筛选；相应S-03校验/发布规则见[版本契约](strategy-version-v1.md#d5-custom)。

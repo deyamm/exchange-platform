@@ -24,7 +24,11 @@ test('受信内置登记、只读定义、显式检查及刷新原身份', { tim
     import ElementPlus from 'element-plus';
     import 'element-plus/dist/index.css';
     import Page from '${frontend}/src/views/strategy/StrategyImplementationPage.vue';
-    const router=createRouter({history:createWebHistory(), routes:[{path:'/:pathMatch(.*)*', component:Page}]});
+    import StrategyPage from '${frontend}/src/views/strategy/StrategyPage.vue';
+    import TemplatePage from '${frontend}/src/views/strategy/StrategyTemplatePage.vue';
+    const page=new URLSearchParams(location.search).get('page');
+    const selectedPage=page==='strategy'?StrategyPage:page==='templates'?TemplatePage:Page;
+    const router=createRouter({history:createWebHistory(), routes:[{path:'/:pathMatch(.*)*', component:selectedPage}]});
     createApp({template:'<router-view />'}).use(ElementPlus).use(router).mount('#app');
   `,
   );
@@ -230,6 +234,113 @@ test('受信内置登记、只读定义、显式检查及刷新原身份', { tim
       await evaluate(`document.querySelector('.detail').innerText.includes('固定参数定义')`),
       true,
     );
+    // G2: actual file input, admission, local original download, fixed template selection and publication.
+    const capability = process.env.STRATEGY_CHECK_KEY;
+    assert.ok(capability, 'isolated orchestration supplies the scoped test capability');
+    const fill = async (label, value) => {
+      const expression = `[...document.querySelectorAll('.el-form-item')].find(el=>el.innerText.trim().startsWith(${JSON.stringify(
+        label,
+      )}))?.querySelector('input,textarea')`;
+      await waitFor(`!!(${expression})`);
+      await evaluate(
+        `(()=>{const el=${expression};el.value=${JSON.stringify(
+          value,
+        )};el.dispatchEvent(new Event('input',{bubbles:true}))})()`,
+      );
+    };
+    await fill('本次受限操作授权密钥', capability);
+    await evaluate(
+      `[...document.querySelectorAll('.el-collapse-item__header')].find(el=>el.textContent.includes('单文件上传')).click()`,
+    );
+    await waitFor(
+      `document.querySelector('[data-testid="strategy-source-file"]')?.offsetParent!==null`,
+    );
+    const sourcePath = path.resolve(
+      frontend,
+      '../data-server/app/strategy_skeletons/complete_skeleton.py',
+    );
+    const { root: dom } = await call('DOM.getDocument');
+    const { nodeId } = await call('DOM.querySelector', {
+      nodeId: dom.nodeId,
+      selector: '[data-testid="strategy-source-file"]',
+    });
+    await call('DOM.setFileInputFiles', { nodeId, files: [sourcePath] });
+    await fill('实现编码', 'custom-complete');
+    await fill('模板编码', 'template-browser-custom');
+    await click('检查并登记实现及模板');
+    await waitFor(`document.querySelector('.detail')?.innerText.includes('custom-complete@1.0.0')`);
+    await waitFor(`document.querySelector('.detail')?.innerText.includes('文件上传')`);
+    await click('查看原文件');
+    await waitFor(
+      `document.querySelector('.detail pre')?.textContent.includes('STRATEGY_DECLARATION')`,
+    );
+    await call('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: directory });
+    await click('下载原文件');
+    const download = path.join(directory, 'custom-complete@1.0.0.py');
+    for (let i = 0; i < 100; i++) {
+      if (await fs.stat(download).catch(() => null)) break;
+      await pause(50);
+    }
+    assert.deepEqual(await fs.readFile(download), await fs.readFile(sourcePath));
+    const sourceDigest = require('node:crypto')
+      .createHash('sha256')
+      .update(await fs.readFile(sourcePath))
+      .digest('hex');
+    await call('Page.navigate', {
+      url: `http://127.0.0.1:${frontendPort}/__strategy_test.html?page=templates&code=template-browser-custom&version=1.0.0`,
+    });
+    await waitFor(
+      `document.querySelector('.detail')?.innerText.includes('template-browser-custom@1.0.0')`,
+    );
+    await waitFor(
+      `document.querySelector('.detail code')?.textContent===${JSON.stringify(sourceDigest)}`,
+    );
+    await call('Page.navigate', {
+      url: `http://127.0.0.1:${frontendPort}/__strategy_test.html?page=strategy`,
+    });
+    await waitFor(`document.body.innerText.includes('策略身份与草稿')`);
+    await fill('本次受限操作授权密钥', capability);
+    await click('新建策略');
+    await fill('策略编码', 'browser-custom-published');
+    await fill('名称', 'Browser custom publication');
+    await evaluate(
+      `[...document.querySelectorAll('.editor .el-radio')].find(el=>el.textContent.includes('完整模板')).click()`,
+    );
+    await waitFor(`document.querySelectorAll('.template-slot').length===1`);
+    await clickElement(`document.querySelector('[data-stage="COMPLETE"] .el-select')`);
+    await waitFor(
+      `[...document.querySelectorAll('.el-select-dropdown__item')].some(el=>el.offsetParent!==null && el.textContent.includes('complete开发骨架'))`,
+    );
+    await evaluate(
+      `[...document.querySelectorAll('.el-select-dropdown__item')].find(el=>el.offsetParent!==null && el.textContent.includes('complete开发骨架')).click()`,
+    );
+    await waitFor(`document.querySelector('[data-event="DECISION"] input[type="checkbox"]')`);
+    await evaluate(
+      `document.querySelector('[data-event="DECISION"] input[type="checkbox"]').click()`,
+    );
+    await evaluate(
+      `document.querySelector('[data-event="EXIT_RISK"] input[type="checkbox"]').click()`,
+    );
+    await click('保存草稿');
+    await waitFor(`document.body.innerText.includes('browser-custom-published · 草稿修订 0')`);
+    await evaluate(
+      `(()=>{const input=document.querySelector('.history input[placeholder="例如 1.0.0"]');input.value='1.0.0';input.dispatchEvent(new Event('input',{bubbles:true}))})()`,
+    );
+    await click('发布固定版本');
+    await waitFor(`!!document.querySelector('.el-message-box')`);
+    await click('确定');
+    await waitFor(
+      `document.querySelector('.history .el-table__body')?.innerText.includes('1.0.0')`,
+    );
+    const publication = await evaluate(`(async()=>{
+      const strategy=(await(await fetch('/api/v1/research/strategies?keyword=browser-custom-published')).json()).data.records[0];
+      return (await(await fetch('/api/v1/research/strategies/'+strategy.id+'/versions/1.0.0')).json()).data;
+    })()`);
+    assert.equal(publication.snapshot.templates.COMPLETE.implementationDigest, sourceDigest);
+    assert.equal(publication.snapshot.effective.template.values.window, 0);
+    assert.equal(publication.snapshot.effective.template.values.enabled, false);
+    assert.equal(publication.snapshot.effective.template.values.exposure, '0');
+    assert.equal(publication.snapshot.implementations.COMPLETE.source, 'CANDIDATE');
     assert.deepEqual(errors, []);
     await fs.writeFile(
       resultFile,
@@ -237,6 +348,8 @@ test('受信内置登记、只读定义、显式检查及刷新原身份', { tim
         implementationCode: persisted.implementationCode,
         version: persisted.version,
         digest,
+        customDigest: sourceDigest,
+        customVersionId: publication.id,
         declarationStatus: persisted.latestCheck.declarationStatus,
         dependencyStatus: persisted.latestCheck.dependencyStatus,
       }),

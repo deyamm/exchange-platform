@@ -1,5 +1,12 @@
 <template>
   <div class="strategies layout-padding">
+    <el-form-item label="本次受限操作授权密钥"
+      ><el-input
+        v-model="capability"
+        type="password"
+        autocomplete="off"
+        placeholder="引用自定义模板时需要；仅保存在本页内存"
+    /></el-form-item>
     <el-card shadow="never">
       <template #header><strong>策略身份与草稿</strong></template>
       <el-form inline @submit.prevent="search">
@@ -187,6 +194,7 @@
       v-if="source && editing && !detailLoading"
       :key="source.id"
       :strategy="source"
+      :capability="capability"
       @restored="loadDetail"
     />
     <el-alert v-if="!editing && actionError" :title="actionError" type="error" :closable="false" />
@@ -211,6 +219,7 @@ import StrategyHistory from './StrategyHistory.vue';
 import type { StrategyDraft, StrategyDraftReference, StrategyView } from '/@/types/strategy';
 import type { StrategyTemplateView } from '/@/types/strategyTemplate';
 
+const capability = ref('');
 const route = useRoute();
 const router = useRouter();
 const stageKeys = ['SELECTION', 'TIMING', 'POSITION', 'EXIT_RISK'];
@@ -456,7 +465,9 @@ async function save(): Promise<void> {
   saving.value = true;
   actionError.value = '';
   try {
-    const result = id ? await updateStrategy(id, payload) : await createStrategy(payload);
+    const result = id
+      ? await updateStrategy(id, payload, capability.value)
+      : await createStrategy(payload, capability.value);
     if (!alive || epoch !== detailEpoch) return;
     source.value = result;
     validation.value = result.validation;
@@ -480,10 +491,14 @@ async function copy(item: StrategyView): Promise<void> {
     saving.value = true;
     submitted = true;
     actionError.value = '';
-    const result = await copyStrategy(item.id, {
-      code: value,
-      name: `${item.name.slice(0, 96)} 副本`,
-    });
+    const result = await copyStrategy(
+      item.id,
+      {
+        code: value,
+        name: `${item.name.slice(0, 96)} 副本`,
+      },
+      capability.value,
+    );
     if (alive && epoch === detailEpoch) {
       await open(result.id);
       await load();

@@ -41,7 +41,7 @@ export interface StrategyImplementationCheck {
 /** 只读固定版本详情；制品原字节只由服务端保存。 */
 export interface StrategyImplementationView extends StrategyBuiltin {
   name: string;
-  source: 'BUILTIN';
+  source: 'BUILTIN' | 'UPLOAD' | 'DEVELOPMENT';
   kind: 'STAGE' | 'COMPLETE';
   stage: 'SELECTION' | 'TIMING' | 'POSITION' | 'EXIT_RISK' | null;
   digest: string;

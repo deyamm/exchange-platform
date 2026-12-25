@@ -19,6 +19,10 @@ public interface StrategyImplementationMapper extends BaseMapper<StrategyImpleme
     @Select("SELECT CONCAT(kind,':',COALESCE(stage,'')) FROM research_strategy_implementation WHERE code=#{code}")
     String identity(@Param("code") String code);
 
+    /** Stable source ownership is checked under the implementation identity lock. */
+    @Select("SELECT source FROM research_strategy_implementation_version WHERE implementation_code=#{code} ORDER BY created_at,id LIMIT 1")
+    String identitySource(@Param("code") String code);
+
     /** 摘要唯一且只插入；冲突不改变已有原字节。 */
     @Insert("INSERT INTO research_strategy_artifact(digest,content,created_at) VALUES(#{digest},#{content},#{time}) "
         + "ON DUPLICATE KEY UPDATE digest=VALUES(digest)")

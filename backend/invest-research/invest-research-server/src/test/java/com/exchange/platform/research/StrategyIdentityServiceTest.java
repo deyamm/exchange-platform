@@ -69,7 +69,7 @@ class StrategyIdentityServiceTest {
         when(drafts.selectById("strategy-1")).thenReturn(current);
         when(drafts.revision("strategy-1")).thenReturn(3L);
         StrategyIdentityServiceImpl service = new StrategyIdentityServiceImpl(identities, drafts, templates, json,
-            Clock.fixed(Instant.parse("2026-12-24T00:00:00Z"), ZoneOffset.UTC), manager);
+            Clock.fixed(Instant.parse("2026-12-24T00:00:00Z"), ZoneOffset.UTC), manager, org.mockito.Mockito.mock(com.exchange.platform.research.service.support.StrategyCustomChecks.class));
         JsonNode draft = json.readTree("{\"mode\":\"COMPLETE\",\"template\":{\"templateCode\":\"x\",\"version\":\"1.0.0\",\"values\":{}}}");
         StrategySaveRequest request = new StrategySaveRequest("sample", "Sample", "", json.createArrayNode(), json.createArrayNode(), draft, 2L);
         assertThatThrownBy(() -> service.update("strategy-1", request)).isInstanceOf(BusinessException.class);
@@ -94,6 +94,6 @@ class StrategyIdentityServiceTest {
             when(templates.get(code, "1.0.0")).thenAnswer(invocation -> templates.check(code, "1.0.0"));
         }
         return new StrategyIdentityServiceImpl(identities, drafts, templates, json,
-            Clock.fixed(Instant.parse("2026-12-24T00:00:00Z"), ZoneOffset.UTC), manager);
+            Clock.fixed(Instant.parse("2026-12-24T00:00:00Z"), ZoneOffset.UTC), manager, org.mockito.Mockito.mock(com.exchange.platform.research.service.support.StrategyCustomChecks.class));
     }
 }

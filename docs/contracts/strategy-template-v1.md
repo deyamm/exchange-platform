@@ -16,7 +16,7 @@ Java research拥有`research_strategy_template`稳定身份和`research_strategy
 | --- | --- |
 | GET `/builtins` | 返回受信候选`[{templateCode,version}]`，不登记或远程检查 |
 | POST `/` | 仅接受`{templateCode:string,version:string}`；拒绝额外字段、客户端定义、路径、摘要及实现引用 |
-| GET `/` | keyword（名称/编码）、kind、stage、source=BUILTIN、capability、pageNo/pageSize；页号≥1，页长1～100，关键词≤100字符 |
+| GET `/` | keyword（名称/编码）、kind、stage、source=BUILTIN\|UPLOAD\|DEVELOPMENT、capability、pageNo/pageSize；页号≥1，页长1～100，关键词≤100字符 |
 | GET `/{code}/versions/{version}` | 读取原固定快照，不调用Python，不用当前目录重建 |
 | POST `/{code}/versions/{version}/checks` | 显式通过S-04复查SQL原字节及运行依赖，更新观测，不改模板快照 |
 
@@ -30,7 +30,7 @@ Java research拥有`research_strategy_template`稳定身份和`research_strategy
 
 短事务先锁模板主档，再锁固定实现版本复核摘要，最后插入模板快照。`(template_code,version)`唯一键兜底并发；相同身份同内容幂等，原id/时间/快照保持；同版本不同名称/定义/能力/实现拒绝40901；同身份变类型或阶段也拒绝。新增主档和版本同事务，SQL失败全部回滚。S-04检查观测在本事务外只增保存，失败时保留诊断，不冒称跨服务回滚。
 
-模板登记不会自动登记缺失S-04实现；在策略实现页先登记精确实现版本。工程维护新增目录版本，不提供用户编辑/上传/删除模板入口；同一实现允许被多个模板身份或版本引用。定义、算法或能力变化须另建模板版本；实现字节变化另建实现版本，不覆盖旧制品。
+模板登记不会自动登记缺失S-04实现；在策略实现页先登记精确实现版本。BUILTIN由工程维护新增目录版本；自定义由下述统一接入生成，不提供任意模板定义编辑或删除入口；同一实现允许被多个模板身份或版本引用。定义、算法或能力变化须另建模板版本；实现字节变化另建实现版本，不覆盖旧制品。
 
 ## 参数与可用性边界
 
@@ -41,3 +41,11 @@ Java research拥有`research_strategy_template`稳定身份和`research_strategy
 REFERENCEABLE只表示固定字节完整且最近S-04观测通过；UNAVAILABLE仍返回原定义、原引用和诊断。GET不自动复查，新增引用必须显式复查；历史成功不是实时运行保证。缺/损坏字节、实现被移除或最近检查失败时不自动修复或替换成最新版。模板可引用不等于运行就绪；D4/G1受信计算沿[Runner协议](strategy-runner-v1.md)，指定时点覆盖/实际状态单独检查。共享部署IAM、自定义代码隔离和全历史覆盖未据此验收。
 
 错误沿用40001（输入/定义/引用不合法或不可用）、40401（固定候选/版本/实现不存在）、40901（身份/同版本冲突）；检查服务错误记录在S-04诊断。个人受信部署边界沿既有research，无新增全局认证机制。
+
+## D5/G2 三来源兼容接入
+
+[统一接入](strategy-implementation-v1.md#d5-custom)在同一本地事务创建S-04固定实现及S-02模板，不开放客户端自报模板参数/能力/实现摘要。模板code/version/说明是命名元数据，其余全部从通过检查的固定声明生成；来源跟随服务器受控入口`UPLOAD|DEVELOPMENT`，不能把原源码`CANDIDATE`当可信来源。阶段/完整型及唯一stage规则不变，四阶段和完整型均支持。
+
+既有模板service的原登记/页面/列表/固定查询直接兼容三来源。模板source、参数、能力和实现code/version/digest均为不可变快照；同一实现可以从统一接入生成多个模板身份/版本。主档保持来源/类型/阶段；同模板版本异内容拒绝40901，失败不留半条实现/模板。查询不执行源码；可用性仍沿PRESENT/PASSED/SATISFIED的最近观测，不表示自定义正式Runner已接入。
+
+自定义复查与S-03新引用使用专用受限操作授权，原定义读取不要求Python在线。页面显示实际来源及来源筛选、能力/参数/固定引用；具体策略从既有模板选择器引用原版本，不能在线编辑算法或改变参数定义。详细代码、真实集成及独立复核证据主存[TASK-S-04-003](../development/tasks/S/TASK-S-04-003.md)。

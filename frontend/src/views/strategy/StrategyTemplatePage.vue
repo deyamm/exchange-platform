@@ -3,10 +3,13 @@
     <el-card shadow="never">
       <template #header><strong>固定策略模板</strong></template>
       <el-alert
-        title="先在策略实现页登记对应固定实现，再登记模板。静态检查不代表投资算法可运行。"
+        title="上传及开发端接入会同时生成固定模板；内置模板在登记实现后选择明确版本。检查不代表收益或全历史可运行。"
         type="info"
         :closable="false"
       />
+      <el-form-item label="本次受限操作授权密钥"
+        ><el-input v-model="capability" type="password" autocomplete="off"
+      /></el-form-item>
       <el-form inline class="filters" @submit.prevent="search">
         <el-form-item label="关键词"
           ><el-input v-model="filters.keyword" maxlength="100" placeholder="编码或名称"
@@ -24,6 +27,12 @@
               :key="key"
               :label="label"
               :value="key" /></el-select
+        ></el-form-item>
+        <el-form-item label="来源"
+          ><el-select v-model="filters.source" clearable
+            ><el-option label="系统内置" value="BUILTIN" /><el-option
+              label="文件上传"
+              value="UPLOAD" /><el-option label="开发端注册" value="DEVELOPMENT" /></el-select
         ></el-form-item>
         <el-form-item label="能力"
           ><el-select v-model="filters.capability" clearable
@@ -55,7 +64,9 @@
           ><template #default="{ row }">{{ kindLabel(row) }}</template></el-table-column
         >
         <el-table-column label="来源" width="100"
-          ><template #default>系统内置</template></el-table-column
+          ><template #default="{ row }">{{
+            sources[row.source] || row.source
+          }}</template></el-table-column
         >
         <el-table-column label="引用状态" width="130"
           ><template #default="{ row }">{{
@@ -114,6 +125,7 @@
           :closable="false"
         />
         <el-descriptions :column="2" border>
+          <el-descriptions-item label="来源">{{ sources[detail.source] }}</el-descriptions-item>
           <el-descriptions-item label="固定身份">{{ identityKey(detail) }}</el-descriptions-item
           ><el-descriptions-item label="类型 / 阶段">{{ kindLabel(detail) }}</el-descriptions-item>
           <el-descriptions-item label="固定实现"
@@ -181,7 +193,13 @@ const records = ref<StrategyTemplateView[]>([]);
 const detail = ref<StrategyTemplateView | null>(null);
 const builtins = ref<StrategyTemplateBuiltin[]>([]);
 const builtinKey = ref('');
-const filters = reactive({ keyword: '', kind: '', stage: '', capability: '' });
+const sources: Record<string, string> = {
+  BUILTIN: '系统内置',
+  UPLOAD: '文件上传',
+  DEVELOPMENT: '开发端注册',
+};
+const capability = ref('');
+const filters = reactive({ keyword: '', kind: '', stage: '', capability: '', source: '' });
 const pageNo = ref(1);
 const total = ref(0);
 const loading = ref(false);
@@ -307,7 +325,7 @@ async function recheck(): Promise<void> {
   saving.value = true;
   actionError.value = '';
   try {
-    const result = await checkStrategyTemplate(original);
+    const result = await checkStrategyTemplate(original, capability.value);
     if (active && epoch === detailEpoch) detail.value = result;
     if (active) await loadList();
   } catch (failure) {
@@ -337,6 +355,7 @@ onMounted(() => {
 });
 onBeforeUnmount(() => {
   active = false;
+  capability.value = '';
   listEpoch++;
   detailEpoch++;
 });

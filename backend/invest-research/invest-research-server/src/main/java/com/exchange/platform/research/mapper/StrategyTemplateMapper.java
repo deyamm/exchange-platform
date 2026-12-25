@@ -15,6 +15,15 @@ public interface StrategyTemplateMapper extends BaseMapper<StrategyTemplateVersi
     int lockIdentity(@Param("code") String code, @Param("kind") String kind, @Param("stage") String stage,
             @Param("time") LocalDateTime time);
 
+    /** Newly created identities inherit the trusted admission source before their first version. */
+    @org.apache.ibatis.annotations.Update("UPDATE research_strategy_template t SET source=#{source} WHERE code=#{code} "
+        + "AND NOT EXISTS (SELECT 1 FROM research_strategy_template_version v WHERE v.template_code=t.code)")
+    int assignSource(@Param("code") String code, @Param("source") String source);
+
+    /** Existing identities keep source ownership across versions. */
+    @Select("SELECT source FROM research_strategy_template WHERE code=#{code}")
+    String identitySource(@Param("code") String code);
+
     /** 锁后复核稳定身份所属阶段。 */
     @Select("SELECT CONCAT(kind,':',COALESCE(stage,'')) FROM research_strategy_template WHERE code=#{code}")
     String identity(@Param("code") String code);

@@ -11,6 +11,9 @@ public interface StrategyTemplateService {
     List<StrategyTemplateRegisterRequest> builtins();
     /** 检查已登记S-04原实现，再原子提交模板固定快照。 */
     StrategyTemplateView register(StrategyTemplateRegisterRequest request);
+    /** Internal admission creates a fixed template from an already checked implementation in the same transaction. */
+    StrategyTemplateView retainCandidate(String code, String version, String description,
+        com.exchange.platform.research.api.response.StrategyImplementationView implementation);
     /** 按模板类型、阶段、来源及资产/环境/事件能力有界分页。 */
     PageResult<StrategyTemplateView> page(String keyword, String kind, String stage, String source, String capability, int pageNo, int pageSize);
     /** 返回原版本定义与当前独立诊断，不调用Python。 */

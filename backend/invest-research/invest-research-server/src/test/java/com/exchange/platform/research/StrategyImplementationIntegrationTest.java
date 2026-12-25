@@ -44,6 +44,8 @@ class StrategyImplementationIntegrationTest {
     private Path directory;
     private byte[] original;
     private int mysqlPort;
+    private Process pythonProcess;
+    private ProcessBuilder pythonBuilder;
     private int pythonPort;
     private int redisPort;
     private int researchPort;
@@ -82,13 +84,14 @@ class StrategyImplementationIntegrationTest {
             "--save", "", "--appendonly", "no", "--dir", directory.toString());
         resetFiles();
         pythonPort = freePort();
-        ProcessBuilder python = new ProcessBuilder("/home/deyam/anaconda3/envs/py311/bin/python", "-m", "uvicorn",
+        pythonBuilder = new ProcessBuilder("/home/deyam/anaconda3/envs/py311/bin/python", "-m", "uvicorn",
             "tests.strategy_http_fixture:app", "--host", "127.0.0.1", "--port", Integer.toString(pythonPort), "--log-level", "warning")
             .directory(Path.of("../../../data-server").toAbsolutePath().normalize().toFile());
-        python.environment().put("S04_FIXTURE_DIRECTORY", directory.toString());
-        python.environment().put("STRATEGY_CHECK_ENABLED", "true");
-        python.environment().put("STRATEGY_CHECK_KEY", checkKey);
-        processes.add(python.redirectErrorStream(true).redirectOutput(directory.resolve("python.log").toFile()).start());
+        pythonBuilder.environment().put("S04_FIXTURE_DIRECTORY", directory.toString());
+        pythonBuilder.environment().put("STRATEGY_CHECK_ENABLED", "true");
+        pythonBuilder.environment().put("STRATEGY_CHECK_KEY", checkKey);
+        pythonProcess = pythonBuilder.redirectErrorStream(true).redirectOutput(directory.resolve("python.log").toFile()).start();
+        processes.add(pythonProcess);
         waitFor(() -> http.getForEntity("http://127.0.0.1:" + pythonPort + "/api/v1/research/strategy-implementations/builtins", String.class).getStatusCode().is2xxSuccessful());
         startResearch();
     }
@@ -113,7 +116,8 @@ class StrategyImplementationIntegrationTest {
     /** 每例仅清理S专属临时表和部署副本，原工程字节保持不变。 */
     @BeforeEach
     void reset() throws Exception {
-        for (String table : List.of("research_strategy_implementation_check", "research_strategy_implementation_version",
+        for (String table : List.of("research_strategy_dependency", "research_strategy_version", "research_strategy_draft",
+                "research_strategy", "research_strategy_template_version", "research_strategy_template", "research_strategy_implementation_check", "research_strategy_implementation_version",
                 "research_strategy_artifact", "research_strategy_implementation")) {
             sql.update("DELETE FROM " + table);
         }
@@ -293,13 +297,17 @@ class StrategyImplementationIntegrationTest {
             browser.environment().put("STRATEGY_GATEWAY_URL", "http://127.0.0.1:" + gatewayPort);
             browser.environment().put("STRATEGY_E2E_RESULT_FILE", result.toString());
             browser.environment().put("STRATEGY_FRONTEND_PORT", Integer.toString(frontendPort));
+            browser.environment().put("STRATEGY_CHECK_KEY", checkKey);
             Process node = browser.redirectErrorStream(true).redirectOutput(directory.resolve("browser.log").toFile()).start();
             processes.add(node);
             assertThat(node.waitFor(120, TimeUnit.SECONDS)).as("Chrome在120秒内完成").isTrue();
             assertThat(node.exitValue()).as(Files.readString(directory.resolve("browser.log"))).isZero();
             JsonNode browserResult = json.readTree(Files.readString(result));
             assertThat(browserResult.path("digest").asText()).isEqualTo(digest);
-            assertThat(sql.queryForObject("SELECT digest FROM research_strategy_implementation_version", String.class)).isEqualTo(digest);
+            assertThat(browserResult.path("customVersionId").asText()).isNotBlank();
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_version WHERE id=?", Integer.class,
+                browserResult.path("customVersionId").asText())).isEqualTo(1);
+            assertThat(sql.queryForObject("SELECT digest FROM research_strategy_implementation_version WHERE implementation_code='builtin-selection'", String.class)).isEqualTo(digest);
             assertThat(sql.queryForObject("SELECT content FROM research_strategy_artifact WHERE digest=?", byte[].class, digest)).isEqualTo(original);
         } finally {
             stop(gateway);
@@ -362,6 +370,319 @@ class StrategyImplementationIntegrationTest {
                 new HttpEntity<>(request, headers), String.class).getBody()).path("data");
             assertThat(response.path("status").asText()).isEqualTo("FAILED");
             assertThat(response.path("diagnostics").get(0).path("code").asText()).isEqualTo("CHECK_RESPONSE_UNAVAILABLE");
+        }
+    }
+
+    /** Four stages and complete templates use the same real OS checker and atomic fixed-fact admission. */
+    @Test
+    void threeSourcesCreateFixedTemplatesAndStagePublication() throws Exception {
+        register("1.0.0");
+        ObjectNode draft = json.createObjectNode().put("mode", "STAGE");
+        ObjectNode stages = draft.putObject("stages");
+        for (String kind : List.of("SELECTION", "TIMING", "POSITION", "EXIT_RISK", "COMPLETE")) {
+            ObjectNode input = sourceRequest(kind, "1.0.0", "template-custom-" + kind.toLowerCase().replace('_', '-'));
+            String path = kind.equals("COMPLETE") ? "/development-registrations" : "/uploads";
+            JsonNode admitted = authorized(path, input);
+            assertThat(admitted.path("code").asInt()).as(admitted.toString()).isZero();
+            JsonNode implementation = admitted.path("data").path("implementation");
+            JsonNode template = admitted.path("data").path("template");
+            assertThat(implementation.path("source").asText()).isEqualTo(kind.equals("COMPLETE") ? "DEVELOPMENT" : "UPLOAD");
+            assertThat(implementation.path("declaration").path("source").asText()).isEqualTo("CANDIDATE");
+            assertThat(template.path("source")).isEqualTo(implementation.path("source"));
+            assertThat(template.path("parameters")).isEqualTo(implementation.path("declaration").path("parameters"));
+            assertThat(template.path("implementationDigest").asText()).isEqualTo(input.path("expectedDigest").asText());
+            if (!kind.equals("COMPLETE")) {
+                ObjectNode ref = stages.putObject(kind).put("templateCode", template.path("templateCode").asText()).put("version", "1.0.0");
+                ref.putObject("values");
+            }
+        }
+        ObjectNode events = draft.putObject("events");
+        events.putObject("DECISION").put("unit", "TRADING_DAY").put("interval", 1);
+        events.putObject("EXIT_RISK").put("unit", "TRADING_DAY").put("interval", 1);
+        JsonNode strategy = createCustomStrategy("custom-stage", draft);
+        JsonNode publication = authorizedUrl(strategyRoot() + "/" + strategy.path("id").asText() + "/versions",
+            Map.of("version", "1.0.0", "expectedRevision", 0));
+        assertThat(publication.path("code").asInt()).as(publication.toString()).isZero();
+        assertThat(publication.path("data").path("snapshot").path("implementations").size()).isEqualTo(4);
+        assertThat(get("?source=UPLOAD").path("data").path("total").asInt()).isEqualTo(4);
+        assertThat(get("?source=DEVELOPMENT").path("data").path("total").asInt()).isEqualTo(1);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio", Integer.class)).isZero();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account", Integer.class)).isZero();
+    }
+
+    /** Auth, path/format, forged trust/dependency/output and failed checks cannot create referenceable rows. */
+    @Test
+    void customAdmissionRejectsUntrustedInputsWithoutHalfObjects() throws Exception {
+        ObjectNode valid = sourceRequest("COMPLETE", "1.0.0", "template-custom-complete");
+        assertThat(post("/uploads", valid).path("code").asInt()).isEqualTo(40301);
+        for (String field : List.of("source", "module", "path", "dependencies")) {
+            ObjectNode bad = valid.deepCopy().put(field, "BUILTIN");
+            assertThat(authorized("/uploads", bad).path("code").asInt()).isEqualTo(40001);
+        }
+        for (String file : List.of("../candidate.py", "/tmp/candidate.py", "candidate.zip", "two.py\nother.py")) {
+            ObjectNode bad = valid.deepCopy().put("fileName", file);
+            assertThat(authorized("/uploads", bad).path("code").asInt()).isEqualTo(40001);
+        }
+        assertThat(authorized("/uploads", valid.deepCopy().put("expectedDigest", "0".repeat(64))).path("code").asInt()).isEqualTo(40001);
+        ObjectNode failure = valid.deepCopy();
+        replaceSource(failure, sourceText(failure) + "\nraise RuntimeError('do not echo candidate secret')\n");
+        JsonNode rejected = authorized("/uploads", failure);
+        assertThat(rejected.path("code").asInt()).isEqualTo(40001);
+        assertThat(rejected.toString()).doesNotContain("candidate secret");
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_implementation_version", Integer.class)).isZero();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_template_version", Integer.class)).isZero();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_artifact", Integer.class)).isZero();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_candidate_check", Integer.class)).isEqualTo(1);
+    }
+
+    /** Immutable retries, cross-source conflicts and template SQL failures preserve the whole local transaction. */
+    @Test
+    void customAdmissionIdempotencyConflictsAndAtomicRollback() throws Exception {
+        ObjectNode request = sourceRequest("COMPLETE", "1.0.0", "template-custom-complete");
+        JsonNode first = authorized("/uploads", request);
+        assertThat(first.path("code").asInt()).as(first.toString()).isZero();
+        JsonNode retry = authorized("/uploads", request);
+        assertThat(retry.path("data").path("template").path("createdAt")).isEqualTo(first.path("data").path("template").path("createdAt"));
+        assertThat(authorized("/development-registrations", request).path("code").asInt()).isEqualTo(40901);
+        ObjectNode changed = request.deepCopy();
+        replaceSource(changed, sourceText(changed) + "\n# new exact bytes\n");
+        assertThat(authorized("/uploads", changed).path("code").asInt()).isEqualTo(40901);
+        ObjectNode second = sourceRequest("TIMING", "1.0.0", "template-custom-complete");
+        assertThat(authorized("/uploads", second).path("code").asInt()).isEqualTo(40901);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_implementation_version", Integer.class)).isEqualTo(1);
+        sql.execute("CREATE TRIGGER s04_g2_fail BEFORE INSERT ON research_strategy_template_version FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='test atomic admission'");
+        try {
+            second.put("templateCode", "template-custom-timing");
+            assertThat(authorized("/uploads", second).path("code").asInt()).isNotZero();
+        } finally {
+            sql.execute("DROP TRIGGER s04_g2_fail");
+        }
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_implementation_version", Integer.class)).isEqualTo(1);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_implementation", Integer.class)).isEqualTo(1);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_template", Integer.class)).isEqualTo(1);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_artifact", Integer.class)).isEqualTo(1);
+        assertThat(authorized("/uploads", second).path("code").asInt()).isZero();
+    }
+
+    /** One current observation can be safely committed concurrently; SQL identity locks own idempotency. */
+    @Test
+    void concurrentCustomPersistenceUsesIdentityLocksAndRejectsBorrowedEvidence() throws Exception {
+        ObjectNode input = sourceRequest("COMPLETE", "1.0.0", "template-custom-complete");
+        ObjectNode inspection = input.deepCopy();
+        inspection.remove(List.of("templateCode", "templateVersion", "description", "fileName"));
+        JsonNode observed = authorized("/candidate-checks", inspection).path("data");
+        assertThat(observed.path("status").asText()).isEqualTo("PASSED");
+        byte[] bytes = java.util.Base64.getDecoder().decode(input.path("sourceBase64").asText());
+        com.exchange.platform.research.service.StrategyImplementationService implementations =
+            research.getBean(com.exchange.platform.research.service.StrategyImplementationService.class);
+        com.exchange.platform.research.service.StrategyTemplateService templates =
+            research.getBean(com.exchange.platform.research.service.StrategyTemplateService.class);
+        org.springframework.transaction.support.TransactionTemplate transaction = new org.springframework.transaction.support.TransactionTemplate(
+            research.getBean(org.springframework.transaction.PlatformTransactionManager.class));
+        java.util.concurrent.ExecutorService pool = Executors.newFixedThreadPool(4);
+        try {
+            List<java.util.concurrent.Callable<String>> calls = new ArrayList<>();
+            for (int index = 0; index < 4; index++) {
+                calls.add(() -> transaction.execute(status -> {
+                    com.exchange.platform.research.api.response.StrategyImplementationView implementation = implementations.retainCandidate(
+                        "custom-complete", "1.0.0", bytes, observed, input.path("values"), "UPLOAD");
+                    return templates.retainCandidate("template-custom-complete", "1.0.0", "concurrent", implementation).implementationDigest();
+                }));
+            }
+            for (java.util.concurrent.Future<String> future : pool.invokeAll(calls)) {
+                assertThat(future.get()).isEqualTo(input.path("expectedDigest").asText());
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_implementation_version", Integer.class)).isEqualTo(1);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_template_version", Integer.class)).isEqualTo(1);
+        byte[] changed = (sourceText(input) + "\n# changed\n").getBytes(StandardCharsets.UTF_8);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> implementations.retainCandidate(
+            "custom-complete", "1.0.0", changed, observed, input.path("values"), "UPLOAD"))
+            .isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class);
+        ObjectNode forged = observed.deepCopy();
+        forged.put("digest", "0".repeat(64));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> implementations.retainCandidate(
+            "custom-complete", "1.0.0", bytes, forged, input.path("values"), "UPLOAD"))
+            .isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class);
+    }
+
+    /** Custom names never inherit built-in metric/composite semantics from a coincidentally named parameter. */
+    @Test
+    void customParameterVocabularyDoesNotCreateForeignDependencies() throws Exception {
+        ObjectNode input = sourceRequest("COMPLETE", "1.0.0", "template-custom-complete");
+        String source = sourceText(input).replace("'code': 'exposure'", "'code': 'metric-code'").replace("parameters[\"exposure\"]", "parameters[\"metric-code\"]");
+        replaceSource(input, source);
+        assertThat(authorized("/uploads", input).path("code").asInt()).isZero();
+        JsonNode strategy = createCustomStrategy("custom-vocabulary", customDraft("template-custom-complete"));
+        JsonNode publication = authorizedUrl(strategyRoot() + "/" + strategy.path("id").asText() + "/versions",
+            Map.of("version", "1.0.0", "expectedRevision", 0));
+        assertThat(publication.path("code").asInt()).as(publication.toString()).isZero();
+        assertThat(publication.path("data").path("snapshot").path("metrics").isEmpty()).isTrue();
+        assertThat(publication.path("data").path("snapshot").path("closure").isEmpty()).isTrue();
+    }
+
+    /** Real custom business validation rejects a generically valid draft and publication; upgrades leave old snapshots fixed. */
+    @Test
+    void customActualParametersAreIsolatedAndPublishedVersionsStayFixed() throws Exception {
+        ObjectNode request = sourceRequest("COMPLETE", "1.0.0", "template-custom-complete");
+        replaceSource(request, sourceText(request).replace("if parameters[\"window\"] < 0:",
+            "if parameters[\"enabled\"] and parameters[\"window\"] == 0:"));
+        assertThat(authorized("/uploads", request).path("code").asInt()).isZero();
+        ObjectNode draft = customDraft("template-custom-complete");
+        ((ObjectNode) draft.path("template").path("values")).put("enabled", true);
+        ObjectNode badStrategy = strategyRequest("custom-invalid", draft);
+        assertThat(authorizedUrl(strategyRoot(), badStrategy).path("code").asInt()).isEqualTo(40001);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy", Integer.class)).isZero();
+        ((ObjectNode) draft.path("template").path("values")).put("enabled", false).put("exposure", "0.100000000000000001");
+        JsonNode created = createCustomStrategy("custom-published", draft);
+        String versions = strategyRoot() + "/" + created.path("id").asText() + "/versions";
+        JsonNode published = authorizedUrl(versions, Map.of("version", "1.0.0", "expectedRevision", 0));
+        assertThat(published.path("code").asInt()).as(published.toString()).isZero();
+        JsonNode effective = published.path("data").path("snapshot").path("effective").path("template").path("values");
+        assertThat(effective.path("window").asInt()).isZero();
+        assertThat(effective.path("enabled").booleanValue()).isFalse();
+        assertThat(effective.path("exposure").asText()).isEqualTo("0.100000000000000001");
+        // Raw SQL fault injection proves publication independently validates current actual values.
+        ObjectNode tampered = draft.deepCopy();
+        ((ObjectNode) tampered.path("template").path("values")).put("enabled", true);
+        sql.update("UPDATE research_strategy_draft SET draft_json=? WHERE strategy_id=?", tampered.toString(), created.path("id").asText());
+        assertThat(authorizedUrl(versions, Map.of("version", "1.0.1", "expectedRevision", 0)).path("code").asInt()).isEqualTo(40001);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_version", Integer.class)).isEqualTo(1);
+        ObjectNode upgrade = sourceRequest("COMPLETE", "2.0.0", "template-custom-complete");
+        upgrade.put("templateVersion", "2.0.0");
+        assertThat(authorized("/uploads", upgrade).path("code").asInt()).isZero();
+        JsonNode original = json.readTree(http.getForObject(versions + "/1.0.0", String.class));
+        assertThat(original.path("data").path("snapshot")).isEqualTo(published.path("data").path("snapshot"));
+        assertThat(original.path("data").path("snapshot").path("templates").path("COMPLETE").path("implementationDigest").asText())
+            .isEqualTo(request.path("expectedDigest").asText());
+    }
+
+    /** A later isolated load may not change capabilities while preserving the parameter schema. */
+    @Test
+    void changedDeclarationBetweenTemplateAndActualChecksCannotSaveOrPublish() throws Exception {
+        ObjectNode request = sourceRequest("COMPLETE", "1.0.0", "template-custom-complete");
+        assertThat(authorized("/uploads", request).path("code").asInt()).isZero();
+        JsonNode created = createCustomStrategy("custom-fixed-declaration", customDraft("template-custom-complete"));
+        Path control = directory.resolve("control.json");
+        try {
+            Files.writeString(control, "{\"mode\":\"candidate-declaration-after-first\"}");
+            JsonNode rejectedDraft = authorizedUrl(strategyRoot(), strategyRequest("custom-drifted", customDraft("template-custom-complete")));
+            assertThat(rejectedDraft.path("code").asInt()).as(rejectedDraft.toString()).isEqualTo(40001);
+            assertThat(rejectedDraft.toString()).contains("固定原实现不一致");
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy", Integer.class)).isEqualTo(1);
+            Files.writeString(control, "{\"mode\":\"candidate-declaration-after-first\"}");
+            JsonNode rejectedVersion = authorizedUrl(strategyRoot() + "/" + created.path("id").asText() + "/versions",
+                Map.of("version", "1.0.0", "expectedRevision", 0));
+            assertThat(rejectedVersion.path("code").asInt()).as(rejectedVersion.toString()).isEqualTo(40001);
+            assertThat(rejectedVersion.toString()).contains("固定原实现不一致");
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_version", Integer.class)).isZero();
+        } finally {
+            Files.deleteIfExists(control);
+        }
+        JsonNode published = authorizedUrl(strategyRoot() + "/" + created.path("id").asText() + "/versions",
+            Map.of("version", "1.0.0", "expectedRevision", 0));
+        assertThat(published.path("code").asInt()).as(published.toString()).isZero();
+    }
+
+    /** Retained facts and original bytes remain readable with the actual Python process stopped. */
+    @Test
+    void customOriginalReadsSurvivePythonOutageAndRestart() throws Exception {
+        ObjectNode request = sourceRequest("COMPLETE", "1.0.0", "template-custom-complete");
+        assertThat(authorized("/uploads", request).path("code").asInt()).isZero();
+        stop(pythonProcess);
+        try {
+            JsonNode original = get("/custom-complete/versions/1.0.0").path("data");
+            assertThat(original.path("source").asText()).isEqualTo("UPLOAD");
+            String templateUrl = "http://127.0.0.1:" + researchPort + "/api/v1/research/strategy-templates/template-custom-complete/versions/1.0.0";
+            assertThat(json.readTree(http.getForObject(templateUrl, String.class)).path("data").path("implementationDigest").asText())
+                .isEqualTo(request.path("expectedDigest").asText());
+            org.springframework.http.HttpHeaders headers = new org.springframework.http.HttpHeaders();
+            headers.set("X-Strategy-Check-Key", checkKey);
+            byte[] bytes = http.exchange(root() + "/custom-complete/versions/1.0.0/content", HttpMethod.GET,
+                new HttpEntity<>(headers), byte[].class).getBody();
+            assertThat(bytes).isEqualTo(java.util.Base64.getDecoder().decode(request.path("sourceBase64").asText()));
+            assertThat(authorized("/custom-complete/versions/1.0.0/checks", Map.of()).path("data").path("latestCheck").path("declarationStatus").asText()).isEqualTo("FAILED");
+        } finally {
+            pythonProcess = pythonBuilder.redirectOutput(directory.resolve("python-restart.log").toFile()).start();
+            processes.add(pythonProcess);
+            waitFor(() -> http.getForEntity("http://127.0.0.1:" + pythonPort + "/api/v1/research/strategy-implementations/builtins", String.class).getStatusCode().is2xxSuccessful());
+        }
+        assertThat(authorized("/custom-complete/versions/1.0.0/checks", Map.of()).path("data").path("latestCheck").path("declarationStatus").asText()).isEqualTo("PASSED");
+        research.close();
+        startResearch();
+        assertThat(get("/custom-complete/versions/1.0.0").path("data").path("digest").asText()).isEqualTo(request.path("expectedDigest").asText());
+    }
+
+    /** Source helper never imports the candidate in the Java/Python service process. */
+    private ObjectNode sourceRequest(String kind, String version, String template) throws Exception {
+        String slug = kind.toLowerCase().replace('_', '-');
+        String text = Files.readString(Path.of("../../../data-server/app/strategy_skeletons/" + slug + "_skeleton.py"));
+        ObjectNode request = json.createObjectNode().put("implementationCode", "custom-" + slug).put("version", version)
+            .put("templateCode", template).put("templateVersion", "1.0.0").put("description", "isolated G2 integration sample")
+            .put("fileName", slug + ".py");
+        request.putObject("values");
+        replaceSource(request, text.replace("'version': '1.0.0'", "'version': '" + version + "'"));
+        return request;
+    }
+
+    /** Update exact bytes and their claimed identity together for explicit conflict/failure cases. */
+    private void replaceSource(ObjectNode request, String text) throws Exception {
+        byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+        request.put("sourceBase64", java.util.Base64.getEncoder().encodeToString(bytes));
+        request.put("expectedDigest", HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)));
+    }
+
+    /** Read source only as test data, without evaluating or reconstructing a declaration. */
+    private String sourceText(JsonNode request) {
+        return new String(java.util.Base64.getDecoder().decode(request.path("sourceBase64").asText()), StandardCharsets.UTF_8);
+    }
+
+    /** Fixed complete-mode draft includes all declared event periods. */
+    private ObjectNode customDraft(String template) {
+        ObjectNode draft = json.createObjectNode().put("mode", "COMPLETE");
+        draft.putObject("template").put("templateCode", template).put("version", "1.0.0").putObject("values");
+        ObjectNode events = draft.putObject("events");
+        events.putObject("DECISION").put("unit", "TRADING_DAY").put("interval", 1);
+        events.putObject("EXIT_RISK").put("unit", "TRADING_DAY").put("interval", 1);
+        return draft;
+    }
+
+    /** Strategy requests contain only identity, raw parameter filling and existing event configuration. */
+    private ObjectNode strategyRequest(String code, JsonNode draft) {
+        ObjectNode input = json.createObjectNode().put("code", code).put("name", code).put("description", "G2 sample");
+        input.putArray("styleTags");
+        input.putArray("methodTags");
+        input.set("draft", draft);
+        return input;
+    }
+
+    /** Successful actual strategy creation is asserted separately from template admission. */
+    private JsonNode createCustomStrategy(String code, JsonNode draft) throws Exception {
+        JsonNode result = authorizedUrl(strategyRoot(), strategyRequest(code, draft));
+        assertThat(result.path("code").asInt()).as(result.toString()).isZero();
+        return result.path("data");
+    }
+
+    /** Concrete strategy product root, independent of implementation admission routes. */
+    private String strategyRoot() {
+        return "http://127.0.0.1:" + researchPort + "/api/v1/research/strategies";
+    }
+
+    /** Scoped authorization is supplied only for the explicit operation, never stored in facts. */
+    private JsonNode authorized(String suffix, Object input) throws Exception {
+        return authorizedUrl(root() + suffix, input);
+    }
+
+    /** Read real HTTP business failures without losing the rejection code to a transport exception. */
+    private JsonNode authorizedUrl(String url, Object input) throws Exception {
+        org.springframework.http.HttpHeaders headers = new org.springframework.http.HttpHeaders();
+        headers.set("X-Strategy-Check-Key", checkKey);
+        try {
+            return json.readTree(http.exchange(url, HttpMethod.POST, new HttpEntity<>(input, headers), String.class).getBody());
+        } catch (org.springframework.web.client.HttpStatusCodeException failure) {
+            return json.readTree(failure.getResponseBodyAsString());
         }
     }
 

@@ -45,6 +45,52 @@ export function getStrategyImplementation(
 /** 显式重新检查SQL原字节及依赖，保留登记原检查。 */
 export function checkStrategyImplementation(
   identity: StrategyBuiltin,
+  capability = '',
 ): Promise<StrategyImplementationView> {
-  return http.post(`${versionPath(identity)}/checks`);
+  return http.post(`${versionPath(identity)}/checks`, undefined, {
+    headers: { 'X-Strategy-Check-Key': capability },
+    timeout: 30000,
+  });
+}
+
+/** Both routes share inspection/persistence; source is absent from the document. */
+export function admitStrategySource(
+  source: 'UPLOAD' | 'DEVELOPMENT',
+  request: {
+    implementationCode: string;
+    version: string;
+    templateCode: string;
+    templateVersion: string;
+    description: string;
+    fileName: string;
+    sourceBase64: string;
+    expectedDigest: string;
+    values: Record<string, unknown>;
+  },
+  capability: string,
+): Promise<{
+  implementation: StrategyImplementationView;
+  template: import('/@/types/strategyTemplate').StrategyTemplateView;
+}> {
+  const route = source === 'UPLOAD' ? 'uploads' : 'development-registrations';
+  return http.post(`${root}/${route}`, request, {
+    headers: { 'X-Strategy-Check-Key': capability },
+    timeout: 30000,
+  });
+}
+
+/** Exact original bytes are independent of the Python service and its current deployment. */
+export async function getStrategyContent(
+  identity: StrategyBuiltin,
+  capability: string,
+): Promise<Blob> {
+  const blob: Blob = await http.get(`${versionPath(identity)}/content`, {
+    responseType: 'blob',
+    headers: { 'X-Strategy-Check-Key': capability },
+  });
+  if (blob.type.includes('application/json')) {
+    const error: { message?: string } = JSON.parse(await blob.text());
+    throw new Error(error.message || '原文件读取失败');
+  }
+  return blob;
 }

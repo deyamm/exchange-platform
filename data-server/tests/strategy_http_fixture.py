@@ -37,6 +37,13 @@ async def fault_boundary(request, call_next):
             result["sampleResult"]["output"]["candidates"] = ["UNKNOWN"]
         elif mode == "candidate-policy":
             result["environment"]["limits"]["concurrency"] = 999
+        elif mode == "candidate-declaration-after-first":
+            # First template recheck stays original; the next isolated actual-values check drifts.
+            state = json.loads(control.read_text())
+            state["calls"] = state.get("calls", 0) + 1
+            control.write_text(json.dumps(state))
+            if state["calls"] > 1:
+                result["declaration"]["environments"] = ["HISTORICAL_BACKTEST"]
         return JSONResponse(result, status_code=response.status_code)
     if request.url.path.endswith("/inspect") and mode:
         if mode == "timeout":

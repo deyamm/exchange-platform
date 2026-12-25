@@ -69,19 +69,53 @@ public class StrategyTemplateServiceImpl implements StrategyTemplateService {
         if (!available(implementation)) {
             throw new BusinessException(40001, "固定实现不可引用：制品、声明或精确依赖检查未通过");
         }
+        return retain(definition, implementation);
+    }
+
+    /** The declaration supplies all executable metadata; callers can only name a fixed template identity. */
+    @Override
+    public StrategyTemplateView retainCandidate(String code, String version, String description, StrategyImplementationView implementation) {
+        StrategyTemplateCatalog.identity(code, version);
+        if (!Set.of("UPLOAD", "DEVELOPMENT").contains(implementation.source()) || !available(implementation)
+                || description == null || description.length() > 1000) {
+            throw new BusinessException(40001, "模板接入来源、检查或说明非法");
+        }
+        com.fasterxml.jackson.databind.node.ObjectNode definition = json.createObjectNode();
+        definition.put("templateCode", code).put("version", version).put("name", implementation.name())
+            .put("description", description).put("kind", implementation.kind()).put("source", implementation.source())
+            .put("implementationCode", implementation.implementationCode())
+            .put("implementationVersion", implementation.version()).put("implementationDigest", implementation.digest());
+        definition.set("stage", json.valueToTree(implementation.stage()));
+        definition.set("parameters", implementation.declaration().path("parameters"));
+        com.fasterxml.jackson.databind.node.ObjectNode capabilities = definition.putObject("capabilities");
+        for (String key : List.of("environments", "events", "assetTypes", "dataDependencies", "runtimeDependencies",
+                "protocolVersion", "inputContract", "outputContract", "validator")) {
+            capabilities.set(key, implementation.declaration().path(key));
+        }
+        return retain(definition, implementation);
+    }
+
+    /** No remote calls under these locks; outer admission joins this short local transaction. */
+    private StrategyTemplateView retain(JsonNode definition, StrategyImplementationView implementation) {
+        String code = implementation.implementationCode();
+        String version = implementation.version();
         return transaction.execute(status -> {
             LocalDateTime time = LocalDateTime.ofInstant(clock.instant(), ZoneId.of("Asia/Shanghai"))
                 .truncatedTo(java.time.temporal.ChronoUnit.MICROS);
-            mapper.lockIdentity(request.templateCode(), definition.path("kind").asText(), nullableStage(definition), time);
+            mapper.lockIdentity(definition.path("templateCode").asText(), definition.path("kind").asText(), nullableStage(definition), time);
+            mapper.assignSource(definition.path("templateCode").asText(), definition.path("source").asText());
+            if (!definition.path("source").asText().equals(mapper.identitySource(definition.path("templateCode").asText()))) {
+                throw new BusinessException(40901, "模板身份不能改变来源");
+            }
             if (!(definition.path("kind").asText() + ":" + Objects.toString(nullableStage(definition), ""))
-                    .equals(mapper.identity(request.templateCode()))) {
+                    .equals(mapper.identity(definition.path("templateCode").asText()))) {
                 throw new BusinessException(40901, "同一模板身份不能改变类型或所属阶段");
             }
             if (!implementation.digest().equals(mapper.lockImplementation(code, version))) {
                 throw new BusinessException(40901, "固定实现引用在提交前不一致");
             }
             StrategyTemplateVersion candidate = entity(definition, time);
-            StrategyTemplateVersion existing = find(request.templateCode(), request.version());
+            StrategyTemplateVersion existing = find(definition.path("templateCode").asText(), definition.path("version").asText());
             if (existing != null) {
                 if (!same(existing, candidate)) {
                     throw new BusinessException(40901, "同模板版本异内容，必须新增版本");
@@ -102,7 +136,7 @@ public class StrategyTemplateServiceImpl implements StrategyTemplateService {
         }
         filter(kind, Set.of("STAGE", "COMPLETE"));
         filter(stage, Set.of("SELECTION", "TIMING", "POSITION", "EXIT_RISK"));
-        filter(source, Set.of("BUILTIN"));
+        filter(source, Set.of("BUILTIN", "UPLOAD", "DEVELOPMENT"));
         QueryWrapper<StrategyTemplateVersion> query = new QueryWrapper<>();
         if (keyword != null && !keyword.isBlank()) {
             query.and(group -> group.like("name", keyword.trim()).or().like("template_code", keyword.trim()));
@@ -208,7 +242,7 @@ public class StrategyTemplateServiceImpl implements StrategyTemplateService {
         row.setDescription(d.path("description").asText());
         row.setKind(d.path("kind").asText());
         row.setStage(nullableStage(d));
-        row.setSource("BUILTIN");
+        row.setSource(d.path("source").asText());
         row.setParametersJson(d.path("parameters").toString());
         row.setCapabilitiesJson(d.path("capabilities").toString());
         row.setImplementationCode(d.path("implementationCode").asText());

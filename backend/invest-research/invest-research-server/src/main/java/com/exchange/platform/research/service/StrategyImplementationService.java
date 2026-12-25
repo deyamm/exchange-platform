@@ -13,6 +13,13 @@ public interface StrategyImplementationService {
     /** 以固定code/version登记，同版本原字节相同才幂等成功。 */
     StrategyImplementationView register(StrategyImplementationRegisterRequest request);
 
+    /** Internal admission boundary: verify a fresh retained observation before immutable source persistence. */
+    StrategyImplementationView retainCandidate(String code, String version, byte[] bytes,
+        com.fasterxml.jackson.databind.JsonNode check, com.fasterxml.jackson.databind.JsonNode sampleValues, String source);
+
+    /** Read exact retained content locally; never execute or repair missing bytes. */
+    byte[] originalContent(String code, String version);
+
     /** 有界固定版本目录，只读原元数据。 */
     PageResult<StrategyImplementationView> page(String keyword, String kind, String stage, String source, int pageNo, int pageSize);
 

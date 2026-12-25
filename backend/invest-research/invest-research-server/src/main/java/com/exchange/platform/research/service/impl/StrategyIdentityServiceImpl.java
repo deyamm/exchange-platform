@@ -39,11 +39,14 @@ public class StrategyIdentityServiceImpl implements StrategyIdentityService {
     private final StrategyTemplateService templates;
     private final ObjectMapper json;
     private final Clock clock;
+    private final com.exchange.platform.research.service.support.StrategyCustomChecks custom;
     private final TransactionTemplate transaction;
 
     /** Reuses the existing research transaction, clock, template and JSON services. */
     public StrategyIdentityServiceImpl(StrategyIdentityMapper identities, StrategyDraftMapper drafts,
-            StrategyTemplateService templates, ObjectMapper json, Clock clock, PlatformTransactionManager manager) {
+            StrategyTemplateService templates, ObjectMapper json, Clock clock, PlatformTransactionManager manager,
+            com.exchange.platform.research.service.support.StrategyCustomChecks custom) {
+        this.custom = custom;
         this.identities = identities;
         this.drafts = drafts;
         this.templates = templates;
@@ -237,8 +240,12 @@ public class StrategyIdentityServiceImpl implements StrategyIdentityService {
                     || "COMPLETE".equals(mode) && !"COMPLETE".equals(template.kind())) {
                 throw new BusinessException(40001, "模板阶段、模式或固定实现不可用");
             }
+            int missingBefore = missing.size();
             StrategyDraftRules.validate(ref.path("values"), template.parameters(), entry.getKey(),
                 template.capabilities().path("validator").asText(), missing);
+            if (!"BUILTIN".equals(template.source()) && missing.size() == missingBefore) {
+                custom.validateParameters(template, ref.path("values"));
+            }
         });
         validateEvents(draft.path("events"), events, missing);
         return new DraftCheck(missing, snapshots);
