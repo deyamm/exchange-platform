@@ -41,7 +41,7 @@
 - **输入输出**：TaskRunCreateRequest→runId 与 execution_config_snapshot；可信 TaskRunExecuteRequest→RUNNING 受理；handler 分批 collect→normalize→clean→map→write，最终 TaskRunResult 回调→状态、ResultSummary、日志/问题/异常及 SUCCESS 后 Dataset 登记。
 - **约束**：requestId 只在创建时查询防重，不等于执行/回调幂等；BackgroundTasks 不是持久队列，无跨服务仅执行一次保证。各批独立提交，失败不整体回滚。快照冻结参数/映射/列和版本号，但执行仍有当前映射及动态主数据依赖，未冻结规则内容、完整模板或历史 handler。Java 最终只把 SUCCESS 当成功，不能承诺 PARTIAL_SUCCESS。回调无可靠投递确认/重试及完整补偿保证。
 - **对应测试**：未定位到完整采集调度/回调/重复执行闭环的专用持久测试；[DatasetTemporalMetadataTest](../../../backend/data-collection/data-collection-server/src/test/java/com/exchange/platform/collection/service/DatasetTemporalMetadataTest.java) 仅为元数据邻接。限制来自 [M-05](../modules/M/M-05.md)、[M-06](../modules/M/M-06.md)、[M-07](../modules/M/M-07.md) 及当前源码。
-- **后续场景与建议**：继续新增 M 采集任务可按现有约束**直接复用**；S-05/B-01 的任务身份、事件、尝试、取消、租约和提交**仅参考设计**并单独建设。**不应复用**M TaskRun 的表和状态冒充策略实例或历史账户尝试。
+- **后续场景与建议**：继续新增 M 采集任务可按现有约束**直接复用**；S-05/B-01 的任务身份、事件、尝试、取消、租约和提交**仅参考设计**。S-05已按[自身运行契约](../../contracts/strategy-runtime-v1.md)建设所属持久事实，B编排仍后置；不提升CAP-13为通用可靠任务平台。**不应复用**M TaskRun 的表和状态冒充策略实例或历史账户尝试。
 
 <a id="cap-14"></a>
 ## CAP-14：采集调度、周期表达式与动态参数

@@ -81,13 +81,13 @@ FAILED 保留已知失败/错误，包含旧夹具失配，须结合问题归因
 
 | 模块编号 | 模块名称 | 实现状态 | 独立验证 | 集成验证 | 业务验收 | 阻塞 | 最近任务 | 证据或剩余范围 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| S-01 | 投资策略管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-REV-003](tasks/integration/TASK-REV-003.md#implementation)（D3/G5适用范围通过） | G3稳定身份/标签/筛选/编辑/草稿复制/启停，G4原版本列表/详情/比较、历史建草稿及指定历史复制；本次独立复核及真实G5链通过。D4实例运行停止联验及模块剩余范围另计；[知识](../knowledge/modules/S/S-01.md) |
+| S-01 | 投资策略管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-S-05-002](tasks/S/TASK-S-05-002.md#verification)（D4/G2增量）；D3出口仍见REV-003 | 原身份/草稿及D3版本消费保持；G2补启停世代、停用再启用的迟到拒绝及显式实例停止联验，原D3相关回归通过。后续完整运行环境及模块范围另计；[知识](../knowledge/modules/S/S-01.md) |
 | S-02 | 策略模板管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-REV-003](tasks/integration/TASK-REV-003.md#implementation)（D3/G5适用范围通过） | G2六个固定内置模板及递归表单；G4原定义/实现固定及升级失效不改快照，G5独立复核和真实链通过。D5上传/开发端来源仍待后续；[知识](../knowledge/modules/S/S-02.md) |
 | S-03 | 策略配置与版本管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-REV-003](tasks/integration/TASK-REV-003.md#implementation)（D3/G5适用范围通过） | 两模式完整校验、原值/生效值、可信A/M冻结、闭包、事务/并发/历史已独立复核；真实隔离MySQL、Python、Gateway/Chrome及升级失效链通过。混合条件先AND再OR；Runner/指定时点历史覆盖不冒报可运行；[知识](../knowledge/modules/S/S-03.md) |
 | S-04 | 策略实现与接入管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-REV-003](tasks/integration/TASK-REV-003.md#implementation)（D3/G5适用范围通过） | 固定实现/原字节/声明，双端阶段专属validator及G4参数检查独立复核/真实链通过。旧selection-config-v1仅兼容选股声明。D4/G1另增六个2.0.0固定执行候选并真实发布计算；D5上传/开发端/隔离/清理仍待后续；[知识](../knowledge/modules/S/S-04.md) |
-| S-05 | 策略运行管理 | PARTIAL | PARTIAL | PARTIAL | NOT_RUN | NONE | [TASK-S-05-001](tasks/S/TASK-S-05-001.md#verification) | G1统一受信Runner、两模式/综合、固定算法及可信历史输入切片已验证；真实M/A/Java/Python/SQL链通过。实例/可靠事件/持久原决策、查询、真实H及D4阶段独立验收仍后置；[知识](../knowledge/modules/S/S-05.md) |
-| S-06 | 投资决策管理 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | S-05/G1已有[计算输出契约](../contracts/strategy-runner-v1.md)，尚无S-06持久原决策/反馈/查询实现；G2提交及G3/G4查询/采用分别承接，不以计算结果冒称原决策 |
-| S-07 | 策略运行分析 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
+| S-05 | 策略运行管理 | PARTIAL | PARTIAL | PARTIAL | NOT_RUN | NONE | [TASK-S-05-002](tasks/S/TASK-S-05-002.md#verification) | G1受信Runner及G2固定实例/统一事件/租约/取消重试/恢复与原子提交已实现；隔离MySQL/Flyway→真实Runner及并发/回滚/迟到拒绝通过。完整原读/页面G3、真实H适配G4、P/日常D7及D4阶段独立验收仍待后续；[知识](../knowledge/modules/S/S-05.md) |
+| S-06 | 投资决策管理 | PARTIAL | PARTIAL | PARTIAL | NOT_RUN | NONE | [TASK-S-05-002](tasks/S/TASK-S-05-002.md#verification) | G2原决策/配置/依据与原run及新状态同事务首存、唯一事件决策及失败无半结果已验证；不表示采用或成交。查询/反馈关联与页面G3、真实H采用/反馈G4未完成；[知识](../knowledge/modules/S/S-06.md) |
+| S-07 | 策略运行分析 | PARTIAL | PARTIAL | PARTIAL | NOT_RUN | NONE | [TASK-S-05-002](tasks/S/TASK-S-05-002.md#verification) | G2原事件/尝试/计划/输出/异常及迟到结果可靠首存已验证；概况/列表/原读页面G3、清理D5及差异/表现D7/D8未完成。最小控制GET不等于完整分析查询；[知识](../knowledge/modules/S/S-07.md) |
 
 ### B 域
 
@@ -158,7 +158,7 @@ P/S/B/H 共29模块的原始 NOT_STARTED 判定依据见TASK-KNW-001；后续仅
 | 账户净值、现金流调整及收益计算 | PARTIAL | PARTIAL | [TASK-H-07-001](tasks/H/TASK-H-07-001.md#verification) | ISSUE-005 | G4消费唯一H份额/现金流及原日终资产，精确净值/区间与当前段累计收益、盈亏/净入金核对、异常断段已实现；HTTP/SQL/Chrome及18位尾数通过任务内验证，历史/B及跨消费者、阶段独立验收仍待后续 |
 | 不可变版本及代码制品引用 | PARTIAL | PARTIAL | [TASK-S-03-002](tasks/S/TASK-S-03-002.md#verification) | ISSUE-003 | 固定实现原字节、模板及策略版本/传递闭包已交付；原字节SQL对照、并发/冲突/回滚/升级/重启及部署移除后原读通过；清理保护仍后置；G1运行按固定算法身份单独准入，不作为完整公共制品平台 |
 | 历史时点成员与内容可见性扩展 | PARTIAL | PARTIAL | [TASK-S-05-001](tasks/S/TASK-S-05-001.md#verification) | ISSUE-001 | G1按存续/固定覆盖/时钟、ann_date当天零点及预热/未来记录拒绝完成首用；动态历史成员/全区间修订证据与压缩复权适配未开放 |
-| 统一策略Runner、事件证据和实例隔离 | PARTIAL | PARTIAL | [TASK-S-05-001](tasks/S/TASK-S-05-001.md#verification) | ISSUE-003 | G1两模式/综合/状态路径隔离和原输出依据已验证；G2持久实例/可靠事件/原决策、G3查询和G4实际环境仍待后续，不提升为完整公共CAP |
+| 统一策略Runner、事件证据和实例隔离 | PARTIAL | PARTIAL | [TASK-S-05-002](tasks/S/TASK-S-05-002.md#verification) | ISSUE-003 | G1两模式/综合计算及G2固定实例/可靠事件/租约/原决策与原状态原子提交已验证；G3查询、G4真实历史环境及后续D5～7边界未完成，不提升为完整公共CAP |
 | 受限代码隔离运行 | NOT_STARTED | NOT_RUN | — | ISSUE-004 | 概要§6.6；阶段5 S-04/05 |
 | 可选基准区间收益与比较 | PARTIAL | PARTIAL | [TASK-H-07-001](tasks/H/TASK-H-07-001.md#verification) | ISSUE-005 | G4固定BD-09受控读取及共同日期/同起点/超额、未配置/缺行/未知口径等降级已实现；确认口径隔离样本通过，生产口径字段缺失保持BASIS_UNKNOWN，未宣称真实基准正式比较或B/P复用通过 |
 | 正式投资风险指标与归因扩展 | NOT_STARTED | NOT_RUN | — | ISSUE-005 | 概要§6.9；阶段6 B-04首次风险指标，阶段8补归因 |

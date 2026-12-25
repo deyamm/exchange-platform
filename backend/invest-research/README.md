@@ -1,6 +1,6 @@
 # invest-research
 
-投资研究 Spring Boot 工程骨架，沿用 data-analytics 的三模块布局；三个子模块直接继承 backend/pom.xml。
+投资研究 Spring Boot 工程，沿用 data-analytics 的三模块布局；三个子模块直接继承 backend/pom.xml。已包含P/H/S业务入口，各模块完整性及验证边界见[STATUS](../../docs/development/STATUS.md)。
 
 ```text
 invest-research/
@@ -13,7 +13,7 @@ invest-research/
       db/migration/
 ```
 
-包根为 `com.exchange.platform.research`，入口为 `InvestResearchApplication`。空分层目录用 `.gitkeep` 保留；尚无业务类、Feign 接口、自动配置注册或数据库迁移。
+包根为 `com.exchange.platform.research`，入口为 `InvestResearchApplication`；Controller/Service/Mapper/Entity及所属Flyway迁移已随实际功能建设。
 
 在 backend 目录构建：
 
@@ -22,7 +22,7 @@ mvn -B -ntp -pl invest-research/invest-research-server,invest-research/invest-re
 java -jar invest-research/invest-research-server/target/invest-research-server-1.0.0-SNAPSHOT.jar
 ```
 
-使用 Java 17。启动前准备独立 MySQL 库 `sys_invest_research` 和 Redis，并通过环境变量提供当前环境的连接信息；工程初始化不创建数据库或修改其他服务的数据。Flyway 复用该数据源的连接配置，目前迁移目录为空。
+使用 Java 17。启动前准备独立 MySQL 库 `sys_invest_research` 和 Redis，并通过环境变量提供当前环境的连接信息；工程初始化不创建数据库或修改其他服务的数据。Flyway复用该数据源，迁移现至V13；不要对已有环境执行clean/repair代替核对版本及checksum。
 
 | 环境变量 | 默认值 / 含义 |
 |---|---|
@@ -35,4 +35,4 @@ java -jar invest-research/invest-research-server/target/invest-research-server-1
 | INVEST_RESEARCH_REDIS_PASSWORD | 空；按环境设置 |
 | INVEST_RESEARCH_REDIS_DATABASE | 1 |
 
-网关默认将 `/api/v1/research/**` 转发到 `http://localhost:8083`；如果改变服务端口，应同步调整网关目标地址。当前无业务 Controller，新增路由不会提供业务接口。后续业务按所属域逐步实现，工程骨架不代表 P/S/B/H 模块已实现或验收。
+网关默认将 `/api/v1/research/**` 转发到 `http://localhost:8083`；如果改变服务端口，应同步调整网关目标地址。S运行最小控制前缀为`/api/v1/research/strategy-runtime`，契约及必需的受信环境适配见[strategy-runtime-v1](../../docs/contracts/strategy-runtime-v1.md)；当前G2无生产P/H环境适配，缺失明确拒绝。轮询开关`strategy.runtime.scheduler-enabled`默认true，关闭不删除持久工作；租约默认180秒。G1仍须配置`strategy.runner.coverage-file`并经已有Python服务计算，依赖可用不等于完整业务或阶段验收。

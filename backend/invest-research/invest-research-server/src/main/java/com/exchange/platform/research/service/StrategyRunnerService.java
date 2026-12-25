@@ -8,4 +8,11 @@ public interface StrategyRunnerService {
     /** Evaluates one fixed logical event; G2 owns durable event admission and committing returned state. */
     StrategyRunnerResult evaluate(String strategyId, String version, JsonNode event,
             JsonNode investmentState, JsonNode priorState);
+
+    /** Validates executable fixed dependencies without invoking calculation or taking an environment's assets. */
+    void validate(String strategyId, String version, JsonNode event);
+
+    /** Retains the exact trusted plan before HTTP, so failed attempts retain their original calculation basis. */
+    StrategyRunnerResult evaluate(String strategyId, String version, JsonNode event,
+            JsonNode investmentState, JsonNode priorState, java.util.function.Consumer<JsonNode> retainPlan);
 }

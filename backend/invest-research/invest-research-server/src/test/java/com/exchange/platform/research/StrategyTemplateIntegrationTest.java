@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.*;
@@ -38,6 +39,23 @@ class StrategyTemplateIntegrationTest {
         "com.exchange.platform.research.controller", "com.exchange.platform.research.service"})
     @org.mybatis.spring.annotation.MapperScan("com.exchange.platform.research.mapper")
     static class ResearchTestApplication {
+        /** SQL-owned isolated environment; no test implementation is packaged in production sources. */
+        @org.springframework.context.annotation.Bean
+        com.exchange.platform.research.service.support.StrategyEnvironmentAdapter independentRuntimeEnvironment(javax.sql.DataSource source) {
+            return new RuntimeEnvironmentFixture(source, "INDEPENDENT_PORTFOLIO");
+        }
+
+        /** Verifies funds-environment capability and attempt isolation without creating a fake account product. */
+        @org.springframework.context.annotation.Bean
+        com.exchange.platform.research.service.support.StrategyEnvironmentAdapter dailyRuntimeEnvironment(javax.sql.DataSource source) {
+            return new RuntimeEnvironmentFixture(source, "DAILY_ACCOUNT");
+        }
+
+        /** Historical clock is a fixture fact, independent from machine date. */
+        @org.springframework.context.annotation.Bean
+        com.exchange.platform.research.service.support.StrategyEnvironmentAdapter historicalRuntimeEnvironment(javax.sql.DataSource source) {
+            return new RuntimeEnvironmentFixture(source, "HISTORICAL_BACKTEST");
+        }
         /** Keep short inspector fault tests; real multi-batch calculation gets its own bounded HTTP deadline. */
         @org.springframework.context.annotation.Bean
         feign.Client runnerTimeoutClient() {
@@ -120,6 +138,7 @@ class StrategyTemplateIntegrationTest {
             "--analytics.base-url=http://127.0.0.1:" + analyticsPort,
             "--feign.client.config.default.connectTimeout=1000", "--feign.client.config.default.readTimeout=600",
             "--portfolio.valuation.scheduler-enabled=false", "--account.order.scheduler-enabled=false",
+            "--strategy.runtime.scheduler-enabled=false",
             "--strategy.runner.coverage-file=" + directory.resolve("runner-coverage.json"));
         researchPort = ((ServletWebServerApplicationContext) research).getWebServer().getPort();
     }
@@ -128,12 +147,20 @@ class StrategyTemplateIntegrationTest {
     /** 每例只清理隔离S表和部署副本。 */
     @BeforeEach
     void reset() throws Exception {
-        for (String table : List.of("research_strategy_dependency", "research_strategy_version", "research_strategy_draft", "research_strategy", "research_strategy_template_version", "research_strategy_template",
+        for (String table : List.of("research_strategy_decision", "research_strategy_run", "research_strategy_event", "research_strategy_instance",
+                "research_strategy_dependency", "research_strategy_version", "research_strategy_draft", "research_strategy", "research_strategy_template_version", "research_strategy_template",
                 "research_strategy_implementation_check", "research_strategy_implementation_version",
                 "research_strategy_artifact", "research_strategy_implementation")) {
             sql.update("DELETE FROM " + table);
         }
         resetFiles();
+        for (String file : List.of("runner-entered", "runner-release", "runner-original-result.json")) {
+            Files.deleteIfExists(directory.resolve(file));
+        }
+        sql.execute("CREATE TABLE IF NOT EXISTS runtime_environment_fixture (object_id VARCHAR(100) PRIMARY KEY,"
+            + "environment VARCHAR(32),attempt_id VARCHAR(100),version_id VARCHAR(40),logical_time DATETIME(6),"
+            + "state_json JSON,ready BOOLEAN,active BOOLEAN) ENGINE=InnoDB");
+        sql.update("DELETE FROM runtime_environment_fixture");
         sql.update("DELETE FROM app_metric");
         seedMetadata();
     }
@@ -1213,4 +1240,472 @@ class StrategyTemplateIntegrationTest {
         return published.path("data");
     }
 
+
+    /** G2 fixture owns real SQL state/revision locks; only input environment facts are synthetic. */
+    static class RuntimeEnvironmentFixture implements com.exchange.platform.research.service.support.StrategyEnvironmentAdapter {
+        private final JdbcTemplate sql;
+        private final String environment;
+
+        /** Each environment has an exclusive trusted adapter. */
+        RuntimeEnvironmentFixture(javax.sql.DataSource source, String environment) {
+            this.sql = new JdbcTemplate(source);
+            this.environment = environment;
+        }
+
+        /** Returns the declared mutually exclusive environment. */
+        @Override
+        public String environment() {
+            return environment;
+        }
+
+        /** Never uses the machine date to advance a historical clock. */
+        @Override
+        public java.time.LocalDateTime logicalTime(com.exchange.platform.research.entity.StrategyInstance instance) {
+            return sql.queryForObject("SELECT logical_time FROM runtime_environment_fixture WHERE object_id=? AND attempt_id=? AND environment=?",
+                java.time.LocalDateTime.class, instance.getExecutionObjectId(), instance.getEnvironmentAttemptId(), environment);
+        }
+
+        /** Normal state reads are outside the calculation transaction. */
+        @Override
+        public JsonNode read(com.exchange.platform.research.entity.StrategyInstance instance, java.time.LocalDateTime time) {
+            return state(instance, time, false);
+        }
+
+        /** Holds actual MySQL environment/revision locks until the S commit transaction completes. */
+        @Override
+        public JsonNode lock(com.exchange.platform.research.entity.StrategyInstance instance, java.time.LocalDateTime time) {
+            assertThat(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
+            return state(instance, time, true);
+        }
+
+        /** Rejects object/attempt/version mismatches, stopped objects and unavailable data before returning state. */
+        private JsonNode state(com.exchange.platform.research.entity.StrategyInstance instance, java.time.LocalDateTime time, boolean lock) {
+            List<Map<String, Object>> rows = sql.queryForList("SELECT * FROM runtime_environment_fixture WHERE object_id=? AND environment=?"
+                + (lock ? " FOR UPDATE" : ""), instance.getExecutionObjectId(), environment);
+            if (rows.size() != 1 || !instance.getEnvironmentAttemptId().equals(rows.get(0).get("attempt_id"))
+                    || !instance.getVersionId().equals(rows.get(0).get("version_id"))
+                    || !Boolean.TRUE.equals(rows.get(0).get("ready")) || !Boolean.TRUE.equals(rows.get(0).get("active"))
+                    || time.isAfter(java.time.LocalDateTime.parse(rows.get(0).get("logical_time").toString().replace(' ', 'T')))) {
+                throw new com.exchange.platform.common.core.exception.BusinessException(40901, "隔离环境绑定、状态或数据未就绪");
+            }
+            try {
+                return new ObjectMapper().readTree(rows.get(0).get("state_json").toString());
+            } catch (java.io.IOException failure) {
+                throw new IllegalStateException(failure);
+            }
+        }
+    }
+
+    /** Creates the same real G1 publication for durable event tests. */
+    private JsonNode runtimePublication(String code) throws Exception {
+        seedRunnerInputs();
+        registerExecutableTemplates();
+        writeRunnerCoverage(null);
+        return executableComplete(code, "template-complete", Map.of("universe", List.of("000001.SZ"), "target-exposure", "0.5"));
+    }
+
+    /** Environment SQL facts are explicit fixture inputs, never accepted from the product HTTP client. */
+    private com.exchange.platform.research.api.response.StrategyInstanceView runtimeInstance(JsonNode published, String object, String environment) {
+        return runtimeInstance(published, object, environment, "2026-12-24");
+    }
+
+    /** Historical fixture initialization starts at an explicit logical date, independently from server wall time. */
+    private com.exchange.platform.research.api.response.StrategyInstanceView runtimeInstance(JsonNode published, String object, String environment, String date) {
+        ObjectNode state = runnerCashState().put("executionObjectId", object).put("asOf", date + "T18:00:00");
+        if (!"INDEPENDENT_PORTFOLIO".equals(environment)) {
+            state.put("availableAmount", "1000");
+        }
+        sql.update("INSERT INTO runtime_environment_fixture VALUES(?,?,?,?,?,?,true,true)", object, environment,
+            "environment-attempt-" + object, published.path("id").asText(), date + " 18:01:00", state.toString());
+        com.exchange.platform.research.service.StrategyRuntimeService runtime = runtime();
+        com.exchange.platform.research.api.response.StrategyInstanceView stopped = runtime.create(
+            new com.exchange.platform.research.api.request.StrategyInstanceCreateRequest(published.path("strategyId").asText(), "1.0.0", environment,
+                object, "environment-attempt-" + object, json.valueToTree(Map.of("DECISION", "18:00:00", "EXIT_RISK", "18:00:00"))));
+        return runtime.control(stopped.id(), stopped.revision(), true);
+    }
+
+    /** Resolves the production runtime service; no fake worker/Runner/decision store is used. */
+    private com.exchange.platform.research.service.StrategyRuntimeService runtime() {
+        return research.getBean(com.exchange.platform.research.service.StrategyRuntimeService.class);
+    }
+
+    /** Reads original database JSON without any version/data/Runner re-evaluation. */
+    private JsonNode storedJson(String query, String id) throws Exception {
+        return json.readTree(sql.queryForObject(query, String.class, id));
+    }
+
+    /** Two workers and two transport sources produce one original decision and one retained exact plan. */
+    @Test
+    void runtimeAtomicOriginalDecisionAndConcurrentLogicalIdentity() throws Exception {
+        JsonNode published = runtimePublication("runtime-atomic");
+        com.exchange.platform.research.api.response.StrategyInstanceView instance = runtimeInstance(published, "atomic-object", "INDEPENDENT_PORTFOLIO");
+        com.exchange.platform.research.api.response.StrategyEventView event = runtime().manual(instance.id(), "DECISION");
+        assertThat(runtime().trigger(instance.id(), "DECISION", event.logicalTime(), "SCHEDULED").id()).isEqualTo(event.id());
+        java.util.concurrent.ExecutorService workers = Executors.newFixedThreadPool(2);
+        try {
+            java.util.concurrent.Future<?> first = workers.submit(() -> runtime().execute(event.id()));
+            java.util.concurrent.Future<?> second = workers.submit(() -> runtime().execute(event.id()));
+            first.get(30, TimeUnit.SECONDS);
+            second.get(30, TimeUnit.SECONDS);
+        } finally {
+            workers.shutdownNow();
+        }
+        assertThat(sql.queryForObject("SELECT status FROM research_strategy_event WHERE id=?", String.class, event.id()))
+            .as(sql.queryForList("SELECT diagnostic_json FROM research_strategy_run WHERE event_id=?", event.id()).toString()).isEqualTo("SUCCEEDED");
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_run WHERE event_id=?", Integer.class, event.id())).isEqualTo(1);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_decision WHERE event_id=?", Integer.class, event.id())).isEqualTo(1);
+        JsonNode result = storedJson("SELECT result_json FROM research_strategy_decision WHERE event_id=?", event.id());
+        JsonNode plan = storedJson("SELECT plan_json FROM research_strategy_run WHERE event_id=?", event.id());
+        assertThat(result.path("status").asText()).as(result.toString()).isEqualTo("VALID");
+        assertThat(new java.math.BigDecimal(result.path("configuration").path("weights").path("000001.SZ").asText())).isEqualByComparingTo("0.5");
+        assertThat(result.path("planHash")).isEqualTo(plan.path("planHash"));
+        assertThat(plan.at("/versions/" + published.path("id").asText() + "/snapshot")).isEqualTo(published.path("snapshot"));
+        assertThat(plan.at("/event/attemptId").asText()).isEqualTo(instance.environmentAttemptId());
+        assertThat(result.path("state")).isEqualTo(storedJson("SELECT state_json FROM research_strategy_instance WHERE id=?", instance.id()));
+        runtime().execute(event.id());
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_decision WHERE event_id=?", Integer.class, event.id())).isEqualTo(1);
+    }
+
+    /** Stop/cancel/activation/environment/token changes all reject a genuine computed but late HTTP result. */
+    @Test
+    void runtimeLateResultFencesStopCancelActivationStateAndToken() throws Exception {
+        JsonNode published = runtimePublication("runtime-late");
+        for (String fault : List.of("stop", "cancel", "activation", "environment", "token")) {
+            com.exchange.platform.research.api.response.StrategyInstanceView instance = runtimeInstance(published, "late-" + fault, "INDEPENDENT_PORTFOLIO");
+            com.exchange.platform.research.api.response.StrategyEventView event = runtime().manual(instance.id(), "DECISION");
+            java.util.concurrent.ExecutorService worker = Executors.newSingleThreadExecutor();
+            holdRunner();
+            try {
+                java.util.concurrent.Future<?> active = worker.submit(() -> runtime().execute(event.id()));
+                waitFor(() -> Files.exists(directory.resolve("runner-entered")));
+                if ("stop".equals(fault)) {
+                    runtime().control(instance.id(), instance.revision(), false);
+                } else if ("cancel".equals(fault)) {
+                    runtime().cancel(event.id());
+                } else if ("activation".equals(fault)) {
+                    com.exchange.platform.research.service.StrategyIdentityService identities = research.getBean(
+                        com.exchange.platform.research.service.StrategyIdentityService.class);
+                    identities.setActive(instance.strategyId(), false);
+                    identities.setActive(instance.strategyId(), true);
+                } else if ("environment".equals(fault)) {
+                    sql.update("UPDATE runtime_environment_fixture SET state_json=JSON_SET(state_json,'$.revision',1) WHERE object_id=?", instance.executionObjectId());
+                } else {
+                    sql.update("UPDATE research_strategy_run SET lease_token='replaced-token' WHERE event_id=?", event.id());
+                }
+                Files.writeString(directory.resolve("runner-release"), "release");
+                active.get(30, TimeUnit.SECONDS);
+                assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_decision WHERE event_id=?", Integer.class, event.id())).as(fault).isZero();
+                assertThat(storedJson("SELECT state_json FROM research_strategy_instance WHERE id=?", instance.id()).isEmpty()).isTrue();
+                assertThat(storedJson("SELECT result_json FROM research_strategy_run WHERE event_id=?", event.id()).path("status").asText()).isEqualTo("VALID");
+                assertThat(sql.queryForObject("SELECT status FROM research_strategy_run WHERE event_id=?", String.class, event.id()))
+                    .isEqualTo(Set.of("stop", "cancel").contains(fault) ? "CANCELLED" : "FAILED");
+            } finally {
+                Files.writeString(directory.resolve("runner-release"), "release");
+                worker.shutdownNow();
+                Files.writeString(directory.resolve("control.json"), "{}");
+            }
+        }
+    }
+
+    /** Lease takeover creates a new attempt; the old holder's valid result is preserved but never adopted. */
+    @Test
+    void runtimeExpiredLeaseIsReclaimedWithNewAttemptAndStableEnvironmentIdentity() throws Exception {
+        JsonNode published = runtimePublication("runtime-lease");
+        com.exchange.platform.research.api.response.StrategyInstanceView instance = runtimeInstance(published, "lease-object", "INDEPENDENT_PORTFOLIO");
+        com.exchange.platform.research.api.response.StrategyEventView event = runtime().manual(instance.id(), "DECISION");
+        java.util.concurrent.ExecutorService worker = Executors.newSingleThreadExecutor();
+        holdRunner();
+        try {
+            java.util.concurrent.Future<?> old = worker.submit(() -> runtime().execute(event.id()));
+            waitFor(() -> Files.exists(directory.resolve("runner-entered")));
+            sql.update("UPDATE research_strategy_run SET lease_until=UTC_TIMESTAMP(6)+INTERVAL 8 HOUR-INTERVAL 1 SECOND WHERE event_id=?", event.id());
+            Files.writeString(directory.resolve("control.json"), "{}");
+            runtime().execute(event.id());
+            Files.writeString(directory.resolve("runner-release"), "release");
+            old.get(30, TimeUnit.SECONDS);
+            assertThat(sql.queryForList("SELECT status FROM research_strategy_run WHERE event_id=? ORDER BY attempt_no", String.class, event.id()))
+                .containsExactly("EXPIRED", "SUCCEEDED");
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_decision WHERE event_id=?", Integer.class, event.id())).isEqualTo(1);
+            assertThat(sql.queryForList("SELECT JSON_UNQUOTE(JSON_EXTRACT(event_json,'$.attemptId')) FROM research_strategy_run WHERE event_id=?",
+                String.class, event.id())).containsOnly(instance.environmentAttemptId());
+        } finally {
+            Files.writeString(directory.resolve("runner-release"), "release");
+            worker.shutdownNow();
+            Files.writeString(directory.resolve("control.json"), "{}");
+        }
+    }
+
+    /** Injects SQL failure after decision insertion: decision, run terminal state and instance state all roll back. */
+    @Test
+    void runtimeSqlFailureRollsBackAndExplicitRetryPreservesOriginalAttempts() throws Exception {
+        JsonNode published = runtimePublication("runtime-rollback");
+        com.exchange.platform.research.api.response.StrategyInstanceView instance = runtimeInstance(published, "rollback-object", "INDEPENDENT_PORTFOLIO");
+        com.exchange.platform.research.api.response.StrategyEventView event = runtime().manual(instance.id(), "DECISION");
+        sql.execute("CREATE TRIGGER runtime_failure_fixture BEFORE UPDATE ON research_strategy_instance FOR EACH ROW BEGIN "
+            + "IF JSON_LENGTH(NEW.state_json)>0 AND JSON_LENGTH(OLD.state_json)=0 THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='injected S commit failure'; END IF; END");
+        try {
+            runtime().execute(event.id());
+        } finally {
+            sql.execute("DROP TRIGGER runtime_failure_fixture");
+        }
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_decision WHERE event_id=?", Integer.class, event.id())).isZero();
+        assertThat(storedJson("SELECT state_json FROM research_strategy_instance WHERE id=?", instance.id()).isEmpty()).isTrue();
+        assertThat(sql.queryForObject("SELECT status FROM research_strategy_run WHERE event_id=?", String.class, event.id())).isEqualTo("FAILED");
+        assertThat(storedJson("SELECT result_json FROM research_strategy_run WHERE event_id=?", event.id()).path("status").asText()).isEqualTo("VALID");
+        runtime().retry(event.id());
+        runtime().execute(event.id());
+        assertThat(sql.queryForList("SELECT status FROM research_strategy_run WHERE event_id=? ORDER BY attempt_no", String.class, event.id()))
+            .containsExactly("FAILED", "SUCCEEDED");
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_decision WHERE event_id=?", Integer.class, event.id())).isEqualTo(1);
+    }
+
+    /** Pending events survive a real research context restart; no process memory is needed to run them. */
+    @Test
+    void runtimePendingWorkSurvivesResearchRestartAndOriginalReadSurvivesUnavailableCode() throws Exception {
+        JsonNode published = runtimePublication("runtime-restart");
+        com.exchange.platform.research.api.response.StrategyInstanceView instance = runtimeInstance(published, "restart-object", "INDEPENDENT_PORTFOLIO");
+        com.exchange.platform.research.api.response.StrategyEventView event = runtime().manual(instance.id(), "DECISION");
+        research.close();
+        startResearch();
+        runtime().execute(event.id());
+        assertThat(sql.queryForObject("SELECT status FROM research_strategy_event WHERE id=?", String.class, event.id())).isEqualTo("SUCCEEDED");
+        JsonNode original = storedJson("SELECT result_json FROM research_strategy_decision WHERE event_id=?", event.id());
+        Files.writeString(directory.resolve("runner-coverage.json"), "[]");
+        research.getBean(com.exchange.platform.research.service.StrategyIdentityService.class).setActive(instance.strategyId(), false);
+        assertThat(storedJson("SELECT result_json FROM research_strategy_decision WHERE event_id=?", event.id())).isEqualTo(original);
+        assertThat(runtime().instance(instance.id()).versionId()).isEqualTo(published.path("id").asText());
+    }
+
+    /** Fixed object occupation is unique; stopping cancels pending work and external state injection is rejected. */
+    @Test
+    void runtimeControlsUniqueOccupationAndStrictHttpInput() throws Exception {
+        JsonNode published = runtimePublication("runtime-controls");
+        com.exchange.platform.research.api.response.StrategyInstanceView instance = runtimeInstance(published, "control-object", "INDEPENDENT_PORTFOLIO");
+        com.exchange.platform.research.api.response.StrategyInstanceView second = runtime().create(
+            new com.exchange.platform.research.api.request.StrategyInstanceCreateRequest(instance.strategyId(), instance.version(), instance.environment(),
+                instance.executionObjectId(), instance.environmentAttemptId(), instance.arrangement()));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> runtime().control(second.id(), 0, true)).hasMessageContaining("已有有效");
+        com.exchange.platform.research.api.response.StrategyEventView event = runtime().manual(instance.id(), "DECISION");
+        runtime().control(instance.id(), instance.revision(), false);
+        assertThat(sql.queryForObject("SELECT status FROM research_strategy_event WHERE id=?", String.class, event.id())).isEqualTo("CANCELLED");
+        runtime().control(second.id(), 0, true);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> runtime().retry(event.id())).isInstanceOf(
+            com.exchange.platform.common.core.exception.BusinessException.class);
+        String endpoint = root().replace("strategy-templates", "strategy-runtime") + "/instances/" + second.id() + "/events";
+        try {
+            String response = http.postForObject(endpoint, Map.of("eventType", "DECISION", "investmentState", Map.of("cashWeight", "1")), String.class);
+            assertThat(json.readTree(response).path("code").asInt()).isEqualTo(40001);
+        } catch (org.springframework.web.client.HttpStatusCodeException rejected) {
+            assertThat(json.readTree(rejected.getResponseBodyAsString()).path("code").asInt()).isEqualTo(40001);
+        }
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> runtime().create(
+            new com.exchange.platform.research.api.request.StrategyInstanceCreateRequest(instance.strategyId(), instance.version(), instance.environment(),
+                instance.executionObjectId(), "wrong-environment-attempt", instance.arrangement())))
+            .isInstanceOf(RuntimeException.class);
+    }
+
+    /** Missing environment readiness is retained as a failed attempt; retry produces a fresh successful run. */
+    @Test
+    void runtimeDataReadinessFailureNeverCreatesAdoptableHalfResult() throws Exception {
+        JsonNode published = runtimePublication("runtime-ready");
+        com.exchange.platform.research.api.response.StrategyInstanceView instance = runtimeInstance(published, "ready-object", "INDEPENDENT_PORTFOLIO");
+        com.exchange.platform.research.api.response.StrategyEventView event = runtime().manual(instance.id(), "DECISION");
+        sql.update("UPDATE runtime_environment_fixture SET ready=false WHERE object_id='ready-object'");
+        runtime().execute(event.id());
+        assertThat(sql.queryForObject("SELECT status FROM research_strategy_event WHERE id=?", String.class, event.id())).isEqualTo("FAILED");
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_decision WHERE event_id=?", Integer.class, event.id())).isZero();
+        assertThat(storedJson("SELECT diagnostic_json FROM research_strategy_run WHERE event_id=?", event.id()).path("message").asText()).contains("未就绪");
+        sql.update("UPDATE runtime_environment_fixture SET ready=true WHERE object_id='ready-object'");
+        runtime().retry(event.id());
+        runtime().execute(event.id());
+        assertThat(sql.queryForObject("SELECT attempt_count FROM research_strategy_event WHERE id=?", Integer.class, event.id())).isEqualTo(2);
+        assertThat(sql.queryForObject("SELECT status FROM research_strategy_event WHERE id=?", String.class, event.id())).isEqualTo("SUCCEEDED");
+    }
+
+    /** Scheduler and manual events converge; both event kinds are durable, with a persisted catch-up cursor. */
+    @Test
+    void runtimeSchedulerSharesManualIdentityAndSkipsHistoricalClock() throws Exception {
+        JsonNode published = runtimePublication("runtime-scheduler");
+        com.exchange.platform.research.api.response.StrategyInstanceView live = runtimeInstance(published, "schedule-object", "INDEPENDENT_PORTFOLIO");
+        com.exchange.platform.research.api.response.StrategyInstanceView historical = runtimeInstance(published, "history-object", "HISTORICAL_BACKTEST");
+        com.exchange.platform.research.api.response.StrategyEventView manual = runtime().manual(live.id(), "DECISION");
+        runtime().tick();
+        runtime().tick();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_event WHERE instance_id=?", Integer.class, live.id())).isEqualTo(2);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_event WHERE instance_id=?", Integer.class, historical.id())).isZero();
+        assertThat(sql.queryForObject("SELECT status FROM research_strategy_event WHERE id=?", String.class, manual.id())).isEqualTo("SUCCEEDED");
+        assertThat(sql.queryForObject("SELECT schedule_date FROM research_strategy_instance WHERE id=?", java.time.LocalDate.class, live.id()))
+            .isEqualTo(java.time.LocalDate.of(2026, 12, 25));
+        com.exchange.platform.research.api.response.StrategyEventView historic = runtime().trigger(historical.id(), "DECISION",
+            java.time.LocalDateTime.parse("2026-12-24T18:00:00"), "HISTORICAL");
+        runtime().execute(historic.id());
+        assertThat(sql.queryForObject("SELECT status FROM research_strategy_event WHERE id=?", String.class, historic.id())).isEqualTo("SUCCEEDED");
+    }
+
+    /** Transport fixture never alters computation; each held result was produced by the real Python core. */
+    private void holdRunner() throws Exception {
+        Files.deleteIfExists(directory.resolve("runner-entered"));
+        Files.deleteIfExists(directory.resolve("runner-release"));
+        Files.writeString(directory.resolve("control.json"), "{\"mode\":\"hold-runner-result\"}");
+    }
+
+    /** Ordinary/risk cadence are independent; manual HTTP cannot bypass a historical task's clock. */
+    @Test
+    void runtimeFixedCadenceUsesHistoricalTradingDaysAndSeparatesRisk() throws Exception {
+        seedRunnerInputs();
+        registerExecutableTemplates();
+        writeRunnerCoverage(null);
+        JsonNode created = strategyPost("", Map.of("code", "runtime-period", "name", "runtime-period", "styleTags", List.of(), "draft", Map.of(
+            "mode", "COMPLETE", "template", Map.of("templateCode", "template-complete", "version", "2.0.0", "values",
+                Map.of("universe", List.of("000001.SZ"), "target-exposure", "0.5")),
+            "events", Map.of("DECISION", Map.of("unit", "TRADING_DAY", "interval", 2),
+                "EXIT_RISK", Map.of("unit", "TRADING_DAY", "interval", 1)))));
+        JsonNode published = release(created.path("data").path("id").asText(), "1.0.0", 0).path("data");
+        com.exchange.platform.research.api.response.StrategyInstanceView instance = runtimeInstance(published, "period-object", "HISTORICAL_BACKTEST", "2026-12-23");
+        com.exchange.platform.research.api.response.StrategyEventView first = runtime().trigger(instance.id(), "DECISION",
+            java.time.LocalDateTime.parse("2026-12-23T18:00:00"), "HISTORICAL");
+        runtime().execute(first.id());
+        assertThat(sql.queryForObject("SELECT status FROM research_strategy_event WHERE id=?", String.class, first.id())).isEqualTo("SUCCEEDED");
+        sql.update("UPDATE runtime_environment_fixture SET logical_time='2026-12-24 18:01:00',state_json=JSON_SET(state_json,'$.asOf','2026-12-24T18:00:00','$.revision',1) WHERE object_id='period-object'");
+        com.exchange.platform.research.api.response.StrategyEventView next = runtime().trigger(instance.id(), "DECISION",
+            java.time.LocalDateTime.parse("2026-12-24T18:00:00"), "HISTORICAL");
+        runtime().execute(next.id());
+        JsonNode held = storedJson("SELECT result_json FROM research_strategy_decision WHERE event_id=?", next.id());
+        assertThat(held.path("status").asText()).isEqualTo("HOLD");
+        assertThat(held.path("configuration").isNull()).isTrue();
+        assertThat(held.at("/evidence/calculation/eventDue").asBoolean(true)).isFalse();
+        com.exchange.platform.research.api.response.StrategyEventView risk = runtime().trigger(instance.id(), "EXIT_RISK",
+            java.time.LocalDateTime.parse("2026-12-24T18:00:00"), "HISTORICAL");
+        runtime().execute(risk.id());
+        assertThat(storedJson("SELECT result_json FROM research_strategy_decision WHERE event_id=?", risk.id()).path("configuration").isObject()).isTrue();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> runtime().manual(instance.id(), "DECISION")).hasMessageContaining("受信任务");
+        sql.update("INSERT INTO md_market_trade_cal VALUES('2026-12-25',1,'2026-12-24'),('2026-12-26',0,'2026-12-25')");
+        sql.update("UPDATE runtime_environment_fixture SET logical_time='2026-12-26 18:01:00' WHERE object_id='period-object'");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> runtime().trigger(instance.id(), "DECISION",
+            java.time.LocalDateTime.parse("2026-12-26T18:00:00"), "HISTORICAL")).hasMessageContaining("开市日");
+    }
+
+    /** NO_DECISION/null is never confused with a valid explicit all-cash configuration. */
+    @Test
+    void runtimeUnknownAndExplicitCashKeepOriginalSemantics() throws Exception {
+        seedRunnerInputs();
+        registerExecutableTemplates();
+        JsonNode unknown = executableStages("runtime-unknown", Map.of("SELECTION", Map.of("include-suspended", true,
+            "ranking", Map.of("metric-code", "A", "direction", "DESC"))));
+        writeRunnerCoverage(unknown.at("/snapshot/metrics/A/binding"));
+        sql.update("DELETE FROM type_exchange_data.price_stock WHERE full_symbol='000301.SZ'");
+        com.exchange.platform.research.api.response.StrategyInstanceView instance = runtimeInstance(unknown, "unknown-object", "INDEPENDENT_PORTFOLIO");
+        com.exchange.platform.research.api.response.StrategyEventView event = runtime().manual(instance.id(), "DECISION");
+        runtime().execute(event.id());
+        JsonNode original = storedJson("SELECT result_json FROM research_strategy_decision WHERE event_id=?", event.id());
+        assertThat(original.path("status").asText()).isEqualTo("NO_DECISION");
+        assertThat(original.path("configuration").isNull()).isTrue();
+        assertThat(storedJson("SELECT state_json FROM research_strategy_instance WHERE id=?", instance.id()).isEmpty()).isTrue();
+        JsonNode cash = executableComplete("runtime-cash", "template-complete", Map.of("universe", List.of("000001.SZ"), "target-exposure", "0"));
+        com.exchange.platform.research.api.response.StrategyInstanceView cashInstance = runtimeInstance(cash, "cash-object", "DAILY_ACCOUNT");
+        com.exchange.platform.research.api.response.StrategyEventView cashEvent = runtime().manual(cashInstance.id(), "DECISION");
+        runtime().execute(cashEvent.id());
+        JsonNode cashResult = storedJson("SELECT result_json FROM research_strategy_decision WHERE event_id=?", cashEvent.id());
+        assertThat(cashResult.path("status").asText()).isEqualTo("HOLD");
+        assertThat(cashResult.at("/configuration/allCash").asBoolean()).isTrue();
+        for (JsonNode weight : cashResult.at("/configuration/weights")) {
+            assertThat(new java.math.BigDecimal(weight.asText())).isEqualByComparingTo("0");
+        }
+        assertThat(cashResult.path("state").path("identity").path("environment").asText()).isEqualTo("DAILY_ACCOUNT");
+    }
+
+    /** Independent instances, composite child paths and two historical attempts never share Runner state. */
+    @Test
+    void runtimeCompositeAndHistoricalAttemptsHaveIndependentPersistedState() throws Exception {
+        JsonNode child = runtimePublication("runtime-child");
+        JsonNode parent = executableComplete("runtime-parent", "template-composite", Map.of("children", List.of(
+            Map.of("strategy-code", "runtime-child", "version", "1.0.0", "budget-weight", "1"))));
+        for (String object : List.of("attempt-a", "attempt-b")) {
+            com.exchange.platform.research.api.response.StrategyInstanceView instance = runtimeInstance(parent, object, "HISTORICAL_BACKTEST");
+            com.exchange.platform.research.api.response.StrategyEventView event = runtime().trigger(instance.id(), "DECISION",
+                java.time.LocalDateTime.parse("2026-12-24T18:00:00"), "HISTORICAL");
+            runtime().execute(event.id());
+            JsonNode state = storedJson("SELECT state_json FROM research_strategy_instance WHERE id=?", instance.id());
+            assertThat(state.at("/identity/attemptId").asText()).isEqualTo("environment-attempt-" + object);
+            assertThat(state.path("nodes").size()).isEqualTo(2);
+            assertThat(state.path("nodes").has("root/" + child.path("id").asText())).isTrue();
+        }
+    }
+
+    /** A real Python FAILED response remains a failed attempt with no decision or advanced Runner state. */
+    @Test
+    void runtimeFailedRunnerResultIsRetainedWithoutDecision() throws Exception {
+        JsonNode published = runtimePublication("runtime-failed-output");
+        com.exchange.platform.research.api.response.StrategyInstanceView instance = runtimeInstance(published, "failed-output-object", "INDEPENDENT_PORTFOLIO");
+        com.exchange.platform.research.api.response.StrategyEventView event = runtime().manual(instance.id(), "DECISION");
+        sql.update("UPDATE runtime_environment_fixture SET state_json=JSON_SET(state_json,'$.cashWeight','0.8') WHERE object_id='failed-output-object'");
+        runtime().execute(event.id());
+        assertThat(runtime().event(event.id()).status()).isEqualTo("FAILED");
+        JsonNode result = storedJson("SELECT result_json FROM research_strategy_run WHERE event_id=?", event.id());
+        assertThat(result.path("status").asText()).isEqualTo("FAILED");
+        assertThat(result.path("configuration").isNull()).isTrue();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_decision WHERE event_id=?", Integer.class, event.id())).isZero();
+        assertThat(storedJson("SELECT state_json FROM research_strategy_instance WHERE id=?", instance.id()).isEmpty()).isTrue();
+        sql.update("UPDATE runtime_environment_fixture SET state_json=JSON_SET(state_json,'$.cashWeight','1') WHERE object_id='failed-output-object'");
+        runtime().retry(event.id());
+        runtime().execute(event.id());
+        assertThat(runtime().event(event.id()).status()).isEqualTo("SUCCEEDED");
+        assertThat(sql.queryForList("SELECT status FROM research_strategy_run WHERE event_id=? ORDER BY attempt_no", String.class, event.id()))
+            .containsExactly("FAILED", "SUCCEEDED");
+    }
+
+    /** A lease valid on entry may expire while waiting for the environment lock; the final gate must recheck it. */
+    @Test
+    void runtimeLeaseExpiringDuringEnvironmentLockWaitCannotCommit() throws Exception {
+        JsonNode published = runtimePublication("runtime-blocked-lease");
+        com.exchange.platform.research.api.response.StrategyInstanceView instance = runtimeInstance(published, "blocked-lease-object", "INDEPENDENT_PORTFOLIO");
+        com.exchange.platform.research.api.response.StrategyEventView event = runtime().manual(instance.id(), "DECISION");
+        java.util.concurrent.ExecutorService worker = Executors.newSingleThreadExecutor();
+        holdRunner();
+        try (java.sql.Connection environment = DriverManager.getConnection(jdbcUrl(), "root", "")) {
+            java.util.concurrent.Future<?> active = worker.submit(() -> runtime().execute(event.id()));
+            waitFor(() -> Files.exists(directory.resolve("runner-entered")));
+            environment.setAutoCommit(false);
+            try (java.sql.Statement lock = environment.createStatement()) {
+                lock.executeQuery("SELECT object_id FROM runtime_environment_fixture WHERE object_id='blocked-lease-object' FOR UPDATE").close();
+            }
+            sql.update("UPDATE research_strategy_run SET lease_until=UTC_TIMESTAMP(6)+INTERVAL 8 HOUR+INTERVAL 2 SECOND WHERE event_id=?", event.id());
+            Files.writeString(directory.resolve("runner-release"), "release");
+            waitFor(() -> sql.queryForObject("SELECT COUNT(*) FROM performance_schema.data_lock_waits w JOIN performance_schema.data_locks l "
+                + "ON l.ENGINE_LOCK_ID=w.REQUESTING_ENGINE_LOCK_ID WHERE l.OBJECT_NAME='runtime_environment_fixture'", Integer.class) > 0);
+            waitFor(() -> sql.queryForObject("SELECT lease_until<=UTC_TIMESTAMP(6)+INTERVAL 8 HOUR FROM research_strategy_run WHERE event_id=?", Boolean.class, event.id()));
+            environment.commit();
+            active.get(30, TimeUnit.SECONDS);
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_decision WHERE event_id=?", Integer.class, event.id())).isZero();
+            assertThat(sql.queryForObject("SELECT status FROM research_strategy_run WHERE event_id=?", String.class, event.id())).isEqualTo("EXPIRED");
+            assertThat(storedJson("SELECT state_json FROM research_strategy_instance WHERE id=?", instance.id()).isEmpty()).isTrue();
+        } finally {
+            Files.writeString(directory.resolve("runner-release"), "release");
+            Files.writeString(directory.resolve("control.json"), "{}");
+            worker.shutdownNow();
+        }
+    }
+
+    /** Oversized evidence is a terminal recorded failure, rather than a failure-recorder loop after lease expiry. */
+    @Test
+    void runtimeOversizedResponseRecordsFailureAndCanRetryWithoutHalfResult() throws Exception {
+        JsonNode published = runtimePublication("runtime-oversized");
+        com.exchange.platform.research.api.response.StrategyInstanceView instance = runtimeInstance(published, "oversized-object", "INDEPENDENT_PORTFOLIO");
+        com.exchange.platform.research.api.response.StrategyEventView event = runtime().manual(instance.id(), "DECISION");
+        Files.writeString(directory.resolve("control.json"), "{\"mode\":\"oversized-runner-result\"}");
+        try {
+            runtime().execute(event.id());
+        } finally {
+            Files.writeString(directory.resolve("control.json"), "{}");
+        }
+        assertThat(runtime().event(event.id()).status()).isEqualTo("FAILED");
+        assertThat(sql.queryForObject("SELECT status FROM research_strategy_run WHERE event_id=?", String.class, event.id())).isEqualTo("FAILED");
+        assertThat(storedJson("SELECT diagnostic_json FROM research_strategy_run WHERE event_id=?", event.id()).path("resultOmitted").asBoolean()).isTrue();
+        assertThat(sql.queryForObject("SELECT result_json FROM research_strategy_run WHERE event_id=?", String.class, event.id())).isNull();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_decision WHERE event_id=?", Integer.class, event.id())).isZero();
+        assertThat(storedJson("SELECT state_json FROM research_strategy_instance WHERE id=?", instance.id()).isEmpty()).isTrue();
+        runtime().retry(event.id());
+        runtime().execute(event.id());
+        assertThat(runtime().event(event.id()).status()).isEqualTo("SUCCEEDED");
+    }
 }

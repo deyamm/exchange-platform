@@ -38,6 +38,24 @@ async def fault_boundary(request, call_next):
     if request.url.path.endswith("/parameters/check") and mode == "slow-parameters":
         (DIRECTORY / "parameter-entered").write_text("entered")
         await asyncio.sleep(0.5)
+    if request.url.path.endswith("/strategy-runner/evaluate") and mode == "hold-runner-result":
+        # Compute with the production Runner, then hold only transport for deterministic lease/cancel races.
+        response = await call_next(request)
+        body = b"".join([chunk async for chunk in response.body_iterator])
+        (DIRECTORY / "runner-original-result.json").write_bytes(body)
+        (DIRECTORY / "runner-entered").write_text("computed")
+        for _ in range(1500):
+            if (DIRECTORY / "runner-release").exists():
+                break
+            await asyncio.sleep(0.02)
+        return JSONResponse(json.loads(body), status_code=response.status_code)
+    if request.url.path.endswith("/strategy-runner/evaluate") and mode == "oversized-runner-result":
+        # Only transport evidence is enlarged; the production algorithm still computes the configuration/state.
+        response = await call_next(request)
+        body = b"".join([chunk async for chunk in response.body_iterator])
+        result = json.loads(body)
+        result["evidence"]["oversizedFixture"] = "x" * (12 * 1024 * 1024)
+        return JSONResponse(result, status_code=response.status_code)
     if request.url.path.endswith("/inspect") and mode and mode != "slow-parameters":
         if mode == "timeout":
             await asyncio.sleep(2)

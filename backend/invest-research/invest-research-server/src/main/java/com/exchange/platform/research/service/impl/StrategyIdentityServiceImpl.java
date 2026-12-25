@@ -149,6 +149,10 @@ public class StrategyIdentityServiceImpl implements StrategyIdentityService {
     public StrategyView setActive(String id, boolean active) {
         return transaction.execute(status -> {
             StrategyIdentity identity = lockIdentity(id);
+            if (!identity.getStatus().equals(active ? "ACTIVE" : "INACTIVE")) {
+                // A disable/re-enable cycle must invalidate calculations started in an earlier generation.
+                identities.advanceActivation(id);
+            }
             identity.setStatus(active ? "ACTIVE" : "INACTIVE");
             identity.setUpdatedAt(now());
             identities.updateById(identity);

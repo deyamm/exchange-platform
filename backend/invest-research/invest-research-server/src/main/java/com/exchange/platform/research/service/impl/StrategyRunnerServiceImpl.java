@@ -30,7 +30,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
-/** Trusted S-05 plan assembly; no instance scheduler, decision store or P/H writes. */
+/** Trusted S-05 plan assembly; the runtime service owns durable events and decisions. */
 @Service
 public class StrategyRunnerServiceImpl implements StrategyRunnerService {
     private final StrategyVersionService versions;
@@ -58,6 +58,21 @@ public class StrategyRunnerServiceImpl implements StrategyRunnerService {
     @Override
     public StrategyRunnerResult evaluate(String strategyId, String version, JsonNode event,
             JsonNode investmentState, JsonNode priorState) {
+        return evaluate(strategyId, version, event, investmentState, priorState, plan -> { });
+    }
+
+    /** Fixed executable admission is also used when creating or restarting an instance. */
+    @Override
+    public void validate(String strategyId, String version, JsonNode event) {
+        StrategyVersionView root = versions.get(strategyId, version);
+        validateEvent(event, root.id());
+        collect(root, event, json.createObjectNode(), new HashSet<>(), 0);
+    }
+
+    /** Calls the retention callback before sending the unchanged G1 wire plan to Python. */
+    @Override
+    public StrategyRunnerResult evaluate(String strategyId, String version, JsonNode event,
+            JsonNode investmentState, JsonNode priorState, java.util.function.Consumer<JsonNode> retainPlan) {
         StrategyVersionView root = versions.get(strategyId, version);
         validateEvent(event, root.id());
         LocalDateTime logicalTime = LocalDateTime.parse(event.path("logicalTime").asText());
@@ -86,6 +101,7 @@ public class StrategyRunnerServiceImpl implements StrategyRunnerService {
         plan.set("metricPlans", inputs.plans());
         plan.put("planHash", StrategyRunnerProtocol.hash(plan));
         StrategyRunnerPlan wire = json.convertValue(plan, StrategyRunnerPlan.class);
+        retainPlan.accept(plan.deepCopy());
         StrategyRunnerResult result;
         try {
             result = python.evaluateStrategy(wire);

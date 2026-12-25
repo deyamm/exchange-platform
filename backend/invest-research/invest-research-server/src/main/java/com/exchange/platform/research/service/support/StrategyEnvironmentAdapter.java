@@ -1,0 +1,24 @@
+package com.exchange.platform.research.service.support;
+
+import java.time.LocalDateTime;
+import com.exchange.platform.research.entity.StrategyInstance;
+import com.fasterxml.jackson.databind.JsonNode;
+
+/** Trusted environment boundary. Register only server-owned implementations, never HTTP supplied state. */
+public interface StrategyEnvironmentAdapter {
+    /** One mutually exclusive Runner environment; duplicate implementations are rejected. */
+    String environment();
+
+    /** Returns the trusted current logical clock, including the historical task/attempt clock. */
+    LocalDateTime logicalTime(StrategyInstance instance);
+
+    /** Validates object ownership, fixed binding, attempt, capabilities and data readiness before computation. */
+    JsonNode read(StrategyInstance instance, LocalDateTime logicalTime);
+
+    /**
+     * Locks local environment facts in the same research transaction and returns the current read-only state.
+     * Must reject stopped/rebound objects or invalid attempts and hold revision-changing writes until commit.
+     * No HTTP/remote locks are allowed here. Future P/H adapters implement their own domain locks.
+     */
+    JsonNode lock(StrategyInstance instance, LocalDateTime logicalTime);
+}

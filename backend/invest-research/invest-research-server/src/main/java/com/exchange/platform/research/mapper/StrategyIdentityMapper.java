@@ -8,6 +8,10 @@ import com.exchange.platform.research.entity.StrategyIdentity;
 
 /** S-01 identity lookup and conditional draft revision updates. */
 public interface StrategyIdentityMapper extends BaseMapper<StrategyIdentity> {
+    /** Changes only the runtime admission generation; editable metadata does not invalidate a fixed version. */
+    @Update("UPDATE research_strategy SET activation_revision=activation_revision+1 WHERE id=#{id}")
+    int advanceActivation(@Param("id") String id);
+
     /** Locks one identity so revision check and draft replacement are serialized. */
     @Select("SELECT id FROM research_strategy WHERE id=#{id} FOR UPDATE")
     String lock(@Param("id") String id);
