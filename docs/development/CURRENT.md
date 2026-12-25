@@ -1,7 +1,9 @@
 # 当前开发交接
 
-当前无活动开发任务；上一完成任务[TASK-REV-004](tasks/integration/TASK-REV-004.md)已DONE，D4/G5明示适用出口PASSED。2026-12-25授权的真实集成、独立出口复核、必要实现/测试/收尾均完成，依据[D4有效计划G5](plans/TASK-KNW-006.md#integration)，不生成D5计划。S/H整模块仍PARTIAL，D5～D7及全历史来源/IAM不在本次出口。
+当前无活动开发任务。2026-12-25授权的D5规划已完成，见[D5有效计划](plans/TASK-KNW-007.md#groups)：隔离检查/开发契约→三来源接入→受限正式运行→清理及历史保留→真实集成与独立安全出口。
 
-TASK-P-01-001继续PAUSED，TASK-REV-001未启动，不恢复其他业务；等待下一任务明确授权。审查/验证及恢复检查点主存[任务交接](tasks/integration/TASK-REV-004.md#handoff)。
+唯一待授权开发任务：[TASK-S-04-002](tasks/S/TASK-S-04-002.md)，状态PLANNED。下一步获开发授权后核对基线/索引，先形成隔离边界、开发契约、选型及限额的具体方案，按[任务门槛](tasks/S/TASK-S-04-002.md#steps)确认后实施；当前不执行自定义代码。完整恢复信息见[任务检查点](tasks/S/TASK-S-04-002.md#handoff)。
 
-实际基线`master@5e3087135f0f337802bedfa21d5a44586c06d1cd`，启动工作区/暂存区干净；本窗口成果保留未提交，未授权stage/commit/push。GitNexus已单writer重建至同HEAD；测试harness服务/浏览器已收回，最终状态、证据和边界见当前任务。
+前序[TASK-REV-004](tasks/integration/TASK-REV-004.md#verification)已DONE、D4适用出口PASSED，不外推S/H整模块或D5安全通过。TASK-P-01-001继续PAUSED，TASK-REV-001未启动，不恢复其他业务。
+
+实际基线`master@a544f55ca674290d10ab4c0ee3e9e25403f4e272`，启动工作区/暂存区干净；本次仅D5计划、首任务、CURRENT和ISSUES文档未提交，暂存为空，未授权stage/commit/push。MCP可用，索引5e30871落后且含源码差异，已按当前源码补核，详见[D5工具边界](plans/TASK-KNW-007.md#gitnexus)；本次未启动业务/测试/索引writer。
