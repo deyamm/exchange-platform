@@ -8,7 +8,6 @@ import json
 import os
 from pathlib import Path
 import selectors
-import signal
 import stat
 import subprocess
 import sys
@@ -55,7 +54,7 @@ def _command(candidate_fd: int) -> list[str]:
 def environment_identity() -> dict:
     """Bind the trusted worker, SDK and exact interpreter bytes to every observation."""
     identity = hashlib.sha256()
-    for path in (ROOT / "worker.py", ROOT / "strategy_sdk.py", Path(__file__),
+    for path in (ROOT / "worker.py", ROOT / "strategy_sdk.py", ROOT / "guardian.py", Path(__file__),
                  Path(sys.executable).resolve(), Path("/usr/bin/bwrap"),
                  Path("/usr/lib/x86_64-linux-gnu/libseccomp.so.2")):
         identity.update(hashlib.sha256(path.read_bytes()).digest())
@@ -154,6 +153,8 @@ def run_candidate(source: bytes, payload: dict | None = None, cancel: threading.
     process = None
     source_fd = None
     lock = None
+    lifetime_read = None
+    lifetime_write = None
     try:
         # This lock enforces concurrency across ASGI workers without introducing a scheduler service.
         lock_dir = Path(tempfile.gettempdir()) / f"strategy-sandbox-{os.getuid()}"
@@ -172,14 +173,23 @@ def run_candidate(source: bytes, payload: dict | None = None, cancel: threading.
         os.lseek(source_fd, 0, os.SEEK_SET)
         fcntl.fcntl(source_fd, fcntl.F_ADD_SEALS,
                     fcntl.F_SEAL_WRITE | fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_GROW | fcntl.F_SEAL_SEAL)
-        process = subprocess.Popen(_command(source_fd), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                   stderr=subprocess.PIPE, env={"LANG": "C.UTF-8"}, pass_fds=(source_fd,),
+        lifetime_read, lifetime_write = os.pipe2(os.O_CLOEXEC)
+        command = [sys.executable, "-I", "-S", str(ROOT / "guardian.py"), str(lifetime_read),
+                   str(source_fd), str(lock), str(LIMITS["wallSeconds"] + 1), *_command(source_fd)]
+        process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE, env={"LANG": "C.UTF-8"},
+                                   pass_fds=(source_fd, lock, lifetime_read),
                                    start_new_session=True, close_fds=True)
+        os.close(lifetime_read)
+        lifetime_read = None
+        os.close(source_fd)
+        source_fd = None
         try:
             output, usage = _exchange(process, encoded, cancel or threading.Event())
             process.wait(timeout=1)
             if process.returncode != 0:
-                return {"status": "FAILED", "code": "RESOURCE_OR_EXECUTION_FAILURE", "usage": usage}
+                code = "ISOLATION_UNAVAILABLE" if process.returncode == 125 else "RESOURCE_OR_EXECUTION_FAILURE"
+                return {"status": "FAILED", "code": code, "usage": usage}
             result = json.loads(output, object_pairs_hook=_unique_object, parse_constant=_invalid_constant)
             if isinstance(result, dict) and set(result) == {"failure"}:
                 failure = result["failure"]
@@ -192,11 +202,10 @@ def run_candidate(source: bytes, payload: dict | None = None, cancel: threading.
                 raise ValueError("protocol shape")
             return {"status": "PASSED", **result, "usage": usage}
         finally:
-            # The PID namespace plus seccomp forbids surviving descendants; also reap the wrapper on every path.
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+            # EOF asks the independent subreaper to kill/wait the whole tree.
+            # Never SIGKILL the guardian: it owns the lock until cleanup completes.
+            os.close(lifetime_write)
+            lifetime_write = None
             process.wait()
             for stream in (process.stdin, process.stdout, process.stderr):
                 stream.close()
@@ -211,6 +220,9 @@ def run_candidate(source: bytes, payload: dict | None = None, cancel: threading.
     except (OSError, subprocess.SubprocessError):
         return {"status": "FAILED", "code": "ISOLATION_UNAVAILABLE"}
     finally:
+        for descriptor in (lifetime_read, lifetime_write):
+            if descriptor is not None:
+                os.close(descriptor)
         if source_fd is not None:
             os.close(source_fd)
         if lock is not None:

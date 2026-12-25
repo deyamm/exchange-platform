@@ -43,10 +43,46 @@ class StrategyCandidateProtocolTest(unittest.TestCase):
 
     def test_schema_version_requires_integer_token(self):
         """JSON true and 1.0 are not the integer schema version 1."""
-        for token in ("true", "1.0"):
+        for token in ("true", "1.0", "1e0", '"1"', "null", "false", "2"):
             raw = self.body().replace('"schemaVersion": 1', '"schemaVersion": ' + token)
             with self.subTest(token=token):
                 self.assert_rejected_before_execution(raw)
+
+    def test_nested_escaped_duplicate_keys_and_invalid_json(self):
+        """Strict parsing applies to every object, including objects inside arrays."""
+        for value in ('{"rows": [{"a": 1, "\\u0061": 2}]}', '{"bad": NaN}',
+                      '{"bad": Infinity}', '{"bad": -Infinity}'):
+            with self.subTest(value=value):
+                self.assert_rejected_before_execution(self.body().replace('"values": {}', '"values": ' + value))
+        for raw in (b"\xff", self.body()[:-1], self.body() + "{}", "[]", "null"):
+            with self.subTest(raw=raw):
+                self.assert_rejected_before_execution(raw)
+
+    def test_unknown_fields_wrong_types_and_field_limits(self):
+        """Invalid envelope fields are rejected without loading candidate declarations."""
+        changes = ({"owner": "spoof"}, {"values": []}, {"checkId": 1},
+                   {"expectedDigest": "x" * 64}, {"sourceBase64": "a" * 174765},
+                   {"implementationCode": "../host"}, {"version": "latest"})
+        for change in changes:
+            with self.subTest(field=next(iter(change))):
+                self.assert_rejected_before_execution(json.dumps({**json.loads(self.body()), **change}))
+
+    def test_valid_integer_envelope_preserves_nested_values(self):
+        """A legal Java-shaped envelope reaches the executor once, with exact primitive types."""
+        app = FastAPI()
+        app.include_router(router)
+        capability = secrets.token_hex(32)
+        values = {"enabled": False, "window": 0, "exposure": "0.123456789012345678"}
+        body = {**json.loads(self.body()), "values": values}
+        with patch.dict(os.environ, {"STRATEGY_CHECK_ENABLED": "true", "STRATEGY_CHECK_KEY": capability}), \
+                patch("app.api.v1.strategy_candidate_api.inspect_candidate", return_value={"status": "FAILED"}) as execute, \
+                TestClient(app) as client:
+            response = client.post("/candidate-checks", json=body, headers={"X-Strategy-Check-Key": capability})
+            self.assertEqual(200, response.status_code)
+            execute.assert_called_once()
+            model = execute.call_args.args[0]
+            self.assertIs(type(model.schema_version), int)
+            self.assertEqual(values, model.values)
 
 
 if __name__ == "__main__":

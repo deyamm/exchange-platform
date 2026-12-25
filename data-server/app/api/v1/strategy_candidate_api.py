@@ -2,6 +2,7 @@
 
 import asyncio
 import hmac
+import json
 import os
 import threading
 
@@ -10,6 +11,7 @@ from pydantic import ValidationError
 
 from app.schemas.strategy_candidate import CandidateInspection
 from app.service.strategy_candidate import development_resource, inspect_candidate
+from app.service.strategy_sandbox import _invalid_constant, _unique_object
 
 
 router = APIRouter()
@@ -35,7 +37,9 @@ async def check_candidate(request: Request):
         if len(body) > 196608:
             raise HTTPException(413, "检查请求超限")
     try:
-        model = CandidateInspection.model_validate_json(body)
+        document = json.loads(body.decode("utf-8"), object_pairs_hook=_unique_object,
+                              parse_constant=_invalid_constant)
+        model = CandidateInspection.model_validate(document)
     except (ValidationError, ValueError, RecursionError):
         raise HTTPException(422, "候选检查协议非法") from None
     cancelled = threading.Event()

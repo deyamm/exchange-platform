@@ -1,7 +1,7 @@
 # 当前开发交接
 
-当前无活动任务。唯一上一任务：[TASK-REV-005](tasks/integration/TASK-REV-005.md#handoff)，审查工作DONE、结论**FAILED**。112项Java通过，Python最终50方法中47通过、3方法/5断言失败；服务死亡启动竞态与直接Python严格JSON缺陷见ISSUE-025/026。
+当前无活动写入任务。唯一上一任务：[TASK-FIX-001](tasks/S/TASK-FIX-001.md#handoff)，**REVIEW**，D5/G1服务死亡回收与严格候选协议代码修复/开发自检完成；56项Python和112项Java真实链/兼容回归通过。ISSUE-025/026为RESOLVED待独立复验，不能以自检关闭。
 
-唯一下一建议：[TASK-FIX-001](tasks/S/TASK-FIX-001.md)，**PLANNED，仅建档、未启动**。先修复并独立复验G1，再判实施任务[TASK-S-04-002](tasks/S/TASK-S-04-002.md#handoff)的REVIEW等待条件；G2～G5未启动，S-04/D5未完成。P-01继续PAUSED，REV-001未启动。
+唯一下一建议：[TASK-REV-006](tasks/integration/TASK-REV-006.md)，**PLANNED，仅建档未启动**，独立安全复验修复后再判FIX与原[TASK-S-04-002](tasks/S/TASK-S-04-002.md#handoff)完成。REV-005历史FAILED保留；G1默认关闭，G2～G5未启动，S-04/D5未完成。P-01继续PAUSED，REV-001未启动。
 
-本次基线`master@77339a859779c4c60a569206958c0529be7922f5`，G1原成果已提交；本次仅测试/文档修改留工作区，暂存为空，未执行stage/commit/push。完整保护清单、索引限制及验证边界主存REV-005检查点；无本窗口遗留业务测试/服务进程。
+基线`master@120ce820560c4adf0b69db20fbc1647f955f299e`，启动干净，16路径FIX成果留工作区，暂存为空，未执行stage/commit/push。完整保护清单、最终证据、索引及已有进程边界主存FIX检查点；无本窗口遗留服务，未启动下一业务任务。
