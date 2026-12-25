@@ -1,9 +1,7 @@
 # 当前开发交接
 
-当前无活动开发任务。2026-12-25授权的D5规划已完成，见[D5有效计划](plans/TASK-KNW-007.md#groups)：隔离检查/开发契约→三来源接入→受限正式运行→清理及历史保留→真实集成与独立安全出口。
+唯一上一任务：[TASK-S-04-002](tasks/S/TASK-S-04-002.md)，D5/G1实现及自检已交付，状态REVIEW，等待独立G1安全审查；本组仍未DONE，S-04/阶段仍PARTIAL。范围、证据、遗留及Git保护清单见[任务检查点](tasks/S/TASK-S-04-002.md#handoff)。
 
-唯一待授权开发任务：[TASK-S-04-002](tasks/S/TASK-S-04-002.md)，状态PLANNED。下一步获开发授权后核对基线/索引，先形成隔离边界、开发契约、选型及限额的具体方案，按[任务门槛](tasks/S/TASK-S-04-002.md#steps)确认后实施；当前不执行自定义代码。完整恢复信息见[任务检查点](tasks/S/TASK-S-04-002.md#handoff)。
+唯一下一任务：[TASK-REV-005](tasks/integration/TASK-REV-005.md)，PLANNED，仅生成建议文件、**未启动**，需串行交接及相应审查授权。审查范围是G1，不自动启动G2。P-01继续PAUSED，REV-001未启动。
 
-前序[TASK-REV-004](tasks/integration/TASK-REV-004.md#verification)已DONE、D4适用出口PASSED，不外推S/H整模块或D5安全通过。TASK-P-01-001继续PAUSED，TASK-REV-001未启动，不恢复其他业务。
-
-实际基线`master@a544f55ca674290d10ab4c0ee3e9e25403f4e272`，启动工作区/暂存区干净；本次仅D5计划、首任务、CURRENT和ISSUES文档未提交，暂存为空，未授权stage/commit/push。MCP可用，索引5e30871落后且含源码差异，已按当前源码补核，详见[D5工具边界](plans/TASK-KNW-007.md#gitnexus)；本次未启动业务/测试/索引writer。
+起始`master@882e29efabf4c4f841d7228ec208c5a9d11abfd2`；本任务成果未提交、暂存为空，未授权stage/commit/push；保护全部新增/修改工作区路径。GitNexus最终索引及漂移限制详见实施任务§12。无本窗口遗留测试/服务进程。

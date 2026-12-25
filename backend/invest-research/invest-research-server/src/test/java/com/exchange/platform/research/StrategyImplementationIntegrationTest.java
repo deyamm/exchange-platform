@@ -50,6 +50,7 @@ class StrategyImplementationIntegrationTest {
     private ConfigurableApplicationContext research;
     private JdbcTemplate sql;
     private String digest;
+    private final String checkKey = java.util.UUID.randomUUID().toString() + java.util.UUID.randomUUID().toString();
 
     /** 单写入隔离数据库，不读取任何项目默认库或修改受信工程制品。 */
     @BeforeAll
@@ -85,6 +86,8 @@ class StrategyImplementationIntegrationTest {
             "tests.strategy_http_fixture:app", "--host", "127.0.0.1", "--port", Integer.toString(pythonPort), "--log-level", "warning")
             .directory(Path.of("../../../data-server").toAbsolutePath().normalize().toFile());
         python.environment().put("S04_FIXTURE_DIRECTORY", directory.toString());
+        python.environment().put("STRATEGY_CHECK_ENABLED", "true");
+        python.environment().put("STRATEGY_CHECK_KEY", checkKey);
         processes.add(python.redirectErrorStream(true).redirectOutput(directory.resolve("python.log").toFile()).start());
         waitFor(() -> http.getForEntity("http://127.0.0.1:" + pythonPort + "/api/v1/research/strategy-implementations/builtins", String.class).getStatusCode().is2xxSuccessful());
         startResearch();
@@ -102,7 +105,8 @@ class StrategyImplementationIntegrationTest {
             "--spring.redis.host=127.0.0.1", "--spring.redis.port=" + redisPort,
             "--task-handler.base-url=http://127.0.0.1:" + pythonPort,
             "--feign.client.config.default.connectTimeout=1000", "--feign.client.config.default.readTimeout=600",
-            "--portfolio.valuation.scheduler-enabled=false", "--account.order.scheduler-enabled=false");
+            "--portfolio.valuation.scheduler-enabled=false", "--account.order.scheduler-enabled=false",
+            "--strategy.check.enabled=true", "--strategy.check.key=" + checkKey);
         researchPort = ((ServletWebServerApplicationContext) research).getWebServer().getPort();
     }
 
@@ -113,6 +117,7 @@ class StrategyImplementationIntegrationTest {
                 "research_strategy_artifact", "research_strategy_implementation")) {
             sql.update("DELETE FROM " + table);
         }
+        sql.update("DELETE FROM research_strategy_candidate_check");
         resetFiles();
     }
 
@@ -298,6 +303,65 @@ class StrategyImplementationIntegrationTest {
             assertThat(sql.queryForObject("SELECT content FROM research_strategy_artifact WHERE digest=?", byte[].class, digest)).isEqualTo(original);
         } finally {
             stop(gateway);
+        }
+    }
+
+    /** Real research→Feign→FastAPI→Bubblewrap→SQL observations for all five resources. */
+    @Test
+    void isolatedCandidatesAndResourcesWithoutRegisteredBusinessObjects() throws Exception {
+        org.springframework.http.HttpHeaders headers = new org.springframework.http.HttpHeaders();
+        headers.set("X-Strategy-Check-Key", checkKey);
+        for (String kind : List.of("SELECTION", "TIMING", "POSITION", "EXIT_RISK", "COMPLETE")) {
+            byte[] source = http.exchange(root() + "/development-resources/" + kind, HttpMethod.GET,
+                new HttpEntity<>(headers), byte[].class).getBody();
+            assertThat(source).isNotEmpty();
+            String expectedDigest = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(source));
+            Map<String, Object> request = Map.of("implementationCode", "custom-" + kind.toLowerCase(java.util.Locale.ROOT).replace('_', '-'),
+                "version", "1.0.0", "sourceBase64", java.util.Base64.getEncoder().encodeToString(source),
+                "expectedDigest", expectedDigest, "values", Map.of());
+            JsonNode result = json.readTree(http.exchange(root() + "/candidate-checks", HttpMethod.POST,
+                new HttpEntity<>(request, headers), String.class).getBody());
+            assertThat(result.path("code").asInt()).as(result.toString()).isZero();
+            JsonNode check = result.path("data");
+            assertThat(check.path("status").asText()).as(check.toString()).isEqualTo("PASSED");
+            assertThat(check.path("digest").asText()).isEqualTo(expectedDigest);
+            assertThat(check.path("checkScope").asText()).isEqualTo("CANDIDATE");
+            assertThat(check.path("environment").path("profile").asText()).isEqualTo("bwrap-check-v1");
+            assertThat(check.has("sourceBase64")).isFalse();
+            String original = http.exchange(root() + "/candidate-checks/" + check.path("checkId").asText(), HttpMethod.GET,
+                new HttpEntity<>(headers), String.class).getBody();
+            assertThat(json.readTree(original).path("data")).isEqualTo(check);
+        }
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_candidate_check", Integer.class)).isEqualTo(5);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_implementation_version", Integer.class)).isZero();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_implementation_check", Integer.class)).isZero();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio", Integer.class)).isZero();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account", Integer.class)).isZero();
+        assertThat(post("/candidate-checks", Map.of()).path("code").asInt()).isEqualTo(40301);
+    }
+
+    /** Corrupt digest/unknown inputs are rejected before any executable check observation is inserted. */
+    @Test
+    void candidateInputAndForgedCheckResponseRejected() throws Exception {
+        org.springframework.http.HttpHeaders headers = new org.springframework.http.HttpHeaders();
+        headers.set("X-Strategy-Check-Key", checkKey);
+        byte[] source = Files.readAllBytes(Path.of("../../../data-server/app/strategy_skeletons/selection_skeleton.py"));
+        String digest = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(source));
+        ObjectNode request = json.createObjectNode();
+        request.put("implementationCode", "custom-selection").put("version", "1.0.0")
+            .put("sourceBase64", java.util.Base64.getEncoder().encodeToString(source)).put("expectedDigest", "0".repeat(64));
+        request.putObject("values");
+        JsonNode invalid = json.readTree(http.exchange(root() + "/candidate-checks", HttpMethod.POST,
+            new HttpEntity<>(request, headers), String.class).getBody());
+        assertThat(invalid.path("code").asInt()).isEqualTo(40001);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_candidate_check", Integer.class)).isZero();
+        request.put("expectedDigest", digest);
+        for (String mode : List.of("candidate-identity", "candidate-output", "candidate-policy")) {
+            Files.writeString(directory.resolve("control.json"), json.writeValueAsString(Map.of("mode", mode)));
+            JsonNode response = json.readTree(http.exchange(root() + "/candidate-checks", HttpMethod.POST,
+                new HttpEntity<>(request, headers), String.class).getBody()).path("data");
+            assertThat(response.path("status").asText()).isEqualTo("FAILED");
+            assertThat(response.path("diagnostics").get(0).path("code").asText()).isEqualTo("CHECK_RESPONSE_UNAVAILABLE");
         }
     }
 

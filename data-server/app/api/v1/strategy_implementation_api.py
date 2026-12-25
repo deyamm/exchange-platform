@@ -1,12 +1,15 @@
-"""S-04受信部署目录和纯静态检查入口；无上传、导入、执行行为。"""
+"""S-04 static BUILTIN checks plus the separate authorized OS-isolated candidate protocol."""
 
 from fastapi import APIRouter
 
 from app.schemas.strategy_implementation import ImplementationInspection, StrategyParameterCheck
 from app.service.strategy_implementation import builtin_catalog, inspect_implementation
+from app.api.v1.strategy_candidate_api import router as candidate_router
 
 
 router = APIRouter(prefix="/research/strategy-implementations", tags=["S-04"])
+
+router.include_router(candidate_router)
 
 
 @router.get("/builtins")

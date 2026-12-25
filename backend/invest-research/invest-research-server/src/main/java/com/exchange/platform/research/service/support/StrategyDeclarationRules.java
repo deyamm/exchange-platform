@@ -25,6 +25,15 @@ public final class StrategyDeclarationRules {
 
     /** 独立校验字段集合、身份、阶段、逻辑协议、参数和依赖声明。 */
     public static void validate(JsonNode declaration, String code, String version) {
+        validate(declaration, code, version, false);
+    }
+
+    /** Candidate checks are a separate trust mode; old BUILTIN validation cannot opt into it. */
+    public static void validateCandidate(JsonNode declaration, String code, String version) {
+        validate(declaration, code, version, true);
+    }
+
+    private static void validate(JsonNode declaration, String code, String version, boolean candidate) {
         check(declaration != null && declaration.isObject() && keys(declaration).equals(Set.of(
             "schemaVersion", "implementationCode", "version", "name", "source", "kind", "stage",
             "protocolVersion", "parameters", "environments", "events", "assetTypes", "dataDependencies",
@@ -33,7 +42,7 @@ public final class StrategyDeclarationRules {
             "schemaVersion", "未知声明版本");
         check(text(declaration, "implementationCode").equals(code) && text(declaration, "version").equals(version),
             "implementationCode", "身份或版本与制品不符");
-        check(text(declaration, "source").equals("BUILTIN"), "source", "仅允许内置来源");
+        check(text(declaration, "source").equals(candidate ? "CANDIDATE" : "BUILTIN"), "source", "来源与受信调用不符");
         check(validText(declaration.path("name"), 1, 100), "name", "名称非法");
         String kind = text(declaration, "kind");
         String stage = declaration.path("stage").isNull() ? null : text(declaration, "stage");
@@ -54,7 +63,8 @@ public final class StrategyDeclarationRules {
         String declaredValidator = text(declaration, "validator");
         boolean legacySelection = kind.equals("STAGE") && "SELECTION".equals(stage)
             && declaredValidator.equals("selection-config-v1");
-        check(legacySelection || validator.equals(declaredValidator), "validator", "未知受控检查协议");
+        check(candidate ? declaredValidator.equals("isolated-python-v1") : legacySelection || validator.equals(declaredValidator),
+            "validator", "未知受控检查协议");
         String input = "SELECTION".equals(stage) ? "selection-input-v1" : "strategy-context-v1";
         String output = stage == null ? "investment-decision-v1" : Map.of("SELECTION", "candidates-v1",
             "TIMING", "entry-signal-v1", "POSITION", "target-weights-v1", "EXIT_RISK", "exit-signal-v1").get(stage);

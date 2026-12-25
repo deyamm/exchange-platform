@@ -27,6 +27,17 @@ async def fault_boundary(request, call_next):
     """只有显式control.json模式故障注入；正常场景完整走生产检查。"""
     control = DIRECTORY / "control.json"
     mode = json.loads(control.read_text()).get("mode") if control.exists() else None
+    if request.url.path.endswith("/candidate-checks") and mode and mode.startswith("candidate-"):
+        response = await call_next(request)
+        body = b"".join([chunk async for chunk in response.body_iterator])
+        result = json.loads(body)
+        if mode == "candidate-identity":
+            result["checkId"] = "0" * 32
+        elif mode == "candidate-output":
+            result["sampleResult"]["output"]["candidates"] = ["UNKNOWN"]
+        elif mode == "candidate-policy":
+            result["environment"]["limits"]["concurrency"] = 999
+        return JSONResponse(result, status_code=response.status_code)
     if request.url.path.endswith("/inspect") and mode:
         if mode == "timeout":
             await asyncio.sleep(2)

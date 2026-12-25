@@ -84,7 +84,7 @@ FAILED 保留已知失败/错误，包含旧夹具失配，须结合问题归因
 | S-01 | 投资策略管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-S-05-002](tasks/S/TASK-S-05-002.md#verification)（D4/G2增量）；D3出口仍见REV-003 | 原身份/草稿及D3版本消费保持；G2补启停世代、停用再启用的迟到拒绝及显式实例停止联验，原D3相关回归通过。后续完整运行环境及模块范围另计；[知识](../knowledge/modules/S/S-01.md) |
 | S-02 | 策略模板管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-REV-004](tasks/integration/TASK-REV-004.md#verification)（D4/G5适用范围通过） | 六个固定2.0.1执行模板/制品及原字节保留，真实登记/Runner/升级失效和浏览器链通过；D5上传/开发端来源、清理保护和完整模块仍待后续；[知识](../knowledge/modules/S/S-02.md) |
 | S-03 | 策略配置与版本管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-REV-003](tasks/integration/TASK-REV-003.md#implementation)（D3/G5适用范围通过） | 两模式完整校验、原值/生效值、可信A/M冻结、闭包、事务/并发/历史已独立复核；真实隔离MySQL、Python、Gateway/Chrome及升级失效链通过。混合条件先AND再OR；Runner/指定时点历史覆盖不冒报可运行；[知识](../knowledge/modules/S/S-03.md) |
-| S-04 | 策略实现与接入管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-REV-004](tasks/integration/TASK-REV-004.md#verification)（D4/G5适用范围通过） | 固定实现/原字节/声明，双端阶段validator及2.0.1执行摘要/运行源码匹配，旧2.0.0原读但当前构建拒绝执行；D5上传/开发端/隔离/清理仍待后续；[知识](../knowledge/modules/S/S-04.md) |
+| S-04 | 策略实现与接入管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-S-04-002](tasks/S/TASK-S-04-002.md#verification)（D5/G1实现/自检，待独立安全审查） | 原BUILTIN/固定制品基础保持；新增五骨架、默认关闭的双端授权候选检查、真实OS边界/SDK及V17独立观测，14项OS安全及真实Java链自检见任务；G1独立审查未执行，G2登记/G3正式运行/G4清理/G5出口及整模块未完成；[知识](../knowledge/modules/S/S-04.md) |
 | S-05 | 策略运行管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-REV-004](tasks/integration/TASK-REV-004.md#verification)（D4/G5适用范围通过） | G1/G2运行、G3原读、V16重启边界及G4生产H历史时钟/实际状态适配经真实MySQL/HTTP/Chrome回归；P/日常D7、B多日D6、D5清理及完整模块仍待后续；[知识](../knowledge/modules/S/S-05.md) |
 | S-06 | 投资决策管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-REV-004](tasks/integration/TASK-REV-004.md#verification)（D4/G5适用范围通过） | G3原决策/依据/反馈消费者及页面、G4 H原反馈provider及G5离线原读/身份/修订/成交引用经真实链核验；P/日常D7及完整模块仍待后续；[知识](../knowledge/modules/S/S-06.md) |
 | S-07 | 策略运行分析 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-REV-004](tasks/integration/TASK-REV-004.md#verification)（D4/G5适用范围通过） | G3概况/原ID详情/异常和原读、G4 H反馈及G5真实浏览器离线原读/成功失败记录已核验；实际清理D5、差异/表现D7/D8及完整模块仍待后续；[知识](../knowledge/modules/S/S-07.md) |
@@ -159,7 +159,7 @@ P/S/B/H 共29模块的原始 NOT_STARTED 判定依据见TASK-KNW-001；后续仅
 | 不可变版本及代码制品引用 | PARTIAL | PARTIAL | [TASK-S-03-002](tasks/S/TASK-S-03-002.md#verification) | ISSUE-003 | 固定实现原字节、模板及策略版本/传递闭包已交付；原字节SQL对照、并发/冲突/回滚/升级/重启及部署移除后原读通过；清理保护仍后置；G1运行按固定算法身份单独准入，不作为完整公共制品平台 |
 | 历史时点成员与内容可见性扩展 | PARTIAL | PARTIAL | [TASK-S-05-001](tasks/S/TASK-S-05-001.md#verification) | ISSUE-001 | G1按存续/固定覆盖/时钟、ann_date当天零点及预热/未来记录拒绝完成首用；动态历史成员/全区间修订证据与压缩复权适配未开放 |
 | 统一策略Runner、事件证据和实例隔离 | PARTIAL | PARTIAL | [TASK-REV-004](tasks/integration/TASK-REV-004.md#verification) | ISSUE-003 | G1/G2计算/可靠提交、G3原读/页面及G4真实H环境/反馈首用通过G5独立真实链验收；D5～7其余边界未完成，不提升为完整公共CAP |
-| 受限代码隔离运行 | NOT_STARTED | NOT_RUN | — | ISSUE-004 | 概要§6.6；阶段5 S-04/05 |
+| 受限代码隔离运行 | PARTIAL | PARTIAL | [TASK-S-04-002](tasks/S/TASK-S-04-002.md#verification) | ISSUE-004 | D5/G1候选检查首用，Bubblewrap/seccomp/只读内存源码/实际限额及失败回收已有自检；独立安全审查、G3正式Runner及G5出口未完成，不登记通用CAP |
 | 可选基准区间收益与比较 | PARTIAL | PARTIAL | [TASK-H-07-001](tasks/H/TASK-H-07-001.md#verification) | ISSUE-005 | G4固定BD-09受控读取及共同日期/同起点/超额、未配置/缺行/未知口径等降级已实现；确认口径隔离样本通过，生产口径字段缺失保持BASIS_UNKNOWN，未宣称真实基准正式比较或B/P复用通过 |
 | 正式投资风险指标与归因扩展 | NOT_STARTED | NOT_RUN | — | ISSUE-005 | 概要§6.9；阶段6 B-04首次风险指标，阶段8补归因 |
 

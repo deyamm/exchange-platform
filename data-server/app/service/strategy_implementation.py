@@ -222,7 +222,7 @@ def definitions(items, path="parameters", depth=0):
         visit(code)
 
 
-def validate_declaration(declaration, code, version):
+def validate_declaration(declaration, code, version, *, candidate=False):
     """只检查固定配置声明，依赖满足及运行支持另行表达。"""
     fields = {
         "schemaVersion",
@@ -254,7 +254,7 @@ def validate_declaration(declaration, code, version):
         "implementationCode",
         "身份或版本与制品不符"
     )
-    require(declaration["source"] == "BUILTIN", "source", "仅接受受信内置来源")
+    require(declaration["source"] == ("CANDIDATE" if candidate else "BUILTIN"), "source", "来源与受信调用不符")
     require(isinstance(declaration["name"], str) and 0 < len(declaration["name"]) <= 100, "name", "名称非法")
     kind, stage = declaration["kind"], declaration["stage"]
     require(
@@ -281,7 +281,8 @@ def validate_declaration(declaration, code, version):
     )
     # v1已保留制品的历史声明继续可读/复查；新受控校验器必须匹配所属阶段。
     legacy_selection = kind == "STAGE" and stage == "SELECTION" and declaration["validator"] == "selection-config-v1"
-    require(legacy_selection or declaration["validator"] == expected_validator, "validator", "未知受控检查协议")
+    require(declaration["validator"] == "isolated-python-v1" if candidate else (
+        legacy_selection or declaration["validator"] == expected_validator), "validator", "未知受控检查协议")
     expected_input = "selection-input-v1" if kind == "STAGE" and stage == "SELECTION" else "strategy-context-v1"
     expected_output = {
         "SELECTION": "candidates-v1",
