@@ -1,0 +1,331 @@
+/** Chrome→Vite→Gateway→research verifies the strategy editor, draft read and status retention. */
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+const { once } = require('node:events');
+const { test } = require('node:test');
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控制边界', { timeout: 90000 }, async () => {
+  const gateway = process.env.STRATEGY_GATEWAY_URL;
+  const frontendPort = Number(process.env.STRATEGY_FRONTEND_PORT);
+  const ids = process.env.STRATEGY_ORIGINAL_IDS.split(',');
+  const failedRun = process.env.STRATEGY_FAILED_RUN;
+  const failedEvent = process.env.STRATEGY_FAILED_EVENT;
+  const controlInstance = process.env.STRATEGY_CONTROL_INSTANCE;
+  assert.ok(gateway && frontendPort && ids.length === 3, '由隔离Java用例提供Gateway配置');
+  const frontend = path.resolve(__dirname, '..');
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 's03-browser-'));
+  const entry = path.join(directory, 'entry.js');
+  await fs.writeFile(
+    entry,
+    `import {createApp} from 'vue';import {createRouter,createWebHistory} from 'vue-router';import ElementPlus from 'element-plus';import 'element-plus/dist/index.css';import Page from '${frontend}/src/views/strategy/StrategyRuntimePage.vue';const router=createRouter({history:createWebHistory(),routes:[{path:'/:pathMatch(.*)*',component:Page}]});createApp({template:'<router-view />'}).use(ElementPlus).use(router).mount('#app');`,
+  );
+  let server;
+  let chrome;
+  let ws;
+  try {
+    const { createServer } = require('vite');
+    const vue = require('@vitejs/plugin-vue');
+    server = await createServer({
+      configFile: false,
+      root: frontend,
+      logLevel: 'error',
+      plugins: [
+        vue(),
+        {
+          name: 's03-test-page',
+          configureServer(vite) {
+            vite.middlewares.use((req, res, next) => {
+              if (!req.url.startsWith('/__strategy_test.html')) return next();
+              res.setHeader('Content-Type', 'text/html');
+              res.end(
+                `<html><body><div id="app"></div><script type="module" src="/@fs${entry}"></script></body></html>`,
+              );
+            });
+          },
+        },
+      ],
+      resolve: {
+        alias: [
+          { find: '/@', replacement: path.join(frontend, 'src') },
+          { find: 'vue-router', replacement: path.join(frontend, 'node_modules/vue-router') },
+          {
+            find: 'vue',
+            replacement: path.join(frontend, 'node_modules/vue/dist/vue.esm-bundler.js'),
+          },
+          { find: 'element-plus', replacement: path.join(frontend, 'node_modules/element-plus') },
+        ],
+      },
+      server: {
+        host: '127.0.0.1',
+        port: frontendPort,
+        strictPort: true,
+        fs: { allow: [frontend, directory] },
+        proxy: { '/api': { target: gateway, changeOrigin: true } },
+      },
+    });
+    await server.listen();
+    chrome = spawn(
+      process.env.CHROME_BIN || '/opt/google/chrome/chrome',
+      [
+        '--headless=new',
+        '--no-sandbox',
+        '--disable-dev-shm-usage',
+        '--disable-gpu',
+        '--remote-debugging-port=0',
+        `--user-data-dir=${directory}/profile`,
+        'about:blank',
+      ],
+      { stdio: 'ignore' },
+    );
+    let debugPort;
+    for (let i = 0; i < 100; i++) {
+      try {
+        debugPort = (await fs.readFile(`${directory}/profile/DevToolsActivePort`, 'utf8')).split(
+          '\n',
+        )[0];
+        break;
+      } catch {
+        await pause(100);
+      }
+    }
+    assert.ok(debugPort, 'Chrome starts');
+    const tabs = await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json();
+    ws = new WebSocket(tabs.find((tab) => tab.type === 'page').webSocketDebuggerUrl);
+    await once(ws, 'open');
+    let serial = 0;
+    const pending = new Map();
+    ws.addEventListener('message', (event) => {
+      const message = JSON.parse(event.data);
+      if (!message.id) return;
+      const item = pending.get(message.id);
+      pending.delete(message.id);
+      if (message.error) item.reject(Error(JSON.stringify(message.error)));
+      else item.resolve(message.result);
+    });
+    const call = (method, params = {}) =>
+      new Promise((resolve, reject) => {
+        const id = ++serial;
+        pending.set(id, { resolve, reject });
+        ws.send(JSON.stringify({ id, method, params }));
+      });
+    const evaluate = async (expression) => {
+      const result = await call('Runtime.evaluate', {
+        expression,
+        returnByValue: true,
+        awaitPromise: true,
+      });
+      if (result.exceptionDetails)
+        throw Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
+      return result.result.value;
+    };
+    const waitFor = async (expression) => {
+      for (let i = 0; i < 300; i++) {
+        try {
+          if (await evaluate(expression)) return;
+        } catch {}
+        await pause(50);
+      }
+      throw Error(`timeout: ${expression}\n${await evaluate('document.body.innerText')}`);
+    };
+    const click = async (label, within = 'document') => {
+      const expression = `[...${within}.querySelectorAll('button')].find(el=>el.offsetParent!==null && !el.disabled && el.textContent.trim()===${JSON.stringify(
+        label,
+      )})`;
+      await waitFor(`!!(${expression})`);
+      await evaluate(`(${expression}).click()`);
+    };
+    const clickElement = async (expression) => {
+      const point = await evaluate(
+        `(()=>{const el=${expression};el.scrollIntoView({block:'center'});const rect=el.getBoundingClientRect();return {x:rect.x+rect.width/2,y:rect.y+rect.height/2}})()`,
+      );
+      await call('Input.dispatchMouseEvent', {
+        type: 'mousePressed',
+        button: 'left',
+        clickCount: 1,
+        ...point,
+      });
+      await call('Input.dispatchMouseEvent', {
+        type: 'mouseReleased',
+        button: 'left',
+        clickCount: 1,
+        ...point,
+      });
+    };
+    const fill = async (label, value) => {
+      const selector = `[...document.querySelectorAll('.editor .el-form-item')].find(el=>el.querySelector('.el-form-item__label')?.textContent===${JSON.stringify(
+        label,
+      )}).querySelector('input,textarea')`;
+      await evaluate(
+        `(()=>{const el=${selector};el.value=${JSON.stringify(
+          value,
+        )};el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));})()`,
+      );
+    };
+    const selectTemplate = async (slot, code) => {
+      const base = `document.querySelector('[data-stage="${slot}"]')`;
+      await clickElement(`${base}.querySelector('.el-select')`);
+      await waitFor(
+        `[...document.querySelectorAll('.el-select-dropdown__item')].some(el=>el.offsetParent!==null && el.textContent.includes(${JSON.stringify(
+          code,
+        )}))`,
+      );
+      await evaluate(
+        `[...document.querySelectorAll('.el-select-dropdown__item')].find(el=>el.offsetParent!==null && el.textContent.includes(${JSON.stringify(
+          code,
+        )})).click()`,
+      );
+    };
+    await call('Emulation.setDeviceMetricsOverride', {
+      width: 1440,
+      height: 1200,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    const reload = async () => {
+      const before = (await call('Page.getFrameTree')).frameTree.frame.loaderId;
+      await call('Page.reload');
+      for (let i = 0; i < 300; i++) {
+        const frame = (await call('Page.getFrameTree')).frameTree.frame;
+        if (frame.loaderId !== before) {
+          await waitFor(`document.readyState==='complete'`);
+          return;
+        }
+        await pause(50);
+      }
+      throw Error('页面没有完成导航');
+    };
+    await call('Runtime.enable');
+    /** Navigation uses a real page URL and original-id route, preserving it across browser reload. */
+    const navigate = async (query) => {
+      const before = (await call('Page.getFrameTree')).frameTree.frame.loaderId;
+      await call('Page.navigate', {
+        url: `http://127.0.0.1:${frontendPort}/__strategy_test.html?${new URLSearchParams(query)}`,
+      });
+      await waitFor(
+        `document.readyState==='complete' && !!document.querySelector('.strategy-runtime')`,
+      );
+      for (let i = 0; i < 200; i++) {
+        if ((await call('Page.getFrameTree')).frameTree.frame.loaderId !== before) return;
+        await pause(50);
+      }
+      throw Error('original route navigation did not finish');
+    };
+    await navigate({ kind: 'decisions', id: ids[0], pageSize: '1' });
+    await waitFor(
+      `document.querySelector('.original-identity')?.textContent.includes(${JSON.stringify(
+        ids[0],
+      )})`,
+    );
+    await waitFor(`document.querySelector('.feedback')?.textContent.includes('尚无执行反馈')`);
+    assert.equal(await evaluate(`document.querySelectorAll('.controls').length`), 0);
+    assert.ok(
+      await evaluate(`document.querySelector('.configuration')?.textContent.includes('0.5')`),
+    );
+    assert.ok(
+      await evaluate(
+        `!document.querySelector('.original')?.textContent.includes('原阶段结果与依据')`,
+      ),
+    );
+    await reload();
+    await waitFor(
+      `document.querySelector('.original-identity')?.textContent.includes(${JSON.stringify(
+        ids[0],
+      )})`,
+    );
+    assert.ok((await evaluate('location.search')).includes(ids[0]));
+    await waitFor(`document.querySelector('.overview')?.textContent.includes('原决策')`);
+    await waitFor(`document.querySelectorAll('.el-table__body-wrapper tbody tr').length>0`);
+    const first = await evaluate(
+      `document.querySelector('.el-table__body-wrapper tbody tr')?.textContent`,
+    );
+    await evaluate(`document.querySelector('.el-pagination .btn-next').click()`);
+    await waitFor(`document.querySelector('.el-pagination .number.is-active')?.textContent==='2'`);
+    await waitFor(
+      `document.querySelector('.el-table__body-wrapper tbody tr')?.textContent!==${JSON.stringify(
+        first,
+      )}`,
+    );
+    await navigate({ kind: 'decisions', id: ids[1] });
+    await waitFor(
+      `document.querySelector('.original-identity')?.textContent.includes(${JSON.stringify(
+        ids[1],
+      )})`,
+    );
+    assert.ok(
+      await evaluate(
+        `document.querySelector('.original')?.textContent.includes('原阶段结果与依据')`,
+      ),
+    );
+    await navigate({ kind: 'decisions', id: ids[2] });
+    await waitFor(
+      `document.querySelector('.original-identity')?.textContent.includes(${JSON.stringify(
+        ids[2],
+      )})`,
+    );
+    assert.ok(
+      await evaluate(
+        `document.querySelector('.original')?.textContent.includes('完整实现 / 综合子决策与合并依据')`,
+      ),
+    );
+    await evaluate(
+      `[...document.querySelectorAll('.original .el-collapse-item__header')].find(el=>el.textContent.includes('综合子决策')).click()`,
+    );
+    await waitFor(`document.querySelector('.original pre')?.textContent.includes('children')`);
+    await navigate({ kind: 'runs', id: failedRun });
+    await waitFor(
+      `document.querySelector('.original-identity')?.textContent.includes(${JSON.stringify(
+        failedRun,
+      )})`,
+    );
+    await waitFor(`document.querySelector('.original')?.textContent.includes('FAILED')`);
+    assert.ok(
+      await evaluate(`document.querySelector('.original')?.textContent.includes('NOT_RETAINED')`),
+    );
+    assert.equal(await evaluate(`document.querySelectorAll('.configuration').length`), 0);
+    await navigate({ kind: 'runs', instanceId: controlInstance, status: 'FAILED' });
+    await waitFor(
+      `document.querySelector('.el-table__body-wrapper tbody')?.textContent.includes(${JSON.stringify(
+        failedRun,
+      )})`,
+    );
+    await click('查看原记录');
+    await waitFor(
+      `document.querySelector('.original-identity')?.textContent.includes(${JSON.stringify(
+        failedRun,
+      )})`,
+    );
+    await click('停止实例');
+    await click('确定', "document.querySelector('.el-message-box')");
+    await waitFor(`document.querySelector('.controls')?.textContent.includes('启动实例')`);
+    assert.ok(
+      await evaluate(
+        `document.querySelector('.original-identity')?.textContent.includes(${JSON.stringify(
+          failedRun,
+        )})`,
+      ),
+    );
+    await navigate({ kind: 'events', id: failedEvent });
+    await waitFor(
+      `document.querySelector('.original-identity')?.textContent.includes(${JSON.stringify(
+        failedEvent,
+      )})`,
+    );
+    assert.ok(
+      await evaluate(
+        `document.querySelector('.original-links')?.textContent.includes('本事件全部尝试')`,
+      ),
+    );
+  } finally {
+    if (ws) ws.close();
+    if (chrome && chrome.exitCode === null) {
+      chrome.kill('SIGTERM');
+      await once(chrome, 'exit').catch(() => {});
+    }
+    if (server) await server.close();
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+});

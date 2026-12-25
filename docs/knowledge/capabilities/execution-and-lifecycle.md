@@ -72,7 +72,7 @@
 - **约束**：模板字段变化只与最新比较，顺序及描述也影响判断；同字段内容仍可能改写其他模板业务信息。类型 fields 保存为全量集合，发布读已保存字段，删除类型会清版本；并非通用不可变定义、依赖图或引用保护机制。元数据历史、清洗规则内容版本及历史代码均不完整。
 - **对应测试**：未定位到模板版本/类型发布并发及引用删除的专用既有测试；[DatasetTemporalMetadataTest](../../../backend/data-collection/data-collection-server/src/test/java/com/exchange/platform/collection/service/DatasetTemporalMetadataTest.java) 为消费版本结构的邻接测试；规则并发见 CAP-20 测试。
 - **后续场景与建议**：现有 M 类型快照的结构读取**直接复用**；S-02/03/04 的不可变模板、策略和实现依赖图**仅参考设计**。**不应复用**模板同步版本或 activationVersion 替代固定策略依赖与制品可执行性。
-- **S首用增量（D3/G1～G4）**：[S-04](../modules/S/S-04.md)提供本域固定实现版本、独立制品字节及原声明/检查记录；[S-02](../modules/S/S-02.md)提供不可变模板及固定实现引用；[S-03](../modules/S/S-03.md)发布不可变策略版本、可信依赖快照和可查询传递闭包，真实并发/回滚/升级/失效原读见[TASK-S-03-002](../../development/tasks/S/TASK-S-03-002.md#verification)。S只参考M版本模式，不改变CAP-16既有M语义或建立统一版本服务；D5传递清理、Runner及完整阶段独立验收仍待后续。
+- **S首用增量（D3/G1～G4）**：[S-04](../modules/S/S-04.md)提供本域固定实现版本、独立制品字节及原声明/检查记录；[S-02](../modules/S/S-02.md)提供不可变模板及固定实现引用；[S-03](../modules/S/S-03.md)发布不可变策略版本、可信依赖快照和可查询传递闭包，真实并发/回滚/升级/失效原读见[TASK-S-03-002](../../development/tasks/S/TASK-S-03-002.md#verification)。S只参考M版本模式，不改变CAP-16既有M语义或建立统一版本服务；D5传递清理及完整模块范围仍待后续；Runner和原读现状见[S-05](../modules/S/S-05.md)/[S-06](../modules/S/S-06.md)，不提升CAP-16为统一运行平台。
 
 <a id="cap-17"></a>
 ## CAP-17：冻结分析请求与展示上下文
