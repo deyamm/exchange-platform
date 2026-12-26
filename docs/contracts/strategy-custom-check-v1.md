@@ -72,4 +72,4 @@ Java重新核对身份、摘要、协议、固定限额/依赖、声明、通用
 
 ## D5/G3事件首用
 
-正式Runner复用同一`run_candidate`、worker/SDK、Bubblewrap及guardian，不新增隔离设施。worker兼容受信内部`operation=event`：固定声明和实际参数核对后，priorState为空时initialize，否则沿用该路径/阶段的原JSON状态，再执行on_event；源码加载及业务校验仍在相同OS限额内。候选declare/trial协议、样例及双次检查结论不改变。FIX-002为正式事件独立选择`bwrap-event-v1`（完整UTF-8信封8MiB），候选仍为`bwrap-check-v1`（192KiB），CPU/内存/输出/并发等共享约束不增加。worker从JSON解析开始安装同一OS限制。调用、预算、取消及新2.1.1/旧2.1.0准入主存[Runner](strategy-runner-v1.md#d5-custom)，ISSUE-027独立复验另计；候选检查通过不能证明正式完整范围可用。
+正式Runner复用同一`run_candidate`、worker/SDK、Bubblewrap及guardian，不新增隔离设施。worker兼容受信内部`operation=event`：固定声明和实际参数核对后，priorState为空时initialize，否则沿用该路径/阶段的原JSON状态，再执行on_event；源码加载及业务校验仍在相同OS限额内。候选declare/trial协议、样例及双次检查结论不改变。FIX-002为正式事件独立选择`bwrap-event-v1`（完整UTF-8信封8MiB），候选仍为`bwrap-check-v1`（192KiB），CPU/内存/输出/并发等共享约束不增加。worker从JSON解析开始安装同一OS限制。调用、预算、取消及新2.1.1/旧2.1.0准入主存[Runner](strategy-runner-v1.md#d5-custom)，ISSUE-027已由[REV-008](../development/tasks/integration/TASK-REV-008.md#verdict)在明示profile/环境独立复验关闭；候选检查通过本身仍不能证明正式完整范围可用，G4/G5及部署结论另计。

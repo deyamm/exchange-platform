@@ -48,9 +48,9 @@ def observe_tree(pid, handles):
 
 
 def live_handles(handles):
-    """Zombies cannot retain executable memory, FDs or locks; the guardian reaps its children."""
+    """Linux proc(5): Z is zombie, X/x is dead; none can execute or retain a lock."""
     return {pid for pid, start in handles.items()
-            if (state := process_state(pid)) is not None and state[0] == start and state[1] != "Z"}
+            if (state := process_state(pid)) is not None and state[0] == start and state[1] not in ("Z", "X", "x")}
 
 
 def loaded_worker(handles):
@@ -74,14 +74,23 @@ class StrategySandboxLifecycleTest(unittest.TestCase):
 
     def wait_reclaimed(self, handles, timeout=3):
         """Continue tracking children adopted during shutdown, before checking the bound."""
-        deadline = time.monotonic() + timeout
+        started = time.monotonic()
+        deadline = started + timeout
         while time.monotonic() < deadline:
             for pid in live_handles(handles):
                 observe_tree(pid, handles)
             if not live_handles(handles):
                 break
             time.sleep(0.002)
-        self.assertEqual(set(), live_handles(handles), "live descendants survived service death/disconnect")
+        # Capture the exact state used by the assertion. A later diagnostic read
+        # can miss a process that exits between the assertion and failure cleanup.
+        remaining = {}
+        for pid, start in handles.items():
+            state = process_state(pid)
+            if state is not None and state[0] == start and state[1] not in ("Z", "X", "x"):
+                remaining[pid] = state
+        self.assertFalse(remaining, "live descendants survived service death/disconnect "
+                         f"after {time.monotonic() - started:.6f}s: {remaining}")
 
     def cleanup(self, process, handles):
         """Failure containment only: never call this until the product assertions finish."""

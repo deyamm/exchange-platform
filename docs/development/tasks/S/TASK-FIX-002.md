@@ -4,9 +4,9 @@
 
 | 字段 | 内容 |
 | --- | --- |
-| 编号 / 类型 / 状态 | TASK-FIX-002 / FIX / **REVIEW；实现、开发自检与收尾完成，等待必要独立复验** |
+| 编号 / 类型 / 状态 | TASK-FIX-002 / FIX / **DONE；明示修复范围经REV-008独立复验PASSED** |
 | 阶段 / 归属 | D5/G3；S-05策略运行管理，涉及S-04既有受限执行与固定构建准入 |
-| 来源 / 前置 | [TASK-REV-007 R1](../integration/TASK-REV-007.md#findings)、[ISSUE-027](../../ISSUES.md)；原[TASK-S-05-003](TASK-S-05-003.md#handoff)保持REVIEW |
+| 来源 / 前置 | [TASK-REV-007 R1](../integration/TASK-REV-007.md#findings)、[ISSUE-027](../../ISSUES.md)；原[TASK-S-05-003](TASK-S-05-003.md#handoff)明示G3范围随独立通过转DONE |
 | 建档授权 | 2026-12-26用户授权REV-007收尾时生成下一建议TASK；本轮用户已明确授权本FIX实施、必要测试、自检及收尾和下一建议TASK建档；生产启用或Git暂存/提交/推送未授权 |
 | 建档基线 | `master@2ad1aabd13f82b6609fac567d31fa7f345728617`加REV-007未提交测试/文档；启动前重新核对Git、CURRENT及唯一写入权，不覆盖审查成果 |
 
@@ -93,7 +93,7 @@ S持有固定版本、实例/事件及原决策；Python只做受信读取和受
 
 环境/夹具失败分列保留：首个受限环境原回归60秒超时退出124，NOT_RUN，随后获宿主权限完成原问题重现。新增容量专项迭代分别出现夹具重复current、超长事件ID、前事件同日未到期、成本/权重小数超18位、参数maxLength超1000等错误/失败；`/tmp/fix002-capacity.log`、`capacity-final.log`、`capacity-final2.log`、`capacity-final3.log`、`capacity-final4.log`（均带fix002前缀）保留。均按正式约束修正夹具，不放宽产品断言/精度/schema或伪造执行；最终完整80项真实通过。静态核验脚本最初用系统旧Python的removeprefix报错，改为兼容切片后完成，不当产品失败或业务验证。
 
-未覆盖：必要独立复验、跨平台/多租户安全、live/全部历史数据、G4实际清理/G5整阶段出口、D6/D7，及未暴露的MCP PDG查询。旧独立结论和本次开发结果分列，不整体关闭ISSUE-004/013或提升整个模块/阶段。
+本开发窗口未覆盖（后续独立复验见REV-008）：跨平台/多租户安全、live/全部历史数据、G4实际清理/G5整阶段出口、D6/D7，及未暴露的MCP PDG查询。旧独立结论和本次开发结果分列，不整体关闭ISSUE-004/013或提升整个模块/阶段。
 
 ## 9. GitNexus与静态自检
 
@@ -108,15 +108,8 @@ MCP未暴露；Docker CLI `list`绑定唯一exchange-platform（/workspace）。
 <a id="handoff"></a>
 ## 10. 串行交接检查点
 
-本次代码、必要测试、复用判断、自检及知识/状态收尾已交付；本FIX转**REVIEW**，不标DONE。依本任务§4/§5的必要独立复验门槛，下一建议[TASK-REV-008](../integration/TASK-REV-008.md#handoff)仅**PLANNED、未启动**；原TASK-S-05-003仍REVIEW，ISSUE-027为RESOLVED（已修复、开发验证通过，未独立验证关闭）。必要独立通过才判断FIX/原G3明示范围DONE；整个S-04/05及D5仍未完成，G4/G5/D6/D7没有自动启动。当前无活动开发/写入任务。
+2026-12-26 [TASK-REV-008](../integration/TASK-REV-008.md#verdict)已完成必要独立复验并PASSED，本FIX及原TASK-S-05-003的明示G3范围转**DONE**，ISSUE-027验证关闭；REV-007历史FAILED保留。§5～9是本FIX实施窗口的开发验证证据，独立命令/失败观测/最终通过及限制主存REV-008，不混计或追改历史结果。
 
-恢复第一项：取得REV-008明确授权后核对CURRENT/Git和本检查点，接收唯一写入权，以实际源码/字节和原规模回归开始独立复验；不把本开发结果或REV-007历史失败直接替代新结论。生产能力保持默认关闭，无Git stage/commit/push或生产启用授权。
+FIX原实施起始基线为6b8f97e，33路径成果已提交到`84490cbeef6f479246c4ea55d22c6cd4f7617ec0`；本次独立复验新增测试/文档仍未暂存/未提交，保护范围、实际HEAD和无遗留进程核验见[REV-008交接](../integration/TASK-REV-008.md#handoff)。不再以原实施窗口“FIX未提交”恢复。
 
-实际分支/HEAD仍`master@6b8f97e3495a4a431d5119f4b025e4b1055adce1`；起始工作区干净，本次**全部未提交/未暂存**，无远端同步结论。保护33个成果路径（24跟踪修改、9新增且未忽略），不可reset/clean覆盖：
-
-- Java3项：`backend/invest-research/invest-research-server/src/main/java/com/exchange/platform/research/service/impl/StrategyRunnerServiceImpl.java`、`src/main/resources/strategy_templates/builtin-v1.json`、`src/test/java/com/exchange/platform/research/StrategyTemplateIntegrationTest.java`（后2项相对同server目录）。
-- data-server修改6项：`app/service/strategy_custom_runner.py`、`strategy_implementation.py`、`strategy_sandbox.py`（后2项相对同service目录）、`app/strategy_runtime/worker.py`、`tests/test_strategy_custom_runner.py`、`tests/test_strategy_runner_lifecycle.py`。
-- data-server新增8项：`app/strategy_builtins/`中`selection/timing/position/exit_risk/complete/composite`六个`*_v2_1_1.json`、`tests/test_strategy_event_capacity.py`、`tools/build_strategy_runner_v2_1_1.py`。原25个制品不改；测试/工具/制品可由既有Python环境复跑。
-- docs16项：`contracts/strategy-custom-check-v1.md`、`strategy-implementation-v1.md`、`strategy-runner-v1.md`、`strategy-template-v1.md`（后3项相对同contracts）；`development/CURRENT.md`、`STATUS.md`、`ISSUES.md`、`tasks/S/TASK-FIX-002.md`、`tasks/S/TASK-S-05-003.md`、新增`tasks/integration/TASK-REV-008.md`（后5项相对同development）；`knowledge/capabilities/INDEX.md`及`knowledge/modules/S/S-02.md`、`S-04.md`、`S-05.md`、`S-06.md`、`S-07.md`（后4项相对同S目录）。详细验证只在本任务，CURRENT短指针、STATUS三维/阻塞、ISSUES状态各守主责。ROADMAP/plans、正式baseline、AGENTS/Skills、前端产品、数据库迁移不变。
-
-本窗口测试/临时服务/索引writer均已结束；只核验本窗口进程，不接管或终止原有服务。最后进程与静态结果见§9；/tmp仅辅助日志/观测，不把索引缓存、target或pyc计作交付。
+当前无活动任务。下一建议[TASK-S-04-004](TASK-S-04-004.md#handoff)仅PLANNED、未启动，取得明确开发授权后接收唯一写入权。整个S-04/05及D5、G4/G5/D6/D7仍未完成；默认关闭，生产启用及Git stage/commit/push继续无授权。

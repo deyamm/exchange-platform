@@ -94,4 +94,4 @@ FIX-002增加正式事件内部profile `bwrap-event-v1`，仅由受信协调器�
 
 G1 `bwrap-check-v1`保持完整内部输入196608字节（192KiB）；两类共享source 131072字节、双输出合计65536字节、CPU 2秒、RLIMIT_AS 268435456字节、墙钟5秒、FD 32、进程1、临时写入0、跨ASGI并发1及既有guardian/watchdog/取消回收。worker在读取解析JSON之前安装相同rlimit/seccomp；扩大事件传输不扩大执行内存/CPU/输出。观测中的environment.profile/limits反映实际所选profile，源码/解释器/OS工具摘要仍保留。
 
-预算验证覆盖10000股票主档与10000实际持仓同时存在、18位权重、128字符数量/成本、最大声明字符串参数及有界非ASCII旧状态；8MiB临界输入在原OS资源内可执行。原REV-007失败及修复前重现保留；本次开发自检/真实链证据主存[TASK-FIX-002](../development/tasks/S/TASK-FIX-002.md#verification)。ISSUE-027尚待独立复验，原G3审查FAILED不因开发自检改写，G4/G5及整个模块/D5不随本FIX完成。
+预算验证覆盖10000股票主档与10000实际持仓同时存在、18位权重、128字符数量/成本、最大声明字符串参数及有界非ASCII旧状态；8MiB临界输入在原OS资源内可执行。原REV-007失败及修复前重现保留；本次开发自检/真实链证据主存[TASK-FIX-002](../development/tasks/S/TASK-FIX-002.md#verification)。[TASK-REV-008](../development/tasks/integration/TASK-REV-008.md#verdict)已独立复验容量、固定身份/旧构建、资源/回收及真实H链PASSED并关闭ISSUE-027；原REV-007历史FAILED保留，G4/G5及整个模块/D5不随明示G3范围通过完成。
