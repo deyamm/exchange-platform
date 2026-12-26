@@ -31,6 +31,8 @@ CATALOG = {
     **{("builtin-" + name, "2.0.1"): ROOT / (name.replace("-", "_") + "_v2_0_1.json")
        for name in ("selection", "timing", "position", "exit-risk", "complete", "composite")},
 }
+CATALOG.update({("builtin-" + name, "2.1.0"): ROOT / (name.replace("-", "_") + "_v2_1_0.json")
+                for name in ("selection", "timing", "position", "exit-risk", "complete", "composite")})
 CODE = re.compile(r"[a-z][a-z0-9-]{0,63}\Z")
 DECIMAL = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?\Z")
 SAFE_INTEGER = 9007199254740991
@@ -361,8 +363,11 @@ def extract_declaration(content):
                 and execution["algorithm"] in {name + "-v1" for name in (
                     "selection", "timing", "position", "exit-risk", "complete", "composite")}
                 and isinstance(execution["algorithmSource"], str), "execution", "未知执行协议")
+        runtime_keys = {"runner", "evaluator", "reader", "parameters", "calendar", "schema", "metricSchema"}
+        if bundle["declaration"].get("version") == "2.1.0":
+            runtime_keys |= {"customRunner", "worker", "sdk", "sandbox", "guardian", "candidate"}
         require(isinstance(execution["runtimeSources"], dict)
-                and set(execution["runtimeSources"]) == {"runner", "evaluator", "reader", "parameters", "calendar", "schema", "metricSchema"}
+                and set(execution["runtimeSources"]) == runtime_keys
                 and all(isinstance(value, str) and re.fullmatch(r"[a-f0-9]{64}", value)
                         for value in execution["runtimeSources"].values()), "execution.runtimeSources", "执行依赖身份非法")
         # Syntax validation does not authorize importing or executing retained text.

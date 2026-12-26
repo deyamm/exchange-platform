@@ -275,6 +275,16 @@ public class StrategyVersionServiceImpl implements StrategyVersionService {
     /** Explicit observation cannot change a version or declare it runnable without a Runner/data proof. */
     @Override
     public JsonNode check(String id, String version, String environment, String asOf) {
+        return check(id, version, environment, asOf, false);
+    }
+
+    /** Runtime only checks fixed metadata/bytes here; all custom hooks run in the production OS boundary. */
+    @Override
+    public JsonNode checkRuntime(String id, String version, String environment, String asOf) {
+        return check(id, version, environment, asOf, true);
+    }
+
+    private JsonNode check(String id, String version, String environment, String asOf, boolean runtime) {
         if (environment != null && !ENVIRONMENTS.contains(environment)) {
             throw new BusinessException(40001, "未知运行环境");
         }
@@ -286,11 +296,11 @@ public class StrategyVersionServiceImpl implements StrategyVersionService {
         JsonNode fixed = get(id, version).snapshot();
         ArrayNode diagnostics = json.createArrayNode();
         try {
-            recheck(fixed);
+            recheck(fixed, runtime);
             for (JsonNode child : fixed.path("closure")) {
                 StrategyVersion dependency = versions.selectById(child.path("id").asText());
                 if (dependency == null) { throw new BusinessException(40001, "传递子版本缺失"); }
-                recheck(parse(dependency.getSnapshotJson()));
+                recheck(parse(dependency.getSnapshotJson()), runtime);
             }
         } catch (RuntimeException unavailable) {
             diagnostics.add("原依赖失效或检查服务不可用；未替换为新依赖");
@@ -327,8 +337,28 @@ public class StrategyVersionServiceImpl implements StrategyVersionService {
 
     /** Fresh inspection of exact fixed template, artifact and original A/M metadata. */
     private void recheck(JsonNode fixed) {
+        recheck(fixed, false);
+    }
+
+    /** No runtime impersonation of the user capability used by upload and publication. */
+    private void recheck(JsonNode fixed, boolean runtime) {
         for (JsonNode template : fixed.path("templates")) {
-            StrategyTemplateView current = templates.check(template.path("templateCode").asText(), template.path("version").asText());
+            boolean retainedCustom = runtime && !"BUILTIN".equals(template.path("source").asText());
+            StrategyTemplateView current = retainedCustom
+                ? templates.get(template.path("templateCode").asText(), template.path("version").asText())
+                : templates.check(template.path("templateCode").asText(), template.path("version").asText());
+            if (retainedCustom) {
+                StrategyArtifact artifact = artifacts.content(current.implementationDigest());
+                StrategyImplementationVersion original = artifacts.selectOne(new QueryWrapper<StrategyImplementationVersion>()
+                    .eq("implementation_code", current.implementationCode()).eq("version", current.implementationVersion()));
+                JsonNode declaration = fixed.path("implementations").path(current.stage() == null ? "COMPLETE" : current.stage());
+                if (artifact == null || original == null || !parse(original.getDeclarationJson()).equals(declaration)
+                        || !com.exchange.platform.research.service.support.StrategyCustomChecks.digest(artifact.getContent()).equals(current.implementationDigest())
+                        || !current.parameters().equals(template.path("parameters"))
+                        || !current.capabilities().equals(template.path("capabilities"))) {
+                    throw new BusinessException(40001, "固定自定义声明或源码失效");
+                }
+            }
             if (!"REFERENCEABLE".equals(current.availability()) || !current.implementationDigest().equals(template.path("implementationDigest").asText())) {
                 throw new BusinessException(40001, "原模板实现失效");
             }

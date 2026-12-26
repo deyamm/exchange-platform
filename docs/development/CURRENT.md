@@ -1,7 +1,7 @@
 # 当前开发交接
 
-当前无活动开发任务。上一任务[TASK-S-04-003](tasks/S/TASK-S-04-003.md#handoff)已**DONE**：完成D5/G2三来源接入、固定模板及隔离草稿/发布首用；Java122项、Python60项、真实Gateway/Chrome和前端状态/构建通过，后端/前端独立复核通过。S-02/S-03/S-04与整个D5仍为PARTIAL。
+当前无活动写入任务。上一实施任务[TASK-S-05-003](tasks/S/TASK-S-05-003.md#handoff)为**REVIEW**：D5/G3代码、必要测试/复用/自检和知识收尾已交付，等待本任务要求的独立安全审查；不标DONE或整个模块/D5完成。
 
-下一建议[TASK-S-05-003](tasks/S/TASK-S-05-003.md)为D5/G3统一Runner受限执行，**PLANNED/未启动**，等待明确授权；不启动G4/G5或P-01/REV-001，生产能力仍默认关闭。
+建议下一项[TASK-REV-007](tasks/integration/TASK-REV-007.md)，**PLANNED、未启动**；明确授权后串行接收唯一写入权。沿用[D5计划](plans/TASK-KNW-007.md#groups)，G4/G5/D6/D7未启动。
 
-基线`master@d52a1514a766ae75d7861f3a2adfa1ff81f86746`，本次成果全部未提交、暂存为空，未stage/commit/push。保护代码/测试/契约/知识/状态及六个未跟踪交付文件，详见上一任务交接；恢复先核对实际Git/进程与索引，不能凭本摘要覆盖工作区。
+实际基线仍为`master@c10c98bca687bdb31632306f2aa002ca33d447a6`；全部G3成果未提交/未暂存，含新增Python协调器、六制品、生成工具、测试及审查TASK，按[检查点](tasks/S/TASK-S-05-003.md#handoff)保护整个工作区。生产能力默认关闭，无Git stage/commit/push授权。本次测试/服务已结束；详细结果及失败/复验边界主存[验证](tasks/S/TASK-S-05-003.md#verification)。

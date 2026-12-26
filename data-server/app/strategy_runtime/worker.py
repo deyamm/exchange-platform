@@ -63,14 +63,15 @@ def main():
                 or parameter.default is not parameter.empty for parameter in signature.parameters.values()):
             raise ValueError("INTERFACE_SIGNATURE")
     value = None
-    if request["operation"] == "trial":
+    if request["operation"] in ("trial", "event"):
         if declaration != request["declaration"]:
             raise ValueError("DECLARATION_CHANGED")
         parameters = readonly(request["parameters"])
         context = readonly(request["context"])
         if namespace["validate_parameters"](parameters) is not None:
             raise ValueError("VALIDATOR_MUST_RETURN_NONE")
-        state = namespace["initialize"](context, parameters)
+        state = (request["priorState"] if request["operation"] == "event" and request["priorState"] is not None
+                 else namespace["initialize"](context, parameters))
         if not isinstance(state, dict):
             raise ValueError("STATE_MUST_BE_OBJECT")
         sdk = ReadOnlyData(request["sampleRows"], request["context"]["logicalTime"])

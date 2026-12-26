@@ -40,6 +40,10 @@ public class StrategyRunnerServiceImpl implements StrategyRunnerService {
     private final StrategyRunnerCompiler compiler;
     private final DataServiceClient python;
     private final ObjectMapper json;
+    @org.springframework.beans.factory.annotation.Value("${strategy.runner.custom-enabled:false}")
+    private boolean customEnabled;
+    @org.springframework.beans.factory.annotation.Value("${strategy.check.key:}")
+    private String customCapability;
 
     /** Reuses S fixed versions, M/A clients and the existing Python service. */
     public StrategyRunnerServiceImpl(StrategyVersionService versions, StrategyVersionMapper versionRows,
@@ -109,10 +113,29 @@ public class StrategyRunnerServiceImpl implements StrategyRunnerService {
         plan.set("metricPlans", inputs.plans());
         plan.put("planHash", StrategyRunnerProtocol.hash(plan));
         StrategyRunnerPlan wire = json.convertValue(plan, StrategyRunnerPlan.class);
-        retainPlan.accept(plan.deepCopy());
+        ObjectNode retainedPlan = plan.deepCopy();
+        // Runtime records retain identities, never another executable copy of custom source.
+        for (JsonNode entry : retainedPlan.path("versions")) {
+            java.util.Iterator<java.util.Map.Entry<String, JsonNode>> fields = entry.path("artifacts").fields();
+            while (fields.hasNext()) {
+                java.util.Map.Entry<String, JsonNode> field = fields.next();
+                if ("isolated-python-v1".equals(entry.path("snapshot").path("implementations")
+                        .path(field.getKey()).path("validator").asText())) {
+                    ((ObjectNode) field.getValue()).remove("artifactBase64");
+                }
+            }
+        }
+        retainPlan.accept(retainedPlan);
         StrategyRunnerResult result;
         try {
-            result = python.evaluateStrategy(wire);
+            boolean current = false;
+            for (JsonNode entry : fixed) {
+                for (JsonNode declaration : entry.path("snapshot").path("implementations")) {
+                    current |= "isolated-python-v1".equals(declaration.path("validator").asText())
+                        || "2.1.0".equals(declaration.path("version").asText());
+                }
+            }
+            result = current ? python.evaluateCustomStrategy(customCapability, wire) : python.evaluateStrategy(wire);
         } catch (feign.FeignException failure) {
             throw new BusinessException(50201, "Runner或受控数据服务不可用，未生成决策");
         }
@@ -144,7 +167,7 @@ public class StrategyRunnerServiceImpl implements StrategyRunnerService {
 
     /** Rechecks exact dependencies but does not reuse the D3 no-Runner boolean as execution authorization. */
     private void admit(StrategyVersionView fixed, JsonNode event) {
-        JsonNode observation = versions.check(fixed.strategyId(), fixed.version(),
+        JsonNode observation = versions.checkRuntime(fixed.strategyId(), fixed.version(),
             event.path("environment").asText(), event.path("logicalTime").asText());
         if (!observation.path("dependenciesComplete").asBoolean() || !observation.path("environmentCompatible").asBoolean()) {
             throw new BusinessException(40001, "原版本依赖失效或运行环境不相容");
@@ -173,7 +196,14 @@ public class StrategyRunnerServiceImpl implements StrategyRunnerService {
                 Map.Entry<String, JsonNode> template = templates.next();
                 JsonNode definition = template.getValue();
                 StrategyArtifact artifact = artifacts.content(definition.path("implementationDigest").asText());
-                if (artifact == null || !parse(artifact.getContent()).has("execution")) {
+                JsonNode declaration = view.snapshot().path("implementations").path(template.getKey());
+                boolean custom = "isolated-python-v1".equals(declaration.path("validator").asText());
+                boolean current = custom || "2.1.0".equals(declaration.path("version").asText());
+                if (current && (!customEnabled || customCapability == null || customCapability.length() < 32
+                        || customCapability.length() > 128)) {
+                    throw new BusinessException(50301, "自定义策略运行未启用");
+                }
+                if (artifact == null || !custom && !parse(artifact.getContent()).has("execution")) {
                     throw new BusinessException(40001, "原声明版本没有固定投资算法，不自动替换");
                 }
                 retained.putObject(template.getKey()).put("schemaVersion", 1)

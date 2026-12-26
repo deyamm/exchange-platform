@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestHeader;
 
 import com.exchange.platform.data.client.dto.TaskExecuteResult;
 import com.exchange.platform.data.client.dto.TaskRunExecuteRequest;
@@ -32,6 +33,12 @@ public interface DataServiceClient {
     /** S-05 trusted fixed-version computation; Python cannot commit S/P/H business facts. */
     @PostMapping("/research/strategy-runner/evaluate")
     com.exchange.platform.data.client.dto.StrategyRunnerResult evaluateStrategy(
+            @RequestBody com.exchange.platform.data.client.dto.StrategyRunnerPlan plan);
+
+    /** Explicit D5 build uses the same endpoint/DTO, with a server-owned scoped capability. */
+    @PostMapping("/research/strategy-runner/evaluate")
+    com.exchange.platform.data.client.dto.StrategyRunnerResult evaluateCustomStrategy(
+            @RequestHeader("X-Strategy-Check-Key") String capability,
             @RequestBody com.exchange.platform.data.client.dto.StrategyRunnerPlan plan);
 
     /** S-04只返回受信部署目录中的固定实现身份，不自动登记。 */

@@ -1,12 +1,12 @@
 # S-05 统一计算协议 v1
 
-适用[TASK-S-05-001](../development/tasks/S/TASK-S-05-001.md)的D4/G1受信内置计算。Java research拥有固定版本准入、计划及响应复核；Python拥有受控读取和算法。计算不写实例、事件、决策或P/H资产表；持久事件及原决策提交由G2承接。个人部署沿既有服务信任边界，摘要不是身份认证，不能向公网开放内部计划接口。
+适用[TASK-S-05-001](../development/tasks/S/TASK-S-05-001.md)的D4/G1受信内置计算及[TASK-S-05-003](../development/tasks/S/TASK-S-05-003.md#implementation)的D5/G3兼容扩展。Java research拥有固定版本准入、计划及响应复核；Python拥有受控读取和算法。计算不写实例、事件、决策或P/H资产表；持久事件及原决策提交沿既有运行协议。个人部署沿既有服务信任边界，摘要不是身份认证，不能向公网开放内部计划接口。
 
 ## 入口与固定执行身份
 
 Java内部服务`StrategyRunnerService.evaluate(strategyId, version, event, investmentState, priorState)`读取S-03原发布版本，不接收策略参数覆盖。没有对应Java产品Controller。`DataServiceClient.evaluateStrategy`调用Python内部`POST /api/v1/research/strategy-runner/evaluate`，直接返回`StrategyRunnerResult`，不包外部ApiResponse。DTO与Python严格模型分别位于`data-service-client/.../dto/StrategyRunner{Plan,Result}.java`及`app/schemas/strategy_runner.py`。
 
-四阶段及完整/综合首批六种执行实现/模板为`2.0.0`，D4/G5修复新增六种`2.0.1`，当前部署仅准入明确匹配的新构建；`2.0.0`及旧声明版本的字节、默认值和发布引用保持原义，不静默绑定新算法。原版本检查/原运行回看仍成立，重新执行旧构建明确返回不支持；协议不装载历史任意构建。新制品在既有`declaration/configurationChecker`之外增加：
+四阶段及完整/综合首批六种执行实现/模板为`2.0.0`，D4/G5修复新增六种`2.0.1`，D5/G3显式新增六种`2.1.0`。当前部署分别准入匹配的2.0.1旧构建和2.1.0新构建，分派规则见末节；`2.0.0`及旧声明版本的字节、默认值和发布引用保持原义，不静默绑定新算法。原版本检查/原运行回看仍成立，重新执行不支持的构建明确拒绝；协议不装载历史任意构建。执行制品在既有`declaration/configurationChecker`之外增加：
 
 | execution字段 | 固定含义 |
 | --- | --- |
@@ -67,3 +67,25 @@ G1返回的新状态只是一份计算产物。它不证明事件占用、租约
 configuration严格为`{weights:{完整股票代码:十进制文本},exposure,cashWeight,allCash}`；非负/有限/至多18位，证券总和≤1，exposure=证券和，cashWeight=1－exposure，allCash仅在exposure=0时为true。空目标须显式全现金，不能将null视为现金。evidence区分calculation、指标表达式值/预热点/inputFingerprint/子计划摘要、来源证据、完整资产数及实际状态修订；NO_DECISION保留已读指标证据。Java独立复核协议身份、数值、根状态和阶段硬约束。
 
 正常计算状态以HTTP200传回；模型/摘要非法422，受控SQL不可用503，计算超时504，不返回连接信息。Python整次上限120s、单指标批次沿reader上限60s；Java部署的Feign读超时应覆盖整次计算与传输，较短超时会安全拒绝而不会生成决策。Java远程服务失败明确未生成决策。原发布版本和原字节查询不依赖Runner可用性。
+
+<a id="d5-custom"></a>
+## D5/G3 固定自定义事件执行
+
+同一evaluate入口、DTO及事件提交协议按固定闭包分派：纯旧内置闭包仍调用原`StrategyRunner`；任一声明为`isolated-python-v1`或版本为2.1.0时调用`StrategyCustomRunner`。新闭包的所有BUILTIN阶段/父子实现必须显式引用2.1.0，混入2.0.1明确拒绝。六个新制品由`data-server/tools/build_strategy_runner_v2_1.py`重建，额外绑定新协调器、worker、SDK、sandbox、guardian和candidate源码身份；原2.0.x制品、模板条目和原计算源码不改写。固定构建不匹配时拒绝，不自动升级发布引用。
+
+Java部署须显式设置`strategy.runner.custom-enabled=true`及有效`strategy.check.key`；Python须同时配置`STRATEGY_RUNNER_CUSTOM_ENABLED=true`、既有`STRATEGY_CHECK_ENABLED=true`和相同的`STRATEGY_CHECK_KEY`。新构建调用以服务端配置发送`X-Strategy-Check-Key`，不要求后台事件冒充上传用户。缺省关闭；旧内置调用保留。HTTP计划上限12MiB，原JSON拒绝重复键、非有限数及非整数schemaVersion。开启配置不等于独立安全验收或生产部署授权。
+
+后台`StrategyVersionService.checkRuntime`复查SQL固定实现/模板、原字节摘要、完整声明和A/M依赖；用户显式检查、草稿和发布仍沿G2逐次授权/隔离检查。Python对每个自定义原字节再次核对摘要、完整声明、精确Python依赖及发布生效参数；事件中的加载、`validate_parameters`、首次`initialize`和`on_event`都通过G1 `run_candidate(operation=event)`及原OS边界，主进程不导入上传源码。每个事件重新比较隔离侧返回的完整声明，漂移拒绝。
+
+| 事件输入/状态 | 固定语义 |
+| --- | --- |
+| context | `sample=false`、Asia/Shanghai逻辑时点、所属阶段事件、环境、原instance/version/event/attempt/path/stage、完整存续资产范围及实际只读investmentState；普通事件到期的风控阶段收到`event=EXIT_RISK` |
+| priorState | `nodes[path].custom[stage]`中的JSON对象；首次为null并initialize，其后复用原对象；父子路径/阶段/实例/attempt隔离，失败不提交新状态 |
+| SDK数据 | 仅支持固定`dataDependencies=[{code:market-assets,capability:CURRENT}]`或空声明。真实数据来自本次已核验A发布股票全集，字段仅`exchangeCode,currencyCode,listDate,delistDate`；`SDK.read`只接受授权资产、已有字段、精确逻辑时点，最多64次读取 |
+| 不支持的依赖 | 未声明数据不可读；其他数据code/capability明确拒绝，无任意SQL、路径、网络或动态依赖安装。G1的两条close样例不进入正式事件，尚无自定义SDK行情/财务通用读取适配 |
+
+阶段组合支持四个阶段分别自定义及混用固定内置；退出先执行、退出证券本事件不得买回，禁止入场不增加持仓。自定义输出按各阶段契约检查，内置阶段的参数词汇和硬约束继续复核；自定义同名参数不产生指标读取、停牌读取或综合子策略权限。完整型仅按基础权重/现金/范围契约复核，不注入阶段约束。综合父实现为固定内置，递归执行自定义子版本并复用原预算合并及状态路径。
+
+wire计划含固定源码供受限计算，planHash仍覆盖原wire；S运行记录保留的plan去掉自定义`artifactBase64`，保留摘要/声明/原参数及原wire摘要，不能据此重算wire摘要。该记录是原证据视图，重放须沿原固定SQL字节重新准入；原源码唯一持久归属仍为S-04制品。结果/诊断有界，授权密钥不入计划或结果。
+
+HTTP断开/整次超时设置取消信号，等待既有guardian回收活动执行单元；正式提交仍复用D4 token/租约/世代/实际状态复核和短事务，取消、过期、迟到、SQL回滚不产生新原决策/状态或H资产。H在本域独立采用及成交，下一事件重读实际状态。真实隔离SQL/HTTP/浏览器证据与未执行的独立安全审查见[G3任务](../development/tasks/S/TASK-S-05-003.md#verification)；不推导live或全历史来源、D6/D7、清理保护及整个D5完成。

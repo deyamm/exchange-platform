@@ -14,6 +14,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.*;
 import org.springframework.boot.builder.SpringApplicationBuilder;
@@ -28,6 +30,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.exchange.platform.research.api.response.StrategyEventView;
+import com.exchange.platform.research.api.response.StrategyInstanceView;
+import com.exchange.platform.research.service.AccountService.HistoricalContext;
 
 /** 真MySQL/Flyway→M/A/research→FastAPI→固定制品及Runner；投资状态仅使用隔离夹具。 */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
@@ -104,6 +109,7 @@ class StrategyTemplateIntegrationTest {
                     ? new feign.Request.Options(1, TimeUnit.SECONDS, 125, TimeUnit.SECONDS, true) : options);
         }
     }
+    private final String g3Key = "isolated-g3-integration-capability-0001";
     private final ObjectMapper json = new ObjectMapper();
     private final RestTemplate http = new RestTemplate();
     private final List<Process> processes = new ArrayList<>();
@@ -126,6 +132,10 @@ class StrategyTemplateIntegrationTest {
     @BeforeAll
     void start() throws Exception {
         directory = Files.createTempDirectory("s02-integration-");
+        http.getInterceptors().add((request, body, execution) -> {
+            request.getHeaders().set("X-Strategy-Check-Key", g3Key);
+            return execution.execute(request, body);
+        });
         original = Files.readAllBytes(Path.of("../../../data-server/app/strategy_builtins/selection_v1.json"));
         digest = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(original));
         Path data = Files.createDirectory(directory.resolve("mysql"));
@@ -156,6 +166,9 @@ class StrategyTemplateIntegrationTest {
             "tests.strategy_template_http_fixture:app", "--host", "127.0.0.1", "--port", Integer.toString(pythonPort), "--log-level", "warning")
             .directory(Path.of("../../../data-server").toAbsolutePath().normalize().toFile());
         pythonBuilder.environment().put("S02_FIXTURE_DIRECTORY", directory.toString());
+        pythonBuilder.environment().put("STRATEGY_CHECK_ENABLED", "true");
+        pythonBuilder.environment().put("STRATEGY_CHECK_KEY", g3Key);
+        pythonBuilder.environment().put("STRATEGY_RUNNER_CUSTOM_ENABLED", "true");
         for (String key : List.of("BASIC_DATA_URI", "EXCHANGE_DATA_URI", "FINANCE_DATA_URI")) {
             pythonBuilder.environment().put(key, "mysql+aiomysql://root@127.0.0.1:" + mysqlPort + "/type_exchange_data");
         }
@@ -197,6 +210,9 @@ class StrategyTemplateIntegrationTest {
                                 "--portfolio.valuation.scheduler-enabled=false",
                                 "--account.order.scheduler-enabled=false",
                                 "--strategy.runtime.scheduler-enabled=false",
+                                "--strategy.check.enabled=true",
+                                "--strategy.check.key=" + g3Key,
+                                "--strategy.runner.custom-enabled=true",
                                 "--account.history.adapter-enabled=false",
                                 "--strategy.runner.coverage-file="
                                         + directory.resolve("runner-coverage.json"));
@@ -507,7 +523,7 @@ class StrategyTemplateIntegrationTest {
     /** 无投资业务对象时验证类型、能力、分页及严格产品输入。 */
     @Test
     void fixedCatalogFiltersAndStrictExternalProtocol() throws Exception {
-        assertThat(get("/builtins").path("data").size()).isEqualTo(18);
+        assertThat(get("/builtins").path("data").size()).isEqualTo(24);
         assertThat(post("", Map.of("templateCode", "template-timing", "version", "1.0.0")).path("code").asInt()).isEqualTo(40401);
         registerImplementations();
         for (JsonNode definition : catalog()) {
@@ -2767,7 +2783,17 @@ class StrategyTemplateIntegrationTest {
     /** 真实H成交后的原反馈经Gateway/Chrome回看，Runner和市场离线仍可按原ID读取。 */
     @Test
     void historicalHBrowserReadsOriginalFeedbackWithRunnerAndMarketOffline() throws Exception {
-        JsonNode publication = hPublication("h-browser", "0.5", List.of("000001.SZ"));
+        historicalBrowserOriginal(hPublication("h-browser", "0.5", List.of("000001.SZ")));
+    }
+
+    /** The same real Gateway/Chrome original-query contract also consumes custom decisions. */
+    @Test
+    void g3CustomBrowserOriginalFeedbackWithRunnerOffline() throws Exception {
+        historicalBrowserOriginal(g3Publication("g3-browser", false));
+    }
+
+    /** Reuse the original Gateway/browser assertions for builtin and fixed custom publications. */
+    private void historicalBrowserOriginal(JsonNode publication) throws Exception {
         String id = hAccount("browser", "one", "1000.00");
         com.exchange.platform.research.api.response.StrategyInstanceView instance =
                 hBind(publication, id, "browser", "one");
@@ -2896,4 +2922,204 @@ class StrategyTemplateIntegrationTest {
                 .isEqualTo("COMPLETED");
         assertThat(accounts().historical(window, id).cash()).isEqualTo("500.00");
     }
+    /** Actual G2 upload and publication consumed by the production G3 Runner, never a fake BUILTIN. */
+    private JsonNode g3Publication(String code, boolean failEvent) throws Exception {
+        hPublication("seed-" + code, "0.8", List.of("000001.SZ", "000002.SZ"));
+        String source = Files.readString(Path.of("../../../data-server/app/strategy_skeletons/complete_skeleton.py"));
+        String hook = "    state[\"events\"] += 1\n"
+            + "    if not context[\"sample\"]:\n"
+            + (failEvent ? "        raise ValueError('isolated event failure')\n" :
+                "        assert sdk.read('000001.SZ', 'exchangeCode', context['logicalTime']) == 'SZSE'\n"
+                + "        return {\"output\": {\"weights\": {\"000001.SZ\": \"0.4\", \"000002.SZ\": \"0.4\"}, \"cashWeight\": \"0.2\"}, \"state\": state, \"evidence\": {\"events\": state[\"events\"]}}\n");
+        source = source.replace("    state[\"events\"] += 1\n", hook);
+        byte[] bytes = source.getBytes(StandardCharsets.UTF_8);
+        ObjectNode request = json.createObjectNode().put("implementationCode", "custom-complete").put("version", "1.0.0")
+            .put("templateCode", "g3-complete").put("templateVersion", "1.0.0").put("fileName", "complete.py")
+            .put("description", "isolated G3")
+            .put("sourceBase64", java.util.Base64.getEncoder().encodeToString(bytes))
+            .put("expectedDigest", HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)));
+        request.putObject("values");
+        JsonNode admission = json.readTree(http.postForObject(root().replace("strategy-templates", "strategy-implementations") + "/uploads", request, String.class));
+        assertThat(admission.path("code").asInt()).as(admission.toString()).isZero();
+        ObjectNode draft = json.createObjectNode().put("mode", "COMPLETE");
+        draft.putObject("template").put("templateCode", "g3-complete").put("version", "1.0.0").putObject("values");
+        ObjectNode events = draft.putObject("events");
+        events.putObject("DECISION").put("unit", "TRADING_DAY").put("interval", 1);
+        events.putObject("EXIT_RISK").put("unit", "TRADING_DAY").put("interval", 1);
+        JsonNode created = strategyPost("", Map.of("code", code, "name", code, "styleTags", List.of(), "methodTags", List.of(), "draft", draft));
+        assertThat(created.path("code").asInt()).as(created.toString()).isZero();
+        JsonNode published = release(created.path("data").path("id").asText(), "1.0.0", 0);
+        assertThat(published.path("code").asInt()).as(published.toString()).isZero();
+        return published.path("data");
+    }
+
+    /** Real custom source -> fixed publication -> event SQL -> H sell/buy/feedback -> next actual state. */
+    @Test
+    void g3CustomHistoricalHActualAdoptionAndNextEvent() throws Exception {
+        JsonNode p = g3Publication("g3-h-real", false);
+        String id = hAccount("g3-real", "one", "1000.00");
+        StrategyInstanceView instance = hBind(p, id, "g3-real", "one");
+        String first = hDecision(instance.id(), "2026-12-23T09:14:00");
+        HistoricalContext before = hc("g3-real", "one", "2026-12-23T09:14:00");
+        JsonNode adopted = history().adopt(before, id, first);
+        HistoricalContext cut = hc("g3-real", "one", "2026-12-23T09:15:00");
+        history().advance(cut, id);
+        assertThat(history().execution(cut, id, adopted.path("id").asText()).path("executionStatus").asText()).isEqualTo("COMPLETED");
+        assertThat(accounts().historical(cut, id).cash()).isEqualTo("200.00");
+        sql.update("UPDATE type_exchange_data.h_price SET close=20 WHERE full_symbol='000001.SZ' AND trade_date='2026-12-23'");
+        HistoricalContext next = hc("g3-real", "one", "2026-12-24T09:14:00");
+        history().advance(next, id);
+        String second = hDecision(instance.id(), "2026-12-24T09:14:00");
+        JsonNode actual = storedJson("SELECT investment_state_json FROM research_strategy_run WHERE id=(SELECT run_id FROM research_strategy_decision WHERE id=?)", second);
+        assertThat(actual.at("/holdings/000001.SZ/quantity").asText()).startsWith("40");
+        assertThat(storedJson("SELECT state_json FROM research_strategy_instance WHERE id=?", instance.id()).at("/nodes/root/custom/COMPLETE/events").asInt()).isEqualTo(2);
+        JsonNode secondAdopted = history().adopt(next, id, second);
+        HistoricalContext nextCut = hc("g3-real", "one", "2026-12-24T09:15:00");
+        history().advance(nextCut, id);
+        JsonNode result = history().execution(nextCut, id, secondAdopted.path("id").asText());
+        assertThat(result.at("/plan/sizing/lines/0/side").asText()).isEqualTo("SELL");
+        assertThat(result.at("/plan/sizing/lines/1/side").asText()).isEqualTo("BUY");
+        assertThat(result.path("executionStatus").asText()).isEqualTo("COMPLETED");
+        assertThat(originalGet("/decisions/" + second + "/feedback").at("/records/0/executionStatus").asText()).isEqualTo("COMPLETED");
+        String plan = sql.queryForObject("SELECT plan_json FROM research_strategy_run WHERE id=(SELECT run_id FROM research_strategy_decision WHERE id=?)", String.class, second);
+        assertThat(plan).doesNotContain("artifactBase64", "STRATEGY_DECLARATION", g3Key);
+        long orders = sql.queryForObject("SELECT COUNT(*) FROM research_account_order", Long.class);
+        history().adopt(nextCut, id, second);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_order", Long.class)).isEqualTo(orders);
+    }
+
+    /** Isolated custom failure never writes a decision, Runner state, order or account money. */
+    @Test
+    void g3CustomFailureNeverCommitsAssetsOrState() throws Exception {
+        JsonNode p = g3Publication("g3-failed", true);
+        String id = hAccount("g3-failure", "one", "1000.00");
+        StrategyInstanceView instance = hBind(p, id, "g3-failure", "one");
+        StrategyEventView event = runtime().trigger(instance.id(), "DECISION",
+            java.time.LocalDateTime.parse("2026-12-23T09:14:00"), "HISTORICAL");
+        runtime().execute(event.id());
+        assertThat(runtime().event(event.id()).status()).isEqualTo("FAILED");
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_decision WHERE event_id=?", Integer.class, event.id())).isZero();
+        assertThat(storedJson("SELECT state_json FROM research_strategy_instance WHERE id=?", instance.id()).isEmpty()).isTrue();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_order", Integer.class)).isZero();
+        assertThat(accounts().historical(hc("g3-failure", "one", "2026-12-23T09:14:00"), id).cash()).isEqualTo("1000.00");
+    }
+
+    /** A genuine custom response is fenced by cancellation, expired lease and SQL rollback. */
+    @Test
+    void g3CustomCancellationLeaseAndSqlRollback() throws Exception {
+        JsonNode p = g3Publication("g3-fences", false);
+        for (String fault : List.of("cancel", "lease", "sql")) {
+            StrategyInstanceView instance = runtimeInstance(p, "g3-fence-" + fault, "INDEPENDENT_PORTFOLIO");
+            StrategyEventView event = runtime().manual(instance.id(), "DECISION");
+            ExecutorService worker = Executors.newSingleThreadExecutor();
+            holdRunner();
+            try {
+                Future<?> active = worker.submit(() -> runtime().execute(event.id()));
+                waitFor(() -> Files.exists(directory.resolve("runner-entered")));
+                if ("cancel".equals(fault)) {
+                    runtime().cancel(event.id());
+                } else if ("lease".equals(fault)) {
+                    sql.update("UPDATE research_strategy_run SET lease_until=UTC_TIMESTAMP(6)+INTERVAL 8 HOUR-INTERVAL 1 SECOND WHERE event_id=?", event.id());
+                } else {
+                    sql.execute("CREATE TRIGGER g3_fail BEFORE INSERT ON research_strategy_decision FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='isolated failure'");
+                }
+                Files.writeString(directory.resolve("runner-release"), "release");
+                active.get(30, TimeUnit.SECONDS);
+                assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_decision WHERE event_id=?", Integer.class, event.id())).isZero();
+                assertThat(storedJson("SELECT state_json FROM research_strategy_instance WHERE id=?", instance.id()).isEmpty()).isTrue();
+            } finally {
+                sql.execute("DROP TRIGGER IF EXISTS g3_fail");
+                Files.writeString(directory.resolve("runner-release"), "release");
+                Files.writeString(directory.resolve("control.json"), "{}");
+                worker.shutdownNow();
+            }
+        }
+    }
+
+    /** Publish a fixed draft through the actual HTTP product API, retaining normal capability checks. */
+    private JsonNode g3Publish(String code, JsonNode draft) throws Exception {
+        JsonNode created = strategyPost("", Map.of("code", code, "name", code, "styleTags", List.of(), "methodTags", List.of(), "draft", draft));
+        assertThat(created.path("code").asInt()).as(created.toString()).isZero();
+        JsonNode publication = release(created.path("data").path("id").asText(), "1.0.0", 0);
+        assertThat(publication.path("code").asInt()).as(publication.toString()).isZero();
+        return publication.path("data");
+    }
+
+    /** Actual SQL fixed source/template pairs execute in all four partial-custom stage positions. */
+    @Test
+    void g3PartialCustomStagesUseExplicitNewBuiltinBuild() throws Exception {
+        seedRunnerInputs();
+        writeRunnerCoverage(null);
+        for (String name : List.of("selection", "timing", "position", "exit-risk", "complete", "composite")) {
+            JsonNode registered = json.readTree(http.postForObject(root().replace("strategy-templates", "strategy-implementations"),
+                Map.of("implementationCode", "builtin-" + name, "version", "2.1.0"), String.class));
+            assertThat(registered.path("code").asInt()).as(registered.toString()).isZero();
+            assertThat(post("", Map.of("templateCode", "template-" + name, "version", "2.1.0")).path("code").asInt()).isZero();
+        }
+        for (String selected : List.of("SELECTION", "TIMING", "POSITION", "EXIT_RISK")) {
+            String slug = selected.toLowerCase().replace('_', '-');
+            String source = Files.readString(Path.of("../../../data-server/app/strategy_skeletons/" + slug + "_skeleton.py"))
+                .replace("{'candidates': []}", "{'candidates': ['000001.SZ']}")
+                .replace("{'entryAllowed': False}", "{'entryAllowed': True}")
+                .replace("{'weights': {}}", "{'weights': {'000001.SZ': '0.4'}}")
+                .replace("'buyAllowed': False", "'buyAllowed': True");
+            byte[] bytes = source.getBytes(StandardCharsets.UTF_8);
+            ObjectNode request = json.createObjectNode().put("implementationCode", "custom-" + slug).put("version", "1.0.0")
+                .put("templateCode", "g3-" + slug).put("templateVersion", "1.0.0").put("fileName", slug + ".py")
+                .put("description", "isolated G3 partial stage")
+                .put("sourceBase64", java.util.Base64.getEncoder().encodeToString(bytes))
+                .put("expectedDigest", HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)));
+            request.putObject("values");
+            JsonNode admitted = json.readTree(http.postForObject(root().replace("strategy-templates", "strategy-implementations") + "/uploads", request, String.class));
+            assertThat(admitted.path("code").asInt()).as(admitted.toString()).isZero();
+            ObjectNode draft = json.createObjectNode().put("mode", "STAGE");
+            ObjectNode stages = draft.putObject("stages");
+            for (String stage : List.of("SELECTION", "TIMING", "POSITION", "EXIT_RISK")) {
+                String name = stage.toLowerCase().replace('_', '-');
+                ObjectNode ref = stages.putObject(stage).put("templateCode", (stage.equals(selected) ? "g3-" : "template-") + name)
+                    .put("version", stage.equals(selected) ? "1.0.0" : "2.1.0");
+                ObjectNode values = ref.putObject("values");
+                if ("SELECTION".equals(stage) && !stage.equals(selected)) {
+                    values.put("include-suspended", true);
+                }
+            }
+            ObjectNode events = draft.putObject("events");
+            events.putObject("DECISION").put("unit", "TRADING_DAY").put("interval", 1);
+            events.putObject("EXIT_RISK").put("unit", "TRADING_DAY").put("interval", 1);
+            JsonNode publication = g3Publish("g3-partial-" + slug, draft);
+            StrategyInstanceView instance = runtimeInstance(publication, "g3-partial-" + slug, "INDEPENDENT_PORTFOLIO");
+            StrategyEventView event = runtime().manual(instance.id(), "DECISION");
+            runtime().execute(event.id());
+            assertThat(runtime().event(event.id()).status()).as(selected).isEqualTo("SUCCEEDED");
+            JsonNode result = storedJson("SELECT result_json FROM research_strategy_decision WHERE event_id=?", event.id());
+            assertThat(result.path("status").asText()).as(result.toString()).isIn("VALID", "HOLD");
+            assertThat(result.at("/state/nodes/root/custom/" + selected + "/events").asInt()).isEqualTo(1);
+        }
+    }
+
+    /** A real composite parent consumes a retained custom child with isolated state and exact budget. */
+    @Test
+    void g3CompositeCustomChildRunsThroughSameEventProtocol() throws Exception {
+        JsonNode child = g3Publication("g3-child", false);
+        JsonNode registered = json.readTree(http.postForObject(root().replace("strategy-templates", "strategy-implementations"),
+            Map.of("implementationCode", "builtin-composite", "version", "2.1.0"), String.class));
+        assertThat(registered.path("code").asInt()).isZero();
+        assertThat(post("", Map.of("templateCode", "template-composite", "version", "2.1.0")).path("code").asInt()).isZero();
+        ObjectNode draft = json.createObjectNode().put("mode", "COMPLETE");
+        ObjectNode values = draft.putObject("template").put("templateCode", "template-composite").put("version", "2.1.0").putObject("values");
+        values.putArray("children").addObject().put("strategy-code", "g3-child").put("version", "1.0.0").put("budget-weight", "0.5");
+        ObjectNode events = draft.putObject("events");
+        events.putObject("DECISION").put("unit", "TRADING_DAY").put("interval", 1);
+        events.putObject("EXIT_RISK").put("unit", "TRADING_DAY").put("interval", 1);
+        JsonNode parent = g3Publish("g3-parent", draft);
+        StrategyInstanceView instance = runtimeInstance(parent, "g3-parent", "INDEPENDENT_PORTFOLIO");
+        StrategyEventView event = runtime().manual(instance.id(), "DECISION");
+        runtime().execute(event.id());
+        assertThat(runtime().event(event.id()).status()).isEqualTo("SUCCEEDED");
+        JsonNode result = storedJson("SELECT result_json FROM research_strategy_decision WHERE event_id=?", event.id());
+        assertThat(result.at("/configuration/weights/000001.SZ").asText()).isEqualTo("0.200000000000000000");
+        assertThat(result.at("/state/nodes/root~1" + child.path("id").asText() + "/custom/COMPLETE/events").asInt()).isEqualTo(1);
+        assertThat(result.at("/state/nodes/root/custom").isEmpty()).isTrue();
+    }
+
 }

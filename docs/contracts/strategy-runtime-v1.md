@@ -28,7 +28,7 @@
 
 ## 原子提交与原证据
 
-事务边界为claim/输入留存/最终提交，G1编译、M/A读取和Python HTTP均在事务外。G1兼容增加`validate`及带`retainPlan`回调的evaluate；原evaluate签名继续可用；另增`retainResponse`回调，在解码原DTO后、协议/来源/固定依赖复查前捕获返回值。复查拒绝时也沿原12MiB限制留存已返回原响应，不保存任意Feign错误正文，不据原VALID响应形成决策。HTTP前保存完整原计划，含原发布/子版本、原制品字节、实际生效参数、候选、coverage及metricPlans；失败编译仍保留事件、固定版本引用和异常，不伪造未产生的计划。
+事务边界为claim/输入留存/最终提交，G1编译、M/A读取和Python HTTP均在事务外。G1兼容增加`validate`及带`retainPlan`回调的evaluate；原evaluate签名继续可用；另增`retainResponse`回调，在解码原DTO后、协议/来源/固定依赖复查前捕获返回值。复查拒绝时也沿原12MiB限制留存已返回原响应，不保存任意Feign错误正文，不据原VALID响应形成决策。HTTP前保存原计划证据，含原发布/子版本、实际生效参数、候选、coverage及metricPlans；旧内置计划保留原制品字节，D5/G3自定义artifactBase64不复制到run JSON，保留固定摘要/完整声明及覆盖原wire的planHash，具体形状和重新准入见[Runner契约](strategy-runner-v1.md#d5-custom)。失败编译仍保留事件、固定版本引用和异常，不伪造未产生的计划。
 
 提交重新锁实例、事件和尝试，复核RUNNING、实例修订、当前attempt、token、数据库租约；按固定顺序锁根/传递子策略启停世代及原模板/实现/制品，比较原快照/摘要。S-01新增`activation_revision`，仅实际启停转换递增，停用后再启用也拒绝旧结果。环境锁内比较完整投资状态；所有可能阻塞的准入锁后再次验证租约。
 

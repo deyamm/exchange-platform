@@ -41,7 +41,7 @@
 
 G1固定逻辑时间 `2026-12-24T18:00:00`、HISTORICAL_BACKTEST样例环境；EXIT_RISK阶段使用同名事件，其余为DECISION。样例只有 `000001.SZ` close=`10`、`600000.SH` close=`20`，空实际持仓及现金权重1，明确 `sample:true`。声明不支持该环境/事件或所需数据不在样例能力内时拒绝，不能把其他来源标为已覆盖。
 
-`SDK.read(asset, field, as_of)` 只支持这些资产、close字段、精确逻辑时间和最多64次读取；未知/未来/越量均拒绝。仅把预先授权且有界的数据行放入执行单元，无回调SQL/网络/文件接口；SDK计数属于API契约，实际安全边界是输入数据已收敛和OS隔离。真实时点/数据计划及H/B正式执行留G3。
+候选试运行的`SDK.read(asset, field, as_of)`只支持这些样例资产、close字段、精确逻辑时间和最多64次读取；未知/未来/越量均拒绝。仅把预先授权且有界的数据行放入执行单元，无回调SQL/网络/文件接口；SDK计数属于API契约，实际安全边界是输入数据已收敛和OS隔离。正式事件的数据字段及范围沿[Runner G3契约](strategy-runner-v1.md#d5-custom)，不使用候选close样例冒充真实行情。
 
 ## OS边界与固定profile
 
@@ -69,3 +69,7 @@ Python返回 `schemaVersion/checkerVersion/checkId/implementationCode/version/di
 Java重新核对身份、摘要、协议、固定限额/依赖、声明、通用参数及阶段/完整输出，拒绝损坏或冒报结果。只白名单保存原检查摘要到V17 `research_strategy_candidate_check`；不保存候选源码/样例状态/参数值，不混入旧版本检查表，不写实现/模板/策略/资产。远程调用失败也生成新的失败观测，绝不借旧PASSED放行；GET原记录不重算。
 
 部署默认关闭；ISSUE-025/026已由[TASK-FIX-001](../development/tasks/S/TASK-FIX-001.md)修复，并经[TASK-REV-006](../development/tasks/integration/TASK-REV-006.md#verification)在`befcf22`独立复验PASSED，解除本组等待条件。该结论只适用于G1候选检查及明示profile/环境，不自动启用接口。G2接入、G3Runner、G4清理和G5完整出口不由本协议自动完成。
+
+## D5/G3事件首用
+
+正式Runner复用同一`run_candidate`、worker/SDK、Bubblewrap及guardian，不新增隔离设施。worker兼容受信内部`operation=event`：固定声明和实际参数核对后，priorState为空时initialize，否则沿用该路径/阶段的原JSON状态，再执行on_event；源码加载及业务校验仍在相同OS限额内。候选declare/trial协议、样例及双次检查结论不改变。调用、取消和证据边界见[Runner](strategy-runner-v1.md#d5-custom)；实现自检与本次G3独立安全审查分开记录。

@@ -122,19 +122,21 @@ public final class StrategyRunnerProtocol {
         JsonNode configuration = result.configuration();
         BigDecimal exposure = decimal(configuration.path("exposure"));
         BigDecimal cash = decimal(configuration.path("cashWeight"));
+        boolean builtinRisk = !"isolated-python-v1".equals(snapshot.path("implementations").path("EXIT_RISK").path("validator").asText());
+        boolean builtinSelection = !"isolated-python-v1".equals(snapshot.path("implementations").path("SELECTION").path("validator").asText());
         int count = 0;
         for (JsonNode weight : configuration.path("weights")) {
             BigDecimal value = decimal(weight);
             if (value.signum() > 0) {
                 count++;
             }
-            if (value.compareTo(decimal(risk.path("max-target-weight"))) > 0) {
+            if (builtinRisk && value.compareTo(decimal(risk.path("max-target-weight"))) > 0) {
                 throw new BusinessException(50201, "Runner违反固定集中度约束");
             }
         }
-        if (exposure.compareTo(decimal(risk.path("min-exposure"))) < 0
+        if (builtinRisk && (exposure.compareTo(decimal(risk.path("min-exposure"))) < 0
                 || exposure.compareTo(decimal(risk.path("max-exposure"))) > 0
-                || cash.compareTo(decimal(risk.path("min-cash-weight"))) < 0 || count > risk.path("max-targets").asInt()) {
+                || cash.compareTo(decimal(risk.path("min-cash-weight"))) < 0 || count > risk.path("max-targets").asInt())) {
             throw new BusinessException(50201, "Runner违反固定仓位、现金或数量约束");
         }
         JsonNode evidence = result.evidence().path("calculation");
@@ -145,7 +147,7 @@ public final class StrategyRunnerProtocol {
         Set<String> candidates = new TreeSet<>();
         evidence.path("SELECTION").path("candidates").forEach(code -> candidates.add(code.asText()));
         JsonNode selection = stages.path("SELECTION").path("values");
-        if (candidates.size() > selection.path("max-candidates").asInt() || !candidates.containsAll(entries)) {
+        if (builtinSelection && candidates.size() > selection.path("max-candidates").asInt() || !candidates.containsAll(entries)) {
             throw new BusinessException(50201, "Runner阶段依据与候选限制不一致");
         }
         java.util.Iterator<java.util.Map.Entry<String, JsonNode>> weights = configuration.path("weights").fields();
@@ -159,7 +161,7 @@ public final class StrategyRunnerProtocol {
                         && (!"DECISION".equals(event.path("eventType").asText()) || !entries.contains(code))) {
                 throw new BusinessException(50201, "Runner退出或禁止入场优先级不一致");
             }
-            if (decimal(weight.getValue()).compareTo(actual) > 0) {
+            if (builtinSelection && decimal(weight.getValue()).compareTo(actual) > 0) {
                 Set<String> excluded = new TreeSet<>();
                 selection.path("excluded-targets").forEach(item -> excluded.add(item.asText()));
                 Set<String> universe = new TreeSet<>();

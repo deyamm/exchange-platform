@@ -12,6 +12,8 @@ public interface StrategyVersionService {
     PageResult<StrategyVersionView> list(String id, int pageNo, int pageSize);
     JsonNode compare(String id, String left, String right);
     JsonNode check(String id, String version, String environment, String asOf);
+    /** Trusted Runner admission; custom code is validated in the formal isolated event, never under a forged HTTP user. */
+    JsonNode checkRuntime(String id, String version, String environment, String asOf);
     StrategyView restore(String id, String version, long revision);
     StrategyView copy(String id, String version, String code, String name);
 }

@@ -82,12 +82,12 @@ FAILED 保留已知失败/错误，包含旧夹具失配，须结合问题归因
 | 模块编号 | 模块名称 | 实现状态 | 独立验证 | 集成验证 | 业务验收 | 阻塞 | 最近任务 | 证据或剩余范围 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | S-01 | 投资策略管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-S-05-002](tasks/S/TASK-S-05-002.md#verification)（D4/G2增量）；D3出口仍见REV-003 | 原身份/草稿及D3版本消费保持；G2补启停世代、停用再启用的迟到拒绝及显式实例停止联验，原D3相关回归通过。后续完整运行环境及模块范围另计；[知识](../knowledge/modules/S/S-01.md) |
-| S-02 | 策略模板管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-S-04-003](tasks/S/TASK-S-04-003.md#verification)（D5/G2适用范围通过） | 保留六个内置固定执行模板/制品；新增UPLOAD/DEVELOPMENT原声明派生模板、三来源筛选、固定草稿/发布真实首用，失败整体回滚、原读不执行源码。清理保护及完整模块仍待后续；[知识](../knowledge/modules/S/S-02.md) |
-| S-03 | 策略配置与版本管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-S-04-003](tasks/S/TASK-S-04-003.md#verification)（D5/G2兼容首用） | D3/G5原独立结论保留；自定义固定模板→草稿→隔离实际参数校验→发布及升级不改旧快照通过，复核完整声明而非仅参数；仅BUILTIN解释综合/指标特有语义。正式自定义Runner归D5/G3，整模块未完成；[知识](../knowledge/modules/S/S-03.md) |
-| S-04 | 策略实现与接入管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE（G1复验及G2适用范围通过） | [TASK-S-04-003](tasks/S/TASK-S-04-003.md#verification) | 复用REV-006独立PASSED的G1边界，单文件上传/开发端登记、原字节/三来源模板/S-03隔离发布及真实Chrome链通过；并发/事务/离线原读、独立后端和前端复核通过。默认关闭，G3～G5及整模块未完成；[知识](../knowledge/modules/S/S-04.md) |
-| S-05 | 策略运行管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-REV-004](tasks/integration/TASK-REV-004.md#verification)（D4/G5适用范围通过） | G1/G2运行、G3原读、V16重启边界及G4生产H历史时钟/实际状态适配经真实MySQL/HTTP/Chrome回归；P/日常D7、B多日D6、D5清理及完整模块仍待后续；[知识](../knowledge/modules/S/S-05.md) |
-| S-06 | 投资决策管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-REV-004](tasks/integration/TASK-REV-004.md#verification)（D4/G5适用范围通过） | G3原决策/依据/反馈消费者及页面、G4 H原反馈provider及G5离线原读/身份/修订/成交引用经真实链核验；P/日常D7及完整模块仍待后续；[知识](../knowledge/modules/S/S-06.md) |
-| S-07 | 策略运行分析 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-REV-004](tasks/integration/TASK-REV-004.md#verification)（D4/G5适用范围通过） | G3概况/原ID详情/异常和原读、G4 H反馈及G5真实浏览器离线原读/成功失败记录已核验；实际清理D5、差异/表现D7/D8及完整模块仍待后续；[知识](../knowledge/modules/S/S-07.md) |
+| S-02 | 策略模板管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-S-05-003](tasks/S/TASK-S-05-003.md#verification)（D5/G3自检）；G2证据见TASK-S-04-003 | 三来源固定模板/发布首用保留；G3另增六个2.1.0内置固定模板，旧条目不改，新闭包显式引用。清理保护及完整模块仍待后续；[知识](../knowledge/modules/S/S-02.md) |
+| S-03 | 策略配置与版本管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-S-05-003](tasks/S/TASK-S-05-003.md#verification)（D5/G3兼容自检） | D3/G5及D5/G2原结论保留；后台checkRuntime核验固定自定义字节/完整声明，公开复查/发布仍逐次授权并受限校验。仅BUILTIN解释综合/指标词汇；旧快照不升级。整模块未完成；[知识](../knowledge/modules/S/S-03.md) |
+| S-04 | 策略实现与接入管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE（G3独立安全门槛待REV-007） | [TASK-S-05-003](tasks/S/TASK-S-05-003.md#verification)；G1/G2独立证据沿原任务 | 正式事件复用G1/G2同一OS边界和固定原字节；G3执行/安全/兼容自检及真实链已交付，必要独立安全审查未执行。默认关闭，G4/G5及整模块未完成；[知识](../knowledge/modules/S/S-04.md) |
+| S-05 | 策略运行管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE（G3保持REVIEW） | [TASK-S-05-003](tasks/S/TASK-S-05-003.md#verification)；D4独立出口仍见REV-004 | 2.1.0显式新构建支持四阶段部分自定义/完整/综合子版本受限执行，复用旧事件/租约/原子提交及H采用反馈；SDK仅股票主档四字段。G3必要独立安全审查、D5清理/出口、D6/D7及整模块未完成；[知识](../knowledge/modules/S/S-05.md) |
+| S-06 | 投资决策管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-S-05-003](tasks/S/TASK-S-05-003.md#verification)（D5/G3真实链自检）；D4独立出口仍见REV-004 | 自定义合法事件沿原事务生成原决策，失败/取消/过期/SQL故障无半提交；原plan去除源码副本，H反馈/下一事件实际状态及离线原读复用既有路径。必要G3独立审查、D7及整模块未完成；[知识](../knowledge/modules/S/S-06.md) |
+| S-07 | 策略运行分析 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-S-05-003](tasks/S/TASK-S-05-003.md#verification)（D5/G3原读自检）；D4独立出口仍见REV-004 | 原概况/原ID详情/异常/H反馈保持；G3自定义决策沿同一Gateway/Chrome离线原读，plan仅保留声明/摘要而不复制源码。G3必要独立审查、实际清理D5/G4、差异/表现D7/D8及完整模块仍待后续；[知识](../knowledge/modules/S/S-07.md) |
 
 ### B 域
 
@@ -158,8 +158,8 @@ P/S/B/H 共29模块的原始 NOT_STARTED 判定依据见TASK-KNW-001；后续仅
 | 账户净值、现金流调整及收益计算 | PARTIAL | PARTIAL | [TASK-H-07-001](tasks/H/TASK-H-07-001.md#verification) | ISSUE-005 | G4消费唯一H份额/现金流及原日终资产，精确净值/区间与当前段累计收益、盈亏/净入金核对、异常断段已实现；HTTP/SQL/Chrome及18位尾数通过任务内验证，历史/B及跨消费者、阶段独立验收仍待后续 |
 | 不可变版本及代码制品引用 | PARTIAL | PARTIAL | [TASK-S-03-002](tasks/S/TASK-S-03-002.md#verification) | ISSUE-003 | 固定实现原字节、模板及策略版本/传递闭包已交付；原字节SQL对照、并发/冲突/回滚/升级/重启及部署移除后原读通过；清理保护仍后置；G1运行按固定算法身份单独准入，不作为完整公共制品平台 |
 | 历史时点成员与内容可见性扩展 | PARTIAL | PARTIAL | [TASK-S-05-001](tasks/S/TASK-S-05-001.md#verification) | ISSUE-001 | G1按存续/固定覆盖/时钟、ann_date当天零点及预热/未来记录拒绝完成首用；动态历史成员/全区间修订证据与压缩复权适配未开放 |
-| 统一策略Runner、事件证据和实例隔离 | PARTIAL | PARTIAL | [TASK-REV-004](tasks/integration/TASK-REV-004.md#verification) | ISSUE-003 | G1/G2计算/可靠提交、G3原读/页面及G4真实H环境/反馈首用通过G5独立真实链验收；D5～7其余边界未完成，不提升为完整公共CAP |
-| 受限代码隔离运行 | PARTIAL | PARTIAL | [TASK-REV-006](tasks/integration/TASK-REV-006.md#verification)、[TASK-S-04-003](tasks/S/TASK-S-04-003.md#verification) | ISSUE-004 | G1修复后独立PASSED，ISSUE-025/026已关闭，REV-005历史FAILED保留；G2正式接入/实际参数校验已复用同一OS边界并完成必要安全/兼容回归和独立复核。G3正式Runner/G5出口未完成，不登记通用CAP |
+| 统一策略Runner、事件证据和实例隔离 | PARTIAL | PARTIAL | [TASK-S-05-003](tasks/S/TASK-S-05-003.md#verification)；D4独立结论沿REV-004 | ISSUE-003 | D5/G3实际首用固定自定义事件、路径/阶段状态和H采用反馈，复用D4可靠提交与原读。G3必要独立安全审查及D5～7其余边界未完成，不提升为完整公共CAP |
+| 受限代码隔离运行 | PARTIAL | PARTIAL | [TASK-S-05-003](tasks/S/TASK-S-05-003.md#verification)、[TASK-REV-006](tasks/integration/TASK-REV-006.md#verification) | ISSUE-004 | G1修复后独立PASSED，ISSUE-025/026关闭，REV-005历史FAILED保留；G2接入/参数检查和G3正式事件复用同一OS边界。G3必要独立安全审查待REV-007，G4/G5及生产部署未完成，不登记通用CAP |
 | 可选基准区间收益与比较 | PARTIAL | PARTIAL | [TASK-H-07-001](tasks/H/TASK-H-07-001.md#verification) | ISSUE-005 | G4固定BD-09受控读取及共同日期/同起点/超额、未配置/缺行/未知口径等降级已实现；确认口径隔离样本通过，生产口径字段缺失保持BASIS_UNKNOWN，未宣称真实基准正式比较或B/P复用通过 |
 | 正式投资风险指标与归因扩展 | NOT_STARTED | NOT_RUN | — | ISSUE-005 | 概要§6.9；阶段6 B-04首次风险指标，阶段8补归因 |
 
@@ -177,6 +177,6 @@ P/S/B/H 共29模块的原始 NOT_STARTED 判定依据见TASK-KNW-001；后续仅
 | D2规划及G1～G5 | [TASK-KNW-003](plans/TASK-KNW-003.md)继续有效；G1～G4各授权任务范围已交付。G5集成及停用守卫修复由[TASK-REV-002](tasks/integration/TASK-REV-002.md)独立复审PASSED，[TASK-INT-002](tasks/integration/TASK-INT-002.md)为DONE；D2阶段明示范围已交付、必要独立/真实集成/业务验收出口PASSED。H各模块完整范围仍PARTIAL，不含后续策略、真实历史使用方、P派生及高级分析 |
 | D3规划及G1～G5 | [TASK-KNW-004](plans/TASK-KNW-004.md)计划继续有效；G1～G4各任务范围已交付；[TASK-REV-003](tasks/integration/TASK-REV-003.md)独立复核D3正式适用覆盖、真实隔离Java/Python/MySQL与Gateway/Chrome闭环并通过，发现的阶段validator错配已在双端修复/回归。D3明示范围出口通过；S-04完整范围、S-02 D5来源、D4/D5不随之完成。|
 | D4规划及G1～G5 | [TASK-KNW-006](plans/TASK-KNW-006.md#groups)有效；G1～G4各授权任务范围已交付，G4真实H历史采用/成交/反馈见[TASK-H-09-001](tasks/H/TASK-H-09-001.md#verification)；G5 [TASK-REV-004](tasks/integration/TASK-REV-004.md#verification)已DONE，185项Java/73项Python及真实Gateway/Chrome H原读通过，D4明示适用出口PASSED。S/H整模块、live/全历史来源、D5～D7/IAM仍不随之完成。 |
-| D5规划及G1～G2 | [TASK-KNW-007](plans/TASK-KNW-007.md#groups)继续有效；[TASK-REV-006](tasks/integration/TASK-REV-006.md#verification)独立PASSED，ISSUE-025/026关闭，REV-005历史FAILED保留；[TASK-S-04-003](tasks/S/TASK-S-04-003.md#verification)完成G2三来源接入/固定模板及隔离发布首用和必要独立复核。下一[TASK-S-05-003](tasks/S/TASK-S-05-003.md)为G3，仅PLANNED/未启动；G3～G5及整个S-04/D5未完成，无自动启用或部署。 |
+| D5规划及G1～G3 | [TASK-KNW-007](plans/TASK-KNW-007.md#groups)继续有效；REV-006独立PASSED、G2接入/发布首用及其独立复核结论保留；[TASK-S-05-003](tasks/S/TASK-S-05-003.md#verification)完成G3代码、必要测试/复用/自检和真实H链，状态REVIEW等待必要独立安全审查。建议[TASK-REV-007](tasks/integration/TASK-REV-007.md)已建档PLANNED、未启动；G4/G5及整个S-04/05/D5未完成，无自动启用或部署。 |
 
 不另维护阶段百分比。阶段是否完成按 ROADMAP 门槛及本表证据推导；当前唯一任务及下一步只读 CURRENT。发现验证失效时保留历史任务证据，将对应当前维度调整为 NOT_RUN（明确待复验）或已知 FAILED；不得删除既有失败以获取通过状态。

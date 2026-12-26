@@ -228,11 +228,13 @@ public class StrategyRunnerCompiler {
             JsonNode stages = fixed.path("effective").path("stages");
             if ("DECISION".equals(eventType)) {
                 for (String stage : List.of("SELECTION", "TIMING", "POSITION")) {
-                    collectCodes(stages.path(stage).path("values"), codes);
+                    if (builtin(fixed, stage)) {
+                        collectCodes(stages.path(stage).path("values"), codes);
+                    }
                 }
                 Set<String> timingCodes = new TreeSet<>();
                 JsonNode timing = stages.path("TIMING").path("values");
-                if (!timing.path("market-conditions").isEmpty()) {
+                if (builtin(fixed, "TIMING") && !timing.path("market-conditions").isEmpty()) {
                     JsonNode reference = timing.path("market-reference");
                     if (!reference.isObject()) {
                         throw new BusinessException(40001, "市场条件须有固定参照标的");
@@ -248,15 +250,17 @@ public class StrategyRunnerCompiler {
                         }
                     }
                 }
-                collectCodes(timing, timingCodes);
+                if (builtin(fixed, "TIMING")) {
+                    collectCodes(timing, timingCodes);
+                }
                 for (String code : timingCodes) {
                     warmups.merge(code, timing.path("lookback-days").asInt(), Math::max);
                 }
             }
-            if ("EXIT_RISK".equals(eventType) || due(fixed, "EXIT_RISK", previous.path("EXIT_RISK"), now, calendar)) {
+            if (builtin(fixed, "EXIT_RISK") && ("EXIT_RISK".equals(eventType) || due(fixed, "EXIT_RISK", previous.path("EXIT_RISK"), now, calendar))) {
                 collectCodes(stages.path("EXIT_RISK").path("values"), codes);
             }
-        } else {
+        } else if (builtin(fixed, "COMPLETE")) {
             collectCodes(fixed.path("effective").path("template").path("values"), codes);
         }
         for (String code : codes) {
@@ -372,7 +376,7 @@ public class StrategyRunnerCompiler {
             return false;
         }
         if ("STAGE".equals(fixed.path("effective").path("mode").asText())) {
-            return !fixed.path("effective").path("stages").path("SELECTION").path("values").path("include-suspended").asBoolean();
+            return builtin(fixed, "SELECTION") && !fixed.path("effective").path("stages").path("SELECTION").path("values").path("include-suspended").asBoolean();
         }
         for (JsonNode child : fixed.path("closure")) {
             if (child.path("direct").asBoolean() && suspensionRequired(versions, child.path("id").asText(),
@@ -382,4 +386,9 @@ public class StrategyRunnerCompiler {
         }
         return false;
     }
+    /** User parameter names never become builtin metric, range or suspension semantics. */
+    private boolean builtin(JsonNode fixed, String stage) {
+        return !"isolated-python-v1".equals(fixed.path("implementations").path(stage).path("validator").asText());
+    }
+
 }

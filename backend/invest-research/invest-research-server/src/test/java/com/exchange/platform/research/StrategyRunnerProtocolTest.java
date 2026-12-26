@@ -27,6 +27,33 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 class StrategyRunnerProtocolTest {
     private final ObjectMapper json = new ObjectMapper();
 
+    /** Custom parameter names never acquire builtin metric or suspension semantics. */
+    @Test
+    void customParameterVocabularyCannotAuthorizeDataReads() {
+        StrategyRunnerCompiler compiler = new StrategyRunnerCompiler(mock(MasterDataClient.class), json);
+        ObjectNode versions = json.createObjectNode();
+        ObjectNode fixed = versions.putObject("ROOT").putObject("snapshot");
+        ObjectNode effective = fixed.putObject("effective").put("mode", "STAGE");
+        effective.putObject("events").putObject("DECISION").put("unit", "TRADING_DAY").put("interval", 1);
+        ObjectNode stages = effective.putObject("stages");
+        ObjectNode implementations = fixed.putObject("implementations");
+        for (String stage : List.of("SELECTION", "TIMING", "POSITION", "EXIT_RISK")) {
+            stages.putObject(stage).putObject("values").put("metric-code", "NOT_A_METRIC")
+                .put("basis-metric", "NOT_A_DATA_AUTHORITY").put("include-suspended", false);
+            implementations.putObject(stage).put("validator", "isolated-python-v1");
+        }
+        fixed.putArray("closure");
+        ObjectNode event = json.createObjectNode().put("versionId", "ROOT").put("eventType", "DECISION");
+        ObjectNode calendar = json.createObjectNode();
+        calendar.putArray("rows");
+        StrategyRunnerCompiler.Inputs inputs = compiler.metricPlans(versions, json.createArrayNode(), json.createArrayNode(), calendar,
+            "custom", LocalDateTime.parse("2026-12-24T18:00:00"), event, json.createObjectNode());
+        assertThat(inputs.plans()).isEmpty();
+        assertThat(inputs.referenceAssets()).isEmpty();
+        assertThat(compiler.suspensionRequired(versions, "ROOT", "root", event, json.createObjectNode(),
+            calendar, LocalDateTime.parse("2026-12-24T18:00:00"))).isFalse();
+    }
+
     /** A bounded fixed-version closure must not permit exponential child-state expansion. */
     @Test
     void sharedChildGraphExpansionIsBoundedBeforeAnyMarketRead() {
