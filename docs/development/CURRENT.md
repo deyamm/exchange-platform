@@ -1,7 +1,7 @@
 # 当前开发交接
 
-当前唯一交接任务：[TASK-B-01-001](tasks/B/TASK-B-01-001.md#handoff)，**REVIEW**：D6/G1固定配置、校验及长期制品引用已实现；162项共享Java回归、最终18项定向复验、真实Gateway/Chrome和前端构建/状态测试通过。原任务要求的串行独立审查尚未执行，不标DONE；B-01仍PARTIAL，整个B/D6未完成。
+当前唯一收尾任务：[TASK-REV-009](tasks/integration/TASK-REV-009.md#handoff)，**DONE，独立审查结论FAILED**。D6/G1发现ISSUE-029：慢版本详情期间翻页会使已选详情丢失，检查/保存持续禁用；已保留确定性失败回归。原[TASK-B-01-001](tasks/B/TASK-B-01-001.md#handoff)保持REVIEW等待修复及独立复验，B-01仍PARTIAL，整个B/D6未完成。
 
-下一建议：[TASK-REV-009](tasks/integration/TASK-REV-009.md#handoff)，仅PLANNED、已建档未启动，等待独立审查授权；通过后再结束G1，后续G2另授权。不恢复P-01（PAUSED）或REV-001，不自动启动G2～G6。
+下一建议：[TASK-FIX-003](tasks/B/TASK-FIX-003.md#handoff)，**仅PLANNED、已建档未启动**，等待明确修复授权；先解除R1，再考虑G1放行及D6/G2。无活动IN_PROGRESS任务；不恢复P-01（PAUSED）或REV-001，不自动启动FIX或G2～G6。
 
-基线：`master@bccec29df58d5827d7a397b0b13601f4a7bb4f96`；本次全部代码/测试/知识/状态成果未暂存、未提交，无stage/commit/push或生产启用授权，完整保护清单及证据见原任务。GitNexus已单writer刷新并detect_changes，图误连/截断及新文件差异限制由源码/真实回归补核；本窗口测试、临时服务和索引writer已结束。
+实际基线：`master@bad574dd03a3556f62599f9d7e295e67d4811882`，上轮实施已提交。本轮十路径审查测试/知识/管理成果未暂存、未提交，无stage/commit/push或生产启用授权，保护清单及完整证据见REV-009。Java共享166项与新增最终gate单项通过，B Node最终4过1失败；真实Chrome配置链/构建及共享S前端回归通过，不抵消R1。测试/临时服务/索引writer均已结束，源码索引已核验，后续仅文档漂移。

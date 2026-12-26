@@ -36,7 +36,7 @@ function harness(api = {}) {
     vm.runInNewContext(
       ts.transpileModule(
         source +
-          '\nmodule.exports={form,create,validate,loadDetail,check,selectedVersion,detail,currentObservation,error,busy,request,loadVersions,versions};',
+          '\nmodule.exports={form,create,validate,loadDetail,check,selectedVersion,detail,currentObservation,error,busy,request,selectVersion,loadVersions,versions};',
         {
           compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
         },
@@ -153,4 +153,30 @@ test('late fixed-version pages cannot replace another strategy selection', async
   await settle();
   assert.equal(h.versions.value[0].id, 'v-two');
   h.close();
+});
+
+test('paging versions during a selected-version read retains the fixed selection for saving', async () => {
+  const pending = deferred();
+  const fixed = { id: 'v-one', version: '1.0.0', snapshot: { original: true } };
+  const h = harness({
+    getStrategyVersion: () => pending.promise,
+    listStrategyVersions: async (_id, page) => ({
+      records: [page === 1 ? fixed : { id: 'v-two', version: '2.0.0' }],
+      total: 40,
+    }),
+  });
+  try {
+    h.form.strategyId = 's-one';
+    h.form.version = '1.0.0';
+    const selecting = h.selectVersion();
+    await h.loadVersions(2);
+    pending.resolve(fixed);
+    await selecting;
+    await h.loadVersions(1);
+    assert.equal(h.form.version, '1.0.0');
+    assert.equal(h.versions.value[0].id, fixed.id);
+    assert.deepEqual(h.selectedVersion.value, fixed);
+  } finally {
+    h.close();
+  }
 });

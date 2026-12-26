@@ -93,7 +93,7 @@ FAILED 保留已知失败/错误，包含旧夹具失配，须结合问题归因
 
 | 模块编号 | 模块名称 | 实现状态 | 独立验证 | 集成验证 | 业务验收 | 阻塞 | 最近任务 | 证据或剩余范围 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B-01 | 回测任务管理 | PARTIAL | PARTIAL | PARTIAL | NOT_RUN | NONE | [TASK-B-01-001](tasks/B/TASK-B-01-001.md#verification) | G1固定配置/原读/显式复查/页面及同gate长期制品引用已实现；配置规则、真实隔离S/A/M/SQL及Gateway/Chrome子范围已验。关键清理引用仍待REV-009串行独立审查，原任务REVIEW；G3控制/多日执行及完整B-01/D6未完成。[知识](../knowledge/modules/B/B-01.md) |
+| B-01 | 回测任务管理 | PARTIAL | FAILED | PARTIAL | NOT_RUN | BLOCKED：ISSUE-029（G1审查放行） | [TASK-REV-009](tasks/integration/TASK-REV-009.md#verification) | G1配置/原读/引用及既有真实配置链局部通过保留；独立审查R1确认慢版本详情期间翻页后检查/保存持续禁用，Node新增第5项失败（4过1失败）。原TASK-B-01-001保持REVIEW；[TASK-FIX-003](tasks/B/TASK-FIX-003.md#handoff)仅PLANNED。G3控制/多日执行及完整B-01/D6未完成。[知识](../knowledge/modules/B/B-01.md) |
 | B-02 | 历史策略执行 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
 | B-03 | 历史账户运行管理 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
 | B-04 | 回测绩效分析 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |

@@ -3983,6 +3983,79 @@ class StrategyTemplateIntegrationTest {
         }
     }
 
+    /** Cleanup wins after all real preparation, so only the final local gate can reject the new reference. */
+    @Test
+    void b01FinalGateRejectsCleanupAfterRemotePreparation() throws Exception {
+        JsonNode publication = g3Publication("b01-final-gate", false);
+        sql.update("UPDATE research_strategy SET status='INACTIVE'");
+        JsonNode preview = cleanup().preview("custom-complete", "1.0.0");
+        assertThat(preview.at("/impact/canClean").asBoolean()).isTrue();
+        org.springframework.transaction.PlatformTransactionManager actualManager = research.getBean(
+                org.springframework.transaction.PlatformTransactionManager.class);
+        java.util.concurrent.CountDownLatch prepared = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch cleaned = new java.util.concurrent.CountDownLatch(1);
+        org.springframework.transaction.PlatformTransactionManager observedManager =
+                new org.springframework.transaction.PlatformTransactionManager() {
+                    /** Pause only B's final transaction entry, after real S/A/M/Python preparation returns. */
+                    @Override
+                    public org.springframework.transaction.TransactionStatus getTransaction(
+                            org.springframework.transaction.TransactionDefinition definition) {
+                        assertThat(definition.getIsolationLevel()).isEqualTo(
+                                org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
+                        prepared.countDown();
+                        try {
+                            assertThat(cleaned.await(30, TimeUnit.SECONDS)).isTrue();
+                        } catch (InterruptedException interrupted) {
+                            Thread.currentThread().interrupt();
+                            throw new IllegalStateException(interrupted);
+                        }
+                        return actualManager.getTransaction(definition);
+                    }
+
+                    /** Commit uses the production transaction manager unchanged. */
+                    @Override
+                    public void commit(org.springframework.transaction.TransactionStatus status) {
+                        actualManager.commit(status);
+                    }
+
+                    /** Rollback uses the production transaction manager unchanged. */
+                    @Override
+                    public void rollback(org.springframework.transaction.TransactionStatus status) {
+                        actualManager.rollback(status);
+                    }
+                };
+        com.exchange.platform.research.service.BacktestTaskService observed =
+                new com.exchange.platform.research.service.impl.BacktestTaskServiceImpl(
+                        research.getBean(com.exchange.platform.research.mapper.BacktestTaskMapper.class),
+                        research.getBean(com.exchange.platform.research.service.StrategyVersionService.class),
+                        research.getBean(com.exchange.platform.research.service.StrategyRunnerService.class),
+                        research.getBean(com.exchange.platform.research.service.support.StrategyRunnerCompiler.class),
+                        research.getBean(com.exchange.platform.research.service.support.PublishedTradingCalendar.class),
+                        research.getBean(com.exchange.platform.research.service.support.TradingDayWindow.class),
+                        research.getBean(com.exchange.platform.research.service.support.AccountBenchmarkResolver.class),
+                        research.getBean(com.exchange.platform.research.service.support.StrategyRunnerSources.class),
+                        research.getBean(ObjectMapper.class), research.getBean(java.time.Clock.class), observedManager);
+        ExecutorService worker = Executors.newSingleThreadExecutor();
+        try {
+            Future<?> creation = worker.submit(() -> org.assertj.core.api.Assertions.assertThatThrownBy(
+                    () -> observed.create(b01Request(publication, "b01-final-gate-key")))
+                    .isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class)
+                    .hasMessageContaining("ARTIFACT_CLEANED_OR_MISSING"));
+            assertThat(prepared.await(30, TimeUnit.SECONDS)).as("all remote preparation returned").isTrue();
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_task", Integer.class)).isZero();
+            cleanup().confirm("custom-complete", "1.0.0", preview.path("id").asText());
+            assertThat(cleanup().preview("custom-complete", "1.0.0").at("/impact/cleaned").asBoolean()).isTrue();
+            cleaned.countDown();
+            creation.get(30, TimeUnit.SECONDS);
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_task", Integer.class)).isZero();
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_artifact_reference", Integer.class))
+                    .isZero();
+        } finally {
+            cleaned.countDown();
+            worker.shutdownNow();
+        }
+    }
+
     /** Existing candidate admission rejects unsupported SDK dependencies before any fixed B reference. */
     @Test
     void b01KnownUnsupportedCustomInputIsRejectedBeforeNewReference() throws Exception {
