@@ -213,3 +213,67 @@ test('a late version detail cannot cross a version or strategy change', async ()
     h.close();
   }
 });
+
+test('an obsolete page cannot finish the current page loading or replace its records', async () => {
+  const pages = [deferred(), deferred()];
+  const h = harness({ listStrategyVersions: (_id, page) => pages[page - 1].promise });
+  try {
+    h.form.strategyId = 'one';
+    const first = h.loadVersions(1);
+    const second = h.loadVersions(2);
+    pages[0].resolve({ records: [{ id: 'old' }], total: 40 });
+    await first;
+    assert.equal(h.versionsLoading.value, true);
+    assert.equal(h.versions.value.length, 0);
+    pages[1].resolve({ records: [{ id: 'current' }], total: 40 });
+    await second;
+    assert.equal(h.versionsLoading.value, false);
+    assert.equal(h.versionPage.value, 2);
+    assert.equal(h.versions.value[0].id, 'current');
+  } finally {
+    h.close();
+  }
+});
+
+test('old page failure cannot clear the new strategy loading or surface a stale error', async () => {
+  const old = deferred();
+  const current = deferred();
+  const h = harness({ listStrategyVersions: (id) => (id === 'old' ? old : current).promise });
+  try {
+    h.form.strategyId = 'old';
+    const first = h.loadVersions(2);
+    h.form.strategyId = 'new';
+    const second = h.selectStrategy();
+    old.reject(Error('obsolete page failed'));
+    await first;
+    assert.equal(h.versionsLoading.value, true);
+    assert.equal(h.error.value, '');
+    current.resolve({ records: [{ id: 'new' }], total: 1 });
+    await second;
+    assert.equal(h.versionsLoading.value, false);
+    assert.equal(h.versions.value[0].id, 'new');
+  } finally {
+    h.close();
+  }
+});
+
+test('unmount rejects both late fixed-version details and version pages', async () => {
+  const detail = deferred();
+  const page = deferred();
+  const h = harness({
+    getStrategyVersion: () => detail.promise,
+    listStrategyVersions: () => page.promise,
+  });
+  h.form.strategyId = 'one';
+  h.form.version = '1.0.0';
+  const selecting = h.selectVersion();
+  const paging = h.loadVersions(2);
+  h.close();
+  detail.resolve({ version: '1.0.0', snapshot: { obsolete: true } });
+  page.resolve({ records: [{ id: 'obsolete' }], total: 21 });
+  await Promise.all([selecting, paging]);
+  assert.equal(h.selectedVersion.value, null);
+  assert.equal(h.versions.value.length, 0);
+  assert.equal(h.versionPage.value, 1);
+  assert.equal(h.error.value, '');
+});

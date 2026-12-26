@@ -3874,7 +3874,24 @@ class StrategyTemplateIntegrationTest {
     /** Real Chrome -> Vite -> Gateway -> B -> S/A/M -> MySQL original reload. */
     @Test
     void b01BrowserCreatesAndReloadsFixedTaskThroughGateway() throws Exception {
-        hPublication("b01-browser", "0.5", List.of("000001.SZ"));
+        JsonNode publication = hPublication("b01-browser", "0.5", List.of("000001.SZ"));
+        String strategyId = publication.path("strategyId").asText();
+        com.exchange.platform.research.service.StrategyIdentityService identities =
+                research.getBean(com.exchange.platform.research.service.StrategyIdentityService.class);
+        for (int patch = 1; patch <= 20; patch++) {
+            com.exchange.platform.research.api.response.StrategyView identity = identities.get(strategyId);
+            ObjectNode draft = (ObjectNode) identity.draft().deepCopy();
+            ((ObjectNode) draft.at("/template/values")).put("target-exposure",
+                    new java.math.BigDecimal(patch).movePointLeft(2).toPlainString());
+            identities.update(strategyId, new com.exchange.platform.research.api.request.StrategySaveRequest(
+                    identity.code(), identity.name(), identity.description(), identity.styleTags(), identity.methodTags(),
+                    draft, identity.revision()));
+            assertThat(release(strategyId, "1.0." + patch, patch).path("code").asInt()).isZero();
+        }
+        executableComplete("b01-browser-other", "template-complete",
+                Map.of("universe", List.of("000001.SZ"), "target-exposure", "0.5"));
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_version WHERE strategy_id=?",
+                Integer.class, strategyId)).isEqualTo(21);
         int gatewayPort = freePort();
         int frontendPort = freePort();
         Path gatewayJar = Path.of("../../gateway-server/target/gateway-server-1.0.0-SNAPSHOT.jar").toAbsolutePath()
@@ -3902,9 +3919,16 @@ class StrategyTemplateIntegrationTest {
             Process node = browser.redirectErrorStream(true)
                     .redirectOutput(directory.resolve("b01-browser.log").toFile()).start();
             processes.add(node);
-            assertThat(node.waitFor(100, TimeUnit.SECONDS)).isTrue();
+            assertThat(node.waitFor(140, TimeUnit.SECONDS)).isTrue();
             assertThat(node.exitValue()).as(Files.readString(directory.resolve("b01-browser.log"))).isZero();
-            String id = json.readTree(Files.readString(result)).path("id").asText();
+            JsonNode browserResult = json.readTree(Files.readString(result));
+            String id = browserResult.path("id").asText();
+            assertThat(browserResult.path("versionCount").asInt()).isEqualTo(21);
+            assertThat(browserResult.path("raceScenarios").size()).isEqualTo(4);
+            assertThat(backtests().get(id).request().path("version").asText()).isEqualTo("1.0.20");
+            assertThat(backtests().get(id).plan().path("versions").path(
+                    browserResult.path("fixedVersionId").asText()).path("snapshot"))
+                    .isEqualTo(browserResult.path("fixedSnapshot"));
             assertThat(backtests().get(id).request().path("initialCapital").asText()).isEqualTo("9007199254740993.01");
             assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_task", Integer.class)).isEqualTo(1);
             assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account", Integer.class)).isZero();

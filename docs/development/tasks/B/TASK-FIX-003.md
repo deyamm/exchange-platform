@@ -4,7 +4,7 @@
 
 | 字段 | 内容 |
 | --- | --- |
-| 编号 / 类型 / 状态 | TASK-FIX-003 / FIX / **REVIEW，实施及自检完成，待独立复验** |
+| 编号 / 类型 / 状态 | TASK-FIX-003 / FIX / **DONE；REV-010独立复验PASSED** |
 | 阶段 / 归属 | D6/G1；B回测执行管理 / B-01回测任务管理 |
 | 建档及实施授权 | 2026-12-26用户明确授权按AGENTS.md执行TASK-FIX-003、task-development及task-closeout；不含独立审查自动启动、G2或生产启用授权 |
 | 来源 / 原任务 | [REV-009发现R1](../integration/TASK-REV-009.md#findings)、ISSUE-029；[TASK-B-01-001](TASK-B-01-001.md#handoff)保留REVIEW，等待修复及独立复验 |
@@ -56,11 +56,11 @@
 | 静态自检/图 | 仓库根：`git diff --check`、MCP query/context/impact/detect_changes | diff检查通过；detect_changes 2符号/0流程/low。索引落后纯文档提交，源码及测试人工补核。 |
 | 真实控件与依赖链 | Chrome/Vite/Gateway/隔离SQL竞态场景 | 本窗口未执行。REV-009既有真实单版本配置闭环只证明配置链，不覆盖21个版本翻页竞态；API桩结果不冒充浏览器复验。 |
 
-独立验证与业务验收尚未完成。本FIX转REVIEW等待TASK-REV-010独立复验；原TASK-B-01-001保持REVIEW，G1放行条件未解除，B-01及D6仍未完成。未修改正式契约/ROADMAP/计划，无暂存/提交/推送授权。本轮工作区改动尚未提交，见当前Git及CURRENT保护说明。
+以上为实施窗口的历史自检证据，当时未执行独立复验。2026-12-26后续[TASK-REV-010](../integration/TASK-REV-010.md#verification)已真实发布21个不同快照版本，完成Chrome/Gateway/SQL四种交错及Node9项/共享S三文件复验，结论PASSED；ISSUE-029 CLOSED，本FIX及原G1任务按限定范围DONE，B-01及D6仍未整体完成。未改正式契约/ROADMAP/计划，无暂存/提交/推送授权；FIX代码已在06093d5提交，REV-010新增测试/文档仍未提交。
 
 <a id="handoff"></a>
 ## 6. 收尾与交接检查点
 
-- 本任务实现与自检完成，状态REVIEW；独立复验任务[TASK-REV-010](../integration/TASK-REV-010.md)已建档PLANNED但未启动。复验范围含真实Chrome多版本翻页、迟到响应及固定版本仍可检查/保存，并重跑关键Node回归。
-- 原[TASK-B-01-001](TASK-B-01-001.md)继续REVIEW等待REV-010；只有独立复验支持且相关门槛满足才解除G1等待条件。G2仍不启动。
-- 本轮基线`master@6ef8398052f675248f6ebd42dae9289a04e72983`；当前实现/测试及本任务、知识、状态、交接文档为未提交成果，暂存区为空；不reset/stash/clean或覆盖。没有本轮启动的服务/浏览器/索引writer留存。
+- 本任务状态DONE；独立复验[TASK-REV-010](../integration/TASK-REV-010.md#verdict)已PASSED，真实多版本翻页、迟到响应、原固定提交和必要回归通过，无需恢复本修复。
+- 原[TASK-B-01-001](TASK-B-01-001.md)G1等待已解除并收尾DONE；下一建议[TASK-B-03-001](TASK-B-03-001.md#handoff)仅PLANNED建档，G2不自动启动，B-01/D6仍未完成。
+- 最新基线`master@06093d5eb1f5718f6a86d398df34d2410a45cb3e`已包含FIX实现/测试；后续REV-010测试及收尾文档未提交、暂存为空，详见[交接](../integration/TASK-REV-010.md#handoff)。不reset/stash/clean或覆盖；无本FIX遗留进程。
