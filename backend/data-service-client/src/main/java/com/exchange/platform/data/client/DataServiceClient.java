@@ -30,6 +30,12 @@ import com.exchange.platform.data.client.dto.MetricValue;
 )
 public interface DataServiceClient {
 
+    /** B-04/05原事实纯计算，不读取当前市场或提交业务状态。 */
+    @PostMapping("/research/backtest-analysis/evaluate")
+    com.fasterxml.jackson.databind.JsonNode evaluateBacktestAnalysis(
+            @RequestBody com.fasterxml.jackson.databind.JsonNode plan);
+
+
     /** S-05 trusted fixed-version computation; Python cannot commit S/P/H business facts. */
     @PostMapping("/research/strategy-runner/evaluate")
     com.exchange.platform.data.client.dto.StrategyRunnerResult evaluateStrategy(

@@ -69,3 +69,68 @@ export interface BacktestEvent {
   status: string;
   evidence: Record<string, unknown>;
 }
+
+/** All monetary/ratio values remain exact server text. */
+export interface BacktestMetric {
+  status: 'AVAILABLE' | 'UNAVAILABLE';
+  value: string | null;
+  reason: string | null;
+}
+export interface BacktestAnalysis {
+  id?: string;
+  status: 'NOT_FORMED' | 'SUCCEEDED' | 'FAILED';
+  taskId?: string;
+  attemptId?: string;
+  accountId?: string;
+  returnId?: string;
+  calculationVersion?: string;
+  inputDigest?: string;
+  diagnostic?: string | null;
+  createdAt?: string;
+  result?: {
+    metrics: Record<string, BacktestMetric>;
+    points: Array<Record<string, string | number | null>>;
+    benchmark: {
+      status: string;
+      diagnostic: string | null;
+      seriesType: string | null;
+      returnBasis: string | null;
+      commonDates: string[];
+      accountReturn: string | null;
+      benchmarkReturn: string | null;
+      excessReturn: string | null;
+      points: Array<{ tradeDate: string; accountNav: string; benchmarkNav: string }>;
+    };
+    statistics: {
+      fillCount: number;
+      sellSampleCount: number;
+      grossAmount: string;
+      fees: string;
+      realizedPnl: string;
+      unrealizedPnl: string;
+      dividends: string;
+      investmentPnl: string;
+      reconciliationDifference: string;
+      winRate: BacktestMetric;
+      profitLossRatio: BacktestMetric;
+      sampleBasis: string;
+    };
+    rules: {
+      annualTradingDays: number;
+      standardDeviation: string;
+      minimumReturns: number;
+      riskFreeConfigId: string | null;
+      riskFreeDaily: string | null;
+      execution: Record<string, unknown>;
+    };
+  };
+}
+export type BacktestFactKind = 'orders' | 'fills' | 'ledger' | 'positions' | 'assets';
+export interface BacktestFactFilter {
+  kind: BacktestFactKind;
+  pageNo: number;
+  pageSize: number;
+  assetCode?: string;
+  tradeDate?: string;
+  side?: 'BUY' | 'SELL';
+}

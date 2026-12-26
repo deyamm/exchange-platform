@@ -58,7 +58,12 @@
         @click="cancel"
         >取消执行</el-button
       >
-      <p v-if="selected.status === 'SUCCEEDED'">历史执行已完成。绩效与交易分析另行提供。</p>
+      <p v-if="selected.status === 'SUCCEEDED'">历史执行已完成。</p>
+      <BacktestAnalysisPanel
+        v-if="selected.status === 'SUCCEEDED'"
+        :task-id="taskId"
+        :attempt-id="selected.id"
+      />
       <p v-if="['FAILED', 'CANCELLED'].includes(selected.status)">
         本次尝试的中间事实保留供排查；重试从起始日期创建新账户和策略状态。
       </p>
@@ -87,6 +92,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import BacktestAnalysisPanel from './BacktestAnalysisPanel.vue';
 import type { BacktestAttempt, BacktestAttemptStatus, BacktestEvent } from '/@/types/backtest';
 import {
   startBacktestAttempt,

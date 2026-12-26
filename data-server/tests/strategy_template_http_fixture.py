@@ -35,6 +35,21 @@ async def fault_boundary(request, call_next):
     """只有显式control.json模式故障注入；正常场景完整走生产检查。"""
     control = DIRECTORY / "control.json"
     mode = json.loads(control.read_text()).get("mode") if control.exists() else None
+    if request.url.path.endswith("/backtest-analysis/evaluate") and mode == "fail-analysis":
+        return JSONResponse({"detail": "injected analysis failure"}, status_code=503)
+    if request.url.path.endswith("/backtest-analysis/evaluate") and mode in {"tamper-analysis", "hold-analysis"}:
+        response = await call_next(request)
+        body = b"".join([chunk async for chunk in response.body_iterator])
+        result = json.loads(body)
+        if mode == "tamper-analysis":
+            result["attemptId"] = "wrong-attempt"
+        else:
+            (DIRECTORY / "analysis-entered").write_text("computed")
+            for _ in range(1000):
+                if (DIRECTORY / "analysis-release").exists():
+                    break
+                await asyncio.sleep(0.02)
+        return JSONResponse(result, status_code=response.status_code)
     if request.url.path.endswith("/trade/evaluate") and mode == "reject-h-sale":
         body = await request.json()
         if body.get("side") == "SELL":
@@ -112,3 +127,6 @@ app.include_router(account_router, prefix="/api/v1")
 
 from app.api.v1.account_returns_api import router as returns_router
 app.include_router(returns_router, prefix="/api/v1")
+
+from app.api.v1.backtest_analysis_api import router as analysis_router
+app.include_router(analysis_router, prefix="/api/v1")

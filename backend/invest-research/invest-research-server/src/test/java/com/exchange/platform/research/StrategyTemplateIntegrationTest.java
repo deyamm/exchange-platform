@@ -252,6 +252,7 @@ class StrategyTemplateIntegrationTest {
     void reset() throws Exception {
         for (String table :
                 List.of(
+                        "research_backtest_analysis",
                         "research_backtest_event",
                         "research_backtest_attempt",
                         "research_backtest_artifact_reference",
@@ -4213,6 +4214,227 @@ class StrategyTemplateIntegrationTest {
         assertThat(backtests().get(task).status()).isEqualTo("SUCCEEDED");
     }
 
+    /** Resolve the production B analysis boundary; every calculation uses the real Python service. */
+    private com.exchange.platform.research.service.BacktestAnalysisService b04() {
+        return research.getBean(com.exchange.platform.research.service.BacktestAnalysisService.class);
+    }
+
+    /** Full B/S/H execution, Decimal performance, scoped original paging and dependency-offline reads. */
+    @Test
+    void b04FormalPerformanceOriginalFactsAndOfflineRead() throws Exception {
+        JsonNode publication = hPublication("b04-original", "0.5", List.of("000001.SZ"));
+        sql.update("UPDATE type_exchange_data.h_price SET close=11 WHERE trade_date='2026-12-23'");
+        String task = backtests().create(b01Request(publication, "b04-original-task").put("initialCapital", "1000.00")).id();
+        String attempt = b02Start(task, "b04-original-start").id();
+        assertThat(b04().latest(task, attempt).path("status").asText()).isEqualTo("NOT_FORMED");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> b04().form(task, attempt)).hasMessageContaining("完整成功");
+        b02().work();
+        assertThat(b02().get(task, attempt).status()).isEqualTo("SUCCEEDED");
+        JsonNode original = b04().form(task, attempt);
+        assertThat(original.path("status").asText()).isEqualTo("SUCCEEDED");
+        assertThat(original.at("/result/metrics/cumulativeReturn/value").asText()).isEqualTo("0.050000000000000000");
+        assertThat(original.at("/result/metrics/maxDrawdown/value").asText()).isEqualTo("0.000000000000000000");
+        assertThat(original.at("/result/metrics/sharpe/status").asText()).isEqualTo("UNAVAILABLE");
+        assertThat(original.at("/result/statistics/fillCount").asInt()).isEqualTo(1);
+        assertThat(original.at("/result/statistics/grossAmount").asText()).isEqualTo("500.00");
+        assertThat(original.at("/result/statistics/unrealizedPnl").asText()).isEqualTo("50.00");
+        assertThat(original.at("/result/statistics/sellSampleCount").asInt()).isZero();
+        String id = original.path("id").asText();
+        assertThat(b04().facts(task, attempt, id, "fills", 1, 20, "000001.SZ", "2026-12-23", "BUY").total()).isEqualTo(1);
+        assertThat(b04().facts(task, attempt, id, "fills", 1, 20, null, null, "SELL").total()).isZero();
+        assertThat(b04().facts(task, attempt, id, "positions", 1, 20, null, null, null).records().get(0).path("weight").asText())
+                .isEqualTo("0.523809523809523810");
+        assertThat(b04().facts(task, attempt, id, "assets", 1, 1, null, null, null).total()).isEqualTo(2);
+        assertThat(b04().facts(task, attempt, id, "ledger", 1, 100, null, null, null).total()).isGreaterThan(1);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> b04().facts(task, attempt, id, "fills", 0, 101, null, null, null))
+                .hasMessageContaining("分页");
+        String other = backtests().create(b01Request(publication, "b04-other-task")).id();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> b04().get(other, attempt, id)).hasMessageContaining("不属于");
+        String savedInput = sql.queryForObject("SELECT input_json FROM research_backtest_analysis WHERE id=?", String.class, id);
+        assertThat(json.readTree(savedInput).at("/returnsInput/origin/capital").asText()).isEqualTo("1000.00");
+        assertThat(json.readTree(savedInput).at("/orders/0/calculation/result/grossAmount").asText()).isEqualTo("500.00");
+        sql.update("DELETE FROM type_exchange_data.h_price");
+        Files.writeString(directory.resolve("runner-coverage.json"), "[]");
+        pythonProcess.destroy();
+        assertThat(pythonProcess.waitFor(10, TimeUnit.SECONDS)).isTrue();
+        try {
+            assertThat(b04().get(task, attempt, id)).isEqualTo(original);
+            assertThat(b04().latest(task, attempt)).isEqualTo(original);
+            assertThat(b04().form(task, attempt)).isEqualTo(original);
+            assertThat(b04().facts(task, attempt, id, "fills", 1, 20, null, null, null).total()).isEqualTo(1);
+        } finally {
+            pythonProcess = pythonBuilder.start();
+            processes.add(pythonProcess);
+            waitFor(() -> http.getForEntity("http://127.0.0.1:" + pythonPort + "/api/v1/research/strategy-implementations/builtins", String.class).getStatusCode().is2xxSuccessful());
+        }
+    }
+
+    /** Same-attempt concurrent computations commit one original, remote/SQL failures leave no half success. */
+    @Test
+    void b04ConcurrencyRemoteAndSqlFailureRetry() throws Exception {
+        JsonNode publication = hPublication("b04-concurrent", "0.5", List.of("000001.SZ"));
+        String task = backtests().create(b01Request(publication, "b04-concurrent-task").put("initialCapital", "1000.00")).id();
+        String attempt = b02Start(task, "b04-concurrent-start").id();
+        b02().work();
+        Files.writeString(directory.resolve("control.json"), "{\"mode\":\"fail-analysis\"}");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> b04().form(task, attempt)).hasMessageContaining("失败");
+        assertThat(b04().latest(task, attempt).path("status").asText()).isEqualTo("FAILED");
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_analysis WHERE status='SUCCEEDED'", Integer.class)).isZero();
+        Files.writeString(directory.resolve("control.json"), "{}");
+        sql.execute("CREATE TRIGGER b04_fail_success BEFORE INSERT ON research_backtest_analysis FOR EACH ROW BEGIN IF NEW.status='SUCCEEDED' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='injected analysis SQL failure'; END IF; END");
+        try {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> b04().form(task, attempt)).hasMessageContaining("失败");
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_analysis WHERE status='SUCCEEDED'", Integer.class)).isZero();
+        } finally {
+            sql.execute("DROP TRIGGER b04_fail_success");
+        }
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<JsonNode> one = pool.submit(() -> b04().form(task, attempt));
+            Future<JsonNode> two = pool.submit(() -> b04().form(task, attempt));
+            assertThat(one.get(20, TimeUnit.SECONDS)).isEqualTo(two.get(20, TimeUnit.SECONDS));
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_analysis WHERE status='SUCCEEDED'", Integer.class)).isEqualTo(1);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_analysis WHERE status='FAILED'", Integer.class)).isEqualTo(2);
+    }
+
+    /** Corrupt remote identity, over-budget original and source mutation cannot commit a partial success. */
+    @Test
+    void b04ContractBudgetAndSourceChangeDuringCalculation() throws Exception {
+        JsonNode publication = hPublication("b04-contract", "0.5", List.of("000001.SZ"));
+        String task = backtests().create(b01Request(publication, "b04-contract-task").put("initialCapital", "1000.00")).id();
+        String attempt = b02Start(task, "b04-contract-start").id();
+        b02().work();
+        Files.writeString(directory.resolve("control.json"), "{\"mode\":\"tamper-analysis\"}");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> b04().form(task, attempt)).hasMessageContaining("失败");
+        Files.writeString(directory.resolve("control.json"), "{}");
+        String returnId = b02().get(task, attempt).returnId();
+        String accountId = b02().get(task, attempt).accountId();
+        JsonNode original = storedJson("SELECT input_json FROM research_account_return WHERE id=?", returnId);
+        ObjectNode oversized = original.deepCopy();
+        oversized.put("resourceEvidence", "x".repeat(9 * 1024 * 1024));
+        sql.update("UPDATE research_account_return SET input_json=? WHERE id=?", json.writeValueAsString(oversized), returnId);
+        try {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> b04().form(task, attempt)).hasMessageContaining("8MiB");
+        } finally {
+            sql.update("UPDATE research_account_return SET input_json=? WHERE id=?", json.writeValueAsString(original), returnId);
+        }
+        Files.writeString(directory.resolve("control.json"), "{\"mode\":\"hold-analysis\"}");
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<?> pending = pool.submit(() -> b04().form(task, attempt));
+            waitFor(() -> Files.exists(directory.resolve("analysis-entered")));
+            sql.update("UPDATE research_account_snapshot_head SET invalidated_by='during-compute' WHERE account_id=?", accountId);
+            Files.writeString(directory.resolve("analysis-release"), "release");
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> pending.get(10, TimeUnit.SECONDS)).hasCauseInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class);
+        } finally {
+            Files.writeString(directory.resolve("analysis-release"), "release");
+            Files.writeString(directory.resolve("control.json"), "{}");
+            pool.shutdownNow();
+            sql.update("UPDATE research_account_snapshot_head SET invalidated_by=NULL WHERE account_id=?", accountId);
+        }
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_analysis WHERE status='SUCCEEDED'", Integer.class)).isZero();
+        assertThat(b04().form(task, attempt).path("status").asText()).isEqualTo("SUCCEEDED");
+    }
+
+    /** Real sell fill is the sample; remaining shares only affect unrealized P/L. */
+    @Test
+    void b04ActualSalesAndHoldingsReconcile() throws Exception {
+        JsonNode publication = hPublication("b04-sell", "0.5", List.of("000001.SZ"));
+        sql.update("INSERT INTO md_market_trade_cal VALUES('2026-12-25',1,'2026-12-24')");
+        sql.update("UPDATE type_exchange_data.h_price SET close=12 WHERE trade_date='2026-12-23'");
+        sql.update("UPDATE type_exchange_data.h_price SET pre_close=12,close=9 WHERE trade_date='2026-12-24'");
+        String task = backtests().create(b01Request(publication, "b04-sell-task").put("initialCapital", "1000.00").put("endDate", "2026-12-24")).id();
+        String attempt = b02Start(task, "b04-sell-start").id();
+        b02().work();
+        assertThat(b02().get(task, attempt).status()).as(b02().get(task, attempt).toString()).isEqualTo("SUCCEEDED");
+        JsonNode original = b04().form(task, attempt);
+        assertThat(original.at("/result/statistics/realizedPnl").asText()).isEqualTo("10.00");
+        assertThat(original.at("/result/statistics/unrealizedPnl").asText()).isEqualTo("-45.00");
+        assertThat(original.at("/result/statistics/grossAmount").asText()).isEqualTo("560.00");
+        assertThat(original.at("/result/statistics/sellSampleCount").asInt()).isEqualTo(1);
+        assertThat(original.at("/result/statistics/winRate/value").asText()).isEqualTo("1.000000000000000000");
+        assertThat(original.at("/result/statistics/profitLossRatio/status").asText()).isEqualTo("UNAVAILABLE");
+        assertThat(original.at("/result/metrics/cumulativeReturn/value").asText()).isEqualTo("-0.035000000000000000");
+    }
+
+    /** Chrome -> Gateway -> Java -> Python -> SQL, then stop Python and reload the same original. */
+    @Test
+    void b04BrowserOriginalAnalysisThroughGateway() throws Exception {
+        JsonNode publication = hPublication("b04-browser", "0.5", List.of("000001.SZ"));
+        sql.update("UPDATE type_exchange_data.h_price SET close=11 WHERE trade_date='2026-12-23'");
+        String task = backtests().create(b01Request(publication, "b04-browser-task").put("initialCapital", "1000.00")).id();
+        b02Start(task, "b04-browser-start");
+        b02().work();
+        int gatewayPort = freePort();
+        int frontendPort = freePort();
+        Path gatewayJar = Path.of("../../gateway-server/target/gateway-server-1.0.0-SNAPSHOT.jar").toAbsolutePath().normalize();
+        ProcessBuilder builder = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin/java").toString(),
+                "-jar", gatewayJar.toString(), "--server.address=127.0.0.1", "--server.port=" + gatewayPort,
+                "--spring.cloud.gateway.globalcors.cors-configurations.[/**].allowedOrigins[0]=http://127.0.0.1:" + frontendPort,
+                "--logging.level.root=ERROR");
+        builder.environment().put("RESEARCH_SERVICE_URL", "http://127.0.0.1:" + researchPort);
+        Process gateway = builder.redirectErrorStream(true).redirectOutput(directory.resolve("b04-gateway.log").toFile()).start();
+        processes.add(gateway);
+        try {
+            waitFor(() -> http.getForEntity("http://127.0.0.1:" + gatewayPort + "/actuator/health", String.class).getStatusCode().is2xxSuccessful());
+            Path result = directory.resolve("b04-browser-result.json");
+            ProcessBuilder browser = new ProcessBuilder("node", "--test", "tests/backtest-analysis.browser.cjs")
+                    .directory(Path.of("../../../frontend").toAbsolutePath().normalize().toFile());
+            browser.environment().put("STRATEGY_GATEWAY_URL", "http://127.0.0.1:" + gatewayPort);
+            browser.environment().put("STRATEGY_E2E_RESULT_FILE", result.toString());
+            browser.environment().put("STRATEGY_FRONTEND_PORT", Integer.toString(frontendPort));
+            browser.environment().put("BACKTEST_TASK_ID", task);
+            Process node = browser.redirectErrorStream(true).redirectOutput(directory.resolve("b04-browser.log").toFile()).start();
+            processes.add(node);
+            waitFor(() -> Files.exists(Path.of(result + ".formed")));
+            pythonProcess.destroy();
+            assertThat(pythonProcess.waitFor(10, TimeUnit.SECONDS)).isTrue();
+            sql.update("DELETE FROM type_exchange_data.h_price");
+            Files.writeString(Path.of(result + ".offline"), "offline");
+            assertThat(node.waitFor(100, TimeUnit.SECONDS)).isTrue();
+            assertThat(node.exitValue()).as(Files.readString(directory.resolve("b04-browser.log"))).isZero();
+            JsonNode evidence = json.readTree(Files.readString(result));
+            assertThat(evidence.path("original")).isEqualTo(evidence.path("reloaded"));
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_analysis WHERE status='SUCCEEDED'", Integer.class)).isEqualTo(1);
+        } finally {
+            stop(gateway);
+            if (!pythonProcess.isAlive()) {
+                pythonProcess = pythonBuilder.start();
+                processes.add(pythonProcess);
+                waitFor(() -> http.getForEntity("http://127.0.0.1:" + pythonPort + "/api/v1/research/strategy-implementations/builtins", String.class).getStatusCode().is2xxSuccessful());
+            }
+        }
+    }
+
+    /** Failed/cancelled attempts, stale originals and cross-attempt fact reads cannot become formal success. */
+    @Test
+    void b04RejectedAttemptsAndStaleOriginals() throws Exception {
+        JsonNode publication = hPublication("b04-invalid", "0.5", List.of("000001.SZ"));
+        String task = backtests().create(b01Request(publication, "b04-invalid-task").put("initialCapital", "1000.00")).id();
+        String cancelled = b02Start(task, "b04-cancelled-start").id();
+        b02().cancel(task, cancelled);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> b04().form(task, cancelled)).hasMessageContaining("完整成功");
+        b02().maintain();
+        String attempt = b02().start(task, json.createObjectNode().put("requestKey", "b04-valid-start").put("previousAttemptId", cancelled)).id();
+        b02().work();
+        String account = b02().get(task, attempt).accountId();
+        sql.update("UPDATE research_account_snapshot_head SET invalidated_by='fixture' WHERE account_id=?", account);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> b04().form(task, attempt)).hasMessageContaining("依据已变化");
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_analysis WHERE status='SUCCEEDED'", Integer.class)).isZero();
+        sql.update("UPDATE research_account_snapshot_head SET invalidated_by=NULL WHERE account_id=?", account);
+        JsonNode original = b04().form(task, attempt);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> b04().get(task, cancelled, original.path("id").asText())).hasMessageContaining("不属于");
+        String failedTask = backtests().create(b01Request(publication, "b04-failed-task")).id();
+        String failed = b02Start(failedTask, "b04-failed-start").id();
+        sql.update("DELETE FROM type_exchange_data.h_price WHERE trade_date='2026-12-23'");
+        b02().work();
+        assertThat(b02().get(failedTask, failed).status()).isEqualTo("FAILED");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> b04().form(failedTask, failed)).hasMessageContaining("完整成功");
+    }
+
     /** Concurrent acceptance, deterministic failure location, new retry identities and queued cancellation. */
     @Test
     void b02ConcurrentStartFailureRetryAndQueuedCancel() throws Exception {
@@ -4548,6 +4770,10 @@ class StrategyTemplateIntegrationTest {
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_snapshot WHERE trade_date>'2026-12-24'", Integer.class)).isZero();
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_execution WHERE effective_date='2026-12-25' AND execution_status='CANCELLED'", Integer.class)).isEqualTo(1);
         assertThat(b02().events(task, id, 1, 100).records().toString()).contains("PENDING_WINDOW", "2026-12-25");
+        JsonNode performance = b04().form(task, id);
+        assertThat(performance.at("/result/metrics/cumulativeReturn/value").asText()).isEqualTo("0.101820000000000000");
+        assertThat(performance.at("/result/statistics/dividends").asText()).isEqualTo("50.00");
+        assertThat(performance.at("/result/statistics/reconciliationDifference").asText()).isEqualTo("0.00");
     }
 
     /** B consumes both custom sources and a fixed composite without substituting a built-in or sharing child state. */

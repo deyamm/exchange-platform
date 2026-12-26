@@ -1,7 +1,7 @@
 # 当前开发交接
 
-当前无活动开发任务。上一任务[TASK-B-02-001](tasks/B/TASK-B-02-001.md#handoff) **DONE，仅D6/G3**；实际代码、必要测试、复用判断及自检已完成，证据与边界主存任务。
+当前无活动开发任务。上一任务[TASK-B-04-001](tasks/B/TASK-B-04-001.md#handoff) **DONE，仅D6/G4**；原绩效及交易持仓分析、必要真实测试/复用判断/自检及知识收尾已完成。B-04/05代码实现IMPLEMENTED，三维验证仍PARTIAL，完整证据和限制主存任务；D6整体未验收。
 
-下一建议[TASK-B-04-001](tasks/B/TASK-B-04-001.md#handoff) **PLANNED，未启动**，按[D6有效计划G4](plans/TASK-KNW-008.md#groups)实施B-04/05正式绩效及交易持仓分析；需要明确启动授权。G5结果管理、G6独立阶段审查/完整业务出口仍未完成，不能把G3任务DONE当B模块或D6整体完成。
+下一建议[TASK-B-06-001](tasks/B/TASK-B-06-001.md#handoff)已建档为**PLANNED，未启动**，对应[D6有效计划G5](plans/TASK-KNW-008.md#groups)原结果/标签/比较；需新授权后再project-start。G6独立阶段审查与完整业务出口仍后续。
 
-实际Git基线仍`master@198f61d3011e5b6335de88f6680b63b59e1f90f0`；G3源码/迁移/前端/测试/契约/知识及下一TASK均未stage/commit/push，暂存区空，须保护全部未提交成果。无生产启用；本任务临时业务测试进程已关闭，派生索引状态及下一窗口核对入口见上次任务交接。
+实际起止基线`master@ed35e61920b1820d3918dad57f073e521bc23326`；G3已提交，G4代码/测试/文档全部未暂存、未提交，下一窗口先核Git并保护全部新增及修改文件。未获stage/commit/push或生产启用授权。无本窗口遗留测试/业务服务；GitNexus源码一致，仅收尾Markdown漂移。

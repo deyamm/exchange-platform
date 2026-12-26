@@ -230,3 +230,7 @@ docs/文档
 
 # B-01 bounded configuration regression tests
 !backend/invest-research/invest-research-server/src/test/java/com/exchange/platform/research/BacktestTaskRulesTest.java
+
+# B-04 original analysis lifecycle and real browser evidence
+!frontend/tests/backtest-analysis.test.cjs
+!frontend/tests/backtest-analysis.browser.cjs

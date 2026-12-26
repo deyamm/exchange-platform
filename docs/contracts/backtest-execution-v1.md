@@ -1,6 +1,6 @@
 # B 历史执行与原证据 v1
 
-适用[D6/G3](../development/tasks/B/TASK-B-02-001.md)，消费[B固定计划](backtest-task-v1.md)、[历史账户](backtest-account-v1.md)、[S运行](strategy-runtime-v1.md)。B拥有运行控制和执行回执；S拥有实例/事件/worker尝试/决策，H拥有全部账户、采用、方案、委托/成交、日终及原收益。B不增加资产账或第二策略引擎。G4正式绩效及G5结果管理另行交付。
+适用[D6/G3](../development/tasks/B/TASK-B-02-001.md)，消费[B固定计划](backtest-task-v1.md)、[历史账户](backtest-account-v1.md)、[S运行](strategy-runtime-v1.md)。B拥有运行控制和执行回执；S拥有实例/事件/worker尝试/决策，H拥有全部账户、采用、方案、委托/成交、日终及原收益。B不增加资产账或第二策略引擎。G4正式绩效由[B分析契约](backtest-analysis-v1.md)兼容消费原事实，G5结果管理仍待交付。
 
 ## HTTP 与身份
 

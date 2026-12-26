@@ -1,6 +1,6 @@
 # B-03 历史账户受信适配 v1
 
-适用[D6/G2任务](../development/tasks/B/TASK-B-03-001.md)，消费[B原计划](backtest-task-v1.md)及[H历史执行](h-historical-execution-v1.md)。这是进程内受信账户服务，本服务没有Controller或前端入口。[G3执行契约](backtest-execution-v1.md)负责持久尝试控制/历史事件调度，G4负责完整成功结果的正式绩效。
+适用[D6/G2任务](../development/tasks/B/TASK-B-03-001.md)，消费[B原计划](backtest-task-v1.md)及[H历史执行](h-historical-execution-v1.md)。这是进程内受信账户服务，本服务没有Controller或前端入口。[G3执行契约](backtest-execution-v1.md)负责持久尝试控制/历史事件调度，[G4分析契约](backtest-analysis-v1.md)负责消费完整成功结果的原H事实形成正式绩效。
 
 ## 生命周期及固定关系
 

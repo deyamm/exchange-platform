@@ -68,3 +68,40 @@ export function listBacktestEvents(
     { params: { pageNo, pageSize: 20 } },
   );
 }
+
+/** Explicit computation freezes one immutable success; GET never computes. */
+export function formBacktestAnalysis(
+  task: string,
+  attempt: string,
+): Promise<import('/@/types/backtest').BacktestAnalysis> {
+  return http.post(
+    `${root}/${encodeURIComponent(task)}/attempts/${encodeURIComponent(attempt)}/analysis`,
+    {},
+    { timeout: 120000 },
+  );
+}
+export function getBacktestAnalysis(
+  task: string,
+  attempt: string,
+  id?: string,
+): Promise<import('/@/types/backtest').BacktestAnalysis> {
+  return http.get(
+    `${root}/${encodeURIComponent(task)}/attempts/${encodeURIComponent(attempt)}/analysis${
+      id ? `/${encodeURIComponent(id)}` : ''
+    }`,
+  );
+}
+/** Queries page original saved facts and never reread current holdings or prices. */
+export function listBacktestAnalysisFacts(
+  task: string,
+  attempt: string,
+  id: string,
+  filter: import('/@/types/backtest').BacktestFactFilter,
+): Promise<PageResult<Record<string, unknown>>> {
+  return http.get(
+    `${root}/${encodeURIComponent(task)}/attempts/${encodeURIComponent(
+      attempt,
+    )}/analysis/${encodeURIComponent(id)}/facts`,
+    { params: filter },
+  );
+}
