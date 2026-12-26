@@ -104,11 +104,27 @@ class StrategyTemplateIntegrationTest {
         @org.springframework.context.annotation.Bean
         feign.Client runnerTimeoutClient() {
             feign.Client delegate = new feign.Client.Default(null, null);
-            return (request, options) -> delegate.execute(request,
+            return (request, options) -> {
+                if (request.url().endsWith("/accounting/rebalance/evaluate") && g4RemoteEntered != null) {
+                    g4RemoteEntered.countDown();
+                    try {
+                        if (!g4RemoteRelease.await(20, TimeUnit.SECONDS)) {
+                            throw new java.io.IOException("isolated H remote boundary timed out");
+                        }
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        throw new java.io.IOException(interrupted);
+                    }
+                }
+                return delegate.execute(request,
                 request.url().endsWith("/research/strategy-runner/evaluate")
                     ? new feign.Request.Options(1, TimeUnit.SECONDS, 125, TimeUnit.SECONDS, true) : options);
+            };
         }
     }
+    private static volatile java.util.concurrent.CountDownLatch g4RemoteEntered;
+    private static volatile java.util.concurrent.CountDownLatch g4RemoteRelease;
+
     private final String g3Key = "isolated-g3-integration-capability-0001";
     private final ObjectMapper json = new ObjectMapper();
     private final RestTemplate http = new RestTemplate();
@@ -225,6 +241,8 @@ class StrategyTemplateIntegrationTest {
     void reset() throws Exception {
         for (String table :
                 List.of(
+                        "research_strategy_artifact_operation",
+                        "research_strategy_artifact_cleanup",
                         "research_strategy_decision",
                         "research_strategy_run",
                         "research_strategy_event",
@@ -2794,6 +2812,16 @@ class StrategyTemplateIntegrationTest {
 
     /** Reuse the original Gateway/browser assertions for builtin and fixed custom publications. */
     private void historicalBrowserOriginal(JsonNode publication) throws Exception {
+        historicalBrowserOriginal(publication, false);
+    }
+
+    /** G4 repeats the original H browser contract only after actual controlled deletion. */
+    @Test
+    void g4ActualDeletionRetainsOriginalHFeedbackAndChromePages() throws Exception {
+        historicalBrowserOriginal(g3Publication("g4-browser", false), true);
+    }
+
+    private void historicalBrowserOriginal(JsonNode publication, boolean controlledCleanup) throws Exception {
         String id = hAccount("browser", "one", "1000.00");
         com.exchange.platform.research.api.response.StrategyInstanceView instance =
                 hBind(publication, id, "browser", "one");
@@ -2819,8 +2847,25 @@ class StrategyTemplateIntegrationTest {
         String runId = originalDecision.path("record").path("runId").asText();
         int originalRuns = sql.queryForObject("SELECT COUNT(*) FROM research_strategy_run", Integer.class);
         int originalOrders = sql.queryForObject("SELECT COUNT(*) FROM research_account_order", Integer.class);
-        sql.update("UPDATE research_strategy SET status='INACTIVE'");
-        sql.update("UPDATE research_strategy_artifact SET content=X''");
+        if (controlledCleanup) {
+            // Valid inactive H is irreversible; a merely stopped instance must still refuse deletion.
+            StrategyInstanceView running = runtime().instance(instance.id());
+            runtime().control(running.id(), running.revision(), false);
+            identities().setActive(publication.path("strategyId").asText(), false);
+            JsonNode recoverable = cleanup().preview("custom-complete", "1.0.0");
+            assertThat(recoverable.at("/impact/canClean").asBoolean()).isFalse();
+            assertThat(recoverable.at("/impact/blockers").toString()).contains("RECOVERABLE_INSTANCE", "ACTIVE_H_BINDING");
+            history().invalidate(hc("browser", "one", "2026-12-24T09:14:00"), id);
+            JsonNode preview = cleanup().preview("custom-complete", "1.0.0");
+            assertThat(preview.at("/impact/canClean").asBoolean()).as(preview.toString()).isTrue();
+            cleanup().confirm("custom-complete", "1.0.0", preview.path("id").asText());
+            assertThat(implementations().get("custom-complete", "1.0.0").artifactStatus()).isEqualTo("CLEANED");
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> runtime().control(instance.id(), runtime().instance(instance.id()).revision(), true))
+                .isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class);
+        } else {
+            sql.update("UPDATE research_strategy SET status='INACTIVE'");
+            sql.update("UPDATE research_strategy_artifact SET content=X''");
+        }
         sql.update("DELETE FROM app_metric");
         sql.update("DELETE FROM type_exchange_data.h_price");
         stop(pythonProcess);
@@ -2831,8 +2876,16 @@ class StrategyTemplateIntegrationTest {
                     "STRATEGY_H_ORDER", orderId,
                     "STRATEGY_FAILED_RUN", failedRun,
                     "STRATEGY_FAILED_EVENT", failedEvent.id(),
-                    "STRATEGY_H_RUN", runId), "h-offline");
-            assertThat(originalGet("/decisions/" + decision)).isEqualTo(originalDecision);
+                    "STRATEGY_H_RUN", runId,
+                    "STRATEGY_CLEANUP_CODE", controlledCleanup ? "custom-complete" : ""), controlledCleanup ? "g4-cleaned" : "h-offline");
+            JsonNode reloadedDecision = originalGet("/decisions/" + decision);
+            if (controlledCleanup) {
+                assertThat(reloadedDecision.at("/instance/status").asText()).isEqualTo("STOPPED");
+                assertThat((JsonNode) ((ObjectNode) reloadedDecision.deepCopy()).without("instance"))
+                    .isEqualTo(((ObjectNode) originalDecision.deepCopy()).without("instance"));
+            } else {
+                assertThat(reloadedDecision).isEqualTo(originalDecision);
+            }
             assertThat(originalGet("/decisions/" + decision + "/feedback")).isEqualTo(originalFeedback);
             assertThat(history().execution(cutover, id, adoption.path("id").asText())).isEqualTo(execution);
             assertThat(history().originalOrder(cutover, id, orderId)).isEqualTo(originalOrder);
@@ -3150,6 +3203,260 @@ class StrategyTemplateIntegrationTest {
         assertThat(result.at("/configuration/weights/000001.SZ").asText()).isEqualTo("0.200000000000000000");
         assertThat(result.at("/state/nodes/root~1" + child.path("id").asText() + "/custom/COMPLETE/events").asInt()).isEqualTo(1);
         assertThat(result.at("/state/nodes/root/custom").isEmpty()).isTrue();
+    }
+
+    /** G4 uses the actual service and SQL store; these helpers never touch a default business database. */
+    private com.exchange.platform.research.service.StrategyArtifactCleanupService cleanup() {
+        return research.getBean(com.exchange.platform.research.service.StrategyArtifactCleanupService.class);
+    }
+
+    private com.exchange.platform.research.service.StrategyIdentityService identities() {
+        return research.getBean(com.exchange.platform.research.service.StrategyIdentityService.class);
+    }
+
+    private com.exchange.platform.research.service.StrategyImplementationService implementations() {
+        return research.getBean(com.exchange.platform.research.service.StrategyImplementationService.class);
+    }
+
+    /** Independent S admission creates no P/H/B business objects. */
+    private ObjectNode g4UploadDocument() throws Exception {
+        byte[] source = (Files.readString(Path.of("../../../data-server/app/strategy_skeletons/complete_skeleton.py"))
+            + "\n# isolated cleanup probe, not a deployed candidate\n").getBytes(StandardCharsets.UTF_8);
+        ObjectNode request = json.createObjectNode().put("implementationCode", "custom-complete").put("version", "1.0.0")
+            .put("templateCode", "g4-complete").put("templateVersion", "1.0.0").put("fileName", "complete.py")
+            .put("description", "isolated G4 cleanup")
+            .put("sourceBase64", java.util.Base64.getEncoder().encodeToString(source))
+            .put("expectedDigest", HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(source)));
+        request.putObject("values");
+        return request;
+    }
+
+    private JsonNode g4Upload(ObjectNode request) throws Exception {
+        return json.readTree(http.postForObject(root().replace("strategy-templates", "strategy-implementations") + "/uploads", request, String.class));
+    }
+
+    /** Physical NULL bytes, durable metadata/audit, idempotency, fresh auth and restart anti-rehydration. */
+    @Test
+    void g4IndependentDeletionIsRealAtomicAndIrreversible() throws Exception {
+        ObjectNode document = g4UploadDocument();
+        assertThat(g4Upload(document).path("code").asInt()).isZero();
+        String digest = document.path("expectedDigest").asText();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account", Integer.class)).isZero();
+        JsonNode preview = cleanup().preview("custom-complete", "1.0.0");
+        assertThat(preview.at("/impact/canClean").asBoolean()).as(preview.toString()).isTrue();
+        String token = preview.path("id").asText();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> cleanup().confirm("custom-complete", "9.0.0", token))
+            .isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class);
+        sql.update("UPDATE research_strategy_artifact_cleanup SET expires_at='2000-01-01' WHERE id=?", token);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> cleanup().confirm("custom-complete", "1.0.0", token))
+            .hasMessageContaining("过期");
+        com.exchange.platform.research.api.response.StrategyImplementationView staleAvailable = implementations().get("custom-complete", "1.0.0");
+        String confirmation = cleanup().preview("custom-complete", "1.0.0").path("id").asText();
+        String originalDeclaration = sql.queryForObject("SELECT declaration_json FROM research_strategy_implementation_version WHERE digest=?", String.class, digest);
+        JsonNode deleted = cleanup().confirm("custom-complete", "1.0.0", confirmation);
+        assertThat(deleted.path("confirmedAt").isNull()).isFalse();
+        assertThat(cleanup().confirm("custom-complete", "1.0.0", confirmation)).isEqualTo(deleted);
+        assertThat(sql.queryForObject("SELECT content IS NULL AND cleaned_at IS NOT NULL FROM research_strategy_artifact WHERE digest=?", Boolean.class, digest)).isTrue();
+        assertThat(sql.queryForObject("SELECT declaration_json FROM research_strategy_implementation_version WHERE digest=?", String.class, digest)).isEqualTo(originalDeclaration);
+        assertThat(implementations().get("custom-complete", "1.0.0").artifactStatus()).isEqualTo("CLEANED");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> implementations().originalContent("custom-complete", "1.0.0")).hasMessageContaining("ARTIFACT_CLEANED");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> implementations().check("custom-complete", "1.0.0")).hasMessageContaining("ARTIFACT_CLEANED");
+        assertThat(research.getBean(com.exchange.platform.research.service.StrategyTemplateService.class).get("g4-complete", "1.0.0").availability()).isEqualTo("UNAVAILABLE");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> research.getBean(com.exchange.platform.research.service.StrategyTemplateService.class)
+            .retainCandidate("g4-new-template", "1.0.0", "stale successful admission", staleAvailable))
+            .isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class);
+        String url = root().replace("strategy-templates", "strategy-implementations") + "/custom-complete/versions/1.0.0";
+        JsonNode denied = json.readTree(new RestTemplate().postForObject(url + "/cleanup-previews", null, String.class));
+        assertThat(denied.path("code").asInt()).isNotZero();
+        // Both normal request entry and restart see the tombstone before importing the uploaded source.
+        JsonNode retry = g4Upload(document);
+        assertThat(retry.path("code").asInt()).isNotZero();
+        research.close();
+        startResearch();
+        assertThat(implementations().get("custom-complete", "1.0.0").artifactStatus()).isEqualTo("CLEANED");
+        assertThat(g4Upload(document).path("code").asInt()).isNotZero();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_artifact_operation", Integer.class)).isZero();
+    }
+
+    /** Audit failure rolls back the byte deletion and tombstone in the very same MySQL transaction. */
+    @Test
+    void g4SqlFailureCannotLeaveHalfDeletionOrAudit() throws Exception {
+        ObjectNode document = g4UploadDocument();
+        assertThat(g4Upload(document).path("code").asInt()).isZero();
+        String token = cleanup().preview("custom-complete", "1.0.0").path("id").asText();
+        sql.execute("CREATE TRIGGER g4_fail_audit BEFORE UPDATE ON research_strategy_artifact_cleanup FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='isolated rollback probe'");
+        try {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> cleanup().confirm("custom-complete", "1.0.0", token)).isInstanceOf(RuntimeException.class);
+            assertThat(implementations().get("custom-complete", "1.0.0").artifactStatus()).isEqualTo("PRESENT");
+            assertThat(sql.queryForObject("SELECT confirmed_at FROM research_strategy_artifact_cleanup WHERE id=?", String.class, token)).isNull();
+        } finally {
+            sql.execute("DROP TRIGGER g4_fail_audit");
+        }
+        assertThat(cleanup().confirm("custom-complete", "1.0.0", token).path("confirmedAt").isNull()).isFalse();
+    }
+
+    /** Pins cover import/check/execution, including ambiguous transport outcomes; builtin deployed copies refuse. */
+    @Test
+    void g4PinsSharedDigestAndDeploymentCopiesRefuseCleanup() throws Exception {
+        ObjectNode document = g4UploadDocument();
+        assertThat(g4Upload(document).path("code").asInt()).isZero();
+        String digest = document.path("expectedDigest").asText();
+        com.exchange.platform.research.service.support.StrategyArtifactOperations operations =
+            research.getBean(com.exchange.platform.research.service.support.StrategyArtifactOperations.class);
+        String operation = operations.begin(List.of(digest));
+        JsonNode pinned = cleanup().preview("custom-complete", "1.0.0");
+        assertThat(pinned.at("/impact/operations")).hasSize(1);
+        assertThat(pinned.at("/impact/canClean").asBoolean()).isFalse();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> cleanup().confirm("custom-complete", "1.0.0", pinned.path("id").asText())).hasMessageContaining("禁止清理");
+        operations.completed(operation);
+        // Seed an existing alternate identity sharing the digest to verify digest-wide rather than selected-version safety.
+        sql.update("INSERT INTO research_strategy_implementation_version SELECT 'SIV-SHARED','shared-code',version,name,source,kind,stage,digest,declaration_json,registration_check_json,created_at FROM research_strategy_implementation_version WHERE digest=?", digest);
+        JsonNode shared = cleanup().preview("custom-complete", "1.0.0");
+        assertThat(shared.at("/impact/implementations")).hasSize(2);
+        String selected = shared.path("id").asText();
+        cleanup().confirm("custom-complete", "1.0.0", selected);
+        assertThat(implementations().get("shared-code", "1.0.0").artifactStatus()).isEqualTo("CLEANED");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> operations.begin(List.of(digest))).hasMessageContaining("ARTIFACT_CLEANED");
+        registerImplementations();
+        JsonNode builtin = cleanup().preview("builtin-selection", "1.1.0");
+        assertThat(builtin.at("/impact/blockers").toString()).contains("BUILTIN_DEPLOYMENT_COPY_PRESENT");
+    }
+
+    /** Two true SQL transactions race enabling against confirmation; they cannot both succeed. */
+    @Test
+    void g4ActivationAndCleanupAreMutuallyExclusive() throws Exception {
+        JsonNode publication = g3Publication("g4-enable-race", false);
+        String strategy = publication.path("strategyId").asText();
+        identities().setActive(strategy, false);
+        JsonNode preview = cleanup().preview("custom-complete", "1.0.0");
+        assertThat(preview.at("/impact/canClean").asBoolean()).as(preview.toString()).isTrue();
+        ExecutorService workers = Executors.newFixedThreadPool(2);
+        java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+        try {
+            Future<Boolean> deletion = workers.submit(() -> {
+                start.await();
+                try { cleanup().confirm("custom-complete", "1.0.0", preview.path("id").asText()); return true; }
+                catch (com.exchange.platform.common.core.exception.BusinessException rejected) { return false; }
+            });
+            Future<Boolean> enabling = workers.submit(() -> {
+                start.await();
+                try { identities().setActive(strategy, true); return true; }
+                catch (com.exchange.platform.common.core.exception.BusinessException rejected) { return false; }
+            });
+            start.countDown();
+            boolean cleaned = deletion.get(30, TimeUnit.SECONDS);
+            boolean active = enabling.get(30, TimeUnit.SECONDS);
+            assertThat(cleaned ^ active).isTrue();
+            assertThat("CLEANED".equals(implementations().get("custom-complete", "1.0.0").artifactStatus())).isEqualTo(cleaned);
+            assertThat("ACTIVE".equals(identities().get(strategy).status())).isEqualTo(active);
+        } finally { workers.shutdownNow(); }
+    }
+
+    /** Active composite ancestors, recoverable STOPPED and pending/lease facts protect a custom child digest. */
+    @Test
+    void g4TransitiveAndRecoverableReferencesBlockCleanup() throws Exception {
+        JsonNode child = g3Publication("g4-child", false);
+        JsonNode registered = json.readTree(http.postForObject(root().replace("strategy-templates", "strategy-implementations"),
+            Map.of("implementationCode", "builtin-composite", "version", "2.1.1"), String.class));
+        assertThat(registered.path("code").asInt()).isZero();
+        assertThat(post("", Map.of("templateCode", "template-composite", "version", "2.1.1")).path("code").asInt()).isZero();
+        ObjectNode draft = json.createObjectNode().put("mode", "COMPLETE");
+        ObjectNode values = draft.putObject("template").put("templateCode", "template-composite").put("version", "2.1.1").putObject("values");
+        values.putArray("children").addObject().put("strategy-code", "g4-child").put("version", "1.0.0").put("budget-weight", "1");
+        ObjectNode events = draft.putObject("events");
+        events.putObject("DECISION").put("unit", "TRADING_DAY").put("interval", 1);
+        events.putObject("EXIT_RISK").put("unit", "TRADING_DAY").put("interval", 1);
+        JsonNode createdParent = strategyPost("", Map.of("code", "g4-parent", "name", "g4-parent", "styleTags", List.of(), "draft", draft));
+        assertThat(createdParent.path("code").asInt()).as(createdParent.toString()).isZero();
+        identities().setActive(child.path("strategyId").asText(), false);
+        JsonNode draftImpact = cleanup().preview("custom-complete", "1.0.0");
+        assertThat(draftImpact.at("/impact/drafts").toString()).contains(createdParent.at("/data/id").asText());
+        assertThat(draftImpact.at("/impact/canClean").asBoolean()).isFalse();
+        identities().setActive(child.path("strategyId").asText(), true);
+        JsonNode releaseParent = release(createdParent.at("/data/id").asText(), "1.0.0", 0);
+        assertThat(releaseParent.path("code").asInt()).as(releaseParent.toString()).isZero();
+        JsonNode parent = releaseParent.path("data");
+        identities().setActive(child.path("strategyId").asText(), false);
+        JsonNode transitive = cleanup().preview("custom-complete", "1.0.0");
+        assertThat(transitive.at("/impact/versions").toString()).contains(parent.path("id").asText());
+        assertThat(transitive.at("/impact/canClean").asBoolean()).isFalse();
+        identities().setActive(child.path("strategyId").asText(), true);
+        StrategyInstanceView instance = runtimeInstance(child, "g4-pending", "INDEPENDENT_PORTFOLIO");
+        StrategyEventView event = runtime().manual(instance.id(), "DECISION");
+        JsonNode pending = cleanup().preview("custom-complete", "1.0.0");
+        assertThat(pending.at("/impact/events")).hasSize(1);
+        runtime().control(instance.id(), instance.revision(), false);
+        identities().setActive(child.path("strategyId").asText(), false);
+        identities().setActive(parent.path("strategyId").asText(), false);
+        JsonNode stopped = cleanup().preview("custom-complete", "1.0.0");
+        assertThat(stopped.at("/impact/blockers").toString()).contains("RECOVERABLE_INSTANCE");
+        assertThat(runtime().event(event.id()).status()).isEqualTo("CANCELLED");
+    }
+
+    /** Real queued transactions cannot create/restore/activate transitive references from stale observations. */
+    @Test
+    void g4CleanupBeforeQueuedCompositeWritesRejectsAllStaleReferences() throws Exception {
+        JsonNode child = g3Publication("g4-queued-child", false);
+        JsonNode registered = json.readTree(http.postForObject(root().replace("strategy-templates", "strategy-implementations"),
+            Map.of("implementationCode", "builtin-composite", "version", "2.1.1"), String.class));
+        assertThat(registered.path("code").asInt()).isZero();
+        assertThat(post("", Map.of("templateCode", "template-composite", "version", "2.1.1")).path("code").asInt()).isZero();
+        ObjectNode draft = json.createObjectNode().put("mode", "COMPLETE");
+        draft.putObject("template").put("templateCode", "template-composite").put("version", "2.1.1")
+            .putObject("values").putArray("children").addObject().put("strategy-code", "g4-queued-child")
+            .put("version", "1.0.0").put("budget-weight", "1");
+        ObjectNode events = draft.putObject("events");
+        events.putObject("DECISION").put("unit", "TRADING_DAY").put("interval", 1);
+        events.putObject("EXIT_RISK").put("unit", "TRADING_DAY").put("interval", 1);
+        com.exchange.platform.research.api.request.StrategySaveRequest parentRequest =
+            new com.exchange.platform.research.api.request.StrategySaveRequest("g4-queued-parent", "parent", "",
+                json.createArrayNode(), json.createArrayNode(), draft, null);
+        String parent = identities().create(parentRequest).id();
+        identities().setActive(parent, false);
+        identities().setActive(child.path("strategyId").asText(), false);
+        JsonNode preview = cleanup().preview("custom-complete", "1.0.0");
+        assertThat(preview.at("/impact/canClean").asBoolean()).isTrue();
+        com.exchange.platform.research.service.StrategyVersionService versions =
+            research.getBean(com.exchange.platform.research.service.StrategyVersionService.class);
+        List<java.util.concurrent.Callable<?>> writes = List.of(
+            () -> identities().create(new com.exchange.platform.research.api.request.StrategySaveRequest(
+                "g4-queued-new", "new", "", json.createArrayNode(), json.createArrayNode(), draft, null)),
+            () -> identities().update(parent, new com.exchange.platform.research.api.request.StrategySaveRequest(
+                "g4-queued-parent", "updated", "", json.createArrayNode(), json.createArrayNode(), draft, 0L)),
+            () -> identities().setActive(parent, true),
+            () -> versions.restore(child.path("strategyId").asText(), "1.0.0", 0));
+        ExecutorService workers = Executors.newFixedThreadPool(writes.size());
+        List<Future<Boolean>> results = new ArrayList<>();
+        org.springframework.transaction.support.TransactionTemplate tx = new org.springframework.transaction.support.TransactionTemplate(
+            research.getBean(org.springframework.transaction.PlatformTransactionManager.class));
+        tx.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
+        try {
+            tx.executeWithoutResult(status -> {
+                research.getBean(com.exchange.platform.research.mapper.StrategyArtifactCleanupMapper.class).lockArtifactGate();
+                for (java.util.concurrent.Callable<?> write : writes) {
+                    results.add(workers.submit(() -> {
+                        try { write.call(); return true; }
+                        catch (com.exchange.platform.common.core.exception.BusinessException rejected) { return false; }
+                    }));
+                }
+                try {
+                    Thread.sleep(1200);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(interrupted);
+                }
+                cleanup().confirm("custom-complete", "1.0.0", preview.path("id").asText());
+            });
+            for (Future<Boolean> result : results) {
+                assertThat(result.get(30, TimeUnit.SECONDS)).isFalse();
+            }
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> versions.publish(child.path("strategyId").asText(), "2.0.0", 0))
+                .isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class);
+            assertThat(identities().get(parent).revision()).isZero();
+            assertThat(identities().get(parent).status()).isEqualTo("INACTIVE");
+        } finally {
+            workers.shutdownNow();
+        }
     }
 
 }

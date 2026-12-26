@@ -97,9 +97,19 @@ public class StrategyVersionServiceImpl implements StrategyVersionService {
                 .put("version", row.getVersion()).put("direct", direct.contains(row.getId()));
         }
         requireCapabilities(snapshot);
-        // Re-read mutable A/M metadata in the short local commit. This is optimistic validation, not a distributed transaction.
+        // A/M are remote owners: this remains optimistic metadata validation, outside all S locks.
+        if (!resolveMetrics(snapshot.path("metrics")).equals(snapshot.path("metrics"))) {
+            throw new BusinessException(40901, "发布期间指标定义或来源变化");
+        }
+        for (StrategyVersion row : closure.values()) {
+            JsonNode child = parse(row.getSnapshotJson());
+            if (!resolveMetrics(child.path("metrics")).equals(child.path("metrics"))) {
+                throw new BusinessException(40901, "子版本原指标依赖变化");
+            }
+        }
         try {
             return transaction.execute(status -> {
+                identities.lockArtifactGate();
                 if (identities.lock(id) == null || !Long.valueOf(revision).equals(drafts.revision(id))
                         || !"ACTIVE".equals(identities.selectById(id).getStatus())) {
                     throw new BusinessException(40901, "发布前策略状态或草稿修订已变化");
@@ -108,15 +118,6 @@ public class StrategyVersionServiceImpl implements StrategyVersionService {
                 allSnapshots.add(snapshot);
                 closure.values().forEach(row -> allSnapshots.add(parse(row.getSnapshotJson())));
                 lockTemplates(allSnapshots);
-                if (!resolveMetrics(snapshot.path("metrics")).equals(snapshot.path("metrics"))) {
-                    throw new BusinessException(40901, "发布期间指标定义或来源变化");
-                }
-                for (StrategyVersion row : closure.values()) {
-                    JsonNode child = parse(row.getSnapshotJson());
-                    if (!resolveMetrics(child.path("metrics")).equals(child.path("metrics"))) {
-                        throw new BusinessException(40901, "子版本原指标依赖变化");
-                    }
-                }
                 StrategyVersion row = new StrategyVersion();
                 row.setId(IdGenerator.generate("SVR"));
                 row.setStrategyId(id);
@@ -245,6 +246,25 @@ public class StrategyVersionServiceImpl implements StrategyVersionService {
             }
         }
         visiting.remove(row.getId());
+    }
+
+    /** Validates every retained byte in the original root and transitive closure, never a floating replacement. */
+    @Override
+    public void requireRetained(String versionId) {
+        List<String> all = new ArrayList<>(versions.closure(versionId));
+        all.add(versionId);
+        for (String id : all) {
+            StrategyVersion row = versions.selectById(id);
+            if (row == null) {
+                throw new BusinessException(40901, "固定策略版本缺失");
+            }
+            for (JsonNode template : parse(row.getSnapshotJson()).path("templates")) {
+                if (!template.path("implementationDigest").asText().equals(identities.lockReference(
+                        template.path("templateCode").asText(), template.path("version").asText()))) {
+                    throw new BusinessException(40901, "ARTIFACT_CLEANED_OR_MISSING：原固定字节不可引用");
+                }
+            }
+        }
     }
 
     /** Keeps an exact original even when deployment, metadata or artifacts are unavailable. */

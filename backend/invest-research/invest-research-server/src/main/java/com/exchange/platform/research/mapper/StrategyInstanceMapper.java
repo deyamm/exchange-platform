@@ -10,7 +10,7 @@ import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.exchange.platform.research.entity.StrategyInstance;
 
 /** Serializes one instance's state chain and uses a unique active-object key across service processes. */
-public interface StrategyInstanceMapper extends BaseMapper<StrategyInstance> {
+public interface StrategyInstanceMapper extends StrategyArtifactGate, BaseMapper<StrategyInstance> {
     /** Database-authoritative Shanghai wall time prevents worker clock skew from extending leases. */
     @Select("SELECT UTC_TIMESTAMP(6) + INTERVAL 8 HOUR")
     @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)

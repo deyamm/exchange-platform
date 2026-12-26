@@ -22,7 +22,7 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
   const entry = path.join(directory, 'entry.js');
   await fs.writeFile(
     entry,
-    `import {createApp} from 'vue';import {createRouter,createWebHistory} from 'vue-router';import ElementPlus from 'element-plus';import 'element-plus/dist/index.css';import Page from '${frontend}/src/views/strategy/StrategyRuntimePage.vue';const router=createRouter({history:createWebHistory(),routes:[{path:'/:pathMatch(.*)*',component:Page}]});createApp({template:'<router-view />'}).use(ElementPlus).use(router).mount('#app');`,
+    `import {createApp} from 'vue';import {createRouter,createWebHistory} from 'vue-router';import ElementPlus from 'element-plus';import 'element-plus/dist/index.css';import RuntimePage from '${frontend}/src/views/strategy/StrategyRuntimePage.vue';import ImplementationPage from '${frontend}/src/views/strategy/StrategyImplementationPage.vue';const Page=new URLSearchParams(location.search).get('page')==='implementation'?ImplementationPage:RuntimePage;const router=createRouter({history:createWebHistory(),routes:[{path:'/:pathMatch(.*)*',component:Page}]});createApp({template:'<router-view />'}).use(ElementPlus).use(router).mount('#app');`,
   );
   let server;
   let chrome;
@@ -207,7 +207,7 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
         url: `http://127.0.0.1:${frontendPort}/__strategy_test.html?${new URLSearchParams(query)}`,
       });
       await waitFor(
-        `document.readyState==='complete' && !!document.querySelector('.strategy-runtime')`,
+        `document.readyState==='complete' && !!document.querySelector('${query.page === 'implementation' ? '.strategy-implementations' : '.strategy-runtime'}')`,
       );
       for (let i = 0; i < 200; i++) {
         if ((await call('Page.getFrameTree')).frameTree.frame.loaderId !== before) return;
@@ -243,6 +243,16 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
       await navigate({ kind: 'events', id: failedEvent });
       await waitFor(`document.querySelector('.original-identity')?.textContent.includes(${JSON.stringify(failedEvent)})`);
       assert.ok(await evaluate(`document.querySelector('.original-links')?.textContent.includes('本事件全部尝试')`));
+      if (process.env.STRATEGY_CLEANUP_CODE) {
+        await navigate({ page: 'implementation', code: process.env.STRATEGY_CLEANUP_CODE, version: '1.0.0' });
+        await waitFor(`document.querySelector('.detail')?.textContent.includes('已清理，历史保留')`);
+        assert.ok(await evaluate(`Array.from(document.querySelectorAll('.detail button')).find(b=>b.textContent.includes('下载原文件'))?.disabled`));
+        assert.ok(await evaluate(`Array.from(document.querySelectorAll('.detail button')).find(b=>b.textContent.includes('重新检查原字节'))?.disabled`));
+        assert.ok(await evaluate(`document.querySelector('.detail')?.textContent.includes('原代码已清理') || document.querySelector('.detail')?.textContent.includes('代码已清理，不可执行')`));
+        assert.ok(await evaluate(`document.querySelector('.detail')?.textContent.includes('固定参数定义')`));
+        const source = await evaluate(`fetch('/api/v1/research/strategy-implementations/${process.env.STRATEGY_CLEANUP_CODE}/versions/1.0.0/content').then(r=>r.json()).then(r=>r.code)`);
+        assert.notEqual(source, 0);
+      }
       return;
     }
     await navigate({ kind: 'decisions', id: ids[0], pageSize: '1' });

@@ -100,6 +100,7 @@ public class StrategyTemplateServiceImpl implements StrategyTemplateService {
         String code = implementation.implementationCode();
         String version = implementation.version();
         return transaction.execute(status -> {
+            mapper.lockArtifactGate();
             LocalDateTime time = LocalDateTime.ofInstant(clock.instant(), ZoneId.of("Asia/Shanghai"))
                 .truncatedTo(java.time.temporal.ChronoUnit.MICROS);
             mapper.lockIdentity(definition.path("templateCode").asText(), definition.path("kind").asText(), nullableStage(definition), time);

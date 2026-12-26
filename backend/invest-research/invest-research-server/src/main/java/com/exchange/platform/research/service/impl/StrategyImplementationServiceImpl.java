@@ -88,6 +88,7 @@ public class StrategyImplementationServiceImpl implements StrategyImplementation
         }
         byte[] bytes = decode(result.artifactBase64());
         return transaction.execute(status -> {
+            mapper.lockArtifactGate();
             LocalDateTime time = now();
             JsonNode declaration = result.declaration();
             String kind = declaration.path("kind").asText();
@@ -102,10 +103,16 @@ public class StrategyImplementationServiceImpl implements StrategyImplementation
             }
             StrategyImplementationVersion existing = find(request.implementationCode(), request.version());
             if (existing != null) {
+                if (mapper.cleaned(existing.getDigest()) != 0) {
+                    throw new BusinessException(40901, "ARTIFACT_CLEANED：原版本代码已清理");
+                }
                 if (!"BUILTIN".equals(existing.getSource()) || !existing.getDigest().equals(result.digest()) || !parse(existing.getDeclarationJson()).equals(declaration)) {
                     throw new BusinessException(40901, "同版本异内容，必须创建新版本");
                 }
                 return view(existing);
+            }
+            if (mapper.cleaned(result.digest()) != 0) {
+                throw new BusinessException(40901, "ARTIFACT_CLEANED：禁止恢复已清理摘要");
             }
             mapper.retain(result.digest(), bytes, time);
             if (!Arrays.equals(bytes, content(result.digest()))) {
@@ -161,6 +168,9 @@ public class StrategyImplementationServiceImpl implements StrategyImplementation
     public StrategyImplementationView check(String code, String version) {
         StrategyImplementationVersion original = require(code, version);
         byte[] bytes = content(original.getDigest());
+        if (mapper.cleaned(original.getDigest()) != 0) {
+            throw new BusinessException(40901, "ARTIFACT_CLEANED：代码已清理，不能复查或执行");
+        }
         String artifact = artifactStatus(bytes, original.getDigest());
         StrategyImplementationInspectionResult result;
         if (!artifact.equals("PRESENT")) {
@@ -194,6 +204,7 @@ public class StrategyImplementationServiceImpl implements StrategyImplementation
         }
         StrategyDeclarationRules.validateCandidate(check.path("declaration"), code, version);
         return transaction.execute(status -> {
+            mapper.lockArtifactGate();
             JsonNode declaration = check.path("declaration");
             String kind = declaration.path("kind").asText();
             String stage = declaration.path("stage").isNull() ? null : declaration.path("stage").asText();
@@ -217,6 +228,9 @@ public class StrategyImplementationServiceImpl implements StrategyImplementation
                 return view(existing);
             }
             String digest = check.path("digest").asText();
+            if (mapper.cleaned(digest) != 0) {
+                throw new BusinessException(40901, "ARTIFACT_CLEANED：禁止恢复已清理摘要");
+            }
             mapper.retain(digest, bytes, time);
             if (!Arrays.equals(bytes, content(digest))) {
                 throw new BusinessException(40901, "保留制品内容不符");
@@ -244,6 +258,9 @@ public class StrategyImplementationServiceImpl implements StrategyImplementation
     @Override
     public byte[] originalContent(String code, String version) {
         StrategyImplementationVersion row = require(code, version);
+        if (mapper.cleaned(row.getDigest()) != 0) {
+            throw new BusinessException(40901, "ARTIFACT_CLEANED：原代码已清理，定义和结果仍保留");
+        }
         byte[] bytes = content(row.getDigest());
         if (!"PRESENT".equals(artifactStatus(bytes, row.getDigest()))) {
             throw new BusinessException(40001, "原制品缺失或内容不符");
@@ -350,7 +367,7 @@ public class StrategyImplementationServiceImpl implements StrategyImplementation
     private StrategyImplementationView view(StrategyImplementationVersion version) {
         return new StrategyImplementationView(version.getImplementationCode(), version.getVersion(), version.getName(),
             version.getSource(), version.getKind(), version.getStage(), version.getDigest(), parse(version.getDeclarationJson()),
-            "REGISTERED", artifactStatus(content(version.getDigest()), version.getDigest()), "NOT_INTEGRATED",
+            "REGISTERED", mapper.cleaned(version.getDigest()) != 0 ? "CLEANED" : artifactStatus(content(version.getDigest()), version.getDigest()), "NOT_INTEGRATED",
             parse(version.getRegistrationCheckJson()), parse(mapper.latestCheck(version.getImplementationCode(), version.getVersion(), version.getDigest())), version.getCreatedAt());
     }
 

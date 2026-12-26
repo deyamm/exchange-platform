@@ -16,4 +16,7 @@ public interface StrategyVersionService {
     JsonNode checkRuntime(String id, String version, String environment, String asOf);
     StrategyView restore(String id, String version, long revision);
     StrategyView copy(String id, String version, String code, String name);
+    /** Local gate-held validation before an environment creates a new fixed-version reference. */
+    void requireRetained(String versionId);
+
 }

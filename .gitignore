@@ -132,6 +132,7 @@ frontend/tests/*
 !frontend/tests/strategy-template.browser.cjs
 !frontend/tests/strategy-identity.browser.cjs
 !frontend/tests/strategy-identity.test.cjs
+!frontend/tests/strategy-cleanup.test.cjs
 !frontend/tests/strategy-history.test.cjs
 !frontend/tests/strategy-runtime.test.cjs
 !frontend/tests/strategy-runtime.browser.cjs

@@ -8,7 +8,7 @@ import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.exchange.platform.research.entity.StrategyImplementationVersion;
 
 /** 版本使用既有分页，专属SQL只用于身份锁、原字节和只增检查记录。 */
-public interface StrategyImplementationMapper extends BaseMapper<StrategyImplementationVersion> {
+public interface StrategyImplementationMapper extends StrategyArtifactGate, BaseMapper<StrategyImplementationVersion> {
     /** 主档唯一键同时串行同一实现的并发登记；不覆盖类型或阶段。 */
     @Insert("INSERT INTO research_strategy_implementation(code,kind,stage,created_at) VALUES(#{code},#{kind},#{stage},#{time}) "
         + "ON DUPLICATE KEY UPDATE code=VALUES(code)")
@@ -27,6 +27,10 @@ public interface StrategyImplementationMapper extends BaseMapper<StrategyImpleme
     @Insert("INSERT INTO research_strategy_artifact(digest,content,created_at) VALUES(#{digest},#{content},#{time}) "
         + "ON DUPLICATE KEY UPDATE digest=VALUES(digest)")
     int retain(@Param("digest") String digest, @Param("content") byte[] content, @Param("time") LocalDateTime time);
+
+    /** Cleaned digests can never be rehydrated, including through another identity or source. */
+    @Select("SELECT COUNT(*) FROM research_strategy_artifact WHERE digest=#{digest} AND cleaned_at IS NOT NULL")
+    int cleaned(@Param("digest") String digest);
 
     /** 从独立制品表原读，不依赖当前Python部署目录。 */
     @Select("SELECT content FROM research_strategy_artifact WHERE digest=#{digest}")

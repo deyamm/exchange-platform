@@ -5,7 +5,7 @@ import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.exchange.platform.research.entity.StrategyVersion;
 
 /** Immutable snapshots and queryable transitive references share the research transaction. */
-public interface StrategyVersionMapper extends BaseMapper<StrategyVersion> {
+public interface StrategyVersionMapper extends StrategyArtifactGate, BaseMapper<StrategyVersion> {
     /** Looks up one exact published identity, never latest. */
     @Select("SELECT v.* FROM research_strategy_version v JOIN research_strategy s ON s.id=v.strategy_id WHERE s.code=#{code} AND v.version=#{version}")
     StrategyVersion byCode(@Param("code") String code, @Param("version") String version);

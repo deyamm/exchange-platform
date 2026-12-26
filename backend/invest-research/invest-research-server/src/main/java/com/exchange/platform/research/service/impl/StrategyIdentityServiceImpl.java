@@ -65,6 +65,7 @@ public class StrategyIdentityServiceImpl implements StrategyIdentityService {
         LocalDateTime now = now();
         try {
             return transaction.execute(status -> {
+            identities.lockArtifactGate();
                 StrategyIdentity identity = new StrategyIdentity();
                 identity.setId(IdGenerator.generate("STR"));
                 identity.setCode(request.code());
@@ -77,6 +78,7 @@ public class StrategyIdentityServiceImpl implements StrategyIdentityService {
                 identity.setCreatedAt(now);
                 identity.setUpdatedAt(now);
                 lockReferences(check.references());
+                lockCompositeReferences(request.draft(), check.references());
                 identities.insert(identity);
                 StrategyDraft draft = new StrategyDraft();
                 draft.setStrategyId(identity.getId());
@@ -109,6 +111,7 @@ public class StrategyIdentityServiceImpl implements StrategyIdentityService {
         DraftCheck check = validateDraft(request.draft());
         JsonNode diagnostics = check.diagnostics();
         return transaction.execute(status -> {
+            identities.lockArtifactGate();
             StrategyIdentity identity = lockIdentity(id);
             StrategyDraft current = requireDraft(id);
             if (!identity.getCode().equals(request.code())) {
@@ -118,6 +121,7 @@ public class StrategyIdentityServiceImpl implements StrategyIdentityService {
                 throw new BusinessException(40901, "草稿已被其他请求修改，请刷新后重试");
             }
             lockReferences(check.references());
+            lockCompositeReferences(request.draft(), check.references());
             LocalDateTime now = now();
             identities.updateEditable(id, request.name(), request.description() == null ? "" : request.description(),
                 request.styleTags().toString(), tags(request.methodTags()).toString(), request.draft().path("mode").asText(), now);
@@ -151,7 +155,17 @@ public class StrategyIdentityServiceImpl implements StrategyIdentityService {
     @Override
     public StrategyView setActive(String id, boolean active) {
         return transaction.execute(status -> {
+            identities.lockArtifactGate();
             StrategyIdentity identity = lockIdentity(id);
+            if (active) {
+                StrategyDraft draft = requireDraft(id);
+                JsonNode references = jsonRead(draft.getReferencesJson());
+                lockReferences(references);
+                lockCompositeReferences(jsonRead(draft.getDraftJson()), references);
+                if (identities.unavailablePublishedReferences(id) != 0) {
+                    throw new BusinessException(40901, "策略原发布版本或传递子版本代码已清理或缺失，不能启用");
+                }
+            }
             if (!identity.getStatus().equals(active ? "ACTIVE" : "INACTIVE")) {
                 // A disable/re-enable cycle must invalidate calculations started in an earlier generation.
                 identities.advanceActivation(id);
@@ -325,6 +339,18 @@ public class StrategyIdentityServiceImpl implements StrategyIdentityService {
         }
     }
 
+    /** Gate-held child-byte validation complements the direct template chain for composite drafts. */
+    private void lockCompositeReferences(JsonNode draft, JsonNode references) {
+        if (!"builtin-composite".equals(references.path("COMPLETE").path("implementationCode").asText())) {
+            return;
+        }
+        for (JsonNode child : draft.path("template").path("values").path("children")) {
+            if (identities.retainedChild(child.path("strategy-code").asText(), child.path("version").asText()) == null) {
+                throw new BusinessException(40901, "综合草稿固定子版本或传递代码已清理、缺失，不能建立或恢复引用");
+            }
+        }
+    }
+
     /** Raw values and immutable template/implementation identity are stored separately. */
     private record DraftCheck(JsonNode diagnostics, JsonNode references) { }
 
@@ -344,6 +370,15 @@ public class StrategyIdentityServiceImpl implements StrategyIdentityService {
             if (!tag.isTextual() || tag.asText().isBlank() || tag.asText().length() > 40 || !seen.add(tag.asText())) {
                 throw new BusinessException(40001, "标签须为唯一非空短文本");
             }
+        }
+    }
+
+    /** Original reference JSON cannot be silently replaced when enabling an identity. */
+    private JsonNode jsonRead(String value) {
+        try {
+            return json.readTree(value);
+        } catch (java.io.IOException invalid) {
+            throw new BusinessException(50001, "固定引用记录不可读");
         }
     }
 

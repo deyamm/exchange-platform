@@ -5,7 +5,7 @@
         <strong>策略实现与固定版本</strong>
       </template>
       <el-alert
-        title="内置、单文件上传及开发端注册生成固定版本。检查通过仅证明契约与有界样例，自定义正式运行待接入。"
+        title="内置、单文件上传及开发端注册生成固定版本。检查通过仅证明契约与有界样例；正式运行还须通过固定版本及运行准入。"
         type="info"
         :closable="false"
       />
@@ -15,7 +15,7 @@
           type="password"
           show-password
           autocomplete="off"
-          placeholder="仅保存在本页内存，用于自定义检查与原文件读取"
+          placeholder="仅保存在本页内存，用于自定义检查、原文件读取及代码清理"
       /></el-form-item>
       <el-form inline class="filters" @submit.prevent="search">
         <el-form-item label="关键词">
@@ -134,7 +134,7 @@
           <el-descriptions-item label="制品状态">{{
             statusLabel(detail.artifactStatus)
           }}</el-descriptions-item>
-          <el-descriptions-item label="运行能力">尚未接入运行框架</el-descriptions-item>
+          <el-descriptions-item label="运行能力">{{ detail.artifactStatus === 'CLEANED' ? '代码已清理，不可执行' : '按固定发布版本及运行准入判断' }}</el-descriptions-item>
           <el-descriptions-item label="登记时间"
             >{{ detail.createdAt }}（上海）</el-descriptions-item
           >
@@ -153,10 +153,11 @@
             {{ detail.declaration.outputContract }}</el-descriptions-item
           >
         </el-descriptions>
-        <el-button :disabled="contentLoading" @click="readContent(false)">查看原文件</el-button>
-        <el-button :disabled="contentLoading" @click="readContent(true)">下载原文件</el-button>
+        <el-button :disabled="contentLoading || detail.artifactStatus === 'CLEANED'" @click="readContent(false)">查看原文件</el-button>
+        <el-button :disabled="contentLoading || detail.artifactStatus === 'CLEANED'" @click="readContent(true)">下载原文件</el-button>
         <el-alert v-if="contentError" :title="contentError" type="error" :closable="false" />
         <pre v-if="originalContent">{{ originalContent }}</pre>
+        <StrategyArtifactCleanup :identity="detail" :capability="capability" :detail-epoch="detailEpoch" @cleaned="cleaned" />
         <h3>固定参数定义</h3>
         <el-table :data="detail.declaration.parameters" row-key="code" empty-text="无参数">
           <el-table-column prop="code" label="编码" min-width="160" />
@@ -202,7 +203,7 @@
           <el-table-column prop="path" label="字段" min-width="160" />
           <el-table-column prop="message" label="原因" min-width="220" />
         </el-table>
-        <el-button :loading="saving" :disabled="detailLoading" @click="recheck"
+        <el-button :loading="saving" :disabled="detailLoading || detail.artifactStatus === 'CLEANED'" @click="recheck"
           >重新检查原字节与依赖</el-button
         >
       </template>
@@ -211,6 +212,7 @@
 </template>
 
 <script setup lang="ts" name="strategyImplementations">
+import StrategyArtifactCleanup from './StrategyArtifactCleanup.vue';
 import { onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
@@ -279,6 +281,7 @@ function statusLabel(status?: string): string {
     FAILED: '失败',
     NOT_CHECKED: '未检查',
     PRESENT: '原字节完整',
+    CLEANED: '已清理，历史保留',
     MISSING: '缺失',
     DIGEST_MISMATCH: '内容不符',
     SATISFIED: '版本满足',
@@ -393,6 +396,14 @@ async function recheck(): Promise<void> {
   } finally {
     if (active) saving.value = false;
   }
+}
+
+/** A committed cleanup clears original source and invalidates outstanding downloads before refreshing. */
+async function cleaned(epoch: number, uncertain = false): Promise<void> {
+  if (!active || epoch !== detailEpoch.value) return;
+  actionError.value = uncertain ? '清理响应未确认，已丢弃缓存原文并重新核对原身份状态；请以刷新结果为准。' : '';
+  await loadDetail();
+  await loadList();
 }
 
 /** Admission refreshes exact identities without starting a strategy. */

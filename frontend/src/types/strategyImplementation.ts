@@ -58,9 +58,35 @@ export interface StrategyImplementationView extends StrategyBuiltin {
     validator: string;
   };
   registrationStatus: 'REGISTERED';
-  artifactStatus: StrategyImplementationCheck['artifactStatus'];
+  artifactStatus: StrategyImplementationCheck['artifactStatus'] | 'CLEANED';
   executionStatus: 'NOT_INTEGRATED';
   registrationCheck: StrategyImplementationCheck;
   latestCheck: StrategyImplementationCheck | null;
   createdAt: string;
+}
+
+/** The server binds a preview to the original identity, digest and all current reference facts. */
+export interface StrategyCleanupPreview {
+  id: string;
+  code: string;
+  version: string;
+  digest: string;
+  expired: boolean;
+  confirmedAt: string | null;
+  impact: {
+    digest: string;
+    canClean: boolean;
+    cleaned: boolean;
+    blockers: string[];
+    implementations: { code: string; version: string; source: string }[];
+    templates: { code: string; version: string }[];
+    versions: { code: string; version: string; status: string }[];
+    drafts: { code: string; status: string }[];
+    instances: { id: string; status: string; irreversibleHistory: boolean }[];
+    bindings: { accountId: string; active: boolean }[];
+    events: { id: string; status: string }[];
+    leases: { id: string; status: string }[];
+    pendingAdoptions: { id: string; accountId: string; status: string }[];
+    operations: { id: string; createdAt: string }[];
+  };
 }

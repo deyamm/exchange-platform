@@ -1,7 +1,7 @@
 # 当前开发交接
 
-当前无活动开发任务。上一任务[TASK-REV-008](tasks/integration/TASK-REV-008.md#handoff)已**DONE / 独立PASSED**；FIX-002及原TASK-S-05-003的明示G3范围DONE，ISSUE-027 CLOSED，REV-007历史FAILED保留。
+当前唯一活动写入任务为[TASK-S-04-004](tasks/S/TASK-S-04-004.md)，**BLOCKED（ISSUE-028）**。本轮已实现受控摘要级清理、墓碑、固定引用/运行pin协调及前端确认，但因并发gate可能在等待既有H行锁期间阻塞全域操作，且两个新增真实MySQL并发用例尚无通过结果，不能关闭任务。
 
-下一建议[TASK-S-04-004](tasks/S/TASK-S-04-004.md#handoff)：D5/G4受控代码清理与原历史保留，**仅PLANNED、未启动，等待开发授权**。沿[D5有效计划](plans/TASK-KNW-007.md#groups)继续；G4/G5/D6/D7及整个S-04/05/D5未完成，P-01仍PAUSED，不恢复其他任务。
+前序REV-008与G3适用范围DONE/PASSED、ISSUE-027 CLOSED保持不变。G4尚无完成结论；S-04/S-07整体仍PARTIAL，D5/G5及完整模块未完成。前端4个逻辑测试文件和构建通过；完整G4隔离测试需修复后重跑。详细锁边界、失败证据和恢复步骤见任务§6。
 
-实际基线仍`master@84490cbeef6f479246c4ea55d22c6cd4f7617ec0`。本次测试/任务/知识/状态成果均未暂存/未提交，保护清单及验证限制主存[REV-008交接](tasks/integration/TASK-REV-008.md#handoff)，无遗留本窗口测试/服务/索引writer。生产能力默认关闭，无Git stage/commit/push授权。
+实际HEAD为`master@ec81dec04b75d95d0d772581c2e9dcdf1ba2a656`；本轮所有代码、迁移、测试及管理/知识修改均未提交，须完整保护。无stage/commit/push授权。先继续TASK-S-04-004，并在结束后重新核对进程/服务和GitNexus；下一建议文件[TASK-INT-003](tasks/integration/TASK-INT-003.md)为D5/G5，前置TASK-S-04-004完成及ISSUE-028关闭；仅PLANNED、不自动启动。

@@ -124,6 +124,7 @@ public class StrategyRuntimeServiceImpl implements StrategyRuntimeService {
         JsonNode state = adapter.read(instance, logical);
         runner.validate(instance.getStrategyId(), instance.getVersion(), eventIdentity(instance, "admission", "DECISION", logical, 0));
         return transaction.execute(status -> {
+            instances.lockArtifactGate();
             fixedIdentity(instance);
             requireSameState(state, adapter.lock(instance, logical));
             instance.setCreatedAt(instances.now());
@@ -684,8 +685,9 @@ public class StrategyRuntimeServiceImpl implements StrategyRuntimeService {
         return instance;
     }
 
-    /** All mutation paths use the same instance-first lock order. */
+    /** S artifact gate precedes the existing instance/event/identity/environment lock order. */
     private StrategyInstance lockInstance(String id) {
+        instances.lockArtifactGate();
         StrategyInstance instance = instances.lock(id);
         if (instance == null) {
             throw new BusinessException(40401, "策略实例不存在");

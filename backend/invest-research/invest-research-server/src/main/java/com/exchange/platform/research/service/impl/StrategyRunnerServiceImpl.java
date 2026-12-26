@@ -40,6 +40,7 @@ public class StrategyRunnerServiceImpl implements StrategyRunnerService {
     private final StrategyRunnerCompiler compiler;
     private final DataServiceClient python;
     private final ObjectMapper json;
+    private final com.exchange.platform.research.service.support.StrategyArtifactOperations operations;
     @org.springframework.beans.factory.annotation.Value("${strategy.runner.custom-enabled:false}")
     private boolean customEnabled;
     @org.springframework.beans.factory.annotation.Value("${strategy.check.key:}")
@@ -48,7 +49,9 @@ public class StrategyRunnerServiceImpl implements StrategyRunnerService {
     /** Reuses S fixed versions, M/A clients and the existing Python service. */
     public StrategyRunnerServiceImpl(StrategyVersionService versions, StrategyVersionMapper versionRows,
             StrategyImplementationMapper artifacts, StrategyRunnerSources sources,
-            StrategyRunnerCompiler compiler, DataServiceClient python, ObjectMapper json) {
+            StrategyRunnerCompiler compiler, DataServiceClient python, ObjectMapper json,
+            com.exchange.platform.research.service.support.StrategyArtifactOperations operations) {
+        this.operations = operations;
         this.versions = versions;
         this.versionRows = versionRows;
         this.artifacts = artifacts;
@@ -135,7 +138,13 @@ public class StrategyRunnerServiceImpl implements StrategyRunnerService {
                         || java.util.Set.of("2.1.0", "2.1.1").contains(declaration.path("version").asText());
                 }
             }
+            Set<String> digests = new java.util.TreeSet<>();
+            for (JsonNode entry : fixed) {
+                entry.path("artifacts").forEach(a -> digests.add(a.path("expectedDigest").asText()));
+            }
+            String operation = operations.begin(digests);
             result = current ? python.evaluateCustomStrategy(customCapability, wire) : python.evaluateStrategy(wire);
+            operations.completed(operation);
         } catch (feign.FeignException failure) {
             throw new BusinessException(50201, "Runner或受控数据服务不可用，未生成决策");
         }

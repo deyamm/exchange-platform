@@ -99,6 +99,8 @@ public class HistoricalInvestmentServiceImpl implements HistoricalInvestmentServ
                 versions.get(strategy, version);
         tx.executeWithoutResult(
                 status -> {
+                    bindings.lockArtifactGate();
+                    versions.requireRetained(fixed.id());
                     Account a = state.account(c, id, true);
                     HistoricalBinding b = bindings.lock(id);
                     if (b != null) {
@@ -124,8 +126,18 @@ public class HistoricalInvestmentServiceImpl implements HistoricalInvestmentServ
                     b.setAccountVersion(a.getVersion());
                     b.setStateJson("{}");
                     bindings.insert(b);
-                    state.refresh(b, c);
                 });
+        // Active reservation already fences cleanup. Market work must never hold the S gate.
+        tx.executeWithoutResult(status -> {
+            state.account(c, id, true);
+            HistoricalBinding reserved = state.binding(id, true);
+            if (!Boolean.TRUE.equals(reserved.getActive())) {
+                throw conflict("历史尝试已失效");
+            }
+            if ("{}".equals(reserved.getStateJson())) {
+                state.refresh(reserved, c);
+            }
+        });
         // The H reservation is committed before entering S; a failed admission can be retried with
         // the same binding.
         HistoricalBinding b = state.binding(id, false);
@@ -527,6 +539,7 @@ public class HistoricalInvestmentServiceImpl implements HistoricalInvestmentServ
         }
         tx.executeWithoutResult(
                 status -> {
+                    bindings.lockArtifactGate();
                     state.account(c, id, true);
                     HistoricalBinding b = state.binding(id, true);
                     b.setActive(false);

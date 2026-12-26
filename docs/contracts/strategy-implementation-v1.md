@@ -66,3 +66,12 @@ S-02消费固定code/version/digest并复查可用性，S-03固定传递闭包�
 成功`data={implementation,template}`，不直接创建具体策略。`registrationCheck.artifactFormat=PYTHON_SOURCE_V1`与旧`BUILTIN_BUNDLE_V1`区分；自定义登记检查保存checkId/环境/原摘要及用于后续显式复查的sampleValues，观测不保存运行输出/状态或授权密钥。自定义显式checks按SQL原源码和登记样例参数重新隔离检查，新增引用需本次操作授权。查询实现/模板固定定义不执行源码、不调用Python。
 
 `GET /{code}/versions/{version}/content`验证同一专用授权，仅读SQL完整原字节；按来源下载`.py`或`.json`，`application/octet-stream`和`nosniff`，固定安全文件名。Python停止仍可读取；字节缺失/摘要不符明确拒绝，不自动恢复。前端使用文本转义查看及Blob下载，不渲染源码HTML，不持久化操作密钥。实现和模板列表接受三种source筛选；相应S-03校验/发布规则见[版本契约](strategy-version-v1.md#d5-custom)。
+
+<a id="d5-cleanup"></a>
+## D5/G4 清理接口增量（TASK-S-04-004进行中）
+
+迁移V18为制品摘要增加不可逆墓碑和清理审计。新增`POST /{code}/versions/{version}/cleanup-previews`及`cleanup-confirmations`：两者每次均要求既有专用`X-Strategy-Check-Key`，默认关闭；确认JSON严格为`{previewId,confirmed:true}`。预览最多有效5分钟，仅返回源代码无关的影响摘要与原身份，不泄露字节；确认必须匹配原实现身份、摘要及完整影响快照，事务内重新判定。重复已确认请求幂等，过期/影响变化/身份变化返回40901。
+
+清理以SHA-256摘要为边界：所有共享实现映射的唯一SQL字节置空并写墓碑，原身份、声明、模板/策略发布快照、依赖、运行/决策/H反馈及审计保留。BUILTIN部署候选仍存在时拒绝；活动直接/传递策略、可恢复实例、有效H绑定、未决事件/租约、待采用或远程操作pin均拒绝。不可逆H失效后允许历史闭包原读，但实例不能恢复。墓碑之后不能登记/下载/复查/执行或从已缓存观测回填。
+
+接口与事务实现及最终验证仍在[TASK-S-04-004](../development/tasks/S/TASK-S-04-004.md#handoff)；其并发门槛ISSUE-028未关闭，故此处记为进行中契约说明，不代表独立安全/业务验收或S-04/G4/D5完成。

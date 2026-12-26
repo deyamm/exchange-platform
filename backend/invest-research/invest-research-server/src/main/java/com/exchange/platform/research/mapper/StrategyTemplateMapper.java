@@ -8,7 +8,7 @@ import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.exchange.platform.research.entity.StrategyTemplateVersion;
 
 /** S-02版本及稳定身份锁；SQL不覆盖已发布快照。 */
-public interface StrategyTemplateMapper extends BaseMapper<StrategyTemplateVersion> {
+public interface StrategyTemplateMapper extends StrategyArtifactGate, BaseMapper<StrategyTemplateVersion> {
     /** 主档唯一键串行同一模板身份的并发登记，不覆盖类型阶段。 */
     @Insert("INSERT INTO research_strategy_template(code,kind,stage,source,created_at) VALUES(#{code},#{kind},#{stage},'BUILTIN',#{time}) "
         + "ON DUPLICATE KEY UPDATE code=VALUES(code)")
@@ -29,6 +29,6 @@ public interface StrategyTemplateMapper extends BaseMapper<StrategyTemplateVersi
     String identity(@Param("code") String code);
 
     /** 提交前锁定已检查的原实现版本，避免悬挂或替换引用。 */
-    @Select("SELECT digest FROM research_strategy_implementation_version WHERE implementation_code=#{code} AND version=#{version} FOR UPDATE")
+    @Select("SELECT i.digest FROM research_strategy_implementation_version i JOIN research_strategy_artifact a ON a.digest=i.digest AND a.cleaned_at IS NULL AND SHA2(a.content,256)=i.digest WHERE i.implementation_code=#{code} AND i.version=#{version} FOR UPDATE")
     String lockImplementation(@Param("code") String code, @Param("version") String version);
 }

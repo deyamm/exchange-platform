@@ -94,3 +94,17 @@ export async function getStrategyContent(
   }
   return blob;
 }
+
+/** Every preview and confirmation requires the current operation capability. */
+export function previewStrategyCleanup(identity: StrategyBuiltin, capability: string): Promise<import('/@/types/strategyImplementation').StrategyCleanupPreview> {
+  return http.post(`${versionPath(identity)}/cleanup-previews`, undefined, {
+    headers: { 'X-Strategy-Check-Key': capability },
+  });
+}
+
+/** A successful response means bytes and the audit committed in the same transaction. */
+export function confirmStrategyCleanup(identity: StrategyBuiltin, previewId: string, capability: string): Promise<import('/@/types/strategyImplementation').StrategyCleanupPreview> {
+  return http.post(`${versionPath(identity)}/cleanup-confirmations`, { previewId, confirmed: true }, {
+    headers: { 'X-Strategy-Check-Key': capability },
+  });
+}
