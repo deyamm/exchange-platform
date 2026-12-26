@@ -6,7 +6,7 @@
 
 Java内部服务`StrategyRunnerService.evaluate(strategyId, version, event, investmentState, priorState)`读取S-03原发布版本，不接收策略参数覆盖。没有对应Java产品Controller。`DataServiceClient.evaluateStrategy`调用Python内部`POST /api/v1/research/strategy-runner/evaluate`，直接返回`StrategyRunnerResult`，不包外部ApiResponse。DTO与Python严格模型分别位于`data-service-client/.../dto/StrategyRunner{Plan,Result}.java`及`app/schemas/strategy_runner.py`。
 
-四阶段及完整/综合首批六种执行实现/模板为`2.0.0`，D4/G5修复新增六种`2.0.1`，D5/G3显式新增六种`2.1.0`。当前部署分别准入匹配的2.0.1旧构建和2.1.0新构建，分派规则见末节；`2.0.0`及旧声明版本的字节、默认值和发布引用保持原义，不静默绑定新算法。原版本检查/原运行回看仍成立，重新执行不支持的构建明确拒绝；协议不装载历史任意构建。执行制品在既有`declaration/configurationChecker`之外增加：
+四阶段及完整/综合首批六种执行实现/模板为`2.0.0`，D4/G5修复新增六种`2.0.1`，D5/G3新增六种`2.1.0`，FIX-002再显式新增六种`2.1.1`。当前部署分别准入匹配的2.0.1旧构建和2.1.1事件构建，分派规则见末节；`2.0.0`及旧声明版本的字节、默认值和发布引用保持原义，不静默绑定新算法。原版本检查/原运行回看仍成立，重新执行不支持的构建明确拒绝；协议不装载历史任意构建。执行制品在既有`declaration/configurationChecker`之外增加：
 
 | execution字段 | 固定含义 |
 | --- | --- |
@@ -71,7 +71,7 @@ configuration严格为`{weights:{完整股票代码:十进制文本},exposure,ca
 <a id="d5-custom"></a>
 ## D5/G3 固定自定义事件执行
 
-同一evaluate入口、DTO及事件提交协议按固定闭包分派：纯旧内置闭包仍调用原`StrategyRunner`；任一声明为`isolated-python-v1`或版本为2.1.0时调用`StrategyCustomRunner`。新闭包的所有BUILTIN阶段/父子实现必须显式引用2.1.0，混入2.0.1明确拒绝。六个新制品由`data-server/tools/build_strategy_runner_v2_1.py`重建，额外绑定新协调器、worker、SDK、sandbox、guardian和candidate源码身份；原2.0.x制品、模板条目和原计算源码不改写。固定构建不匹配时拒绝，不自动升级发布引用。
+同一evaluate入口、DTO及事件提交协议按固定闭包分派：纯旧内置闭包仍调用原`StrategyRunner`；任一声明为`isolated-python-v1`或版本为2.1.0/2.1.1时调用`StrategyCustomRunner`并要求两端专用能力。当前新闭包的所有BUILTIN阶段/父子实现必须显式引用2.1.1；混入2.0.1或旧2.1.0时返回`EXECUTION_BUILD_2_1_1_REQUIRED`，不自动迁移固定引用。纯旧2.0.1闭包仍走原Runner；旧2.1.0可静态检查、登记、按原ID读取定义/快照/结果，但当前部署不再执行其原构建。六个2.1.1制品由`data-server/tools/build_strategy_runner_v2_1_1.py`重复生成，绑定新协调器、worker、SDK、sandbox、guardian和candidate源码身份；原2.0.x/2.1.0制品、旧模板条目和原计算源码不改写。旧2.1.0构建工具不用于本次构建，禁止用新运行源码重建覆盖其原字节。固定构建不匹配时拒绝，不自动升级发布引用。
 
 Java部署须显式设置`strategy.runner.custom-enabled=true`及有效`strategy.check.key`；Python须同时配置`STRATEGY_RUNNER_CUSTOM_ENABLED=true`、既有`STRATEGY_CHECK_ENABLED=true`和相同的`STRATEGY_CHECK_KEY`。新构建调用以服务端配置发送`X-Strategy-Check-Key`，不要求后台事件冒充上传用户。缺省关闭；旧内置调用保留。HTTP计划上限12MiB，原JSON拒绝重复键、非有限数及非整数schemaVersion。开启配置不等于独立安全验收或生产部署授权。
 
@@ -90,4 +90,8 @@ wire计划含固定源码供受限计算，planHash仍覆盖原wire；S运行记
 
 HTTP断开/整次超时设置取消信号，等待既有guardian回收活动执行单元；正式提交仍复用D4 token/租约/世代/实际状态复核和短事务，取消、过期、迟到、SQL回滚不产生新原决策/状态或H资产。H在本域独立采用及成交，下一事件重读实际状态。真实隔离SQL/HTTP/浏览器及正式Runner真实断开/120秒回收的独立证据见[REV-007](../development/tasks/integration/TASK-REV-007.md#verification)；不推导live或全历史来源、D6/D7、清理保护及整个D5完成。
 
-已知实现缺陷（ISSUE-027）：2.1.0事件仍共用G1 `inputBytes=196608`，完整资产代码、声明主档及实际持仓合计超过192KiB时，虽通过Runner的10000资产/持仓模型校验，执行仍失败为`CUSTOM_EXECUTION_INPUT_LIMIT`。REV-007已用2000/10000股票及空SDK依赖10000持仓复现；此限制是待修复缺陷，不缩小本契约的完整范围语义或10000项上限。G3独立结论FAILED，修复与必要独立复验归[TASK-FIX-002](../development/tasks/S/TASK-FIX-002.md)；须保留G1资源边界，并显式处理绑定源码变化的新构建准入，禁止裁剪输入或覆盖旧固定制品。
+FIX-002增加正式事件内部profile `bwrap-event-v1`，仅由受信协调器以函数关键字选择；候选请求或源码不能通过payload字段提升限额。一次隔离调用的**完整UTF-8 JSON信封**（声明、参数、context及阶段额外输入、实际持仓、priorState、声明主档）合计最多 **8388608字节（8MiB）**，流式编码累计并在启动前拒绝超限，错误为`CUSTOM_EXECUTION_INPUT_LIMIT`，无新状态/配置。不是单独为各部分分配8MiB，也不裁剪股票全集/实际持仓。外层Runner HTTP仍为12MiB，资产/持仓仍各最多10000；计数合法不豁免聚合字节上限。超出容量须显式失败，不能包装为HOLD/无决策或归一化输入。
+
+G1 `bwrap-check-v1`保持完整内部输入196608字节（192KiB）；两类共享source 131072字节、双输出合计65536字节、CPU 2秒、RLIMIT_AS 268435456字节、墙钟5秒、FD 32、进程1、临时写入0、跨ASGI并发1及既有guardian/watchdog/取消回收。worker在读取解析JSON之前安装相同rlimit/seccomp；扩大事件传输不扩大执行内存/CPU/输出。观测中的environment.profile/limits反映实际所选profile，源码/解释器/OS工具摘要仍保留。
+
+预算验证覆盖10000股票主档与10000实际持仓同时存在、18位权重、128字符数量/成本、最大声明字符串参数及有界非ASCII旧状态；8MiB临界输入在原OS资源内可执行。原REV-007失败及修复前重现保留；本次开发自检/真实链证据主存[TASK-FIX-002](../development/tasks/S/TASK-FIX-002.md#verification)。ISSUE-027尚待独立复验，原G3审查FAILED不因开发自检改写，G4/G5及整个模块/D5不随本FIX完成。

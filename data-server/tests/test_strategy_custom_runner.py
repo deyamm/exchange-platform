@@ -25,13 +25,13 @@ OUTPUTS = {'SELECTION': '{"candidates": ["000001.SZ"]}', 'TIMING': '{"entryAllow
 def current(entry):
     """Select explicit new templates; old publications are never upgraded in production."""
     for stage, artifact in entry['artifacts'].items():
-        raw = CATALOG[(artifact['implementationCode'], '2.1.0')].read_bytes()
+        raw = CATALOG[(artifact['implementationCode'], '2.1.1')].read_bytes()
         template = entry['snapshot']['templates'][stage]
-        template.update(version='2.1.0', implementationDigest=hashlib.sha256(raw).hexdigest())
+        template.update(version='2.1.1', implementationDigest=hashlib.sha256(raw).hexdigest())
         entry['snapshot']['implementations'][stage] = json.loads(raw)['declaration']
         ref = entry['snapshot']['effective']['stages'][stage] if stage != 'COMPLETE' else entry['snapshot']['effective']['template']
-        ref['version'] = '2.1.0'
-        artifact.update(version='2.1.0', artifactBase64=base64.b64encode(raw).decode(), expectedDigest=template['implementationDigest'])
+        ref['version'] = '2.1.1'
+        artifact.update(version='2.1.1', artifactBase64=base64.b64encode(raw).decode(), expectedDigest=template['implementationDigest'])
     return entry
 
 

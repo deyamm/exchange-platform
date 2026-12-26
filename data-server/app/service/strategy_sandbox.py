@@ -22,6 +22,8 @@ LIMITS = {
     "cpuSeconds": 2, "addressSpaceBytes": 268435456, "wallSeconds": 5,
     "openFiles": 32, "processes": 1, "temporaryWriteBytes": 0, "concurrency": 1,
 }
+EVENT_PROFILE = "bwrap-event-v1"
+EVENT_LIMITS = {**LIMITS, "inputBytes": 8 * 1024 * 1024}
 ROOT = Path(__file__).resolve().parents[1] / "strategy_runtime"
 _GATE = threading.BoundedSemaphore(1)
 
@@ -51,15 +53,37 @@ def _command(candidate_fd: int) -> list[str]:
     return command
 
 
-def environment_identity() -> dict:
+def environment_identity(profile: str = PROFILE) -> dict:
     """Bind the trusted worker, SDK and exact interpreter bytes to every observation."""
     identity = hashlib.sha256()
     for path in (ROOT / "worker.py", ROOT / "strategy_sdk.py", ROOT / "guardian.py", Path(__file__),
                  Path(sys.executable).resolve(), Path("/usr/bin/bwrap"),
                  Path("/usr/lib/x86_64-linux-gnu/libseccomp.so.2")):
         identity.update(hashlib.sha256(path.read_bytes()).digest())
-    return {"profile": PROFILE, "runtimeDigest": identity.hexdigest(), "pythonVersion": sys.version.split()[0],
-            "sdkVersion": "1.0.0", "limits": dict(LIMITS)}
+    return {"profile": profile, "runtimeDigest": identity.hexdigest(), "pythonVersion": sys.version.split()[0],
+            "sdkVersion": "1.0.0", "limits": dict(_limits(profile))}
+
+
+def _limits(profile: str) -> dict:
+    """Profiles are selected by trusted callers, never by candidate payload fields."""
+    if profile == PROFILE:
+        return LIMITS
+    if profile == EVENT_PROFILE:
+        return EVENT_LIMITS
+    raise ValueError("unknown sandbox profile")
+
+
+def _encode_input(payload: dict, limit: int) -> bytes:
+    """Bound UTF-8 wire bytes while serializing, without buffering the whole oversized document."""
+    encoded = bytearray()
+    for token in json.JSONEncoder(allow_nan=False, ensure_ascii=False).iterencode(payload):
+        # Slice individual strings too: a large scalar must not allocate an unbounded UTF-8 copy.
+        for offset in range(0, len(token), 4096):
+            chunk = token[offset:offset + 4096].encode("utf-8")
+            if len(encoded) + len(chunk) > limit:
+                raise OverflowError("INPUT_LIMIT")
+            encoded.extend(chunk)
+    return bytes(encoded)
 
 
 def _exchange(process: subprocess.Popen, data: bytes, cancel: threading.Event) -> tuple[bytes, dict]:
@@ -138,14 +162,19 @@ def _invalid_constant(value):
     raise ValueError("non-finite JSON")
 
 
-def run_candidate(source: bytes, payload: dict | None = None, cancel: threading.Event | None = None) -> dict:
+def run_candidate(source: bytes, payload: dict | None = None, cancel: threading.Event | None = None,
+                  *, profile: str = PROFILE) -> dict:
     """Run one isolated operation; all exits reap the child and remove private source bytes."""
     if not 0 < len(source) <= LIMITS["sourceBytes"]:
         return {"status": "FAILED", "code": "SOURCE_SIZE_LIMIT"}
     try:
-        encoded = json.dumps(payload or {"operation": "describe"}, allow_nan=False).encode()
-        if len(encoded) > LIMITS["inputBytes"]:
-            return {"status": "FAILED", "code": "INPUT_LIMIT"}
+        limits = _limits(profile)
+        request = payload or {"operation": "describe"}
+        if profile == EVENT_PROFILE and request.get("operation") != "event":
+            return {"status": "FAILED", "code": "INPUT_INVALID"}
+        encoded = _encode_input(request, limits["inputBytes"])
+    except OverflowError:
+        return {"status": "FAILED", "code": "INPUT_LIMIT"}
     except (ValueError, TypeError, RecursionError):
         return {"status": "FAILED", "code": "INPUT_INVALID"}
     if not _GATE.acquire(blocking=False):

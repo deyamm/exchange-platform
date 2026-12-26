@@ -33,6 +33,8 @@ CATALOG = {
 }
 CATALOG.update({("builtin-" + name, "2.1.0"): ROOT / (name.replace("-", "_") + "_v2_1_0.json")
                 for name in ("selection", "timing", "position", "exit-risk", "complete", "composite")})
+CATALOG.update({("builtin-" + name, "2.1.1"): ROOT / (name.replace("-", "_") + "_v2_1_1.json")
+               for name in ("selection", "timing", "position", "exit-risk", "complete", "composite")})
 CODE = re.compile(r"[a-z][a-z0-9-]{0,63}\Z")
 DECIMAL = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?\Z")
 SAFE_INTEGER = 9007199254740991
@@ -364,7 +366,7 @@ def extract_declaration(content):
                     "selection", "timing", "position", "exit-risk", "complete", "composite")}
                 and isinstance(execution["algorithmSource"], str), "execution", "未知执行协议")
         runtime_keys = {"runner", "evaluator", "reader", "parameters", "calendar", "schema", "metricSchema"}
-        if bundle["declaration"].get("version") == "2.1.0":
+        if bundle["declaration"].get("version") in ("2.1.0", "2.1.1"):
             runtime_keys |= {"customRunner", "worker", "sdk", "sandbox", "guardian", "candidate"}
         require(isinstance(execution["runtimeSources"], dict)
                 and set(execution["runtimeSources"]) == runtime_keys

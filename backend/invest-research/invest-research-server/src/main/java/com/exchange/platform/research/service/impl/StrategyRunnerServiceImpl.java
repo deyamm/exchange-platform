@@ -132,7 +132,7 @@ public class StrategyRunnerServiceImpl implements StrategyRunnerService {
             for (JsonNode entry : fixed) {
                 for (JsonNode declaration : entry.path("snapshot").path("implementations")) {
                     current |= "isolated-python-v1".equals(declaration.path("validator").asText())
-                        || "2.1.0".equals(declaration.path("version").asText());
+                        || java.util.Set.of("2.1.0", "2.1.1").contains(declaration.path("version").asText());
                 }
             }
             result = current ? python.evaluateCustomStrategy(customCapability, wire) : python.evaluateStrategy(wire);
@@ -198,7 +198,7 @@ public class StrategyRunnerServiceImpl implements StrategyRunnerService {
                 StrategyArtifact artifact = artifacts.content(definition.path("implementationDigest").asText());
                 JsonNode declaration = view.snapshot().path("implementations").path(template.getKey());
                 boolean custom = "isolated-python-v1".equals(declaration.path("validator").asText());
-                boolean current = custom || "2.1.0".equals(declaration.path("version").asText());
+                boolean current = custom || java.util.Set.of("2.1.0", "2.1.1").contains(declaration.path("version").asText());
                 if (current && (!customEnabled || customCapability == null || customCapability.length() < 32
                         || customCapability.length() > 128)) {
                     throw new BusinessException(50301, "自定义策略运行未启用");

@@ -49,8 +49,10 @@ def restrict():
 
 def main():
     """All import/inspection/custom validation/lifecycle execution is inside the same OS boundary."""
-    request = json.load(sys.stdin)
     restrict()
+    # The coordinator already bounds each trusted profile. Parse even its largest
+    # admitted envelope under the same hard memory/CPU limits as candidate code.
+    request = json.load(sys.stdin)
     namespace = runpy.run_path("/work/candidate.py", run_name="strategy_candidate")
     declaration = namespace["STRATEGY_DECLARATION"]
     for name, count in (("validate_parameters", 1), ("initialize", 2), ("on_event", 4), ("finish", 2)):

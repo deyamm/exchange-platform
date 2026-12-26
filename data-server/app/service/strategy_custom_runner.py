@@ -1,4 +1,4 @@
-"""D5 execution build 2.1.0; legacy 2.0.1 remains in its original immutable module.
+"""D5 execution build 2.1.1; legacy 2.0.1 remains in its original immutable module.
 
 Shares trusted coverage/readers, exact arithmetic, event identity and SQL commit protocol.
 Candidate code is only passed to the existing OS boundary, never imported here.
@@ -18,7 +18,7 @@ from app.service.strategy_runner import StrategyRunner as LegacyRunner, due, _da
 from app.service.strategy_parameters import validate_declared_parameters
 from app.service.strategy_implementation import inspect_implementation, validate_declaration
 from app.service.strategy_candidate import _bounded_json
-from app.service.strategy_sandbox import run_candidate, environment_identity
+from app.service.strategy_sandbox import run_candidate, environment_identity, EVENT_PROFILE
 from app.utils.datetime_utils import validate_calendar
 
 
@@ -33,7 +33,7 @@ def runtime_sources():
 
 def uses_current_build(plan):
     """Do not alter the lifecycle or pinned source identities of old-only publications."""
-    return any(declaration.get("validator") == "isolated-python-v1" or declaration.get("version") == "2.1.0"
+    return any(declaration.get("validator") == "isolated-python-v1" or declaration.get("version") in ("2.1.0", "2.1.1")
                for entry in plan.versions.values() for declaration in entry.snapshot.get("implementations", {}).values())
 
 
@@ -225,10 +225,10 @@ class StrategyCustomRunner(LegacyRunner):
                     bundle = json.loads(base64.b64decode(checked["artifactBase64"]))
                     execution = bundle.get("execution", {})
                     algorithm = ALGORITHMS.get(declaration["implementationCode"])
-                    if (checked["declaration"] != declaration or declaration["version"] != "2.1.0"
+                    if (checked["declaration"] != declaration or declaration["version"] != "2.1.1"
                             or execution != {"protocolVersion": VERSION, "algorithm": algorithm,
                                 "algorithmSource": Path(algorithms.__file__).read_text(), "runtimeSources": runtime_sources()}):
-                        raise ValueError("EXECUTION_BUILD_2_1_0_REQUIRED")
+                        raise ValueError("EXECUTION_BUILD_2_1_1_REQUIRED")
                     if stage != "COMPLETE" and algorithm != stage.lower().replace("_", "-") + "-v1":
                         raise ValueError("FIXED_STAGE_ALGORITHM_MISMATCH")
                     artifact_hash = checked["digest"]
@@ -287,7 +287,7 @@ class StrategyCustomRunner(LegacyRunner):
         payload = dict(operation="event", declaration=declaration, parameters=parameters, context=context,
                        priorState=copy.deepcopy(previous), sampleRows=rows)
         source = base64.b64decode(entry.artifacts[stage].artifact_base64, validate=True)
-        active = asyncio.create_task(asyncio.to_thread(run_candidate, source, payload, self.cancel))
+        active = asyncio.create_task(asyncio.to_thread(run_candidate, source, payload, self.cancel, profile=EVENT_PROFILE))
         try:
             response = await asyncio.shield(active)
         except asyncio.CancelledError:
@@ -322,7 +322,7 @@ class StrategyCustomRunner(LegacyRunner):
             if stage == "COMPLETE" and algorithms.decimal(output["cashWeight"]) != 1 - exposure:
                 raise ValueError("CUSTOM_CASH_MISMATCH")
         return output, value["state"], {"implementationDigest": entry.artifacts[stage].expected_digest,
-                "environment": environment_identity(), "usage": response["usage"], "diagnostics": value["evidence"]}
+                "environment": environment_identity(EVENT_PROFILE), "usage": response["usage"], "diagnostics": value["evidence"]}
 
     async def _stages(self, declarations, values, event, risk_due, universe, metrics, state, invoke):
         """Builtin hard limits keep their original meaning; custom contracts do not invent parameter names."""

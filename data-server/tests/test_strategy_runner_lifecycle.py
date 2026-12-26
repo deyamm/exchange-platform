@@ -96,7 +96,12 @@ class StrategyRunnerLifecycleTest(unittest.TestCase):
             self.assertEqual(1, result["state"]["nodes"]["root"]["custom"]["COMPLETE"]["events"])
 
     def test_disconnect_reclaims_actual_runner_worker_and_allows_next_event(self):
-        with closing(self.send(custom_plan(hook="    import time\n    time.sleep(30)"))) as connection:
+        # Full scope and actual holdings exercise cancellation after the larger event envelope is parsed.
+        document = plan(count=10000)
+        custom(current(document["versions"]["ROOT"]), hook="    import time\n    time.sleep(30)")
+        document["investmentState"].update(cashWeight="0", holdings={
+            asset["assetCode"]: {"weight": "0.0001", "holdingDays": 1} for asset in document["assets"]})
+        with closing(self.send(document)) as connection:
             self.wait_loaded()
             connection.sock.shutdown(socket.SHUT_RDWR)
         self.assert_reclaimed_and_recovered()

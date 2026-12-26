@@ -6,7 +6,7 @@
 
 Java research拥有`research_strategy_template`稳定身份和`research_strategy_template_version`不可变快照（V10）。编码、类型、唯一所属阶段及BUILTIN来源为身份属性；名称、说明、参数、能力及实现code/version/digest存版本快照。STAGE只有SELECTION/TIMING/POSITION/EXIT_RISK之一；COMPLETE的stage为null，不复制四阶段配置。Python仍只检查受信声明/参数，不写Java模板表。
 
-服务端目录`strategy_templates/builtin-v1.json`有六种模板身份：四阶段各一个，另有完整型及综合完整型；保留原1.0.0定义，D4/G1各增2.0.0执行版本，共十二个候选版本。模板固定S-04的明确实现版本及SHA-256；SELECTION消费新增`builtin-selection@1.1.0`，原G1 `1.0.0`字节不改，其余旧实现为各自`1.0.0`；新模板固定各自2.0.0执行实现。新择时版本增加固定`market-reference`（STOCK/INDEX和完整编码），有市场条件时运行必须提供。目录仅是登记候选，未登记的候选不在已登记查询中冒充可用版本。
+服务端目录`strategy_templates/builtin-v1.json`有六种模板身份：四阶段各一个，另有完整型及综合完整型；保留原1.0.0定义，D4/G1各增2.0.0、D4/G5各增2.0.1、D5/G3各增2.1.0、FIX-002各增2.1.1，当前共三十个候选版本。模板固定S-04的明确实现版本及SHA-256；SELECTION消费新增`builtin-selection@1.1.0`，原G1 `1.0.0`字节不改，其余旧实现为各自`1.0.0`；各版本模板固定各自对应执行实现；2.1.1显式使用新事件构建，旧2.1.0保持原字节/摘要和原读、当前重执行明确拒绝，详见[Runner准入](strategy-runner-v1.md#d5-custom)。新择时版本增加固定`market-reference`（STOCK/INDEX和完整编码），有市场条件时运行必须提供。目录仅是登记候选，未登记的候选不在已登记查询中冒充可用版本。
 
 ## 产品HTTP
 
@@ -46,6 +46,6 @@ REFERENCEABLE只表示固定字节完整且最近S-04观测通过；UNAVAILABLE�
 
 [统一接入](strategy-implementation-v1.md#d5-custom)在同一本地事务创建S-04固定实现及S-02模板，不开放客户端自报模板参数/能力/实现摘要。模板code/version/说明是命名元数据，其余全部从通过检查的固定声明生成；来源跟随服务器受控入口`UPLOAD|DEVELOPMENT`，不能把原源码`CANDIDATE`当可信来源。阶段/完整型及唯一stage规则不变，四阶段和完整型均支持。
 
-既有模板service的原登记/页面/列表/固定查询直接兼容三来源。模板source、参数、能力和实现code/version/digest均为不可变快照；同一实现可以从统一接入生成多个模板身份/版本。主档保持来源/类型/阶段；同模板版本异内容拒绝40901，失败不留半条实现/模板。查询不执行源码；可用性仍沿PRESENT/PASSED/SATISFIED的最近观测，不表示自定义正式Runner已接入。
+既有模板service的原登记/页面/列表/固定查询直接兼容三来源。模板source、参数、能力和实现code/version/digest均为不可变快照；同一实现可以从统一接入生成多个模板身份/版本。主档保持来源/类型/阶段；同模板版本异内容拒绝40901，失败不留半条实现/模板。查询不执行源码；可用性仍沿PRESENT/PASSED/SATISFIED的最近观测，不证明相应固定版本在指定时点可运行。
 
 自定义复查与S-03新引用使用专用受限操作授权，原定义读取不要求Python在线。页面显示实际来源及来源筛选、能力/参数/固定引用；具体策略从既有模板选择器引用原版本，不能在线编辑算法或改变参数定义。详细代码、真实集成及独立复核证据主存[TASK-S-04-003](../development/tasks/S/TASK-S-04-003.md)。

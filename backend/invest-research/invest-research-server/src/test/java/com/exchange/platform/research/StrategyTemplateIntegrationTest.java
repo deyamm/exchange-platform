@@ -523,7 +523,7 @@ class StrategyTemplateIntegrationTest {
     /** 无投资业务对象时验证类型、能力、分页及严格产品输入。 */
     @Test
     void fixedCatalogFiltersAndStrictExternalProtocol() throws Exception {
-        assertThat(get("/builtins").path("data").size()).isEqualTo(24);
+        assertThat(get("/builtins").path("data").size()).isEqualTo(30);
         assertThat(post("", Map.of("templateCode", "template-timing", "version", "1.0.0")).path("code").asInt()).isEqualTo(40401);
         registerImplementations();
         for (JsonNode definition : catalog()) {
@@ -3052,9 +3052,9 @@ class StrategyTemplateIntegrationTest {
         writeRunnerCoverage(null);
         for (String name : List.of("selection", "timing", "position", "exit-risk", "complete", "composite")) {
             JsonNode registered = json.readTree(http.postForObject(root().replace("strategy-templates", "strategy-implementations"),
-                Map.of("implementationCode", "builtin-" + name, "version", "2.1.0"), String.class));
+                Map.of("implementationCode", "builtin-" + name, "version", "2.1.1"), String.class));
             assertThat(registered.path("code").asInt()).as(registered.toString()).isZero();
-            assertThat(post("", Map.of("templateCode", "template-" + name, "version", "2.1.0")).path("code").asInt()).isZero();
+            assertThat(post("", Map.of("templateCode", "template-" + name, "version", "2.1.1")).path("code").asInt()).isZero();
         }
         for (String selected : List.of("SELECTION", "TIMING", "POSITION", "EXIT_RISK")) {
             String slug = selected.toLowerCase().replace('_', '-');
@@ -3077,7 +3077,7 @@ class StrategyTemplateIntegrationTest {
             for (String stage : List.of("SELECTION", "TIMING", "POSITION", "EXIT_RISK")) {
                 String name = stage.toLowerCase().replace('_', '-');
                 ObjectNode ref = stages.putObject(stage).put("templateCode", (stage.equals(selected) ? "g3-" : "template-") + name)
-                    .put("version", stage.equals(selected) ? "1.0.0" : "2.1.0");
+                    .put("version", stage.equals(selected) ? "1.0.0" : "2.1.1");
                 ObjectNode values = ref.putObject("values");
                 if ("SELECTION".equals(stage) && !stage.equals(selected)) {
                     values.put("include-suspended", true);
@@ -3097,16 +3097,46 @@ class StrategyTemplateIntegrationTest {
         }
     }
 
+    /** FIX-002 preserves old bytes and original IDs while refusing the superseded execution build. */
+    @Test
+    void fix002OldCustomBuildRetainsOriginalIdentityAndRefusesExecution() throws Exception {
+        seedRunnerInputs();
+        writeRunnerCoverage(null);
+        JsonNode registered = json.readTree(http.postForObject(root().replace("strategy-templates", "strategy-implementations"),
+            Map.of("implementationCode", "builtin-complete", "version", "2.1.0"), String.class));
+        assertThat(registered.path("code").asInt()).as(registered.toString()).isZero();
+        assertThat(post("", Map.of("templateCode", "template-complete", "version", "2.1.0")).path("code").asInt()).isZero();
+        ObjectNode draft = json.createObjectNode().put("mode", "COMPLETE");
+        ObjectNode values = draft.putObject("template").put("templateCode", "template-complete").put("version", "2.1.0").putObject("values");
+        values.putArray("universe").add("000001.SZ");
+        ObjectNode events = draft.putObject("events");
+        events.putObject("DECISION").put("unit", "TRADING_DAY").put("interval", 1);
+        events.putObject("EXIT_RISK").put("unit", "TRADING_DAY").put("interval", 1);
+        JsonNode publication = g3Publish("fix002-old-build", draft);
+        String strategyId = publication.path("strategyId").asText();
+        com.exchange.platform.research.service.StrategyRunnerService runner = research.getBean(
+            com.exchange.platform.research.service.StrategyRunnerService.class);
+        com.exchange.platform.data.client.dto.StrategyRunnerResult result = runner.evaluate(strategyId, "1.0.0",
+            runnerEvent(publication.path("id").asText()), runnerCashState(), json.createObjectNode());
+        assertThat(result.status()).isEqualTo("FAILED");
+        assertThat(result.diagnostics().toString()).contains("EXECUTION_BUILD_2_1_1_REQUIRED");
+        assertThat(result.configuration().isNull()).isTrue();
+        assertThat(result.state().isNull()).isTrue();
+        assertThat(strategyGet("/" + strategyId + "/versions/1.0.0").path("data").path("snapshot"))
+            .isEqualTo(publication.path("snapshot"));
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_decision", Integer.class)).isZero();
+    }
+
     /** A real composite parent consumes a retained custom child with isolated state and exact budget. */
     @Test
     void g3CompositeCustomChildRunsThroughSameEventProtocol() throws Exception {
         JsonNode child = g3Publication("g3-child", false);
         JsonNode registered = json.readTree(http.postForObject(root().replace("strategy-templates", "strategy-implementations"),
-            Map.of("implementationCode", "builtin-composite", "version", "2.1.0"), String.class));
+            Map.of("implementationCode", "builtin-composite", "version", "2.1.1"), String.class));
         assertThat(registered.path("code").asInt()).isZero();
-        assertThat(post("", Map.of("templateCode", "template-composite", "version", "2.1.0")).path("code").asInt()).isZero();
+        assertThat(post("", Map.of("templateCode", "template-composite", "version", "2.1.1")).path("code").asInt()).isZero();
         ObjectNode draft = json.createObjectNode().put("mode", "COMPLETE");
-        ObjectNode values = draft.putObject("template").put("templateCode", "template-composite").put("version", "2.1.0").putObject("values");
+        ObjectNode values = draft.putObject("template").put("templateCode", "template-composite").put("version", "2.1.1").putObject("values");
         values.putArray("children").addObject().put("strategy-code", "g3-child").put("version", "1.0.0").put("budget-weight", "0.5");
         ObjectNode events = draft.putObject("events");
         events.putObject("DECISION").put("unit", "TRADING_DAY").put("interval", 1);

@@ -34,7 +34,7 @@ UTF-8单文件JSON制品束，最多128KiB；顶层为`declaration`固定声明�
 
 状态分开：登记事实`REGISTERED`；声明`PASSED/FAILED/NOT_CHECKED`；制品`PRESENT/MISSING/DIGEST_MISMATCH`；运行依赖`SATISFIED/MISSING/INCOMPATIBLE/NOT_CHECKED`；运行能力恒`NOT_INTEGRATED`。检查失败也可保留有效固定定义，但不能作为可引用检查通过版本；初次登记需声明PASSED、制品PRESENT、依赖SATISFIED。诊断为`{code,path,message}`，标识具体声明字段；缺制品/内容不符不丢历史元数据。服务失败与响应错配诊断不含主机路径、凭据或原异常。检查记录只新增，查询展示最近记录，不把旧检查当实时运行保证。
 
-S-02消费固定code/version/digest并复查可用性，S-03固定传递闭包；D4/G1新增六种2.0.0实现及模板，后续2.0.1和D5/G3六种2.1.0均为显式新固定版本。静态检查仍不承诺可运行，执行按事件/覆盖/实际状态另行准入。旧声明字节不自动配算法；D5/G2额外来源见下节，正式自定义Runner沿[构建及隔离契约](strategy-runner-v1.md#d5-custom)，清理归G4。
+S-02消费固定code/version/digest并复查可用性，S-03固定传递闭包；D4/G1新增六种2.0.0实现及模板，后续2.0.1、D5/G3六种2.1.0及FIX-002六种2.1.1均为显式新固定版本。静态检查仍不承诺可运行，执行按事件/覆盖/实际状态另行准入。旧声明字节不自动配算法；D5/G2额外来源见下节，正式自定义Runner沿[构建及隔离契约](strategy-runner-v1.md#d5-custom)，清理归G4。
 
 最近检查限定相同原摘要或明确服务失败（无摘要），其他候选字节的失败仍保留审计记录，不冒充原版本最近的成功检查。
 
