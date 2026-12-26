@@ -88,4 +88,6 @@ Java部署须显式设置`strategy.runner.custom-enabled=true`及有效`strategy
 
 wire计划含固定源码供受限计算，planHash仍覆盖原wire；S运行记录保留的plan去掉自定义`artifactBase64`，保留摘要/声明/原参数及原wire摘要，不能据此重算wire摘要。该记录是原证据视图，重放须沿原固定SQL字节重新准入；原源码唯一持久归属仍为S-04制品。结果/诊断有界，授权密钥不入计划或结果。
 
-HTTP断开/整次超时设置取消信号，等待既有guardian回收活动执行单元；正式提交仍复用D4 token/租约/世代/实际状态复核和短事务，取消、过期、迟到、SQL回滚不产生新原决策/状态或H资产。H在本域独立采用及成交，下一事件重读实际状态。真实隔离SQL/HTTP/浏览器证据与未执行的独立安全审查见[G3任务](../development/tasks/S/TASK-S-05-003.md#verification)；不推导live或全历史来源、D6/D7、清理保护及整个D5完成。
+HTTP断开/整次超时设置取消信号，等待既有guardian回收活动执行单元；正式提交仍复用D4 token/租约/世代/实际状态复核和短事务，取消、过期、迟到、SQL回滚不产生新原决策/状态或H资产。H在本域独立采用及成交，下一事件重读实际状态。真实隔离SQL/HTTP/浏览器及正式Runner真实断开/120秒回收的独立证据见[REV-007](../development/tasks/integration/TASK-REV-007.md#verification)；不推导live或全历史来源、D6/D7、清理保护及整个D5完成。
+
+已知实现缺陷（ISSUE-027）：2.1.0事件仍共用G1 `inputBytes=196608`，完整资产代码、声明主档及实际持仓合计超过192KiB时，虽通过Runner的10000资产/持仓模型校验，执行仍失败为`CUSTOM_EXECUTION_INPUT_LIMIT`。REV-007已用2000/10000股票及空SDK依赖10000持仓复现；此限制是待修复缺陷，不缩小本契约的完整范围语义或10000项上限。G3独立结论FAILED，修复与必要独立复验归[TASK-FIX-002](../development/tasks/S/TASK-FIX-002.md)；须保留G1资源边界，并显式处理绑定源码变化的新构建准入，禁止裁剪输入或覆盖旧固定制品。

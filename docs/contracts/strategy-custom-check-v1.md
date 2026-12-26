@@ -72,4 +72,4 @@ Java重新核对身份、摘要、协议、固定限额/依赖、声明、通用
 
 ## D5/G3事件首用
 
-正式Runner复用同一`run_candidate`、worker/SDK、Bubblewrap及guardian，不新增隔离设施。worker兼容受信内部`operation=event`：固定声明和实际参数核对后，priorState为空时initialize，否则沿用该路径/阶段的原JSON状态，再执行on_event；源码加载及业务校验仍在相同OS限额内。候选declare/trial协议、样例及双次检查结论不改变。调用、取消和证据边界见[Runner](strategy-runner-v1.md#d5-custom)；实现自检与本次G3独立安全审查分开记录。
+正式Runner复用同一`run_candidate`、worker/SDK、Bubblewrap及guardian，不新增隔离设施。worker兼容受信内部`operation=event`：固定声明和实际参数核对后，priorState为空时initialize，否则沿用该路径/阶段的原JSON状态，再执行on_event；源码加载及业务校验仍在相同OS限额内。候选declare/trial协议、样例及双次检查结论不改变。调用、取消及REV-007发现的G3正式事件输入容量缺陷（ISSUE-027）主存[Runner](strategy-runner-v1.md#d5-custom)；本G1的192KiB检查profile不能作为正式完整范围可用的证明。
