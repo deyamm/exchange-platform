@@ -37,3 +37,7 @@ Java按原行顺序沿显式`historicalPlanPreview/Submit`→historicalSynchroni
 `HistoricalFeedbackProvider`实现[strategy-original-query-v1](strategy-original-query-v1.md)首个生产owner，按S构造的五项Scope精确读取原采用；无原采用返回AWAITING_FEEDBACK。稳定source=H/feedbackId=executionId，revision随原业务处理/诊断更新。CONFIGURATION/PLAN/RESULT引用H execution，ORDER/TRADE引用原H orderId（仅FILLED有TRADE），INVESTMENT_STATE引用execution结果中的原状态ID。references最多100，优先保留原RESULT/PLAN/实际状态，订单引用是有界预览，完整明细通过RESULT/PLAN及originalOrder读取；不复制S资产账。
 
 本契约不包含日常策略账户/人工确认/带仓更换（D7）、B任务多日编排（D6/G3）、P环境或D5用户代码隔离；日终/收益/基准继承受信适配已由D6/G2补入，见[B契约](backtest-account-v1.md)。实现及三维验证见任务/STATUS；D4/G5独立阶段证据见[TASK-REV-004](../development/tasks/integration/TASK-REV-004.md)。
+
+## D6/G3 本地预留协作
+
+`HistoricalInvestmentService.reserve`从原bind拆出其本地固定关系预留阶段，供B在活attempt及租约保护的短事务内调用；bind仍先reserve再按原两阶段刷新/准入，不改变已有受信调用签名或账务语义。预留只读本地原版本并写H关系，原artifact gate/NOWAIT约束保持，无行情/Runner。B取消/中断后关闭已预留关系，迟到准入由active守卫拒绝。详细控制归[B执行契约](backtest-execution-v1.md)。

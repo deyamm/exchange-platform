@@ -14,6 +14,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.time.*;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import com.exchange.platform.research.mapper.BacktestAttemptMapper;
 
 /** 只组织B尝试与H/S原关系；账本/净值/收益及实例状态仍由所属服务维护。 */
 @Service
@@ -24,17 +27,22 @@ public class BacktestAccountServiceImpl implements BacktestAccountService {
     private final AccountSnapshotService snapshots;
     private final AccountReturnService returns;
     private final ObjectMapper json;
+    private final BacktestAttemptMapper attempts;
+    private final TransactionTemplate tx;
 
     /** 仅注入所属服务，不在B直接访问H/S持久化。 */
     public BacktestAccountServiceImpl(BacktestTaskService tasks, AccountService accounts,
             HistoricalInvestmentService investment, AccountSnapshotService snapshots,
-            AccountReturnService returns, ObjectMapper json) {
+            AccountReturnService returns, ObjectMapper json, BacktestAttemptMapper attempts,
+            PlatformTransactionManager manager) {
         this.tasks = tasks;
         this.accounts = accounts;
         this.investment = investment;
         this.snapshots = snapshots;
         this.returns = returns;
         this.json = json;
+        this.attempts = attempts;
+        this.tx = new TransactionTemplate(manager);
     }
 
     /** 单次调用固定原计划、受信身份及唯一H账户。 */
@@ -83,13 +91,31 @@ public class BacktestAccountServiceImpl implements BacktestAccountService {
         }
         String identity = "B"
                 + StrategyRunnerProtocol.hash(json.createArrayNode().add(taskId).add(attemptId)).substring(0, 48);
-        AccountView account = accounts.initializeHistorical(context,
+        AccountView account = tx.execute(status -> {
+            requireInitializing(taskId, attemptId);
+            return accounts.initializeHistorical(context,
                 new AccountCreateRequest(identity, identity, "历史回测账户", null,
                         plan.path("environment").required("initialCapital").asText(), null),
                 originalBenchmark);
+        });
+        tx.executeWithoutResult(status -> {
+            requireInitializing(taskId, attemptId);
+            investment.reserve(context, account.id(), fixed.path("snapshot").path("identity").required("id").asText(),
+                    fixed.required("version").asText(), arrangement);
+        });
         investment.bind(context, account.id(), fixed.path("snapshot").path("identity").required("id").asText(),
                 fixed.required("version").asText(), arrangement);
         return original(taskId, attemptId);
+    }
+
+    /** G2 direct trusted callers have no B row. Durable G3 callers must still own live work. */
+    private void requireInitializing(String taskId, String attemptId) {
+        attempts.lockTask(taskId);
+        com.exchange.platform.research.entity.BacktestAttempt row = attempts.lock(attemptId);
+        if (row != null && (!taskId.equals(row.getTaskId()) || !"RUNNING".equals(row.getStatus())
+                || row.getLeaseUntil() == null || !row.getLeaseUntil().isAfter(attempts.now()))) {
+            throw new BusinessException(40901, "B初始化尝试已取消或失效");
+        }
     }
 
     /** {@inheritDoc} */
@@ -140,8 +166,23 @@ public class BacktestAccountServiceImpl implements BacktestAccountService {
     /** {@inheritDoc} */
     @Override
     public void terminate(String taskId, String attemptId, OffsetDateTime time) {
-        Scope scope = scope(taskId, attemptId, requireTime(time));
-        investment.invalidate(scope.context(), scope.account().id());
+        // G3 may fail between account creation, H reservation and S admission. Termination must
+        // fence whatever was committed without trying to initialize missing dependencies again.
+        plan(taskId, attemptId);
+        HistoricalContext context = new HistoricalContext(taskId, attemptId, requireTime(time));
+        AccountView account = accounts.historicalAttempt(context);
+        if (account == null) {
+            return;
+        }
+        try {
+            investment.binding(context, account.id());
+        } catch (BusinessException absent) {
+            if (absent.getCode() == 40401) {
+                return;
+            }
+            throw absent;
+        }
+        investment.invalidate(context, account.id());
     }
 
     /** 写调用必须显式提供业务时点，不将空值解释为初始化时点。 */

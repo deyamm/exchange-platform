@@ -64,7 +64,10 @@ public class AccountMarketData {
                 result.suspended(), result.events(), evidence);
         } catch (RuntimeException failure) {
             LOG.warn("H market input unavailable for {} effective {} visible {}: {}", code, effectiveDate, visibleAt, failure.toString());
-            throw new BusinessException(50301, "H股票参考价或估值数据暂不可用，拒绝提交");
+            throw new BusinessException(50301, "H股票参考价或估值数据暂不可用，拒绝提交 date=" + effectiveDate
+                    + ";target=" + code + ";source=DS_STOCK_DAILY_PRICE/COMPANY_ACTION;field="
+                    + (valuation ? "close" : "pre_close/referencePrice") + ";phase="
+                    + (valuation ? "VALUATION" : "REFERENCE"));
         }
     }
 }

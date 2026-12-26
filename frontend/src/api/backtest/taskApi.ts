@@ -6,6 +6,8 @@ import type {
   BacktestTaskView,
   BacktestValidation,
   BacktestObservation,
+  BacktestAttempt,
+  BacktestEvent,
 } from '/@/types/backtest';
 
 const root = '/api/v1/research/backtest-tasks';
@@ -28,4 +30,41 @@ export function listBacktestTasks(pageNo: number): Promise<PageResult<BacktestTa
 /** Explicit current observations never overwrite the fixed creation basis. */
 export function checkBacktestTask(id: string): Promise<BacktestObservation> {
   return http.post(`${root}/${encodeURIComponent(id)}/check`, undefined, { timeout: 120000 });
+}
+
+/** Accept a first run or an explicit new attempt from the last failed/cancelled attempt. */
+export function startBacktestAttempt(
+  task: string,
+  request: { requestKey: string; previousAttemptId?: string },
+): Promise<BacktestAttempt> {
+  return http.post(`${root}/${encodeURIComponent(task)}/attempts`, request);
+}
+/** Cancellation is durable; leaving the page does not cancel an attempt. */
+export function cancelBacktestAttempt(task: string, attempt: string): Promise<BacktestAttempt> {
+  return http.post(
+    `${root}/${encodeURIComponent(task)}/attempts/${encodeURIComponent(attempt)}/cancel`,
+  );
+}
+/** Saved control facts never trigger calculation. */
+export function listBacktestAttempts(
+  task: string,
+  pageNo: number,
+): Promise<PageResult<BacktestAttempt>> {
+  return http.get(`${root}/${encodeURIComponent(task)}/attempts`, {
+    params: { pageNo, pageSize: 20 },
+  });
+}
+export function getBacktestAttempt(task: string, attempt: string): Promise<BacktestAttempt> {
+  return http.get(`${root}/${encodeURIComponent(task)}/attempts/${encodeURIComponent(attempt)}`);
+}
+/** Original boundary receipts, with bounded pagination. */
+export function listBacktestEvents(
+  task: string,
+  attempt: string,
+  pageNo: number,
+): Promise<PageResult<BacktestEvent>> {
+  return http.get(
+    `${root}/${encodeURIComponent(task)}/attempts/${encodeURIComponent(attempt)}/events`,
+    { params: { pageNo, pageSize: 20 } },
+  );
 }

@@ -160,10 +160,15 @@ test('回测21版本分页与过期响应隔离，经真实网关保存原固定
         } catch {}
         await pause(50);
       }
+      const screenshot = await call('Page.captureScreenshot', { format: 'png' });
+      const screenshotPath = path.join(path.dirname(resultFile), 'b01-failure.png');
+      await fs.writeFile(screenshotPath, Buffer.from(screenshot.data, 'base64'));
       throw Error(
         `timeout: ${expression}\n${await evaluate('document.body.innerText')}\n${await evaluate(
           'JSON.stringify([...document.querySelectorAll(".el-select")].map(el=>el.outerHTML))',
-        )}`,
+        )}\n${await evaluate(
+          'JSON.stringify([...document.querySelectorAll(".el-select input")].map(el=>({value:el.value,expanded:el.getAttribute("aria-expanded"),rect:el.getBoundingClientRect().toJSON()})))',
+        )}\nscreenshot=${screenshotPath}`,
       );
     };
     const click = async (label, within = 'document') => {
@@ -174,8 +179,11 @@ test('回测21版本分页与过期响应隔离，经真实网关保存原固定
       await evaluate(`(${expression}).click()`);
     };
     const clickElement = async (expression) => {
+      await evaluate(
+        `(()=>{(${expression}).scrollIntoView({block:'center',behavior:'instant'});return new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))})()`,
+      );
       const point = await evaluate(
-        `(()=>{const el=${expression};el.scrollIntoView({block:'center'});const rect=el.getBoundingClientRect();return {x:rect.x+rect.width/2,y:rect.y+rect.height/2}})()`,
+        `(()=>{const rect=(${expression}).getBoundingClientRect();return {x:rect.x+rect.width/2,y:rect.y+rect.height/2}})()`,
       );
       await call('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
       await call('Input.dispatchMouseEvent', {
@@ -205,11 +213,25 @@ test('回测21版本分页与过期响应隔离，经真实网关保存原固定
       const control = `document.querySelectorAll('.backtest-page .el-select')[${index}]`;
       await waitFor(`!(${control}).querySelector('input').disabled`);
       await clickElement(`(${control}).querySelector('.el-input__wrapper')`);
+      await evaluate(`(${control}).querySelector('input').focus()`);
+      await call('Input.dispatchKeyEvent', {
+        type: 'keyDown',
+        key: 'ArrowDown',
+        code: 'ArrowDown',
+        windowsVirtualKeyCode: 40,
+      });
+      await call('Input.dispatchKeyEvent', {
+        type: 'keyUp',
+        key: 'ArrowDown',
+        code: 'ArrowDown',
+        windowsVirtualKeyCode: 40,
+      });
       const option = `[...document.querySelectorAll('.el-select-dropdown__item')].find(el=>el.offsetParent!==null && el.textContent.trim()===${JSON.stringify(
         label,
       )})`;
       await waitFor(`!!(${option})`);
       await evaluate(`(${option}).click()`);
+      await waitFor(`(${control}).querySelector('input').value===${JSON.stringify(label)}`);
     };
     await call('Emulation.setDeviceMetricsOverride', {
       width: 1440,
@@ -295,9 +317,12 @@ test('回测21版本分页与过期响应隔离，经真实网关保存原固定
     assert.deepEqual(original.plan.versions[fixed.id].snapshot, fixed.snapshot);
     assert.equal(original.plan.environment.initialCapital, '9007199254740993.01');
     assert.equal(original.observation.historicalExecutionReady, false);
+    await evaluate('window.__backtestBeforeReload=true');
     await call('Page.reload');
     await waitFor(
-      `document.querySelector('[data-testid="task-id"]')?.textContent===${JSON.stringify(id)}`,
+      `window.__backtestBeforeReload===undefined && document.querySelector('[data-testid="task-id"]')?.textContent===${JSON.stringify(
+        id,
+      )}`,
     );
     await click('复查当前依赖');
     await waitFor(`document.body.innerText.includes('当前观测（不改变原依据）')`);

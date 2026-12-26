@@ -2,7 +2,7 @@
   <div class="backtest-page">
     <h2>回测任务配置</h2>
     <el-alert
-      title="当前支持保存固定任务配置；历史数据尚未逐日验证，暂不提供回测启动。"
+      title="保存固定任务后可启动历史执行。执行时逐日检查必要数据，缺失会终止并保留诊断。"
       type="warning"
       :closable="false"
     />
@@ -114,7 +114,7 @@
         <el-table-column prop="request.startDate" label="开始日期" />
         <el-table-column prop="request.endDate" label="结束日期" />
         <el-table-column prop="request.initialCapital" label="初始资金（元）" />
-        <el-table-column label="状态"><template #default>已保存配置</template></el-table-column>
+        <el-table-column prop="status" label="状态" />
         <el-table-column label="操作"
           ><template #default="scope"
             ><el-button @click.stop="openTask(scope.row)">查看</el-button></template
@@ -137,7 +137,8 @@
       <p>
         初始资金：{{ detail.request.initialCapital }} 元；固定版本：{{ detail.request.version }}
       </p>
-      <p>历史执行就绪：未验证；本组不创建账户、执行尝试或结果。</p>
+      <p>创建时历史执行就绪状态：未验证。实际执行逐事件核验必要数据。</p>
+      <BacktestExecutionPanel :key="detail.id" :task-id="detail.id" />
       <el-button :loading="checking" :disabled="checking" @click="check">复查当前依赖</el-button>
       <div v-if="currentObservation">
         <h4>当前观测（不改变原依据）</h4>
@@ -163,6 +164,7 @@
 <script setup lang="ts" name="backtestTasks">
 import { onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import BacktestExecutionPanel from './BacktestExecutionPanel.vue';
 import { listStrategies } from '/@/api/strategy/strategyApi';
 import { getStrategyVersion, listStrategyVersions } from '/@/api/strategy/versionApi';
 import type { StrategyVersionView } from '/@/api/strategy/versionApi';

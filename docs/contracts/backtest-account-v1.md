@@ -1,18 +1,18 @@
 # B-03 历史账户受信适配 v1
 
-适用[D6/G2任务](../development/tasks/B/TASK-B-03-001.md)，消费[B原计划](backtest-task-v1.md)及[H历史执行](h-historical-execution-v1.md)。这是进程内受信服务，没有新增Controller、异步执行器或前端控制入口。G3负责真正的尝试控制/历史事件调度，G4负责完整成功结果的正式绩效。
+适用[D6/G2任务](../development/tasks/B/TASK-B-03-001.md)，消费[B原计划](backtest-task-v1.md)及[H历史执行](h-historical-execution-v1.md)。这是进程内受信账户服务，本服务没有Controller或前端入口。[G3执行契约](backtest-execution-v1.md)负责持久尝试控制/历史事件调度，G4负责完整成功结果的正式绩效。
 
 ## 生命周期及固定关系
 
 `BacktestAccountService.initialize(taskId,attemptId)`仅接收原B任务及显式尝试身份；不接初始持仓、参数、版本覆盖、金额或基准覆盖。使用原计划首个交易日09:14（上海+08:00）初始化空持仓、原精确资金、H份额1.0原点及原计划指数身份。原版本事件安排统一为15:00:00，周期仍来自原发布版本；收盘决策进入严格下一09:15窗口。安排不是策略参数，也不提供用户覆盖入口。
 
-优先复用H已有唯一(owner,HISTORICAL,task,attempt)账户及V15绑定的唯一(task,attempt)/instance关系，不新增第二份关系/账本表或G3尝试状态机。账户创建请求及编码由task/attempt的稳定摘要生成；H原INITIAL与请求同事务。H绑定保留→S准入仍沿既有两阶段，失败保留同身份可重试的初始化事实，不宣称跨阶段原子或静默创建另一个账户。已成功初始化核对原资金、基准、版本和安排后返回原关系，冲突受信占用拒绝；已失效尝试拒绝重新初始化。新尝试必须使用新attempt身份和全新H/S状态，B原计划及持久制品保护继续保留。
+优先复用H已有唯一(owner,HISTORICAL,task,attempt)账户及V15绑定的唯一(task,attempt)/instance关系，不新增第二份关系/账本表或G3尝试状态机。账户创建请求及编码由task/attempt的稳定摘要生成；H原INITIAL与请求同事务。H绑定保留→S准入仍沿既有两阶段，失败保留同身份可重试的初始化事实，不宣称跨阶段原子或静默创建另一个账户。G3 durable attempt的本地账户创建及H reserve分别与活尝试/租约复核共用短事务；reserve只处理固定元数据和预留，不取行情/Runner，之后仍在锁外S准入。过期或已取消初始化不能创建/复活关系。已成功初始化核对原资金、基准、版本和安排后返回原关系，冲突受信占用拒绝；已失效尝试拒绝重新初始化。新尝试必须使用新attempt身份和全新H/S状态，B原计划及持久制品保护继续保留。
 
 `original`只读原B计划/H账户/绑定；失效后仍可查，不取行情、重新绑定或恢复实例。H原快照/收益按账户及task/attempt读取，不能跨户只凭结果ID读取。
 
 ## 投资及日终
 
-`advance/adopt`传递原task/attempt、账户及显式上海业务时点给`HistoricalInvestmentService`；采用/权益/委托/成交/反馈及S→H锁序均沿原H服务。`terminate`沿原S停止→H失效，保留原事实和B长期制品引用；失败须沿同身份重试，不将未完成终结当成功。没有历史主动出入金、普通自主交易或换策略能力。
+`advance/adopt`传递原task/attempt、账户及显式上海业务时点给`HistoricalInvestmentService`；采用/权益/委托/成交/反馈及S→H锁序均沿原H服务。`terminate`沿原S停止→H失效，保留原事实和B长期制品引用；失败须沿同身份重试，不将未完成终结当成功。部分初始化无账户/无绑定时终结只关闭已存在事实，不为清理调用初始化。没有历史主动出入金、普通自主交易或换策略能力。
 
 `close`要求精确15:00，先调用H advance，再调用H-06 formHistorical。两步是可重试阶段：快照失败不伪称已保存日终，也不撤销已确认的H成交；重试仍沿同一逻辑点和CLOSE日期身份。H快照主/明细/请求/指针为同一本地事务，SQL/行情失败不留下半份快照。H形成须匹配active绑定、精确逻辑时钟、H账务修订、task/attempt和+08:00；非现金持仓要求当日证券同步已完成，无到期PENDING委托且资金/预留核对一致。
 

@@ -42,10 +42,16 @@ async def fault_boundary(request, call_next):
     if request.url.path.endswith("/parameters/check") and mode == "slow-parameters":
         (DIRECTORY / "parameter-entered").write_text("entered")
         await asyncio.sleep(0.5)
-    if request.url.path.endswith("/strategy-runner/evaluate") and mode == "hold-runner-result":
+    if request.url.path.endswith("/strategy-runner/evaluate") and mode in {"hold-runner-result", "hold-runner-after-two"}:
         # Compute with the production Runner, then hold only transport for deterministic lease/cancel races.
         response = await call_next(request)
         body = b"".join([chunk async for chunk in response.body_iterator])
+        if mode == "hold-runner-after-two":
+            counter = DIRECTORY / "runner-call-count"
+            count = int(counter.read_text()) + 1 if counter.exists() else 1
+            counter.write_text(str(count))
+            if count <= 2:
+                return JSONResponse(json.loads(body), status_code=response.status_code)
         (DIRECTORY / "runner-original-result.json").write_bytes(body)
         (DIRECTORY / "runner-entered").write_text("computed")
         for _ in range(1500):

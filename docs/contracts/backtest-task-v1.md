@@ -4,7 +4,7 @@
 
 ## 接口与输入
 
-根路径 `/api/v1/research/backtest-tasks`，沿用research网关、ApiResponse及requestId；应用40001非法配置、40401不存在、40901幂等/引用冲突、50301必要依赖不可用。无PUT、DELETE、启动、取消、暂停或重试接口。
+根路径 `/api/v1/research/backtest-tasks`，沿用research网关、ApiResponse及requestId；应用40001非法配置、40401不存在、40901幂等/引用冲突、50301必要依赖不可用。配置本身无PUT/DELETE；启动/进度/取消/失败从头重试见兼容新增的[B执行契约](backtest-execution-v1.md)，不提供暂停续跑。
 
 | 方法 / 路径 | 行为 |
 | --- | --- |
@@ -20,17 +20,17 @@ initialCapital为正人民币元文本，最多16位整数和2位小数，沿用
 
 ## 不可变计划及诊断
 
-V19 `research_backtest_task`保存唯一request_key、原请求、root versionId、CONFIGURED、plan_json、observation_json及Asia/Shanghai实际createdAt；没有业务更新原配置入口。CONFIGURED仅表示已保存配置，不表示可运行或历史执行成功。
+V19 `research_backtest_task`保存唯一request_key、原请求、root versionId、初始CONFIGURED状态、plan_json、observation_json及Asia/Shanghai实际createdAt；G3仅更新最新尝试状态摘要，没有业务更新原配置入口。CONFIGURED仅表示已保存配置，不表示可运行或历史执行成功。
 
 plan schemaVersion=1保存root及全部传递版本原snapshot（含构建模式、模板/实现摘要、原填写、生效值、指标/来源、能力、事件周期）、输入声明/指标/已声明择时回看需求、请求日期及精确资金/可选基准、已发布交易日历行和摘要、统一日级规则。无原代码副本或可信执行事件。S新发布/草稿/停用不覆盖原任务；GET不调用Runner、日历、行情或自定义参数钩子。
 
 静态检查复用S `inspectConfiguration`，共享原Runner固定字节/旧构建/环境/股票能力准入，不使用D3 `runnable=false`作为拒绝或通过依据。自定义声明只允许现有SDK实际支持的market-assets/CURRENT输入；未知受限依赖明确拒绝，不通过伪造H状态调用一次策略来校验。版本/闭包/字节不可用拒绝新增引用，原任务仍可读。
 
-日历经既有 `PublishedTradingCalendar/TradingDayWindow/StrategyRunnerCompiler` 和A已发布生产查询取得，验证全部分页、日期连续、开市状态及pretrade链，冻结开始前一交易日至结束后首个交易日。起止原日期不改写；实际推进集合是原闭区间内的交易日，空集合拒绝；非交易日端点在规则中显式为 `INCLUSIVE_TRADING_DAYS_WITHIN_REQUEST`。该日历不替代指标表达式或自定义预热、逐日数据完整性，G3需按原声明补核预热及有效数据时点。
+日历经既有 `PublishedTradingCalendar/TradingDayWindow/StrategyRunnerCompiler` 和A已发布生产查询取得，验证全部分页、日期连续、开市状态及pretrade链，冻结开始前一交易日至结束后首个交易日。起止原日期不改写；实际推进集合是原闭区间内的交易日，空集合拒绝；非交易日端点在规则中显式为 `INCLUSIVE_TRADING_DAYS_WITHIN_REQUEST`。该日历不替代指标表达式或自定义预热、逐日数据完整性，G3按原声明逐事件核验预热及有效数据时点，详见B执行契约。
 
 规则 `backtest-daily-v1` 固定Asia/Shanghai、09:15、前收盘/除权除息参考价、初始空持仓、默认零佣金/税/滑点及有效全额成交假设；策略参数和周期只从原版本来。可选基准经已发布完整指数身份及所选历史期间解析；无基准不查指数身份/行情。生产收益口径未证实则UNVERIFIED，不默认价格/全收益口径。
 
-observation分开表示configurationValid、dependenciesAvailable、historicalExecutionReady（本组恒false）、实际checkedAt、来源覆盖声明、warmupCoverage/historicalContentCoverage及diagnostics。来源端点日期声明存在仅为DECLARED_ONLY；真实事件水位留G3复核，不能将日初水位当收盘可用证明。声明缺失/不足为UNAVAILABLE、dependenciesAvailable=false并保留具体原因，可保存不可启动任务；绝不据此宣称整段历史已验。check返回当次观测，不把依赖故障抹去原依据，也不写失败回测尝试。
+observation分开表示configurationValid、dependenciesAvailable、historicalExecutionReady（静态观测恒false；运行结果另见attempt）、实际checkedAt、来源覆盖声明、warmupCoverage/historicalContentCoverage及diagnostics。来源端点日期声明存在仅为DECLARED_ONLY；真实事件水位留G3复核，不能将日初水位当收盘可用证明。声明缺失/不足为UNAVAILABLE、dependenciesAvailable=false并保留具体原因，可保存不可启动任务；绝不据此宣称整段历史已验。check返回当次观测，不把依赖故障抹去原依据，也不写失败回测尝试。
 
 ## B持久引用与S清理
 

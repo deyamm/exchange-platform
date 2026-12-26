@@ -259,7 +259,7 @@ public class BacktestTaskServiceImpl implements BacktestTaskService {
             observed.put("dependenciesAvailable", false);
             diagnostics.add(unavailable.getMessage());
         }
-        diagnostics.add("本组仅完成固定配置；历史成员/披露/行情/权益内容、事件水位、预热及逐日覆盖尚未验证，不能启动回测");
+        diagnostics.add("配置检查不证明整段历史数据就绪；执行时逐事件核验成员、披露、行情、权益及预热，必要数据缺失即终止并保留诊断");
         observed.put("warmupCoverage", "UNVERIFIED").put("historicalContentCoverage", "UNVERIFIED");
         return new Prepared(root, plan, observed);
     }

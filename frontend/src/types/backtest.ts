@@ -23,7 +23,7 @@ export interface BacktestValidation {
 }
 export interface BacktestTaskView extends BacktestValidation {
   id: string;
-  status: 'CONFIGURED';
+  status: 'CONFIGURED' | BacktestAttemptStatus;
   request: BacktestTaskRequest;
   createdAt: string;
 }
@@ -33,3 +33,39 @@ export type BacktestTaskSummaryView = Pick<
   BacktestTaskView,
   'id' | 'status' | 'request' | 'createdAt'
 >;
+
+export type BacktestAttemptStatus =
+  | 'QUEUED'
+  | 'RUNNING'
+  | 'CANCEL_REQUESTED'
+  | 'TERMINATING'
+  | 'SUCCEEDED'
+  | 'FAILED'
+  | 'CANCELLED';
+
+/** Task, B attempt, S event and S worker attempt are distinct identities. */
+export interface BacktestAttempt {
+  id: string;
+  taskId: string;
+  attemptNo: number;
+  status: BacktestAttemptStatus;
+  completedDays: number;
+  totalDays: number;
+  logicalTime: string;
+  phase: string;
+  accountId: string | null;
+  instanceId: string | null;
+  currentEventId: string | null;
+  returnId: string | null;
+  diagnostic: Record<string, unknown>;
+  createdAt: string;
+  finishedAt: string | null;
+}
+export interface BacktestEvent {
+  id: string;
+  sequenceNo: number;
+  logicalTime: string;
+  phase: string;
+  status: string;
+  evidence: Record<string, unknown>;
+}

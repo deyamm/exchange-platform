@@ -24,7 +24,9 @@ public interface StrategyEventMapper extends BaseMapper<StrategyEvent> {
 
     /** Oldest logical event first; expired running events are examined even after their instance is stopped. */
     @Select("SELECT e.* FROM research_strategy_event e LEFT JOIN research_strategy_run r ON r.id=e.current_attempt_id "
-        + "WHERE e.status='PENDING' OR (e.status='RUNNING' AND r.lease_until<=UTC_TIMESTAMP(6)+INTERVAL 8 HOUR) "
+        + "JOIN research_strategy_instance i ON i.id=e.instance_id "
+        + "WHERE i.environment<>'HISTORICAL_BACKTEST' AND (e.status='PENDING' OR "
+        + "(e.status='RUNNING' AND r.lease_until<=UTC_TIMESTAMP(6)+INTERVAL 8 HOUR)) "
         + "ORDER BY e.logical_time,CASE e.event_type WHEN 'EXIT_RISK' THEN 0 ELSE 1 END,e.id LIMIT 20")
     List<StrategyEvent> work();
 

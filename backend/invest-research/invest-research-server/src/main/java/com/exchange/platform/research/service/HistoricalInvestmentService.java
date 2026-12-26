@@ -6,6 +6,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 
 /** Trusted process-local history driver; no controller, task creation or B orchestration. */
 public interface HistoricalInvestmentService {
+    /** 仅本地预留固定关系，无行情或Runner调用；供B与尝试状态短事务协作。 */
+    void reserve(HistoricalContext context, String accountId, String strategyId, String version, JsonNode arrangement);
+
     /** 固定task/attempt、发布版本和安排，幂等返回唯一准入实例。 */
     StrategyInstanceView bind(
             HistoricalContext context,

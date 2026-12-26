@@ -57,3 +57,7 @@
 | POST `/events/{id}/cancel`、`/retry` | 原事件控制，无参数覆盖 |
 
 历史实例的创建、手动触发、启停及事件控制不向普通HTTP操作开放，由受信任务管理。原决策/运行分析列表、分页、反馈及页面由G3的[strategy-original-query-v1](strategy-original-query-v1.md)消费上述原事实；制品清理与活跃引用保护见[清理契约](strategy-implementation-v1.md#d5-cleanup)，S没有删除原实例/版本/决策入口。
+
+## D6/G3 历史B驱动兼容
+
+历史实例不再由通用S work轮询领取，B按原交易日/事件顺序显式execute，防止通用worker提前执行或以S worker重试代替B从头新尝试。日常/独立实例轮询保持。B采用前通过`StrategyHistoricalInputs`核验留存metricPlans与原输出evidence的每个必要候选/字段及预热点完整性；缺失时B失败并保留原S输出/决策，B不采用；既有S/H历史NO_DECISION原决策与拒绝采用语义保持，不能以NO_DECISION静默完成回测。该准入不改固定Python构建或日常策略语义。B状态与原证据见[B执行契约](backtest-execution-v1.md)。

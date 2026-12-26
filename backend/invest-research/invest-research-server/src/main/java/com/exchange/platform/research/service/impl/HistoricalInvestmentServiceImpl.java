@@ -94,6 +94,13 @@ public class HistoricalInvestmentServiceImpl implements HistoricalInvestmentServ
     /** 按永久绑定保留后再准入S，避免H持锁反向进入S。 */
     public StrategyInstanceView bind(
             HistoricalContext c, String id, String strategy, String version, JsonNode arrangement) {
+        reserve(c, id, strategy, version, arrangement);
+        return admit(c, id, strategy, version, arrangement);
+    }
+
+    /** Local fixed reservation can share B's short admission transaction; no market or Runner work. */
+    @Override
+    public void reserve(HistoricalContext c, String id, String strategy, String version, JsonNode arrangement) {
         local(c);
         com.exchange.platform.research.api.response.StrategyVersionView fixed =
                 versions.get(strategy, version);
@@ -127,7 +134,10 @@ public class HistoricalInvestmentServiceImpl implements HistoricalInvestmentServ
                     b.setStateJson("{}");
                     bindings.insert(b);
                 });
-        // Active reservation already fences cleanup. Market work must never hold the S gate.
+    }
+
+    /** Active reservation already fences cleanup. Market work must never hold the S gate. */
+    private StrategyInstanceView admit(HistoricalContext c, String id, String strategy, String version, JsonNode arrangement) {
         tx.executeWithoutResult(status -> {
             state.account(c, id, true);
             HistoricalBinding reserved = state.binding(id, true);
