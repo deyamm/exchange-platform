@@ -33,6 +33,12 @@ public interface AccountService {
     AccountView creditSecurityCash(String id, String eventId, String relatedId, String amount, String eventType);
     /** 仅进程内可信任务调用，普通Controller不暴露此能力。 */
     AccountView initializeHistorical(HistoricalContext context, AccountCreateRequest request);
+    /** 继承B原计划已固定的基准身份，不用机器当前主数据替换历史身份。 */
+    AccountView initializeHistorical(HistoricalContext context, AccountCreateRequest request, AccountView.Benchmark benchmark);
+    /** 按任务/尝试读取唯一账户关系；不存在返回null，不触发写入。 */
+    AccountView historicalAttempt(HistoricalContext context);
+    /** 历史资产核对仍使用H原流水及预留。 */
+    AccountReconciliationView reconcileHistorical(HistoricalContext context, String id);
     /** 所属任务及尝试严格匹配才能查询历史状态。 */
     AccountView historical(HistoricalContext context, String id);
 

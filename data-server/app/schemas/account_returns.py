@@ -75,7 +75,18 @@ class ReturnBenchmark(ReturnModel):
     code: str | None = None
     name: str | None = None
     diagnostic: str | None = None
-    reads: list[dict[str, Any]] = Field(default_factory=list, max_length=366)
+    reads: list[dict[str, Any]] = Field(default_factory=list, max_length=25000)
+
+
+class ReturnOrigin(ReturnModel):
+    """历史原INITIAL账务身份，保留首日开头资金/份额，不冒充日终快照。"""
+
+    event_id: str
+    version: int = Field(gt=0)
+    capital: str
+    shares: str
+    segment: int = Field(gt=0)
+    business_time: str
 
 
 class AccountReturnPlan(ReturnModel):
@@ -84,10 +95,11 @@ class AccountReturnPlan(ReturnModel):
     schema_version: Literal[1]
     start_date: date
     end_date: date
-    dates: list[date] = Field(min_length=1, max_length=366)
-    snapshots: list[ReturnSnapshot] = Field(max_length=366)
+    dates: list[date] = Field(min_length=1, max_length=25000)
+    snapshots: list[ReturnSnapshot] = Field(max_length=25000)
     events: list[ReturnEvent] = Field(max_length=20000)
     benchmark: ReturnBenchmark
+    origin: ReturnOrigin | None = None
 
 
 class AccountReturnResult(ReturnModel):

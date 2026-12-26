@@ -48,6 +48,6 @@ AccountServiceImpl.touch及AccountOrderServiceImpl.bump在原账务事务内将�
 
 ## 消费及验证边界
 
-后续H-07等应读取VALID原版；存在缺失/失效必须显式说明，不连接为连续有效序列。当前仅提供H本域服务及页面，P只读契约适配归D7，历史证券形成/真实B调用归D6。历史读取进程内方法historical复用HistoricalContext，先核验task/attempt归属，再核对快照账户；当前G2无历史证券同步边界，不开放伪历史形成。
+后续H-07等应读取VALID原版；存在缺失/失效必须显式说明，不连接为连续有效序列。当前仅提供H本域服务及页面，P只读契约适配归D7，D6/G2历史形成及受信B调用见[历史账户契约](backtest-account-v1.md)，完整B多日编排归G3。历史读取进程内方法historical复用HistoricalContext，先核验task/attempt归属，再核对快照账户；D6/G2新增formHistorical/historicalSeries，仅进程内受信调用；核验active绑定/精确逻辑时钟/账务版本并复用H原资金核对，普通HTTP守卫保持。
 
 局部错误沿H：40001非法请求/非有效交易日，40401账号/原版不在范围，40901事件冲突、过期修订、未闭市、未核对或后续事实，50301必要日历/市场来源不可用。隔离SQL/HTTP/Chrome及真实来源的证据层级分别见任务验证表，不将供应商fixture或既往选定来源验证升级为全市场或生产安全验收。

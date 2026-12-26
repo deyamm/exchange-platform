@@ -209,14 +209,17 @@ public class HistoricalAccountState {
         if (since == null) {
             throw new BusinessException(50301, "H持仓缺少原取得事实");
         }
-        if (java.time.temporal.ChronoUnit.DAYS.between(since, date) >= TradingDayWindow.MAX_DAYS) {
-            throw new BusinessException(50301, "持有时长超过本次已验证日历窗口");
+        if (java.time.temporal.ChronoUnit.DAYS.between(since, date) > 24900) {
+            throw new BusinessException(50301, "持有时长超过原回测计划读取边界");
+        }
+        if (!since.isBefore(date)) {
+            return 0;
         }
         int count = 0;
         java.util.Map<
                         java.time.LocalDate,
                         com.exchange.platform.research.service.support.TradingDayWindow.Day>
-                calendar = calendars.read(date, false);
+                calendar = calendars.readRange(since.plusDays(1), date);
         for (LocalDate cursor = since.plusDays(1);
                 !cursor.isAfter(date);
                 cursor = cursor.plusDays(1)) {

@@ -267,6 +267,11 @@ class StrategyTemplateIntegrationTest {
         resetFiles();
         for (String table :
                 List.of(
+                        "research_account_return",
+                        "research_account_snapshot_request",
+                        "research_account_snapshot_head",
+                        "research_account_snapshot_position",
+                        "research_account_snapshot",
                         "research_account_execution",
                         "research_historical_binding",
                         "research_account_action",
@@ -4125,4 +4130,256 @@ class StrategyTemplateIntegrationTest {
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_artifact_reference", Integer.class))
                 .isZero();
     }
+    /** 真实B原计划→H唯一资金/绑定→S实例，未建设B调度。 */
+    @Test
+    void b03AttemptIdentityFixedPlanTerminationAndOriginalRead() throws Exception {
+        JsonNode p = hPublication("b03-life", "0.5", List.of("000001.SZ"));
+        ObjectNode request = b01Request(p, "b03-life-key").put("initialCapital", "1000.00")
+                .put("startDate", "2026-12-23").put("endDate", "2026-12-23");
+        String task = backtests().create(request).id();
+        com.exchange.platform.research.service.BacktestAccountService service = research
+                .getBean(com.exchange.platform.research.service.BacktestAccountService.class);
+        JsonNode one = service.initialize(task, "one");
+        String account = one.at("/account/id").asText();
+        assertThat(one.at("/account/initialCash").asText()).isEqualTo("1000.00");
+        assertThat(one.at("/binding/versionId").asText()).isEqualTo(p.path("id").asText());
+        assertThat(service.initialize(task, "one").at("/account/id").asText()).isEqualTo(account);
+        JsonNode two = service.initialize(task, "two");
+        assertThat(two.at("/account/id").asText()).isNotEqualTo(account);
+        assertThat(two.at("/binding/instanceId").asText()).isNotEqualTo(one.at("/binding/instanceId").asText());
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_event WHERE event_type='INITIAL'",
+                Integer.class)).isEqualTo(2);
+        String conflict = hAccount(task, "conflict", "999.00");
+        hBind(p, conflict, task, "conflict");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.initialize(task, "conflict"))
+                .hasMessageContaining("原B计划冲突");
+        java.time.OffsetDateTime close = java.time.OffsetDateTime.parse("2026-12-23T15:00:00+08:00");
+        com.exchange.platform.research.api.response.AccountSnapshotView first = service.close(task, "one", close);
+        assertThat(first.totalAssets()).isEqualTo("1000.00");
+        assertThat(service.close(task, "one", close).id()).isEqualTo(first.id());
+        assertThat(service.initialize(task, "one").at("/account/id").asText()).isEqualTo(account);
+        com.exchange.platform.research.api.response.AccountReturnView result = service.returns(task, "one", close,
+                "b03-return");
+        assertThat(json.readTree(result.resultJson()).at("/summary/intervalReturn").asText())
+                .isEqualTo("0.000000000000000000");
+        assertThat(json.readTree(result.inputJson()).at("/origin/capital").asText()).isEqualTo("1000.00");
+        service.terminate(task, "one", close);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.close(task, "one", close))
+                .isInstanceOf(RuntimeException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.initialize(task, "one"))
+                .hasMessageContaining("终结");
+        assertThat(service.original(task, "one").at("/account/id").asText()).isEqualTo(account);
+        assertThat(research.getBean(com.exchange.platform.research.service.AccountReturnService.class)
+                .historical(hc(task, "one", "2026-12-23T15:00:00"), account, result.id()).resultJson())
+                .isEqualTo(result.resultJson());
+        org.assertj.core.api.Assertions
+                .assertThatThrownBy(
+                        () -> research.getBean(com.exchange.platform.research.service.AccountSnapshotService.class)
+                                .historical(hc(task, "two", "2026-12-23T15:00:00"), account, first.id()))
+                .isInstanceOf(RuntimeException.class);
+        assertThat(service.original(task, "two").at("/binding/active").asBoolean()).isTrue();
+    }
+
+    /** 首日真实成交/原收盘+5%，逻辑时钟形成与SQL失败整体快照回滚。 */
+    @Test
+    void b03HistoricalNoncashFirstDaySnapshotsAndReturns() throws Exception {
+        JsonNode p = hPublication("b03-first", "0.5", List.of("000001.SZ"));
+        String id = hAccount("b03-first", "one", "1000.00");
+        StrategyInstanceView i = hBind(p, id, "b03-first", "one");
+        String decision = hDecision(i.id(), "2026-12-23T09:14:00");
+        history().adopt(hc("b03-first", "one", "2026-12-23T09:14:00"), id, decision);
+        history().advance(hc("b03-first", "one", "2026-12-23T09:15:00"), id);
+        sql.update(
+                "UPDATE type_exchange_data.h_price SET close=11 WHERE full_symbol='000001.SZ' AND trade_date='2026-12-23'");
+        HistoricalContext close = hc("b03-first", "one", "2026-12-23T15:00:00");
+        history().advance(close, id);
+        com.exchange.platform.research.service.AccountSnapshotService snapshots = research
+                .getBean(com.exchange.platform.research.service.AccountSnapshotService.class);
+        com.exchange.platform.research.service.AccountReturnService returns = research
+                .getBean(com.exchange.platform.research.service.AccountReturnService.class);
+        sql.execute(
+                "CREATE TRIGGER b03_fail BEFORE INSERT ON research_account_snapshot_position FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='b03 snapshot rollback'");
+        try {
+            org.assertj.core.api.Assertions
+                    .assertThatThrownBy(
+                            () -> snapshots.formHistorical(close, id, "close", close.businessTime().toLocalDate()))
+                    .isInstanceOf(RuntimeException.class);
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_snapshot", Integer.class)).isZero();
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_snapshot_request", Integer.class))
+                    .isZero();
+        } finally {
+            sql.execute("DROP TRIGGER b03_fail");
+        }
+        sql.update("DELETE FROM type_exchange_data.h_price WHERE full_symbol='000001.SZ' AND trade_date='2026-12-23'");
+        org.assertj.core.api.Assertions
+                .assertThatThrownBy(
+                        () -> snapshots.formHistorical(close, id, "missing-price", close.businessTime().toLocalDate()))
+                .isInstanceOf(RuntimeException.class);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_snapshot", Integer.class)).isZero();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_snapshot_request", Integer.class))
+                .isZero();
+        sql.update("INSERT INTO type_exchange_data.h_price VALUES('000001.SZ','2026-12-23',11,10)");
+        com.exchange.platform.research.api.response.AccountSnapshotView first = snapshots.formHistorical(close, id,
+                "close", close.businessTime().toLocalDate());
+        assertThat(first.cash()).isEqualTo("500.00");
+        assertThat(first.marketValue()).isEqualTo("550.00");
+        assertThat(first.totalAssets()).isEqualTo("1050.00");
+        assertThat(first.positions().get(0).price()).startsWith("11");
+        com.exchange.platform.research.api.response.AccountReturnView result = returns.calculateHistorical(close, id,
+                new com.exchange.platform.research.api.request.AccountReturnRequest("first-return",
+                        close.businessTime().toLocalDate(), close.businessTime().toLocalDate()));
+        JsonNode original = json.readTree(result.resultJson());
+        assertThat(original.at("/points/0/nav").asText()).isEqualTo("1.050000000000000000");
+        assertThat(original.at("/points/0/dailyReturn").asText()).isEqualTo("0.050000000000000000");
+        assertThat(original.at("/summary/intervalReturn").asText()).isEqualTo("0.050000000000000000");
+        assertThat(original.at("/summary/intervalInvestmentPnl").asText()).isEqualTo("50.00");
+        assertThat(snapshots.formHistorical(close, id, "close-again", close.businessTime().toLocalDate()).id())
+                .isEqualTo(first.id());
+        org.assertj.core.api.Assertions
+                .assertThatThrownBy(() -> snapshots.form(id,
+                        new com.exchange.platform.research.api.request.AccountSnapshotRequest("daily",
+                                close.businessTime().toLocalDate())))
+                .isInstanceOf(RuntimeException.class);
+        org.assertj.core.api.Assertions
+                .assertThatThrownBy(() -> snapshots.formHistorical(hc("b03-first", "one", "2026-12-24T15:00:00"), id,
+                        "unadvanced", java.time.LocalDate.parse("2026-12-24")))
+                .hasMessageContaining("逻辑时钟");
+        Files.writeString(directory.resolve("h-events.json"), json.writeValueAsString(List.of(Map.of(
+                "ts_code", "000001.SZ", "end_date", "20251231", "ex_date", "20261224", "div_proc", "实施",
+                "cash_div_tax", "1", "stk_div", "0.1", "stk_bo_rate", "0.1", "stk_co_rate", "0", "imp_ann_date",
+                "20261222"))));
+        sql.update(
+                "UPDATE type_exchange_data.h_price SET close=10,pre_close=9.090909090909090909 WHERE full_symbol='000001.SZ' AND trade_date='2026-12-24'");
+        HistoricalContext next = hc("b03-first", "one", "2026-12-24T09:15:00");
+        history().advance(next, id);
+        HistoricalContext nextClose = hc("b03-first", "one", "2026-12-24T15:00:00");
+        history().advance(nextClose, id);
+        com.exchange.platform.research.api.response.AccountSnapshotView second = snapshots.formHistorical(nextClose, id,
+                "second-close", nextClose.businessTime().toLocalDate());
+        assertThat(second.cash()).isEqualTo("550.00");
+        assertThat(second.totalAssets()).isEqualTo("1100.00");
+        assertThat(second.positions().get(0).quantity()).startsWith("55");
+        com.exchange.platform.research.api.response.AccountReturnView full = returns.calculateHistorical(nextClose, id,
+                new com.exchange.platform.research.api.request.AccountReturnRequest(
+                        "second-return", close.businessTime().toLocalDate(), nextClose.businessTime().toLocalDate()));
+        JsonNode fullResult = json.readTree(full.resultJson());
+        assertThat(fullResult.at("/summary/intervalReturn").asText()).isEqualTo("0.100000000000000000");
+        assertThat(fullResult.at("/points/1/dividends").asText()).isEqualTo("50.00");
+        assertThat(fullResult.at("/points/1/shares").asText()).isEqualTo("1000.000000000000000000");
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_action", Integer.class)).isEqualTo(1);
+        sql.update("DELETE FROM type_exchange_data.h_price");
+        assertThat(returns.historical(close, id, result.id()).resultJson()).isEqualTo(result.resultJson());
+        assertThat(snapshots.historical(close, id, first.id()).totalAssets()).isEqualTo("1050.00");
+    }
+
+    /** 真H形成跨401自然日原序列，再由Java→Python整段计算；不以SQL造快照。 */
+    @Test
+    void b03LongHistoricalCalendarSnapshotsAndReturnsRemainContinuous() throws Exception {
+        JsonNode p = hPublication("b03-long", "0.5", List.of("000001.SZ"));
+        java.time.LocalDate first = java.time.LocalDate.parse("2025-11-18"),
+                last = java.time.LocalDate.parse("2026-12-23");
+        sql.update("DELETE FROM md_market_trade_cal");
+        java.time.LocalDate previous = first.minusDays(1);
+        for (java.time.LocalDate day = first; !day.isAfter(last); day = day.plusDays(1)) {
+            boolean open = day.getDayOfWeek().getValue() <= 5;
+            sql.update("INSERT INTO md_market_trade_cal VALUES(?,?,?)", day, open ? 1 : 0, previous);
+            if (open) {
+                previous = day;
+            }
+        }
+        HistoricalContext initial = hc("b03-long", "one", first + "T09:14:00");
+        String id = accounts()
+                .initializeHistorical(initial, new com.exchange.platform.research.api.request.AccountCreateRequest(
+                        "long-initial", "long-initial", "long", null, "1000.00", null))
+                .id();
+        history().bind(initial, id, p.path("strategyId").asText(), "1.0.0",
+                json.valueToTree(Map.of("DECISION", "15:00:00", "EXIT_RISK", "15:00:00")));
+        com.exchange.platform.research.service.AccountSnapshotService snapshots = research
+                .getBean(com.exchange.platform.research.service.AccountSnapshotService.class);
+        int expected = 0;
+        for (java.time.LocalDate day = first; !day.isAfter(last); day = day.plusDays(1)) {
+            if (day.getDayOfWeek().getValue() > 5) {
+                continue;
+            }
+            HistoricalContext close = hc("b03-long", "one", day + "T15:00:00");
+            history().advance(close, id);
+            snapshots.formHistorical(close, id, "close." + day, day);
+            expected++;
+        }
+        HistoricalContext close = hc("b03-long", "one", last + "T15:00:00");
+        com.exchange.platform.research.service.AccountReturnService returns = research
+                .getBean(com.exchange.platform.research.service.AccountReturnService.class);
+        com.exchange.platform.research.api.response.AccountReturnView result = returns.calculateHistorical(close, id,
+                new com.exchange.platform.research.api.request.AccountReturnRequest("long-return", first, last));
+        JsonNode original = json.readTree(result.resultJson());
+        assertThat(original.path("points").size()).isEqualTo(expected);
+        assertThat(original.at("/summary/status").asText()).isEqualTo("AVAILABLE");
+        assertThat(original.at("/summary/intervalReturn").asText()).isEqualTo("0.000000000000000000");
+        assertThat(original.path("points").get(expected - 1).path("tradeDate").asText()).isEqualTo(last.toString());
+        assertThat(json.readTree(result.inputJson()).path("origin").path("capital").asText()).isEqualTo("1000.00");
+        sql.update("UPDATE md_market_trade_cal SET pretrade_date='2020-01-01' WHERE cal_date=?", first.plusDays(370));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> returns.calculateHistorical(close, id,
+                new com.exchange.platform.research.api.request.AccountReturnRequest("broken-calendar", first, last)))
+                .isInstanceOf(RuntimeException.class);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_return", Integer.class)).isEqualTo(1);
+    }
+
+    /** 真H成交持仓跨378自然日，分两段补齐权益但持有时长沿原取得日连续计算。 */
+    @Test
+    void b03NoncashHoldingDurationBeyond370DaysUsesOriginalAcquisition() throws Exception {
+        JsonNode p = hPublication("b03-holding", "0.5", List.of("000001.SZ"));
+        String id = hAccount("b03-holding", "one", "1000.00");
+        StrategyInstanceView instance = hBind(p, id, "b03-holding", "one");
+        String decision = hDecision(instance.id(), "2026-12-23T09:14:00");
+        history().adopt(hc("b03-holding", "one", "2026-12-23T09:14:00"), id, decision);
+        history().advance(hc("b03-holding", "one", "2026-12-23T09:15:00"), id);
+
+        java.time.LocalDate first = java.time.LocalDate.parse("2026-12-01");
+        java.time.LocalDate last = java.time.LocalDate.parse("2028-01-05");
+        java.time.LocalDate previous = first.minusDays(1);
+        sql.update("DELETE FROM md_market_trade_cal");
+        sql.update("DELETE FROM type_exchange_data.h_price");
+        for (java.time.LocalDate day = first; !day.isAfter(last); day = day.plusDays(1)) {
+            boolean open = day.getDayOfWeek().getValue() <= 5;
+            sql.update("INSERT INTO md_market_trade_cal VALUES(?,?,?)", day, open ? 1 : 0, previous);
+            if (open) {
+                previous = day;
+                sql.update("INSERT INTO type_exchange_data.h_price VALUES('000001.SZ',?,10,10)", day);
+            }
+        }
+        history().advance(hc("b03-holding", "one", "2027-06-23T15:00:00"), id);
+        HistoricalContext close = hc("b03-holding", "one", "2028-01-05T15:00:00");
+        history().advance(close, id);
+        JsonNode state = storedJson("SELECT state_json FROM research_historical_binding WHERE account_id=?", id);
+        assertThat(state.at("/holdings/000001.SZ/holdingDays").asInt()).isEqualTo(270);
+        assertThat(state.at("/holdings/000001.SZ/quantity").asText()).startsWith("50");
+        assertThat(
+                sql.queryForObject("SELECT COUNT(*) FROM research_account_order WHERE status='FILLED'", Integer.class))
+                .isEqualTo(1);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> history().advance(
+                hc("b03-holding", "one", "2027-12-31T15:00:00"), id)).isInstanceOf(RuntimeException.class);
+    }
+
+    /** 固定B历史基准可已退市，INITIAL幂等不再查询机器当前身份。 */
+    @Test
+    void b03OptionalBenchmarkIsInheritedFromOriginalTask() throws Exception {
+        JsonNode p = hPublication("b03-benchmark", "0.5", List.of("000001.SZ"));
+        sql.update("DELETE FROM md_market_asset_index");
+        sql.update(
+                "INSERT INTO md_market_asset_index(asset_code,asset_name,launch_date,end_date) VALUES('B03.TEST','Original historical index','2020-01-01','2026-12-23')");
+        sql.update(
+                "INSERT INTO md_sync_batch(master_data_type,dataset_code,sync_type,status,published_at) VALUES('MARKET_ASSET_INDEX','ISOLATED_INDEX','FULL','PUBLISHED',NOW())");
+        ObjectNode request = b01Request(p, "b03-index-key").put("initialCapital", "1000.00").put("benchmarkCode",
+                "B03.TEST");
+        String task = backtests().create(request).id();
+        sql.update("DELETE FROM md_market_asset_index");
+        com.exchange.platform.research.service.BacktestAccountService service = research
+                .getBean(com.exchange.platform.research.service.BacktestAccountService.class);
+        JsonNode created = service.initialize(task, "one");
+        assertThat(created.at("/account/benchmark/targetCode").asText()).isEqualTo("B03.TEST");
+        assertThat(created.at("/account/benchmark/targetName").asText()).isEqualTo("Original historical index");
+        assertThat(service.initialize(task, "one").at("/account/id").asText())
+                .isEqualTo(created.at("/account/id").asText());
+    }
+
 }

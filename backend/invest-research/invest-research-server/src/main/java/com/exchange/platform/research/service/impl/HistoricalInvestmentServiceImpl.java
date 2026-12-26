@@ -158,6 +158,17 @@ public class HistoricalInvestmentServiceImpl implements HistoricalInvestmentServ
         return i;
     }
 
+    /** {@inheritDoc} */
+    @Override
+    public JsonNode binding(HistoricalContext c, String id) {
+        local(c);
+        HistoricalBinding b = state.binding(id, false);
+        if (!c.taskId().equals(b.getTaskId()) || !c.attemptId().equals(b.getAttemptId())) {
+            throw conflict("历史尝试不匹配");
+        }
+        return json.valueToTree(b);
+    }
+
     @Override
     /** 在S→H锁序下推进可信时钟，失败回滚后仅保存待执行诊断。 */
     public void advance(HistoricalContext c, String id) {

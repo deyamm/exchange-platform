@@ -3,6 +3,8 @@
 import re
 from bisect import bisect_right
 from decimal import Decimal, ROUND_HALF_EVEN, localcontext
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from app.schemas.account_cash_flow import CashFlowPlan
 from app.schemas.account_returns import AccountReturnPlan, AccountReturnResult
@@ -147,10 +149,30 @@ def snapshot_point(snapshot, versions: list[int], prefixes: list[dict]) -> dict:
 
 def calculate_returns(plan: AccountReturnPlan, benchmark: dict | None = None) -> AccountReturnResult:
     """区间端点均为日终；任何缺失/失效/段变化都不能被收益比值桥接。"""
-    if (plan.start_date > plan.end_date or (plan.end_date - plan.start_date).days > 365
+    limit = 24900 if plan.origin is not None else 365
+    if (plan.start_date > plan.end_date or (plan.end_date - plan.start_date).days > limit
             or plan.dates != sorted(set(plan.dates))
             or plan.dates[0] != plan.start_date or plan.dates[-1] != plan.end_date):
         raise ValueError("invalid H return dates")
+    if plan.origin is None and (len(plan.dates) > 366 or len(plan.snapshots) > 366 or len(plan.benchmark.reads) > 366):
+        raise ValueError("daily H return exceeds 366 dates")
+    origin = plan.origin
+    if origin is not None:
+        events = sorted(plan.events, key=lambda item: item.version)
+        if (not events or events[0].id != origin.event_id or events[0].version != origin.version
+                or events[0].event_type != "INITIAL" or events[0].segment != origin.segment
+                or number(events[0].cash_after) != number(origin.capital)
+                or number(events[0].shares_after) != number(origin.shares)
+                or number(origin.capital) <= 0 or number(origin.capital) != number(origin.shares)
+                or any(item.event_type in {"DEPOSIT", "WITHDRAW"} for item in events)
+                or sum(item.event_type == "INITIAL" for item in events) != 1
+                or not events[0].calculation or "plan" not in events[0].calculation):
+            raise ValueError("invalid historical INITIAL origin")
+        instant = datetime.fromisoformat(origin.business_time.replace("Z", "+00:00"))
+        event_time = CashFlowPlan.model_validate(events[0].calculation["plan"]).business_time
+        if (instant.tzinfo is None or event_time.tzinfo is None or instant != event_time
+                or instant.astimezone(ZoneInfo("Asia/Shanghai")).date() != plan.start_date):
+            raise ValueError("historical origin time mismatch")
     by_date = {item.trade_date: item for item in plan.snapshots}
     if len(by_date) != len(plan.snapshots) or not set(by_date).issubset(plan.dates):
         raise ValueError("duplicate/unexpected H return snapshot")
@@ -168,6 +190,8 @@ def calculate_returns(plan: AccountReturnPlan, benchmark: dict | None = None) ->
             if point["nav"] is not None:
                 if previous is None or previous["segment"] != point["segment"]:
                     block += 1
+                    if not points and origin is not None and point["segment"] == origin.segment:
+                        point["dailyReturn"] = text(number(point["nav"]) - 1)
                 else:
                     point["dailyReturn"] = text(number(point["nav"]) / number(previous["nav"]) - 1)
                 point["block"] = block
@@ -181,11 +205,19 @@ def calculate_returns(plan: AccountReturnPlan, benchmark: dict | None = None) ->
                        intervalNetFlow=None, intervalInvestmentPnl=None, currentSegmentReturn=last["segmentReturn"],
                        validSamples=sum(point["nav"] is not None for point in points),
                        diagnostic=None if complete else "区间含缺失、失效或净值段断点，不能连接计算区间收益")
+        if origin is not None:
+            complete = complete and all(point["segment"] == origin.segment for point in points)
+            summary.update(status="AVAILABLE" if complete else "UNAVAILABLE", origin=origin.model_dump(mode="json", by_alias=True),
+                           intervalBasis="INITIAL_TO_END_CLOSE")
         if complete:
             flow = number(last["netContributions"]) - number(first["netContributions"])
             summary.update(intervalReturn=text(number(last["nav"]) / number(first["nav"]) - 1),
                            intervalNetFlow=text(flow, 2), intervalInvestmentPnl=text(
                                number(last["totalAssets"]) - number(first["totalAssets"]) - flow, 2))
+            if origin is not None:
+                flow = number(last["netContributions"]) - number(origin.capital)
+                summary.update(intervalReturn=text(number(last["nav"]) - 1), intervalNetFlow=text(flow, 2),
+                               intervalInvestmentPnl=text(number(last["totalAssets"]) - number(origin.capital) - flow, 2))
         comparison = compare_benchmark(plan, points, benchmark)
         return AccountReturnResult(start_date=plan.start_date, end_date=plan.end_date,
                                    points=points, summary=summary, benchmark=comparison)

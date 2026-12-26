@@ -12,7 +12,7 @@
 | GET `/returns` | pageNo≥1，1≤pageSize≤100；PageResult.records为原分析摘要，不带JSON正文 |
 | GET `/returns/{returnId}` | 本账户原输入inputJson和原结果resultJson；不请求行情/日历/Python，不自动重算 |
 
-响应沿ApiResponse。AccountReturnView含id、起止日、createdAt（+08:00）、benchmarkCode、status/diagnostic及JSON正文。请求拒绝额外归属、价格、份额或绑定字段，普通HTTP拒绝历史及其他owner账号，沿已有单个人部署范围，不宣称多用户IAM完成。历史策略/B消费在D6，不提前开放新历史入口。
+响应沿ApiResponse。AccountReturnView含id、起止日、createdAt（+08:00）、benchmarkCode、status/diagnostic及JSON正文。请求拒绝额外归属、价格、份额或绑定字段，普通HTTP拒绝历史及其他owner账号，沿已有单个人部署范围，不宣称多用户IAM完成。D6/G2新增受信calculateHistorical/historical原读，详见[历史账户契约](backtest-account-v1.md)；不新增普通历史HTTP入口。
 
 eventId为账号内独立、区分大小写的收益幂等身份，格式`[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}`。同键同起止日早于远端校验返回原结果（可能已STALE）；异区间40901。第一次执行捕获当时账户基准，后续换基准不改变旧请求身份；需要新分析应使用新eventId。失败不留下成功请求，可同键重试。页面保留丢响应时未决身份，成功才清除。
 
@@ -51,3 +51,5 @@ V8新增H所属`research_account_return`，保存唯一(account_id,event_id)、�
 CURRENT表示原分析所用每日指针/状态及账户基准尚未改变，**不等于区间收益AVAILABLE或最新行情已验真**。GET比较原区间每日指针/状态（含原来缺失后来新增）及账户基准；变化标STALE并保留旧值/原依据，明确按原区间显式重算。外部源悄然修订没有本域版本通知，不在GET自动探测；先按H-06显式更正原快照，再新建收益分析。基准修订亦须新eventId显式重算，旧结果始终原读。
 
 错误沿H：40001非法身份/日期，40401越界对象，40901事件冲突/未闭市/超规模，50301必要日历/计算契约不可用。局部状态诊断与HTTP失败分别表达。验证证据以任务文件为准，不把供应商fixture、构建或本契约当完整模块/阶段验收。
+
+D6/G2兼容增量：AccountReturnPlan增加可空origin，旧日常原计划和366日限制保持；历史从原INITIAL固定资金/份额/时间基线，首日收益包含在区间内，受信长区间及资源边界见上述契约。失效尝试拒绝新计算，原收益仍按task/attempt/账户原读；G3完整编排及G4正式回测绩效尚未由本适配交付。

@@ -107,7 +107,31 @@ public class AccountServiceImpl implements AccountService {
         if (request.benchmarkCode() != null) {
             throw invalid("历史初始化本期不接入当前基准身份");
         }
-        return createAccount(request, context);
+        return createAccount(request, context, null);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AccountView initializeHistorical(HistoricalContext context, AccountCreateRequest request,
+            AccountView.Benchmark benchmark) {
+        validateContext(context);
+        if (request.benchmarkCode() != null || benchmark != null && (!"INDEX".equals(benchmark.targetType())
+                || benchmark.targetCode() == null || benchmark.targetCode().isBlank()
+                || benchmark.targetName() == null || benchmark.targetName().isBlank())) {
+            throw invalid("历史初始化基准必须来自固定计划的指数身份");
+        }
+        return createAccount(request, context, benchmark);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public AccountView historicalAttempt(HistoricalContext context) {
+        validateContext(context);
+        Account row = accounts.selectOne(new QueryWrapper<Account>().eq("owner_id", owner)
+                .eq("account_type", "HISTORICAL").eq("task_id", context.taskId())
+                .eq("attempt_id", context.attemptId()));
+        return row == null ? null : view(row);
     }
 
     /** {@inheritDoc} */
@@ -124,6 +148,11 @@ public class AccountServiceImpl implements AccountService {
 
     /** 唯一键保护并发创建；冲突后当前读原结果，不二次入账。 */
     private AccountView createAccount(AccountCreateRequest request, HistoricalContext context) {
+        return createAccount(request, context, null);
+    }
+
+    /** 唯一创建事务兼容固定历史基准；无基准时保留旧请求指纹。 */
+    private AccountView createAccount(AccountCreateRequest request, HistoricalContext context, AccountView.Benchmark fixedBenchmark) {
         String eventId = identity(request.eventId());
         String code = identity(request.code()).toUpperCase(Locale.ROOT);
         String name = text(request.name(), 100, true);
@@ -133,7 +162,10 @@ public class AccountServiceImpl implements AccountService {
         String type = context == null ? "DAILY" : "HISTORICAL";
         List<Object> identity = Arrays.asList(code, name, description, decimal(initial), benchmark,
             context == null ? null : context.taskId(), context == null ? null : context.attemptId(),
-            context == null ? null : context.businessTime().toInstant().toString());
+            context == null ? null : context.businessTime().toInstant().toString(), fixedBenchmark);
+        if (fixedBenchmark == null) {
+            identity = identity.subList(0, identity.size() - 1);
+        }
         String payload = encode(identity);
         // 先按业务身份当前读，使依赖失败不影响已成功请求的安全重试。
         Account existing = accounts.selectOne(new QueryWrapper<Account>().eq("owner_id", owner)
@@ -141,7 +173,7 @@ public class AccountServiceImpl implements AccountService {
         if (existing != null) {
             return creationReplay(existing, payload);
         }
-        AccountView.Benchmark resolved = context == null ? benchmarks.resolve(benchmark) : null;
+        AccountView.Benchmark resolved = context == null ? benchmarks.resolve(benchmark) : fixedBenchmark;
         Account account = new Account();
         account.setId(IdGenerator.generate("ACCT"));
         account.setOwnerId(owner);
@@ -476,7 +508,19 @@ public class AccountServiceImpl implements AccountService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public AccountReconciliationView reconcile(String id) {
-        Account account = dailyAccount(id, true);
+        return reconcileAccount(dailyAccount(id, true));
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AccountReconciliationView reconcileHistorical(HistoricalContext context, String id) {
+        return reconcileAccount(executionAccount(id, context));
+    }
+
+    /** 同一账户锁内共用原流水和预留对账，不建立历史副账。 */
+    private AccountReconciliationView reconcileAccount(Account account) {
+        String id = account.getId();
         // 聚合在持锁事务内读同一提交状态，避免分页截断或并发伪差异。
         Map<String, Object> sums = events.selectMaps(new QueryWrapper<AccountEvent>().eq("account_id", id)
             .select("COALESCE(SUM(cash_delta),0) AS cash", "COALESCE(SUM(frozen_delta),0) AS frozen")).get(0);

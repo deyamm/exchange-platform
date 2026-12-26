@@ -49,10 +49,18 @@ public class AccountReturnInputs {
 
     /** 校验完整日历、明确闭市边界；缺快照仍保留日期供计算返回诊断。 */
     public AccountReturnPlan compile(Account account, LocalDate start, LocalDate end) {
-        if (clock.instant().isBefore(end.atTime(15, 0).atZone(TradingDayWindow.ZONE).toInstant())) {
+        return compile(account, start, end, null);
+    }
+
+    /** H历史输入从原INITIAL流水固定份额原点，不构造伪日终。 */
+    public AccountReturnPlan compile(Account account, LocalDate start, LocalDate end,
+            com.exchange.platform.research.service.AccountService.HistoricalContext context) {
+        java.time.Instant asOf = context == null ? clock.instant() : context.businessTime().toInstant();
+        if (asOf.isBefore(end.atTime(15, 0).atZone(TradingDayWindow.ZONE).toInstant())) {
             throw new BusinessException(40901, "收益终点尚未闭市");
         }
-        Map<LocalDate, TradingDayWindow.Day> calendar = calendars.read(end, false);
+        Map<LocalDate, TradingDayWindow.Day> calendar = context == null ? calendars.read(end, false)
+                : calendars.readRange(start, end);
         List<LocalDate> dates = new ArrayList<>();
         TradingDayWindow.Day previous = null;
         for (LocalDate date = start; !date.isAfter(end); date = date.plusDays(1)) {
@@ -72,15 +80,38 @@ public class AccountReturnInputs {
         if (dates.isEmpty() || !dates.get(0).equals(start) || !dates.get(dates.size() - 1).equals(end)) {
             throw new BusinessException(40001, "收益起止日期必须为已发布交易日");
         }
-        List<Map<String, Object>> sources = snapshots.series(account.getId(), start, end).stream()
-            .map(this::snapshot).toList();
+        List<AccountSnapshotView> original = context == null ? snapshots.series(account.getId(), start, end)
+                : snapshots.historicalSeries(context, account.getId(), start, end);
+        if (original.stream().mapToLong(row -> row.positions().size()).sum() > 100000) {
+            throw new BusinessException(40901, "历史收益明细超过100000条资源边界，未裁剪任何日期");
+        }
+        List<Map<String, Object>> sources = original.stream().map(this::snapshot).toList();
         List<AccountEvent> ledger = events.selectList(new QueryWrapper<AccountEvent>()
-            .eq("account_id", account.getId()).last("LIMIT 20001"));
+                .eq("account_id", account.getId()).last("LIMIT 20001"));
         if (ledger.size() > 20000) {
             throw new BusinessException(40901, "资金事件超过本次已验证收益规模，未保存结果");
         }
         List<Map<String, Object>> facts = ledger.stream().map(this::event).toList();
-        return new AccountReturnPlan(1, start, end, dates, sources, facts, benchmark(account, dates));
+        Map<String, Object> origin = null;
+        if (context != null) {
+            AccountEvent initial = ledger.stream().filter(row -> "INITIAL".equals(row.getEventType())).findFirst()
+                    .orElseThrow(() -> new BusinessException(40901, "历史账户缺少原初始资金事实"));
+            if (ledger.stream().filter(row -> "INITIAL".equals(row.getEventType())).count() != 1) {
+                throw new BusinessException(40901, "历史账户原初始资金不唯一");
+            }
+            if (!start.equals(initial.getBusinessTime().atOffset(java.time.ZoneOffset.UTC)
+                    .atZoneSameInstant(TradingDayWindow.ZONE).toLocalDate())) {
+                throw new BusinessException(40001, "历史收益必须从原INITIAL所在交易日开始");
+            }
+            origin = Map.of("eventId", initial.getId(), "version",
+                    tree(initial.getResultJson()).required("version").longValue(),
+                    "capital", initial.getCashAfter().toPlainString(), "shares",
+                    initial.getSharesAfter().toPlainString(),
+                    "segment", initial.getSegment(), "businessTime",
+                    initial.getBusinessTime().atOffset(java.time.ZoneOffset.UTC).toString());
+        }
+        return new AccountReturnPlan(1, start, end, dates, sources, facts, benchmark(account, dates, context != null),
+                origin);
     }
 
     /** 原输入中的Decimal通过BigDecimal树解析，禁止默认DoubleNode丢失份额精度。 */
@@ -132,12 +163,12 @@ public class AccountReturnInputs {
     }
 
     /** 未选基准零调用；只读固定指数Dataset，口径列没有绑定时明确交给计算返回未知。 */
-    private AccountReturnPlan.Benchmark benchmark(Account account, List<LocalDate> dates) {
+    private AccountReturnPlan.Benchmark benchmark(Account account, List<LocalDate> dates, boolean historical) {
         if (account.getBenchmarkCode() == null) {
             return new AccountReturnPlan.Benchmark("NOT_CONFIGURED", null, null, "未配置基准", List.of());
         }
         try {
-            benchmarks.resolve(account.getBenchmarkCode());
+            if (!historical) benchmarks.resolve(account.getBenchmarkCode());
             MetricDatasetExecutionView binding = daily.binding("DS_INDEX_DAILY_PRICE", "INDEX");
             List<String> fields = new ArrayList<>(List.of("full_symbol", "trade_date", "close"));
             Map<String, String> columns = new LinkedHashMap<>();

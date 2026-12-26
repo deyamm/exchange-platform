@@ -63,6 +63,49 @@ def calculate(plan, benchmark=None):
 class AccountReturnsTest(unittest.TestCase):
     """资产/盈亏、原份额、区间端点和异常断段规则。"""
 
+    def test_historical_initial_origin_includes_first_day_return(self):
+        """同一个1000→1010原账，历史首日+1%，日常日终区间仍为0。"""
+        plan = base()
+        plan["origin"] = dict(eventId="1", version=1, capital="1000.00", shares="1000", segment=1,
+                              businessTime="2026-12-17T08:00:00+08:00")
+        result = calculate(plan)
+        self.assertEqual(result.points[0]["dailyReturn"], "0.010000000000000000")
+        self.assertEqual(result.summary["intervalReturn"], "0.010000000000000000")
+        self.assertEqual(result.summary["intervalInvestmentPnl"], "10.00")
+        self.assertEqual(result.summary["intervalBasis"], "INITIAL_TO_END_CLOSE")
+        plan["origin"]["capital"] = "999.00"
+        with self.assertRaises(ValueError):
+            calculate(plan)
+        plan["origin"]["capital"] = "1000.00"
+        initial = next(item for item in plan["events"] if item["eventType"] == "INITIAL")
+        initial["calculation"] = None
+        with self.assertRaises(ValueError):
+            calculate(plan)
+
+    def test_historical_401_day_original_sequence_no_truncation(self):
+        """跨366/370边界的原份额连续400次收益，终点与首日均保留。"""
+        from datetime import date, timedelta
+        plan = base()
+        days = [(date(2024, 1, 1) + timedelta(days=n)).isoformat() for n in range(401)]
+        plan.update(startDate=days[0], endDate=days[-1], dates=days,
+                    snapshots=[snapshot(day) for day in days])
+        plan["origin"] = dict(eventId="1", version=1, capital="1000.00", shares="1000", segment=1,
+                              businessTime="2024-01-01T01:14:00Z")
+        next(item for item in plan["events"] if item["eventType"] == "INITIAL")["calculation"]["plan"]["businessTime"] = "2024-01-01T01:14:00Z"
+        result = calculate(plan)
+        self.assertEqual(len(result.points), 401)
+        self.assertEqual(result.points[-1]["tradeDate"], days[-1])
+        self.assertEqual(result.summary["intervalReturn"], "0.010000000000000000")
+        self.assertEqual(result.points[0]["dailyReturn"], "0.010000000000000000")
+        self.assertEqual(result.points[370]["dailyReturn"], "0.000000000000000000")
+        plan["snapshots"].pop(370)
+        result = calculate(plan)
+        self.assertEqual(result.points[370]["status"], "MISSING")
+        self.assertEqual(result.summary["status"], "UNAVAILABLE")
+        plan.pop("origin")
+        with self.assertRaises(ValueError):
+            calculate(plan)
+
     def test_original_assets_shares_and_one_percent_return(self):
         """900+110=1010，净值1.01，盈亏10，不选基准可独立使用。"""
         result = calculate(base())

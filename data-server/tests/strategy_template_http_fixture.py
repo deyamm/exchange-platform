@@ -103,3 +103,6 @@ class HistoryMarketProvider:
 account_calculation_api.AccountMarketService = lambda: AccountMarketService(provider=HistoryMarketProvider())
 app.include_router(cash_router, prefix="/api/v1")
 app.include_router(account_router, prefix="/api/v1")
+
+from app.api.v1.account_returns_api import router as returns_router
+app.include_router(returns_router, prefix="/api/v1")

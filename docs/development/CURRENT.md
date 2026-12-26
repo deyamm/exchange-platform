@@ -1,7 +1,7 @@
 # 当前开发交接
 
-当前无活动IN_PROGRESS任务。上一唯一任务：[TASK-REV-010](tasks/integration/TASK-REV-010.md#handoff)，**DONE / 独立复验PASSED**。ISSUE-029 CLOSED，FIX-003及原TASK-B-01-001的G1等待条件解除，均按限定范围DONE。B-01仍PARTIAL，整个B/D6未完成。
+当前无IN_PROGRESS任务或活动修改窗口。上一任务[TASK-B-03-001](tasks/B/TASK-B-03-001.md#handoff) **DONE，仅D6/G2**；实现、自检及隔离真实首次消费已交付，按用户补充不另开例行独立审查，D6阶段审查仍归G6。B-03及D6整体未完成。
 
-下一建议：[TASK-B-03-001](tasks/B/TASK-B-03-001.md#handoff)，D6/G2历史账户生命周期及H历史日终/收益适配，**仅PLANNED、已建档未启动**，等待明确授权。不启动G2～G6、生产启用、P-01（PAUSED）或REV-001。
+下一建议[TASK-B-02-001](tasks/B/TASK-B-02-001.md#handoff) **PLANNED，仅建档未启动**，D6/G3历史调度与任务控制；沿[D6有效计划](plans/TASK-KNW-008.md#groups)。未自动启动G3～G6、P-01或REV-001。
 
-实际基线：`master@06093d5eb1f5718f6a86d398df34d2410a45cb3e`，FIX-003已提交；REV-010的三份测试及必要任务/知识/状态文档为本轮未提交成果，暂存为空，无stage/commit/push授权。真实Chrome/21版本/Gateway/隔离SQL四种交错、原固定1.0.20/精确金额/原ID重载通过；Node9项、共享S三文件、构建和最终Java测试编译通过。图存在MCP旧缓存及乱码Section/critical误连，已按实际源码/测试补核；最终索引同步本轮测试，之后仅Markdown漂移。完整证据、失败记录和最终进程核验见REV-010，后端大套件历史证据仍沿REV-009，不冒充本轮复跑。
+Git基线`master@f938ef448441d9f3fc0b704ef893cdb94c1071b0`；G2源码/测试/知识/收尾文档为未提交成果，暂存区空，无commit/push或生产启用授权。测试/临时服务/索引writer均结束；完整验证及恢复限制见上一任务检查点。下一窗口先核对实际Git与授权，保护已有修改。

@@ -4,7 +4,7 @@
 
 ## 受信入口、固定身份与锁序
 
-`HistoricalInvestmentService`是进程内入口：`bind(context,account,strategy,version,arrangement)`、`advance(context,account)`、`adopt(context,account,decision)`、`execution(context,account,executionId)`、`originalOrder(context,account,orderId)`和`invalidate(context,account)`。context沿`AccountService.HistoricalContext(taskId,attemptId,businessTime)`；驱动使用上海`+08:00`业务时点。普通Controller不能注入context、历史日期、持仓或资金。
+`HistoricalInvestmentService`是进程内入口：`bind(context,account,strategy,version,arrangement)`、`advance(context,account)`、`adopt(context,account,decision)`、`execution(context,account,executionId)`、`originalOrder(context,account,orderId)`、`binding(context,account)`和`invalidate(context,account)`。context沿`AccountService.HistoricalContext(taskId,attemptId,businessTime)`；驱动使用上海`+08:00`业务时点。普通Controller不能注入context、历史日期、持仓或资金。
 
 先由H-01 initializeHistorical创建HISTORICAL/STRATEGY账户；task/attempt精确匹配账户及固定绑定。V15新增`research_historical_binding`，account主键及task/attempt、instance唯一键保护一个账户永久绑定同一策略发布版本与安排；历史禁止换版本/安排，失效attempt不能重新启用。H提交绑定保留后才调用S创建/启动，S环境lock在账户锁内填入唯一instanceId；并发只有一个实例完成准入，失败可按同一固定绑定重试。
 
@@ -14,7 +14,7 @@
 
 `advance`拒绝倒退、跨过运行中事件或跳过待执行方案的09:15；同点可安全重试。历史定时器不使用机器时钟。先调用H历史synchronize应用已到期权益/委托，再形成环境实际状态，最后确认到窗口的方案。缺日历、来源或价格使当次事务回滚，不推测无事件。
 
-`HistoricalEnvironmentAdapter`默认注册HISTORICAL_BACKTEST；`HistoricalAccountState`保存实际H修订、现金/数量/成本/净值/持有交易日数及权重。开盘前沿前一交易日收盘估值，09:15后沿有效参考价，收盘后沿可见收盘；持有时长从原FILLED订单跨零事实和已发布日历恢复。原持仓取得事实或日历缺失明确拒绝，继承当前有界日历370自然日限制，不声称已支持D6完整长区间。
+`HistoricalEnvironmentAdapter`默认注册HISTORICAL_BACKTEST；`HistoricalAccountState`保存实际H修订、现金/数量/成本/净值/持有交易日数及权重。开盘前沿前一交易日收盘估值，09:15后沿有效参考价，收盘后沿可见收盘；持有时长从原FILLED订单跨零事实和已发布日历恢复。原持仓取得事实或日历缺失明确拒绝，D6/G2持有时长兼容同一A已发布日历分段读取，边界及验证范围见[B历史账户契约](backtest-account-v1.md)；市场/证券单次补齐仍保留原有界窗口，B日级调用不得跳过待执行窗口或漏日。
 
 S read/lock复核唯一实例、版本/attempt、active、精确逻辑时钟、账户原修订及保存状态，比较完整状态；下一事件读取实际成交后状态，绝不把上次目标当成交。`account.history.adapter-enabled=false`只供显式替代适配的隔离测试，默认生产启用。
 
@@ -36,4 +36,4 @@ Java按原行顺序沿显式`historicalPlanPreview/Submit`→historicalSynchroni
 
 `HistoricalFeedbackProvider`实现[strategy-original-query-v1](strategy-original-query-v1.md)首个生产owner，按S构造的五项Scope精确读取原采用；无原采用返回AWAITING_FEEDBACK。稳定source=H/feedbackId=executionId，revision随原业务处理/诊断更新。CONFIGURATION/PLAN/RESULT引用H execution，ORDER/TRADE引用原H orderId（仅FILLED有TRADE），INVESTMENT_STATE引用execution结果中的原状态ID。references最多100，优先保留原RESULT/PLAN/实际状态，订单引用是有界预览，完整明细通过RESULT/PLAN及originalOrder读取；不复制S资产账。
 
-本契约不包含日常策略账户/人工确认/带仓更换（D7）、B任务多日编排及完整日终/收益/基准继承（D6）、P环境或D5用户代码隔离。实现及三维验证见任务/STATUS；D4/G5独立阶段证据见[TASK-REV-004](../development/tasks/integration/TASK-REV-004.md)。
+本契约不包含日常策略账户/人工确认/带仓更换（D7）、B任务多日编排（D6/G3）、P环境或D5用户代码隔离；日终/收益/基准继承受信适配已由D6/G2补入，见[B契约](backtest-account-v1.md)。实现及三维验证见任务/STATUS；D4/G5独立阶段证据见[TASK-REV-004](../development/tasks/integration/TASK-REV-004.md)。

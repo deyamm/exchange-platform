@@ -74,7 +74,7 @@ GitNexus 绑定 `exchange-platform`（容器路径 `/workspace`），初始索�
 
 2026-12-23 H日终消费增量：[H-06](../modules/H/H-06.md)直接复用CAP-01/02、CAP-04/05/08和H已有账户锁/资金核对/权益成交同步/市场适配；AccountMarketData.evidence兼容保留当次inputPlan，既有H写入在同一事务标记受影响快照失效。新增日终主/明细及修订事实仍归H，CAP-19/P快照仅参考组织模式，不登记为已集成P/S/B的通用查询或绩效能力。[快照契约](../../contracts/h-account-snapshots.md)定义原读、缺失、时点及顺序复核边界；验证见[TASK-H-06-001](../../development/tasks/H/TASK-H-06-001.md#verification)。
 
-2026-12-23 H收益消费增量：[H-07](../modules/H/H-07.md)直接复用CAP-01/02、CAP-04/05/08的既有工程/受控读取/日历、H原份额和每日快照，CAP-24只复用ECharts展示。新增h-returns-v1精确纯计算及H原结果，未提升为跨P/S/B已集成的通用绩效平台；DataServiceClient及H-06.series仅作兼容增量。基准BD-09现无seriesType/returnBasis时明确不可用，已确认隔离样本不升级真实来源结论；入口/限制及验证见[收益契约](../../contracts/h-account-returns.md)和[TASK-H-07-001](../../development/tasks/H/TASK-H-07-001.md)。
+2026-12-23 H收益消费增量：[H-07](../modules/H/H-07.md)直接复用CAP-01/02、CAP-04/05/08的既有工程/受控读取/日历、H原份额和每日快照，CAP-24只复用ECharts展示。新增h-returns-v1精确纯计算及H原结果，D6/G2经[B-03](../modules/B/B-03.md)受信服务首次消费原H快照/份额并兼容INITIAL收益及分段长区间，证据见[TASK-B-03-001](../../development/tasks/B/TASK-B-03-001.md#verification)；未提升为完整B/P/S通用绩效平台。DataServiceClient及H-06历史方法沿兼容增量，不新增CAP编号。基准BD-09现无seriesType/returnBasis时明确不可用，已确认隔离样本不升级真实来源结论；入口/限制及验证见[收益契约](../../contracts/h-account-returns.md)和[TASK-H-07-001](../../development/tasks/H/TASK-H-07-001.md)。
 
 2026-12-23 D2/G5复用核验：[账户长期流程](../workflows/h-daily-account.md)串联现有CAP-01/02、03～05、08和24及H原账/快照/收益；不新增CAP或通用计算平台。此次生产增量仅H-01停用时在账户锁内读取本户PENDING委托，避免卖单无现金预留绕过检查；[实际验证及独立复审关联证据](../../development/tasks/integration/TASK-INT-002.md#verification)不提升各CAP为全域完成，真实来源/回放/隔离种子分开。
 

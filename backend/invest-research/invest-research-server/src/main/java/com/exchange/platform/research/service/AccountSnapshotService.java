@@ -12,8 +12,16 @@ public interface AccountSnapshotService {
     /** H-07有界原读每日最新指针（含失效），不返回旧修订充当有效日。 */
     List<AccountSnapshotView> series(String accountId, LocalDate start, LocalDate end);
 
+    /** 按受信历史尝试读取H原序列，独立于DAILY账户守卫。 */
+    List<AccountSnapshotView> historicalSeries(AccountService.HistoricalContext context, String accountId,
+        LocalDate start, LocalDate end);
+
     /** 同账户一致账务水位形成日终快照，同状态请求返回同一版本。 */
     AccountSnapshotView form(String accountId, AccountSnapshotRequest request);
+
+    /** 仅供受信回测尝试在逻辑收盘时点形成历史账户日终；普通HTTP不暴露。 */
+    AccountSnapshotView formHistorical(AccountService.HistoricalContext context, String accountId, String eventId,
+        LocalDate tradeDate);
 
     /** 以最新修订为前版重新估值原输入，保留原因并使后续日期待复核。 */
     AccountSnapshotView correct(String accountId, String snapshotId, AccountSnapshotCorrectionRequest request);

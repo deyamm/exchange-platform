@@ -61,6 +61,41 @@ public class PublishedTradingCalendar {
         }
     }
 
+    /** 分段读取同一发布日历，支持B原计划长区间；不裁剪或推测缺失日期。 */
+    public Map<LocalDate, TradingDayWindow.Day> readRange(LocalDate start, LocalDate end) {
+        if (start == null || end == null || start.isAfter(end)
+                || java.time.temporal.ChronoUnit.DAYS.between(start, end) > 24900) {
+            throw unavailable();
+        }
+        Map<LocalDate, TradingDayWindow.Day> result = new HashMap<>();
+        LocalDate cursor = start;
+        while (!cursor.isAfter(end)) {
+            LocalDate last = cursor.plusDays(TradingDayWindow.MAX_DAYS - 1);
+            if (last.isAfter(end)) {
+                last = end;
+            }
+            Map<LocalDate, TradingDayWindow.Day> block = read(last, false);
+            for (LocalDate date = cursor; !date.isAfter(last); date = date.plusDays(1)) {
+                TradingDayWindow.Day day = block.get(date);
+                if (day == null) {
+                    throw unavailable();
+                }
+                result.put(date, day);
+            }
+            cursor = last.plusDays(1);
+        }
+        TradingDayWindow.Day previous = null;
+        for (LocalDate date = start; !date.isAfter(end); date = date.plusDays(1)) {
+            TradingDayWindow.Day day = result.get(date);
+            if (previous != null && !java.util.Objects.equals(day.previousTradingDate(),
+                    previous.open() ? previous.date() : previous.previousTradingDate())) {
+                throw unavailable();
+            }
+            previous = day;
+        }
+        return Map.copyOf(result);
+    }
+
     private BusinessException unavailable() {
         return new BusinessException(50301, "已发布交易日历查询失败或分页不完整，请补齐后重试");
     }

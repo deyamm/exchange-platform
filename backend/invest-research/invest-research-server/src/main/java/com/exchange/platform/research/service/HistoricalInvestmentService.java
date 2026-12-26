@@ -17,6 +17,9 @@ public interface HistoricalInvestmentService {
     /** 沿可信历史时钟先处理权益和到期方案，再保存H实际状态。 */
     void advance(HistoricalContext context, String accountId);
 
+    /** 原绑定只读；失效后仍可查询，不创建或恢复实例。 */
+    JsonNode binding(HistoricalContext context, String accountId);
+
     /** 复核原S决策与实际资产修订，保存原采用、拒绝或方案。 */
     JsonNode adopt(HistoricalContext context, String accountId, String decisionId);
 

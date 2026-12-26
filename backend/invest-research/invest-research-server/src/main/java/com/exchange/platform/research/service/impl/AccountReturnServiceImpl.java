@@ -38,6 +38,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional(rollbackFor = Exception.class)
 public class AccountReturnServiceImpl implements AccountReturnService {
+    private final com.exchange.platform.research.service.AccountService funds;
+    private final com.exchange.platform.research.service.support.HistoricalAccountState historicalState;
     private final AccountMapper accounts;
     private final AccountReturnMapper returns;
     private final AccountSnapshotHeadMapper heads;
@@ -49,8 +51,12 @@ public class AccountReturnServiceImpl implements AccountReturnService {
 
     /** 只消费H原事实与现有Python客户端，无P/S/B状态写入。 */
     public AccountReturnServiceImpl(AccountMapper accounts, AccountReturnMapper returns,
+            com.exchange.platform.research.service.AccountService funds,
+            com.exchange.platform.research.service.support.HistoricalAccountState historicalState,
             AccountSnapshotHeadMapper heads, AccountReturnInputs inputs, DataServiceClient python,
             ObjectMapper json, Clock clock, @Value("${account.owner-id:PERSONAL}") String owner) {
+        this.funds = funds;
+        this.historicalState = historicalState;
         this.accounts = accounts;
         this.returns = returns;
         this.heads = heads;
@@ -64,17 +70,55 @@ public class AccountReturnServiceImpl implements AccountReturnService {
     /** {@inheritDoc} */
     @Override
     public AccountReturnView calculate(String accountId, AccountReturnRequest request) {
-        Account account = daily(accountId);
-        validate(request);
+        return calculate(daily(accountId), request, null);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public AccountReturnView calculateHistorical(
+            com.exchange.platform.research.service.AccountService.HistoricalContext context,
+            String accountId, AccountReturnRequest request) {
+        Account account = historicalState.account(context, accountId, true);
+        com.exchange.platform.research.entity.HistoricalBinding binding = historicalState.binding(accountId, true);
+        if (!Boolean.TRUE.equals(binding.getActive())
+                || !context.businessTime().toLocalDateTime().equals(binding.getLogicalTime())
+                || !java.time.ZoneOffset.ofHours(8).equals(context.businessTime().getOffset())) {
+            throw new BusinessException(40901, "历史收益需匹配有效尝试的逻辑时钟");
+        }
+        return calculate(account, request, context);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public AccountReturnView historical(com.exchange.platform.research.service.AccountService.HistoricalContext context,
+            String accountId, String returnId) {
+        funds.historical(context, accountId);
+        Account account = accounts.selectById(accountId);
+        AccountReturn row = returns.selectById(returnId);
+        if (row == null || !accountId.equals(row.getAccountId())) {
+            throw new BusinessException(40401, "账户收益原结果不存在");
+        }
+        return view(account, row, true);
+    }
+
+    /** 共用原结果幂等、持久化和跨语言校验，历史差异只在输入原点。 */
+    private AccountReturnView calculate(Account account, AccountReturnRequest request,
+            com.exchange.platform.research.service.AccountService.HistoricalContext context) {
+        String accountId = account.getId();
+        validate(request, context != null);
         AccountReturn replay = returns.selectOne(new QueryWrapper<AccountReturn>()
-            .eq("account_id", accountId).eq("event_id", request.eventId()));
+                .eq("account_id", accountId).eq("event_id", request.eventId()));
         if (replay != null) {
             if (!request.startDate().equals(replay.getStartDate()) || !request.endDate().equals(replay.getEndDate())) {
                 throw new BusinessException(40901, "收益事件身份已用于其他区间");
             }
             return view(account, replay, true);
         }
-        AccountReturnPlan plan = inputs.compile(account, request.startDate(), request.endDate());
+        AccountReturnPlan plan = inputs.compile(account, request.startDate(), request.endDate(), context);
+        String fixedInput = encode(plan);
+        if (fixedInput.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 8 * 1024 * 1024) {
+            throw new BusinessException(40901, "原收益输入超过8MiB资源边界，未裁剪任何事实");
+        }
         AccountReturnResult result;
         try {
             result = python.evaluateAccountReturns(plan);
@@ -91,8 +135,12 @@ public class AccountReturnServiceImpl implements AccountReturnService {
         row.setStartDate(request.startDate());
         row.setEndDate(request.endDate());
         row.setBenchmarkCode(account.getBenchmarkCode());
-        row.setInputJson(encode(plan));
-        row.setResultJson(encode(result));
+        row.setInputJson(fixedInput);
+        String fixedResult = encode(result);
+        if (fixedResult.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 8 * 1024 * 1024) {
+            throw new BusinessException(40901, "原收益结果超过8MiB资源边界，未保存部分结果");
+        }
+        row.setResultJson(fixedResult);
         row.setCreatedAt(LocalDateTime.ofInstant(clock.instant().truncatedTo(ChronoUnit.MILLIS), ZoneOffset.UTC));
         returns.insert(row);
         return view(account, row, true);
@@ -153,12 +201,12 @@ public class AccountReturnServiceImpl implements AccountReturnService {
     }
 
     /** 起止端点为闭市日终，日期/身份校验覆盖进程内和HTTP入口。 */
-    private void validate(AccountReturnRequest request) {
+    private void validate(AccountReturnRequest request, boolean historical) {
         if (request.eventId() == null || !request.eventId().matches("[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}")
                 || request.startDate() == null || request.endDate() == null
                 || request.startDate().isAfter(request.endDate())
-                || ChronoUnit.DAYS.between(request.startDate(), request.endDate()) > 365) {
-            throw new BusinessException(40001, "收益区间须为366自然日内的有效起止日期，事件身份须合法");
+                || ChronoUnit.DAYS.between(request.startDate(), request.endDate()) > (historical ? 24900 : 365)) {
+            throw new BusinessException(40001, historical ? "历史收益区间超过原计划范围或事件身份非法" : "收益区间须为366自然日内的有效起止日期，事件身份须合法");
         }
     }
 
