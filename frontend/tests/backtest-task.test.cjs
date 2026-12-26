@@ -36,7 +36,7 @@ function harness(api = {}) {
     vm.runInNewContext(
       ts.transpileModule(
         source +
-          '\nmodule.exports={form,create,validate,loadDetail,check,selectedVersion,detail,currentObservation,error,busy,request,selectVersion,loadVersions,versions};',
+          '\nmodule.exports={form,create,validate,loadDetail,check,selectedVersion,detail,currentObservation,error,busy,request,selectVersion,selectStrategy,loadVersions,versions,versionPage,versionsLoading};',
         {
           compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
         },
@@ -176,6 +176,39 @@ test('paging versions during a selected-version read retains the fixed selection
     assert.equal(h.form.version, '1.0.0');
     assert.equal(h.versions.value[0].id, fixed.id);
     assert.deepEqual(h.selectedVersion.value, fixed);
+    assert.equal(h.versionsLoading.value, false);
+  } finally {
+    h.close();
+  }
+});
+
+test('a late version detail cannot cross a version or strategy change', async () => {
+  const lateDetails = [deferred(), deferred()];
+  let detailRequest = 0;
+  const h = harness({
+    getStrategyVersion: (_id, version) =>
+      version === '1.0.0'
+        ? lateDetails[detailRequest++].promise
+        : Promise.resolve({ version, snapshot: {} }),
+    listStrategyVersions: async (id) => ({ records: [{ id, version: '2.0.0' }], total: 1 }),
+  });
+  try {
+    h.form.strategyId = 's-one';
+    h.form.version = '1.0.0';
+    const oldSelection = h.selectVersion();
+    h.form.version = '2.0.0';
+    await h.selectVersion();
+    lateDetails[0].resolve({ version: '1.0.0', snapshot: { old: true } });
+    await oldSelection;
+    assert.equal(h.selectedVersion.value.version, '2.0.0');
+
+    h.form.version = '1.0.0';
+    const oldStrategy = h.selectVersion();
+    h.form.strategyId = 's-two';
+    await h.selectStrategy();
+    lateDetails[1].resolve({ version: '1.0.0', snapshot: { old: true } });
+    await oldStrategy;
+    assert.equal(h.selectedVersion.value, null);
   } finally {
     h.close();
   }

@@ -4,11 +4,11 @@
 
 | 字段 | 内容 |
 | --- | --- |
-| 编号 / 类型 / 状态 | TASK-FIX-003 / FIX / **PLANNED，未启动** |
+| 编号 / 类型 / 状态 | TASK-FIX-003 / FIX / **REVIEW，实施及自检完成，待独立复验** |
 | 阶段 / 归属 | D6/G1；B回测执行管理 / B-01回测任务管理 |
-| 建档授权 | 2026-12-26用户授权TASK-REV-009收尾时给出下一建议并生成TASK；仅建档，不含本修复实施或G2启动授权 |
+| 建档及实施授权 | 2026-12-26用户明确授权按AGENTS.md执行TASK-FIX-003、task-development及task-closeout；不含独立审查自动启动、G2或生产启用授权 |
 | 来源 / 原任务 | [REV-009发现R1](../integration/TASK-REV-009.md#findings)、ISSUE-029；[TASK-B-01-001](TASK-B-01-001.md#handoff)保留REVIEW，等待修复及独立复验 |
-| 建档基线 | `master@bad574dd03a3556f62599f9d7e295e67d4811882`加REV-009审查回归及交接文档；启动时重新核对Git和CURRENT，不覆盖这些成果 |
+| 实施基线 | `master@6ef8398052f675248f6ebd42dae9289a04e72983`；REV-009审查成果及失败回归均已提交，起始工作区干净 |
 | 修改边界 | 获授权后仅修复B配置页面请求生命周期及必要测试/知识；不改后端配置/清理契约，不扩到启动/执行、H账户或D6/G2～G6；无暂存/提交/推送或生产启用授权 |
 
 ## 2. 原因、目标及范围
@@ -20,7 +20,7 @@
 | 本次交付 | 非范围及后续 |
 | --- | --- |
 | 隔离分页和详情请求世代，捕获并核对策略ID/明确版本；同步正确的loading、失败及卸载生命周期 | 不修改业务请求字段、精确金额、同key不确定重试或原任务只读语义 |
-| 将REV-009新增确定性失败回归修到通过，补必要交叉/过期场景及真实控件交互 | 不用删除/跳过回归、盲目启用按钮或静默换版本规避 |
+| 将REV-009新增确定性失败回归修到通过，补交叉/过期响应场景；真实控件交互留独立复验 | 不用删除/跳过回归、盲目启用按钮或静默换版本规避 |
 | 更新B-01知识/STATUS/ISSUES及交接；对R1做串行独立复验 | 本任务完成不自动意味着原任务/G1审查通过；B-01及D6整体仍未完成 |
 
 ## 3. 依据、复用与影响面
@@ -41,12 +41,26 @@
 
 ## 5. 实施与验证记录
 
-尚未实施、未运行本任务测试、没有本任务通过结论。修复前证据主存[REV-009](../integration/TASK-REV-009.md#verification)；不能将本次建档当作缺陷已解决。
+2026-12-26实际实施：版本分页列表与固定详情改用独立`versionListEpoch`/`versionDetailEpoch`；分页响应按策略身份校验，详情响应同时核对策略ID、明确版本和详情世代。策略切换使待返回详情失效；卸载继续由页面active标志丢弃响应。原配置、requestKey、按钮所需selectedVersion条件均未放宽。
+
+复用判断：沿用页面局部世代与active机制，无新依赖/store/通用请求框架；没有业务API、后端契约、数据库或Python变化。GitNexus query/context定位到`loadVersions`及其`selectStrategy`调用；索引为`bad574d`，HEAD比其新1个文档提交，相关页面源码自索引后未变。impact返回UNKNOWN/0，上游调用文本与本页调用由源码复核；改后detect_changes报告2个页面符号、0个流程、low，图结果不代替实际交叉场景。
+
+<a id="verification"></a>
+### 实施验证（2026-12-26）
+
+| 范围 | 命令/cwd | 结果及边界 |
+| --- | --- | --- |
+| B页面逻辑 | 仓库根：`node frontend/tests/backtest-task.test.cjs` | 退出0，6项通过、失败/错误/跳过0；含原R1慢详情翻页、版本/策略切换及分页结束loading。VM+API桩，证明前端状态逻辑，不代表真实控件/后端集成。 |
+| 共享S前端回归 | 仓库根：`node --test frontend/tests/strategy-cleanup.test.cjs frontend/tests/strategy-history.test.cjs frontend/tests/strategy-runtime.test.cjs` | 退出0，3个测试文件通过（Node按文件报告；不折算业务子用例数）。 |
+| 生产构建 | cwd `frontend`：`npm run build -- --outDir /tmp/fix003-frontend-dist` | 退出0；既有`::v-deep`弃用告警及空lodash chunk提示保留。构建不是类型全检或业务验收。 |
+| 静态自检/图 | 仓库根：`git diff --check`、MCP query/context/impact/detect_changes | diff检查通过；detect_changes 2符号/0流程/low。索引落后纯文档提交，源码及测试人工补核。 |
+| 真实控件与依赖链 | Chrome/Vite/Gateway/隔离SQL竞态场景 | 本窗口未执行。REV-009既有真实单版本配置闭环只证明配置链，不覆盖21个版本翻页竞态；API桩结果不冒充浏览器复验。 |
+
+独立验证与业务验收尚未完成。本FIX转REVIEW等待TASK-REV-010独立复验；原TASK-B-01-001保持REVIEW，G1放行条件未解除，B-01及D6仍未完成。未修改正式契约/ROADMAP/计划，无暂存/提交/推送授权。本轮工作区改动尚未提交，见当前Git及CURRENT保护说明。
 
 <a id="handoff"></a>
-## 6. 启动检查点
+## 6. 收尾与交接检查点
 
-- 仅PLANNED，不享有活动写入权；等待本任务明确实施授权。CURRENT保留REV-009收尾指针。
-- 第一动作：按project-start核验Git、CURRENT、ISSUE-029及失败回归，再沿上述有效计划实施。
-- 保护REV-009新增Java最终gate测试、Node失败回归及全部知识/管理文档；不reset/stash/clean或顺手提交。
-- 后续业务建议仍是D6/G2 B-03历史账户适配，但本次未为其生成任务或启动；先解除G1的已知审查问题。
+- 本任务实现与自检完成，状态REVIEW；独立复验任务[TASK-REV-010](../integration/TASK-REV-010.md)已建档PLANNED但未启动。复验范围含真实Chrome多版本翻页、迟到响应及固定版本仍可检查/保存，并重跑关键Node回归。
+- 原[TASK-B-01-001](TASK-B-01-001.md)继续REVIEW等待REV-010；只有独立复验支持且相关门槛满足才解除G1等待条件。G2仍不启动。
+- 本轮基线`master@6ef8398052f675248f6ebd42dae9289a04e72983`；当前实现/测试及本任务、知识、状态、交接文档为未提交成果，暂存区为空；不reset/stash/clean或覆盖。没有本轮启动的服务/浏览器/索引writer留存。

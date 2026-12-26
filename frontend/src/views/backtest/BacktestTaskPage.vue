@@ -212,7 +212,8 @@ const pageNo = ref(1);
 const total = ref(0);
 let active = true;
 let identityEpoch = 0;
-let versionEpoch = 0;
+let versionListEpoch = 0;
+let versionDetailEpoch = 0;
 let listEpoch = 0;
 let detailEpoch = 0;
 let checkEpoch = 0;
@@ -250,6 +251,7 @@ async function loadStrategies(page = 1): Promise<void> {
   }
 }
 async function selectStrategy(): Promise<void> {
+  ++versionDetailEpoch;
   form.version = '';
   selectedVersion.value = null;
   versions.value = [];
@@ -258,7 +260,7 @@ async function selectStrategy(): Promise<void> {
 }
 async function loadVersions(page: number): Promise<void> {
   const id = form.strategyId;
-  const epoch = ++versionEpoch;
+  const epoch = ++versionListEpoch;
   versionsLoading.value = true;
   if (!id) {
     versionsLoading.value = false;
@@ -266,24 +268,39 @@ async function loadVersions(page: number): Promise<void> {
   }
   try {
     const result = await listStrategyVersions(id, page);
-    if (!active || epoch !== versionEpoch) return;
+    if (!active || epoch !== versionListEpoch || form.strategyId !== id) return;
     versions.value = result.records;
     versionTotal.value = result.total;
     versionPage.value = page;
   } catch (failure) {
-    if (active && epoch === versionEpoch) error.value = message(failure);
+    if (active && epoch === versionListEpoch && form.strategyId === id)
+      error.value = message(failure);
   } finally {
-    if (active && epoch === versionEpoch) versionsLoading.value = false;
+    if (active && epoch === versionListEpoch) versionsLoading.value = false;
   }
 }
 async function selectVersion(): Promise<void> {
-  const epoch = ++versionEpoch;
+  const id = form.strategyId;
+  const version = form.version;
+  const epoch = ++versionDetailEpoch;
   selectedVersion.value = null;
   try {
-    const result = await getStrategyVersion(form.strategyId, form.version);
-    if (active && epoch === versionEpoch) selectedVersion.value = result;
+    const result = await getStrategyVersion(id, version);
+    if (
+      active &&
+      epoch === versionDetailEpoch &&
+      form.strategyId === id &&
+      form.version === version
+    )
+      selectedVersion.value = result;
   } catch (failure) {
-    if (active && epoch === versionEpoch) error.value = message(failure);
+    if (
+      active &&
+      epoch === versionDetailEpoch &&
+      form.strategyId === id &&
+      form.version === version
+    )
+      error.value = message(failure);
   }
 }
 function request(): BacktestTaskRequest {

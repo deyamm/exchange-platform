@@ -93,7 +93,7 @@ FAILED 保留已知失败/错误，包含旧夹具失配，须结合问题归因
 
 | 模块编号 | 模块名称 | 实现状态 | 独立验证 | 集成验证 | 业务验收 | 阻塞 | 最近任务 | 证据或剩余范围 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B-01 | 回测任务管理 | PARTIAL | FAILED | PARTIAL | NOT_RUN | BLOCKED：ISSUE-029（G1审查放行） | [TASK-REV-009](tasks/integration/TASK-REV-009.md#verification) | G1配置/原读/引用及既有真实配置链局部通过保留；独立审查R1确认慢版本详情期间翻页后检查/保存持续禁用，Node新增第5项失败（4过1失败）。原TASK-B-01-001保持REVIEW；[TASK-FIX-003](tasks/B/TASK-FIX-003.md#handoff)仅PLANNED。G3控制/多日执行及完整B-01/D6未完成。[知识](../knowledge/modules/B/B-01.md) |
+| B-01 | 回测任务管理 | PARTIAL | NOT_RUN | PARTIAL | NOT_RUN | BLOCKED：ISSUE-029（待独立复验/G1放行） | [TASK-FIX-003](tasks/B/TASK-FIX-003.md#verification)；前次审查[TASK-REV-009](tasks/integration/TASK-REV-009.md#findings) | FIX-003将分页与详情请求世代分开，Node状态回归6项通过、共享S前端3文件及Vite构建通过；实现变更后的独立验证待[TASK-REV-010](tasks/integration/TASK-REV-010.md#handoff)，真实多版本控件竞态未执行。原TASK-B-01-001仍REVIEW；G3控制/多日执行及完整B-01/D6未完成。[知识](../knowledge/modules/B/B-01.md) |
 | B-02 | 历史策略执行 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
 | B-03 | 历史账户运行管理 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
 | B-04 | 回测绩效分析 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
@@ -179,6 +179,6 @@ P/S/B/H 共29模块的原始 NOT_STARTED 判定依据见TASK-KNW-001；后续仅
 | D4规划及G1～G5 | [TASK-KNW-006](plans/TASK-KNW-006.md#groups)有效；G1～G4各授权任务范围已交付，G4真实H历史采用/成交/反馈见[TASK-H-09-001](tasks/H/TASK-H-09-001.md#verification)；G5 [TASK-REV-004](tasks/integration/TASK-REV-004.md#verification)已DONE，185项Java/73项Python及真实Gateway/Chrome H原读通过，D4明示适用出口PASSED。S/H整模块、live/全历史来源、D5～D7/IAM仍不随之完成。 |
 | D5规划及G1～G5 | [TASK-KNW-007](plans/TASK-KNW-007.md#groups)范围保持；G1/G2及REV-008的G3适用独立结论保留，REV-007历史FAILED保留。G4 [TASK-S-04-004](tasks/S/TASK-S-04-004.md#handoff)及G5 [TASK-INT-003](tasks/integration/TASK-INT-003.md#handoff) DONE，ISSUE-028 CLOSED；三来源固定发布→受限Runner→H反馈/下一实际状态→真实清理→离线原读通过，独立审查及86+2项OS/生命周期复验通过。D5所分配功能、个人Linux/profile真实集成/安全/业务出口PASSED；S-04实现IMPLEMENTED但三维验证PARTIAL，其余S/H完整模块、生产/跨平台/多租户、live/全历史及D6～D8另验。默认关闭、未生产启用；D6计划及配置首用另见下行。 |
 
-| D6规划及G1 | [TASK-KNW-008](plans/TASK-KNW-008.md#groups)有效；[TASK-B-01-001](tasks/B/TASK-B-01-001.md#handoff)已实现固定配置与长期清理引用并进行必要自检，等待[TASK-REV-009](tasks/integration/TASK-REV-009.md)独立审查（仅PLANNED，未启动）。B-01实现/独立/集成均仅配置子范围PARTIAL，业务验收NOT_RUN；G2～G6未实施、D6整体未验收，未生产启用。 |
+| D6规划及G1 | [TASK-KNW-008](plans/TASK-KNW-008.md#groups)有效；B-01 G1配置与长期清理引用已实施；[TASK-FIX-003](tasks/B/TASK-FIX-003.md#verification)修复R1后Node状态回归通过，等待[TASK-REV-010](tasks/integration/TASK-REV-010.md#handoff)独立复验真实多版本控件竞态（已建PLANNED、未启动）。原[TASK-B-01-001](tasks/B/TASK-B-01-001.md#handoff)保持REVIEW；B-01仍PARTIAL，G2～G6未实施、D6整体未验收，未生产启用。 |
 
 不另维护阶段百分比。阶段是否完成按 ROADMAP 门槛及本表证据推导；当前唯一任务及下一步只读 CURRENT。发现验证失效时保留历史任务证据，将对应当前维度调整为 NOT_RUN（明确待复验）或已知 FAILED；不得删除既有失败以获取通过状态。
