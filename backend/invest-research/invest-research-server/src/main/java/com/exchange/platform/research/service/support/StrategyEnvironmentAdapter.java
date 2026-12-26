@@ -19,6 +19,8 @@ public interface StrategyEnvironmentAdapter {
      * Locks local environment facts in the same research transaction and returns the current read-only state.
      * Must reject stopped/rebound objects or invalid attempts and hold revision-changing writes until commit.
      * No HTTP/remote locks are allowed here. Future P/H adapters implement their own domain locks.
+     * The S artifact gate is already held: reject occupied rows immediately if their owner can perform
+     * remote work, so one environment cannot freeze unrelated S references or cleanup.
      */
     JsonNode lock(StrategyInstance instance, LocalDateTime logicalTime);
 }

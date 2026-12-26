@@ -62,6 +62,13 @@ public class HistoricalAccountState {
         return a;
     }
 
+    /** S gate paths keep the original guard, but may not wait behind H remote transactions. */
+    public Account accountAvailable(HistoricalContext context, String id) {
+        Account a = StrategyArtifactLocks.available(() -> accounts.lockAvailable(id));
+        HistoricalAccountGuard.require(a, context, owner);
+        return a;
+    }
+
     /** 由已保存绑定恢复受信历史上下文。 */
     public HistoricalContext context(HistoricalBinding b) {
         return new HistoricalContext(
@@ -231,8 +238,13 @@ public class HistoricalAccountState {
         // account/binding.
         HistoricalBinding before = binding(i.getExecutionObjectId(), false);
         HistoricalContext c = context(before);
-        Account a = account(c, i.getExecutionObjectId(), lock);
-        HistoricalBinding b = binding(i.getExecutionObjectId(), lock);
+        Account a = lock ? accountAvailable(c, i.getExecutionObjectId()) : account(c, i.getExecutionObjectId(), false);
+        HistoricalBinding b = lock
+                ? StrategyArtifactLocks.available(() -> bindings.lockAvailable(i.getExecutionObjectId()))
+                : binding(i.getExecutionObjectId(), false);
+        if (b == null) {
+            throw new BusinessException(40401, "历史策略绑定不存在");
+        }
         if (!Boolean.TRUE.equals(b.getActive())
                 || !i.getEnvironmentAttemptId().equals(b.getAttemptId())
                 || !i.getStrategyId().equals(b.getStrategyId())

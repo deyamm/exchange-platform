@@ -20,6 +20,10 @@ public interface StrategyInstanceMapper extends StrategyArtifactGate, BaseMapper
     @Select("SELECT * FROM research_strategy_instance WHERE id=#{id} FOR UPDATE")
     StrategyInstance lock(@Param("id") String id);
 
+    /** H may retain the instance lock across market work; never wait while holding the S gate. */
+    @Select("SELECT * FROM research_strategy_instance WHERE id=#{id} FOR UPDATE NOWAIT")
+    StrategyInstance lockAvailable(@Param("id") String id);
+
     /** Explicit null assignment releases an instance; MyBatis NOT_NULL updates cannot do this safely. */
     @Update("UPDATE research_strategy_instance SET status=#{status},revision=#{revision},state_json=#{stateJson},"
         + "active_object_key=#{activeObjectKey},active_event_id=#{activeEventId},schedule_date=#{scheduleDate},"

@@ -1,7 +1,7 @@
 # 当前开发交接
 
-当前唯一活动写入任务为[TASK-S-04-004](tasks/S/TASK-S-04-004.md)，**BLOCKED（ISSUE-028）**。本轮已实现受控摘要级清理、墓碑、固定引用/运行pin协调及前端确认，但因并发gate可能在等待既有H行锁期间阻塞全域操作，且两个新增真实MySQL并发用例尚无通过结果，不能关闭任务。
+上一任务[TASK-INT-003](tasks/integration/TASK-INT-003.md#handoff)已**DONE**，当前无活动开发任务。2026-12-26授权的D5/G5实现、必要测试、自检及收尾完成，G4直接前置已复验完成、ISSUE-028 CLOSED。D5明示功能及个人Linux/profile真实集成、安全、业务出口PASSED；未生成后续阶段计划，后续工作等待用户另行授权。
 
-前序REV-008与G3适用范围DONE/PASSED、ISSUE-027 CLOSED保持不变。G4尚无完成结论；S-04/S-07整体仍PARTIAL，D5/G5及完整模块未完成。前端4个逻辑测试文件和构建通过；完整G4隔离测试需修复后重跑。详细锁边界、失败证据和恢复步骤见任务§6。
+最终Java证据合并覆盖147个不同方法（全量首轮失败及修正后定向通过分别保留，未再次一次性全跑147）；独立Python86+2项、前端4个逻辑测试文件和构建通过，独立清理/锁审查无阻塞发现。S-04实现IMPLEMENTED、三维验证仍PARTIAL；S/H完整模块、D6～D8、生产/跨平台/多租户及live/全历史来源不随之完成。详细证据与边界以任务及[STATUS](STATUS.md)为准。
 
-实际HEAD为`master@ec81dec04b75d95d0d772581c2e9dcdf1ba2a656`；本轮所有代码、迁移、测试及管理/知识修改均未提交，须完整保护。无stage/commit/push授权。先继续TASK-S-04-004，并在结束后重新核对进程/服务和GitNexus；下一建议文件[TASK-INT-003](tasks/integration/TASK-INT-003.md)为D5/G5，前置TASK-S-04-004完成及ISSUE-028关闭；仅PLANNED、不自动启动。
+基线仍为`master@4b93286f71d3150b692d6fdb61f32620571f4c99`；本任务源码、测试、契约、知识与管理文件全部未暂存、未提交，须保护。无stage/commit/push或生产启用授权。测试进程已结束；GitNexus失败增量已恢复，代码已索引，收尾仅Markdown漂移，限制见[任务图检查](tasks/integration/TASK-INT-003.md#graph)。

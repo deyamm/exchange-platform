@@ -9,6 +9,10 @@ public interface AccountMapper extends BaseMapper<Account> {
     @org.apache.ibatis.annotations.Select("SELECT * FROM research_account WHERE id=#{id} FOR UPDATE")
     Account lockById(String id);
 
+    /** S gate holders must reject a busy H account instead of waiting behind remote work. */
+    @org.apache.ibatis.annotations.Select("SELECT * FROM research_account WHERE id=#{id} FOR UPDATE NOWAIT")
+    Account lockAvailable(String id);
+
     /** 当前读用于创建唯一键冲突后安全读取先提交的原结果。 */
     @org.apache.ibatis.annotations.Select("SELECT * FROM research_account WHERE owner_id=#{owner} "
         + "AND account_type=#{type} AND create_event_id=#{event} FOR UPDATE")

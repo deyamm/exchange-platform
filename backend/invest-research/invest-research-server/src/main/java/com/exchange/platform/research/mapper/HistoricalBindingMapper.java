@@ -10,4 +10,8 @@ public interface HistoricalBindingMapper extends StrategyArtifactGate, BaseMappe
     /** 账户锁后锁定唯一H绑定，遵守S→H顺序。 */
     @Select("SELECT * FROM research_historical_binding WHERE account_id=#{id} FOR UPDATE")
     HistoricalBinding lock(String id);
+
+    /** Used only beneath the S gate; an occupied H row is a retryable conflict. */
+    @Select("SELECT * FROM research_historical_binding WHERE account_id=#{id} FOR UPDATE NOWAIT")
+    HistoricalBinding lockAvailable(String id);
 }

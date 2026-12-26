@@ -101,8 +101,8 @@ public class HistoricalInvestmentServiceImpl implements HistoricalInvestmentServ
                 status -> {
                     bindings.lockArtifactGate();
                     versions.requireRetained(fixed.id());
-                    Account a = state.account(c, id, true);
-                    HistoricalBinding b = bindings.lock(id);
+                    Account a = state.accountAvailable(c, id);
+                    HistoricalBinding b = StrategyArtifactLocks.available(() -> bindings.lockAvailable(id));
                     if (b != null) {
                         if (!b.getStrategyId().equals(strategy)
                                 || !b.getVersionId().equals(fixed.id())
@@ -540,8 +540,11 @@ public class HistoricalInvestmentServiceImpl implements HistoricalInvestmentServ
         tx.executeWithoutResult(
                 status -> {
                     bindings.lockArtifactGate();
-                    state.account(c, id, true);
-                    HistoricalBinding b = state.binding(id, true);
+                    state.accountAvailable(c, id);
+                    HistoricalBinding b = StrategyArtifactLocks.available(() -> bindings.lockAvailable(id));
+                    if (b == null) {
+                        throw conflict("历史策略绑定不存在");
+                    }
                     b.setActive(false);
                     b.setRevision(b.getRevision() + 1);
                     bindings.updateById(b);

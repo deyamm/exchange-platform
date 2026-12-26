@@ -202,7 +202,7 @@ test('受信内置登记、只读定义、显式检查及刷新原身份', { tim
     const digest = await evaluate(`document.querySelector('.detail code').textContent`);
     assert.match(digest, /^[a-f0-9]{64}$/);
     assert.equal(
-      await evaluate(`document.querySelector('.detail').innerText.includes('尚未接入运行框架')`),
+      await evaluate(`document.querySelector('.detail').innerText.includes('按固定发布版本及运行准入判断')`),
       true,
     );
     assert.equal(

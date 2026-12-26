@@ -105,7 +105,9 @@ class StrategyTemplateIntegrationTest {
         feign.Client runnerTimeoutClient() {
             feign.Client delegate = new feign.Client.Default(null, null);
             return (request, options) -> {
-                if (request.url().endsWith("/accounting/rebalance/evaluate") && g4RemoteEntered != null) {
+                if ((g5HoldCalendar ? request.url().endsWith("/master-data/search")
+                        : request.url().endsWith("/accounting/rebalance/evaluate")
+                            || request.url().endsWith("/accounting/market/evaluate")) && g4RemoteEntered != null) {
                     g4RemoteEntered.countDown();
                     try {
                         if (!g4RemoteRelease.await(20, TimeUnit.SECONDS)) {
@@ -124,6 +126,7 @@ class StrategyTemplateIntegrationTest {
     }
     private static volatile java.util.concurrent.CountDownLatch g4RemoteEntered;
     private static volatile java.util.concurrent.CountDownLatch g4RemoteRelease;
+    private static volatile boolean g5HoldCalendar;
 
     private final String g3Key = "isolated-g3-integration-capability-0001";
     private final ObjectMapper json = new ObjectMapper();
@@ -1001,8 +1004,13 @@ class StrategyTemplateIntegrationTest {
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_dependency",Integer.class)).isEqualTo(1);
         JsonNode grand = createComplete("grand-fixed","template-composite",Map.of("children",List.of(Map.of("strategy-code","parent-fixed","version","1.0.0","budget-weight","1"))));
         assertThat(release(grand.path("id").asText(),"1.0.0",0).at("/data/snapshot/closure")).hasSize(2);
-        JsonNode self = createComplete("self-fixed","template-composite",Map.of("children",List.of(Map.of("strategy-code","self-fixed","version","1.0.0","budget-weight","1"))));
-        assertThat(release(self.path("id").asText(),"1.0.0",0).path("code").asInt()).isNotZero();
+        // G4 rejects absent/cleaned fixed children at draft admission, before publication.
+        ObjectNode selfDraft = (ObjectNode) grand.path("draft").deepCopy();
+        ((ObjectNode) selfDraft.at("/template/values/children/0")).put("strategy-code", "self-fixed");
+        JsonNode self = strategyPost("", Map.of("code", "self-fixed", "name", "self-fixed",
+            "styleTags", List.of(), "draft", selfDraft));
+        assertThat(self.path("code").asInt()).as(self.toString()).isEqualTo(40901);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy WHERE code='self-fixed'", Integer.class)).isZero();
         // An older version may not be used to introduce a transitive reference back to the same identity.
         JsonNode current = strategyGet("/"+childId).path("data");
         ObjectNode update = (ObjectNode) current.deepCopy();
@@ -2836,9 +2844,19 @@ class StrategyTemplateIntegrationTest {
         JsonNode originalOrder = history().originalOrder(cutover, id, orderId);
         JsonNode originalDecision = originalGet("/decisions/" + decision);
         JsonNode originalFeedback = originalGet("/decisions/" + decision + "/feedback");
+        sql.update("UPDATE type_exchange_data.h_price SET close=20 WHERE full_symbol='000001.SZ' AND trade_date='2026-12-23'");
         history().advance(hc("browser", "one", "2026-12-24T09:14:00"), id);
+        String nextDecision = hDecision(instance.id(), "2026-12-24T09:14:00");
+        JsonNode nextActual = storedJson("SELECT investment_state_json FROM research_strategy_run WHERE id=(SELECT run_id FROM research_strategy_decision WHERE id=?)", nextDecision);
+        assertThat(nextActual.at("/holdings/000001.SZ/quantity").asText()).isNotBlank();
+        assertThat(new java.math.BigDecimal(nextActual.at("/holdings/000001.SZ/quantity").asText()).signum()).isPositive();
+        if (controlledCleanup) {
+            // A still-pending H adoption must be cancelled by irreversible invalidation before cleanup.
+            JsonNode pending = history().adopt(hc("browser", "one", "2026-12-24T09:14:00"), id, nextDecision);
+            assertThat(pending.path("executionStatus").asText()).isEqualTo("PENDING_WINDOW");
+        }
         com.exchange.platform.research.api.response.StrategyEventView failedEvent = runtime().trigger(
-                instance.id(), "DECISION", java.time.LocalDateTime.parse("2026-12-24T09:14:00"), "HISTORICAL");
+                instance.id(), "EXIT_RISK", java.time.LocalDateTime.parse("2026-12-24T09:14:00"), "HISTORICAL");
         Files.writeString(directory.resolve("runner-coverage.json"), "[]");
         runtime().execute(failedEvent.id());
         assertThat(runtime().event(failedEvent.id()).status()).isEqualTo("FAILED");
@@ -2852,6 +2870,10 @@ class StrategyTemplateIntegrationTest {
             StrategyInstanceView running = runtime().instance(instance.id());
             runtime().control(running.id(), running.revision(), false);
             identities().setActive(publication.path("strategyId").asText(), false);
+            for (String child : sql.queryForList("SELECT DISTINCT v.strategy_id FROM research_strategy_dependency d "
+                    + "JOIN research_strategy_version v ON v.id=d.child_id WHERE d.parent_id=?", String.class, publication.path("id").asText())) {
+                identities().setActive(child, false);
+            }
             JsonNode recoverable = cleanup().preview("custom-complete", "1.0.0");
             assertThat(recoverable.at("/impact/canClean").asBoolean()).isFalse();
             assertThat(recoverable.at("/impact/blockers").toString()).contains("RECOVERABLE_INSTANCE", "ACTIVE_H_BINDING");
@@ -2862,10 +2884,18 @@ class StrategyTemplateIntegrationTest {
             assertThat(implementations().get("custom-complete", "1.0.0").artifactStatus()).isEqualTo("CLEANED");
             org.assertj.core.api.Assertions.assertThatThrownBy(() -> runtime().control(instance.id(), runtime().instance(instance.id()).revision(), true))
                 .isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class);
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> hBind(publication, id, "browser", "one"))
+                .isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class);
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> runtime().create(
+                new com.exchange.platform.research.api.request.StrategyInstanceCreateRequest(publication.path("strategyId").asText(),
+                    "1.0.0", "HISTORICAL_BACKTEST", id, "one", json.valueToTree(Map.of("DECISION", "09:14:00", "EXIT_RISK", "09:14:00")))))
+                .isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class);
         } else {
             sql.update("UPDATE research_strategy SET status='INACTIVE'");
             sql.update("UPDATE research_strategy_artifact SET content=X''");
         }
+        // Instance is a current projection; the next actual-state event legitimately changes its revision.
+        JsonNode originalInstance = originalGet("/decisions/" + decision).path("instance");
         sql.update("DELETE FROM app_metric");
         sql.update("DELETE FROM type_exchange_data.h_price");
         stop(pythonProcess);
@@ -2881,11 +2911,10 @@ class StrategyTemplateIntegrationTest {
             JsonNode reloadedDecision = originalGet("/decisions/" + decision);
             if (controlledCleanup) {
                 assertThat(reloadedDecision.at("/instance/status").asText()).isEqualTo("STOPPED");
-                assertThat((JsonNode) ((ObjectNode) reloadedDecision.deepCopy()).without("instance"))
-                    .isEqualTo(((ObjectNode) originalDecision.deepCopy()).without("instance"));
-            } else {
-                assertThat(reloadedDecision).isEqualTo(originalDecision);
             }
+            assertThat(reloadedDecision.path("instance")).isEqualTo(originalInstance);
+            assertThat((JsonNode) ((ObjectNode) reloadedDecision.deepCopy()).without("instance"))
+                .isEqualTo(((ObjectNode) originalDecision.deepCopy()).without("instance"));
             assertThat(originalGet("/decisions/" + decision + "/feedback")).isEqualTo(originalFeedback);
             assertThat(history().execution(cutover, id, adoption.path("id").asText())).isEqualTo(execution);
             assertThat(history().originalOrder(cutover, id, orderId)).isEqualTo(originalOrder);
@@ -2977,6 +3006,10 @@ class StrategyTemplateIntegrationTest {
     }
     /** Actual G2 upload and publication consumed by the production G3 Runner, never a fake BUILTIN. */
     private JsonNode g3Publication(String code, boolean failEvent) throws Exception {
+        return g3Publication(code, failEvent, false);
+    }
+
+    private JsonNode g3Publication(String code, boolean failEvent, boolean development) throws Exception {
         hPublication("seed-" + code, "0.8", List.of("000001.SZ", "000002.SZ"));
         String source = Files.readString(Path.of("../../../data-server/app/strategy_skeletons/complete_skeleton.py"));
         String hook = "    state[\"events\"] += 1\n"
@@ -2992,8 +3025,10 @@ class StrategyTemplateIntegrationTest {
             .put("sourceBase64", java.util.Base64.getEncoder().encodeToString(bytes))
             .put("expectedDigest", HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)));
         request.putObject("values");
-        JsonNode admission = json.readTree(http.postForObject(root().replace("strategy-templates", "strategy-implementations") + "/uploads", request, String.class));
+        JsonNode admission = json.readTree(http.postForObject(root().replace("strategy-templates", "strategy-implementations")
+            + (development ? "/development-registrations" : "/uploads"), request, String.class));
         assertThat(admission.path("code").asInt()).as(admission.toString()).isZero();
+        assertThat(implementations().get("custom-complete", "1.0.0").source()).isEqualTo(development ? "DEVELOPMENT" : "UPLOAD");
         ObjectNode draft = json.createObjectNode().put("mode", "COMPLETE");
         draft.putObject("template").put("templateCode", "g3-complete").put("version", "1.0.0").putObject("values");
         ObjectNode events = draft.putObject("events");
@@ -3184,17 +3219,7 @@ class StrategyTemplateIntegrationTest {
     @Test
     void g3CompositeCustomChildRunsThroughSameEventProtocol() throws Exception {
         JsonNode child = g3Publication("g3-child", false);
-        JsonNode registered = json.readTree(http.postForObject(root().replace("strategy-templates", "strategy-implementations"),
-            Map.of("implementationCode", "builtin-composite", "version", "2.1.1"), String.class));
-        assertThat(registered.path("code").asInt()).isZero();
-        assertThat(post("", Map.of("templateCode", "template-composite", "version", "2.1.1")).path("code").asInt()).isZero();
-        ObjectNode draft = json.createObjectNode().put("mode", "COMPLETE");
-        ObjectNode values = draft.putObject("template").put("templateCode", "template-composite").put("version", "2.1.1").putObject("values");
-        values.putArray("children").addObject().put("strategy-code", "g3-child").put("version", "1.0.0").put("budget-weight", "0.5");
-        ObjectNode events = draft.putObject("events");
-        events.putObject("DECISION").put("unit", "TRADING_DAY").put("interval", 1);
-        events.putObject("EXIT_RISK").put("unit", "TRADING_DAY").put("interval", 1);
-        JsonNode parent = g3Publish("g3-parent", draft);
+        JsonNode parent = compositePublication(child, "g3-child", "g3-parent", "0.5");
         StrategyInstanceView instance = runtimeInstance(parent, "g3-parent", "INDEPENDENT_PORTFOLIO");
         StrategyEventView event = runtime().manual(instance.id(), "DECISION");
         runtime().execute(event.id());
@@ -3203,6 +3228,36 @@ class StrategyTemplateIntegrationTest {
         assertThat(result.at("/configuration/weights/000001.SZ").asText()).isEqualTo("0.200000000000000000");
         assertThat(result.at("/state/nodes/root~1" + child.path("id").asText() + "/custom/COMPLETE/events").asInt()).isEqualTo(1);
         assertThat(result.at("/state/nodes/root/custom").isEmpty()).isTrue();
+    }
+
+    private JsonNode compositePublication(JsonNode child, String childCode, String parentCode, String budget) throws Exception {
+        JsonNode registered = json.readTree(http.postForObject(root().replace("strategy-templates", "strategy-implementations"),
+            Map.of("implementationCode", "builtin-composite", "version", "2.1.1"), String.class));
+        assertThat(registered.path("code").asInt()).isZero();
+        assertThat(post("", Map.of("templateCode", "template-composite", "version", "2.1.1")).path("code").asInt()).isZero();
+        ObjectNode draft = json.createObjectNode().put("mode", "COMPLETE");
+        ObjectNode values = draft.putObject("template").put("templateCode", "template-composite").put("version", "2.1.1").putObject("values");
+        values.putArray("children").addObject().put("strategy-code", childCode).put("version", child.path("version").asText("1.0.0")).put("budget-weight", budget);
+        ObjectNode events = draft.putObject("events");
+        events.putObject("DECISION").put("unit", "TRADING_DAY").put("interval", 1);
+        events.putObject("EXIT_RISK").put("unit", "TRADING_DAY").put("interval", 1);
+        return g3Publish(parentCode, draft);
+    }
+
+    /** G5 upload through actual H fills, next actual state, cleanup and offline Gateway/Chrome original IDs. */
+    @Test
+    void g5UploadToHFeedbackCleanupAndOfflineOriginals() throws Exception {
+        historicalBrowserOriginal(g3Publication("g5-upload-browser", false), true);
+    }
+
+    /** Development registration also runs as a fixed transitive child of a production BUILTIN composite. */
+    @Test
+    void g5DevelopmentCompositeToHFeedbackCleanupAndOfflineOriginals() throws Exception {
+        JsonNode child = g3Publication("g5-dev-child", false, true);
+        JsonNode parent = compositePublication(child, "g5-dev-child", "g5-dev-parent", "1");
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_dependency WHERE parent_id=? AND child_id=?",
+            Integer.class, parent.path("id").asText(), child.path("id").asText())).isEqualTo(1);
+        historicalBrowserOriginal(parent, true);
     }
 
     /** G4 uses the actual service and SQL store; these helpers never touch a default business database. */
@@ -3457,6 +3512,151 @@ class StrategyTemplateIntegrationTest {
         } finally {
             workers.shutdownNow();
         }
+    }
+
+    /** Real H market work holds account/instance rows; S conflicts must release the gate immediately. */
+    @Test
+    void g5SlowHRemoteDoesNotFreezeBindInvalidateRuntimeOrUnrelatedCleanup() throws Exception {
+        slowHRemoteDoesNotFreezeIndependentS(false);
+    }
+
+    /** Adoption holds the same rows while reading the real published calendar through A. */
+    @Test
+    void g5SlowHAdoptionDoesNotFreezeBindInvalidateClaimOrUnrelatedCleanup() throws Exception {
+        slowHRemoteDoesNotFreezeIndependentS(true);
+    }
+
+    private void slowHRemoteDoesNotFreezeIndependentS(boolean adopting) throws Exception {
+        JsonNode publication = g3Publication("g5-slow-h", false);
+        String account = hAccount("g5-slow", "one", "1000.00");
+        StrategyInstanceView instance = hBind(publication, account, "g5-slow", "one");
+        String decision = hDecision(instance.id(), "2026-12-23T09:14:00");
+        if (!adopting) {
+            history().adopt(hc("g5-slow", "one", "2026-12-23T09:14:00"), account, decision);
+            history().advance(hc("g5-slow", "one", "2026-12-23T09:15:00"), account);
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_position WHERE account_id=? AND quantity>0",
+                Integer.class, account)).isEqualTo(2);
+        }
+        StrategyEventView queued = runtime().trigger(instance.id(), "EXIT_RISK", java.time.LocalDateTime.parse("2026-12-23T09:14:00"), "HISTORICAL");
+        JsonNode independent = independentCleanupPreview();
+        ExecutorService worker = Executors.newFixedThreadPool(2);
+        g4RemoteEntered = new java.util.concurrent.CountDownLatch(1);
+        g4RemoteRelease = new java.util.concurrent.CountDownLatch(1);
+        g5HoldCalendar = adopting;
+        Future<?> slow = worker.submit(() -> {
+            if (adopting) {
+                assertThat(history().adopt(hc("g5-slow", "one", "2026-12-23T09:14:00"), account, decision)
+                    .path("executionStatus").asText()).isEqualTo("PENDING_WINDOW");
+            } else {
+                history().advance(hc("g5-slow", "one", "2026-12-24T09:14:00"), account);
+            }
+        });
+        try {
+            assertThat(g4RemoteEntered.await(10, TimeUnit.SECONDS)).as("production H reached its real remote read while retaining H rows").isTrue();
+            assertBusy(worker, () -> hBind(publication, account, "g5-slow", "one"));
+            assertBusy(worker, () -> runtime().control(instance.id(), instance.revision(), false));
+            assertBusy(worker, () -> { runtime().execute(queued.id()); return null; });
+            assertThat(runtime().event(queued.id()).status()).isEqualTo("PENDING");
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_run WHERE event_id=?", Integer.class, queued.id())).isZero();
+            assertBusy(worker, () -> {
+                history().invalidate(hc("g5-slow", "one", "2026-12-23T09:15:00"), account);
+                return null;
+            });
+            Future<JsonNode> cleaned = worker.submit(() -> cleanup().confirm("custom-complete", "2.0.0", independent.path("id").asText()));
+            assertThat(cleaned.get(3, TimeUnit.SECONDS).path("confirmedAt").isNull()).isFalse();
+            assertThat(slow.isDone()).as("unrelated cleanup completed before slow H was released").isFalse();
+            assertThat(runtime().instance(instance.id()).status()).isEqualTo("RUNNING");
+            assertThat(sql.queryForObject("SELECT active FROM research_historical_binding WHERE account_id=?", Boolean.class, account)).isTrue();
+        } finally {
+            g4RemoteRelease.countDown();
+            try { slow.get(30, TimeUnit.SECONDS); }
+            finally {
+                g4RemoteEntered = null;
+                g4RemoteRelease = null;
+                g5HoldCalendar = false;
+                worker.shutdownNow();
+                assertThat(worker.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+            }
+        }
+        runtime().cancel(queued.id());
+        if (adopting) {
+            history().advance(hc("g5-slow", "one", "2026-12-23T09:15:00"), account);
+            history().advance(hc("g5-slow", "one", "2026-12-24T09:14:00"), account);
+        }
+        assertThat(hDecision(instance.id(), "2026-12-24T09:14:00")).isNotBlank();
+    }
+
+    /** Account-only and binding-only contention cover admission/restart as well as invalidation. */
+    @Test
+    void g5BusyHRowsRejectAdmissionAndControlWithoutPartialChanges() throws Exception {
+        JsonNode publication = g3Publication("g5-busy-h", false);
+        String account = hAccount("g5-busy", "one", "1000.00");
+        StrategyInstanceView running = hBind(publication, account, "g5-busy", "one");
+        StrategyInstanceView stopped = runtime().control(running.id(), running.revision(), false);
+        String unbound = hAccount("g5-admission", "one", "1000.00");
+        sql.execute("CREATE TRIGGER g5_admission_failure BEFORE INSERT ON research_strategy_instance FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='isolated S admission rollback'");
+        try {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> hBind(publication, unbound, "g5-admission", "one"))
+                .isInstanceOf(org.springframework.dao.DataAccessException.class);
+        } finally { sql.execute("DROP TRIGGER g5_admission_failure"); }
+        assertThat(sql.queryForObject("SELECT instance_id FROM research_historical_binding WHERE account_id=?", String.class, unbound)).isNull();
+        JsonNode independent = independentCleanupPreview();
+        ExecutorService worker = Executors.newSingleThreadExecutor();
+        try {
+            for (String table : List.of("research_account", "research_historical_binding")) {
+                String key = table.equals("research_account") ? "id" : "account_id";
+                try (java.sql.Connection holder = DriverManager.getConnection(jdbcUrl(), "root", "")) {
+                    holder.setAutoCommit(false);
+                    try (java.sql.PreparedStatement lock = holder.prepareStatement("SELECT * FROM " + table + " WHERE " + key + " IN (?,?) FOR UPDATE")) {
+                        lock.setString(1, account);
+                        lock.setString(2, unbound);
+                        try (java.sql.ResultSet row = lock.executeQuery()) { assertThat(row.next()).isTrue(); }
+                        assertBusy(worker, () -> hBind(publication, account, "g5-busy", "one"));
+                        assertBusy(worker, () -> runtime().control(stopped.id(), stopped.revision(), true));
+                        assertBusy(worker, () -> runtime().create(new com.exchange.platform.research.api.request.StrategyInstanceCreateRequest(
+                            publication.path("strategyId").asText(), "1.0.0", "HISTORICAL_BACKTEST", unbound, "one",
+                            json.valueToTree(Map.of("DECISION", "09:14:00", "EXIT_RISK", "09:14:00")))));
+                        assertBusy(worker, () -> {
+                            history().invalidate(hc("g5-busy", "one", "2026-12-23T09:14:00"), account);
+                            return null;
+                        });
+                        Future<JsonNode> preview = worker.submit(() -> cleanup().preview("custom-complete", "2.0.0"));
+                        assertThat(preview.get(3, TimeUnit.SECONDS).at("/impact/canClean").asBoolean()).isTrue();
+                    } finally { holder.rollback(); }
+                }
+            }
+            assertThat(runtime().instance(stopped.id()).revision()).isEqualTo(stopped.revision());
+            assertThat(sql.queryForObject("SELECT active FROM research_historical_binding WHERE account_id=?", Boolean.class, account)).isTrue();
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_instance", Integer.class)).isEqualTo(1);
+            cleanup().confirm("custom-complete", "2.0.0", independent.path("id").asText());
+            StrategyInstanceView resumed = runtime().control(stopped.id(), stopped.revision(), true);
+            assertThat(resumed.status()).isEqualTo("RUNNING");
+        } finally {
+            worker.shutdownNow();
+            assertThat(worker.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
+    private JsonNode independentCleanupPreview() throws Exception {
+        ObjectNode document = g4UploadDocument().put("version", "2.0.0").put("templateCode", "g5-unrelated");
+        byte[] source = new String(java.util.Base64.getDecoder().decode(document.path("sourceBase64").asText()), StandardCharsets.UTF_8)
+            .replace("'version': '1.0.0'", "'version': '2.0.0'").getBytes(StandardCharsets.UTF_8);
+        document.put("sourceBase64", java.util.Base64.getEncoder().encodeToString(source));
+        document.put("expectedDigest", HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(source)));
+        JsonNode admitted = g4Upload(document);
+        assertThat(admitted.path("code").asInt()).as(admitted.toString()).isZero();
+        JsonNode preview = cleanup().preview("custom-complete", "2.0.0");
+        assertThat(preview.at("/impact/canClean").asBoolean()).isTrue();
+        return preview;
+    }
+
+    private void assertBusy(ExecutorService worker, java.util.concurrent.Callable<?> action) throws Exception {
+        Future<?> result = worker.submit(() -> {
+            org.assertj.core.api.Assertions.assertThatThrownBy(action::call)
+                .isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class)
+                .hasMessageContaining("HISTORICAL_STATE_BUSY");
+        });
+        result.get(3, TimeUnit.SECONDS);
     }
 
 }

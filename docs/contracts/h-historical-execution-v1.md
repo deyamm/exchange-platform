@@ -8,7 +8,7 @@
 
 先由H-01 initializeHistorical创建HISTORICAL/STRATEGY账户；task/attempt精确匹配账户及固定绑定。V15新增`research_historical_binding`，account主键及task/attempt、instance唯一键保护一个账户永久绑定同一策略发布版本与安排；历史禁止换版本/安排，失效attempt不能重新启用。H提交绑定保留后才调用S创建/启动，S环境lock在账户锁内填入唯一instanceId；并发只有一个实例完成准入，失败可按同一固定绑定重试。
 
-锁序为S实例→其事件/尝试/策略身份（由S执行路径负责）→H账户→H绑定。H执行先锁S实例再锁H；bind的H事务提交后才进入S，invalidate先停止S再独立标记H失效。S适配器lock只读已保存H状态并本地锁定，没有行情HTTP或反向调用S。H事务内的Python只是纯计算，不能被当作分布式业务提交。
+锁序为S实例→其事件/尝试/策略身份（由S执行路径负责）→H账户→H绑定。S引用写入、bind保留及invalidate终结短事务先取制品gate；gate内对H可能跨远程工作持有的实例/账户/绑定用`FOR UPDATE NOWAIT`，MySQL 3572转换为40901 `HISTORICAL_STATE_BUSY`，回滚整个短事务。重试仍须沿原固定身份、当前修订及有效attempt检查。H advance/adopt仍先锁S实例再锁H，不取gate，保留原H锁及资产事务；因此慢H不会通过gate冻结无关S清理。bind的H保留事务提交后才进入S，invalidate先停止S再独立标记H失效；两阶段失败仍按原固定绑定重试，不伪称跨事务原子。S适配器lock只读已保存H状态并本地锁定，没有行情HTTP或反向调用S。H事务内的Python只是纯计算，不能被当作分布式业务提交。
 
 ## 时钟与实际状态
 

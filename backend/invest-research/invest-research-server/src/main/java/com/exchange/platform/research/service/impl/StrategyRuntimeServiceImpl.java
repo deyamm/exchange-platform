@@ -39,6 +39,7 @@ import com.exchange.platform.research.service.StrategyRuntimeService;
 import com.exchange.platform.research.service.StrategyVersionService;
 import com.exchange.platform.research.service.support.PublishedTradingCalendar;
 import com.exchange.platform.research.service.support.StrategyDeclarationRules;
+import com.exchange.platform.research.service.support.StrategyArtifactLocks;
 import com.exchange.platform.research.service.support.StrategyEnvironmentAdapter;
 import com.exchange.platform.research.service.support.StrategyRunnerProtocol;
 import com.exchange.platform.research.service.support.TradingDayWindow;
@@ -685,10 +686,10 @@ public class StrategyRuntimeServiceImpl implements StrategyRuntimeService {
         return instance;
     }
 
-    /** S artifact gate precedes the existing instance/event/identity/environment lock order. */
+    /** Gate precedes instance/event/environment locks; busy H instances release the gate immediately. */
     private StrategyInstance lockInstance(String id) {
         instances.lockArtifactGate();
-        StrategyInstance instance = instances.lock(id);
+        StrategyInstance instance = StrategyArtifactLocks.available(() -> instances.lockAvailable(id));
         if (instance == null) {
             throw new BusinessException(40401, "策略实例不存在");
         }

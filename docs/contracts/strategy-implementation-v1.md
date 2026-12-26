@@ -6,7 +6,7 @@
 
 稳定`implementationCode`为小写字母开头的1～64位`[a-z0-9-]`编码，`version`为明确的三段非负整数（各1～4位）。BUILTIN路径来源固定为`BUILTIN`，服务端受信目录选择，客户端不得传路径、入口、声明、摘要或信任标记。`builtin-selection@1.0.0`提供标的选择配置声明及实际参数检查代码；尚无投资运行算法，不可标可执行。
 
-Python部署目录`app/strategy_builtins`随工程管理，每个版本有独立文件；显式目录映射避免拼接客户端路径。Java登记时复核返回身份、SHA-256与原字节、静态声明和检查结果，同一事务写`research_strategy_implementation`稳定身份、`research_strategy_artifact`独立字节和`research_strategy_implementation_version`原定义。SHA-256只作内容身份/完整性校验。相同版本相同字节幂等返回，同版本异字节冲突；升级只增加版本，类型/阶段归属不得改变。制品表无产品修改/清理入口；D5/G2新增受权原内容读取/下载。服务升级或Python目录移除不删除SQL原字节；查询原定义不需要Python在线，不自动换最新版。
+Python部署目录`app/strategy_builtins`随工程管理，每个版本有独立文件；显式目录映射避免拼接客户端路径。Java登记时复核返回身份、SHA-256与原字节、静态声明和检查结果，同一事务写`research_strategy_implementation`稳定身份、`research_strategy_artifact`独立字节和`research_strategy_implementation_version`原定义。SHA-256只作内容身份/完整性校验。相同版本相同字节幂等返回，同版本异字节冲突；升级只增加版本，类型/阶段归属不得改变。制品内容不可覆盖；D5/G2新增受权原内容读取/下载，D5/G4清理沿下述确认/墓碑协议。服务升级或Python目录移除不删除SQL原字节；查询原定义不需要Python在线，不自动换最新版。
 
 ## 声明
 
@@ -68,10 +68,12 @@ S-02消费固定code/version/digest并复查可用性，S-03固定传递闭包�
 `GET /{code}/versions/{version}/content`验证同一专用授权，仅读SQL完整原字节；按来源下载`.py`或`.json`，`application/octet-stream`和`nosniff`，固定安全文件名。Python停止仍可读取；字节缺失/摘要不符明确拒绝，不自动恢复。前端使用文本转义查看及Blob下载，不渲染源码HTML，不持久化操作密钥。实现和模板列表接受三种source筛选；相应S-03校验/发布规则见[版本契约](strategy-version-v1.md#d5-custom)。
 
 <a id="d5-cleanup"></a>
-## D5/G4 清理接口增量（TASK-S-04-004进行中）
+## D5 清理接口与互斥协议
 
 迁移V18为制品摘要增加不可逆墓碑和清理审计。新增`POST /{code}/versions/{version}/cleanup-previews`及`cleanup-confirmations`：两者每次均要求既有专用`X-Strategy-Check-Key`，默认关闭；确认JSON严格为`{previewId,confirmed:true}`。预览最多有效5分钟，仅返回源代码无关的影响摘要与原身份，不泄露字节；确认必须匹配原实现身份、摘要及完整影响快照，事务内重新判定。重复已确认请求幂等，过期/影响变化/身份变化返回40901。
 
 清理以SHA-256摘要为边界：所有共享实现映射的唯一SQL字节置空并写墓碑，原身份、声明、模板/策略发布快照、依赖、运行/决策/H反馈及审计保留。BUILTIN部署候选仍存在时拒绝；活动直接/传递策略、可恢复实例、有效H绑定、未决事件/租约、待采用或远程操作pin均拒绝。不可逆H失效后允许历史闭包原读，但实例不能恢复。墓碑之后不能登记/下载/复查/执行或从已缓存观测回填。
 
-接口与事务实现及最终验证仍在[TASK-S-04-004](../development/tasks/S/TASK-S-04-004.md#handoff)；其并发门槛ISSUE-028未关闭，故此处记为进行中契约说明，不代表独立安全/业务验收或S-04/G4/D5完成。
+S本地引用写入先取得同一制品gate，再按既有身份/实例/环境锁序检查。gate内对H可能跨远程调用持有的实例/账户/绑定使用NOWAIT；忙返回40901 `HISTORICAL_STATE_BUSY`并回滚本次短事务，调用方按原固定身份重读修订后重试。H advance/adopt不取gate；清理事务只读取受gate保护的引用事实。远程执行在gate外，先以独立短事务提交摘要pin，明确完成/回收后才释放；未知传输结果保留pin，不能以超时猜测退出。
+
+引用或活跃性无法完整判定时拒绝；影响读取最多10000条，超限不能按截断结果放行。未来B/P等新增引用必须参与同一创建/恢复/清理互斥后才能开放，其无对象不算当前已验收。G4实现与历史失败见[TASK-S-04-004](../development/tasks/S/TASK-S-04-004.md#handoff)，锁修复、真实删除/慢H竞态/原读和独立复核的当前证据见[TASK-INT-003](../development/tasks/integration/TASK-INT-003.md#verification)。适用个人受控部署/profile，不构成生产启用、多租户IAM或跨平台验收。
