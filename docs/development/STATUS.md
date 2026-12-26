@@ -93,7 +93,7 @@ FAILED 保留已知失败/错误，包含旧夹具失配，须结合问题归因
 
 | 模块编号 | 模块名称 | 实现状态 | 独立验证 | 集成验证 | 业务验收 | 阻塞 | 最近任务 | 证据或剩余范围 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B-01 | 回测任务管理 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
+| B-01 | 回测任务管理 | PARTIAL | PARTIAL | PARTIAL | NOT_RUN | NONE | [TASK-B-01-001](tasks/B/TASK-B-01-001.md#verification) | G1固定配置/原读/显式复查/页面及同gate长期制品引用已实现；配置规则、真实隔离S/A/M/SQL及Gateway/Chrome子范围已验。关键清理引用仍待REV-009串行独立审查，原任务REVIEW；G3控制/多日执行及完整B-01/D6未完成。[知识](../knowledge/modules/B/B-01.md) |
 | B-02 | 历史策略执行 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
 | B-03 | 历史账户运行管理 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
 | B-04 | 回测绩效分析 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
@@ -156,9 +156,9 @@ P/S/B/H 共29模块的原始 NOT_STARTED 判定依据见TASK-KNW-001；后续仅
 | 十进制权重、理论估值及公司行为计算 | PARTIAL | PARTIAL | [TASK-P-04-001](tasks/P/TASK-P-04-001.md) | ISSUE-005 | P-02精确规则、P-04 Decimal理论净值/分红送转/漂移/等权及修订已实现并通过任务内独立/真实服务切片验证；非H通用账户内核，未来H首次消费再核边界 |
 | 模拟成交及统一账户核算 | PARTIAL | PARTIAL | [TASK-REV-004](tasks/integration/TASK-REV-004.md#verification) | ISSUE-005 | D2资金/成交/权益/持仓/原日终/收益保持；D4历史策略沿原核算首用并通过G5独立真实协作，D6完整B链、全历史来源及完整公共能力仍待后续 |
 | 账户净值、现金流调整及收益计算 | PARTIAL | PARTIAL | [TASK-H-07-001](tasks/H/TASK-H-07-001.md#verification) | ISSUE-005 | G4消费唯一H份额/现金流及原日终资产，精确净值/区间与当前段累计收益、盈亏/净入金核对、异常断段已实现；HTTP/SQL/Chrome及18位尾数通过任务内验证，历史/B及跨消费者、阶段独立验收仍待后续 |
-| 不可变版本及代码制品引用 | PARTIAL | PARTIAL | [TASK-INT-003](tasks/integration/TASK-INT-003.md#verification) | ISSUE-003 | 固定实现字节/模板/策略/传递闭包及G4/G5互斥、共享摘要、pin、墓碑原读通过；未来B/P首次引用参与同一gate及清理协议后方可开放，不作为完整公共制品平台 |
+| 不可变版本及代码制品引用 | PARTIAL | PARTIAL | [TASK-INT-003](tasks/integration/TASK-INT-003.md#verification) | ISSUE-003 | 固定实现字节/模板/策略/传递闭包及G4/G5互斥、共享摘要、pin、墓碑原读通过；B/G1持久引用已接同一gate及清理协议、自检证据见[TASK-B-01-001](tasks/B/TASK-B-01-001.md#verification)，独立审查待REV-009；P首次引用及完整公共制品平台仍未完成 |
 | 历史时点成员与内容可见性扩展 | PARTIAL | PARTIAL | [TASK-S-05-001](tasks/S/TASK-S-05-001.md#verification) | ISSUE-001 | G1按存续/固定覆盖/时钟、ann_date当天零点及预热/未来记录拒绝完成首用；动态历史成员/全区间修订证据与压缩复权适配未开放 |
-| 统一策略Runner、事件证据和实例隔离 | PARTIAL | PARTIAL | [TASK-INT-003](tasks/integration/TASK-INT-003.md#verification)；D4/G3沿REV-004/008 | ISSUE-003 | G5真实自定义→H→清理→离线原读及忙H无半claim通过；G3容量/固定构建证据保持。D5明示范围PASSED，D6/B、D7/P/日常及完整公共能力仍待验证；REV-007历史FAILED保留 |
+| 统一策略Runner、事件证据和实例隔离 | PARTIAL | PARTIAL | [TASK-INT-003](tasks/integration/TASK-INT-003.md#verification)；D4/G3沿REV-004/008 | ISSUE-003 | G5真实自定义→H→清理→离线原读及忙H无半claim通过；G3容量/固定构建证据保持。D5明示范围PASSED；D6/G1静态配置首用见[TASK-B-01-001](tasks/B/TASK-B-01-001.md#verification)，完整B执行、D7/P/日常及完整公共能力仍待验证；REV-007历史FAILED保留 |
 | 受限代码隔离运行 | PARTIAL | PARTIAL | [TASK-INT-003](tasks/integration/TASK-INT-003.md#verification)；G1/G3沿REV-006/008 | ISSUE-004 | 本轮独立86项OS/容量/协议/兼容及2项断连/自然120秒回收通过，G4/G5清理/真实链审查通过；D5个人Linux/profile出口PASSED，默认关闭。生产/跨平台/多租户未验，不登记通用CAP，原失败保留 |
 | 可选基准区间收益与比较 | PARTIAL | PARTIAL | [TASK-H-07-001](tasks/H/TASK-H-07-001.md#verification) | ISSUE-005 | G4固定BD-09受控读取及共同日期/同起点/超额、未配置/缺行/未知口径等降级已实现；确认口径隔离样本通过，生产口径字段缺失保持BASIS_UNKNOWN，未宣称真实基准正式比较或B/P复用通过 |
 | 正式投资风险指标与归因扩展 | NOT_STARTED | NOT_RUN | — | ISSUE-005 | 概要§6.9；阶段6 B-04首次风险指标，阶段8补归因 |
@@ -177,6 +177,8 @@ P/S/B/H 共29模块的原始 NOT_STARTED 判定依据见TASK-KNW-001；后续仅
 | D2规划及G1～G5 | [TASK-KNW-003](plans/TASK-KNW-003.md)继续有效；G1～G4各授权任务范围已交付。G5集成及停用守卫修复由[TASK-REV-002](tasks/integration/TASK-REV-002.md)独立复审PASSED，[TASK-INT-002](tasks/integration/TASK-INT-002.md)为DONE；D2阶段明示范围已交付、必要独立/真实集成/业务验收出口PASSED。H各模块完整范围仍PARTIAL，不含后续策略、真实历史使用方、P派生及高级分析 |
 | D3规划及G1～G5 | [TASK-KNW-004](plans/TASK-KNW-004.md)计划继续有效；G1～G4各任务范围已交付；[TASK-REV-003](tasks/integration/TASK-REV-003.md)独立复核D3正式适用覆盖、真实隔离Java/Python/MySQL与Gateway/Chrome闭环并通过，发现的阶段validator错配已在双端修复/回归。D3明示范围出口通过；S-04完整范围、S-02 D5来源、D4/D5不随之完成。|
 | D4规划及G1～G5 | [TASK-KNW-006](plans/TASK-KNW-006.md#groups)有效；G1～G4各授权任务范围已交付，G4真实H历史采用/成交/反馈见[TASK-H-09-001](tasks/H/TASK-H-09-001.md#verification)；G5 [TASK-REV-004](tasks/integration/TASK-REV-004.md#verification)已DONE，185项Java/73项Python及真实Gateway/Chrome H原读通过，D4明示适用出口PASSED。S/H整模块、live/全历史来源、D5～D7/IAM仍不随之完成。 |
-| D5规划及G1～G5 | [TASK-KNW-007](plans/TASK-KNW-007.md#groups)范围保持；G1/G2及REV-008的G3适用独立结论保留，REV-007历史FAILED保留。G4 [TASK-S-04-004](tasks/S/TASK-S-04-004.md#handoff)及G5 [TASK-INT-003](tasks/integration/TASK-INT-003.md#handoff) DONE，ISSUE-028 CLOSED；三来源固定发布→受限Runner→H反馈/下一实际状态→真实清理→离线原读通过，独立审查及86+2项OS/生命周期复验通过。D5所分配功能、个人Linux/profile真实集成/安全/业务出口PASSED；S-04实现IMPLEMENTED但三维验证PARTIAL，其余S/H完整模块、生产/跨平台/多租户、live/全历史及D6～D8另验。默认关闭、未生产启用；未生成后续阶段计划。 |
+| D5规划及G1～G5 | [TASK-KNW-007](plans/TASK-KNW-007.md#groups)范围保持；G1/G2及REV-008的G3适用独立结论保留，REV-007历史FAILED保留。G4 [TASK-S-04-004](tasks/S/TASK-S-04-004.md#handoff)及G5 [TASK-INT-003](tasks/integration/TASK-INT-003.md#handoff) DONE，ISSUE-028 CLOSED；三来源固定发布→受限Runner→H反馈/下一实际状态→真实清理→离线原读通过，独立审查及86+2项OS/生命周期复验通过。D5所分配功能、个人Linux/profile真实集成/安全/业务出口PASSED；S-04实现IMPLEMENTED但三维验证PARTIAL，其余S/H完整模块、生产/跨平台/多租户、live/全历史及D6～D8另验。默认关闭、未生产启用；D6计划及配置首用另见下行。 |
+
+| D6规划及G1 | [TASK-KNW-008](plans/TASK-KNW-008.md#groups)有效；[TASK-B-01-001](tasks/B/TASK-B-01-001.md#handoff)已实现固定配置与长期清理引用并进行必要自检，等待[TASK-REV-009](tasks/integration/TASK-REV-009.md)独立审查（仅PLANNED，未启动）。B-01实现/独立/集成均仅配置子范围PARTIAL，业务验收NOT_RUN；G2～G6未实施、D6整体未验收，未生产启用。 |
 
 不另维护阶段百分比。阶段是否完成按 ROADMAP 门槛及本表证据推导；当前唯一任务及下一步只读 CURRENT。发现验证失效时保留历史任务证据，将对应当前维度调整为 NOT_RUN（明确待复验）或已知 FAILED；不得删除既有失败以获取通过状态。

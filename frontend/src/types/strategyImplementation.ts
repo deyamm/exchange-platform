@@ -87,6 +87,7 @@ export interface StrategyCleanupPreview {
     events: { id: string; status: string }[];
     leases: { id: string; status: string }[];
     pendingAdoptions: { id: string; accountId: string; status: string }[];
+    backtestTasks?: Array<{ id: string; versionId: string; status: string }>;
     operations: { id: string; createdAt: string }[];
   };
 }

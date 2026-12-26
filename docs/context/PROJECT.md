@@ -80,7 +80,7 @@ GitNexus 通过 Docker HTTP MCP 提供动态代码定位和影响分析；已绑
 | 业务架构 | [BUSINESS](BUSINESS.md) | 六域、子系统、53 模块、业务对象和流程导航 |
 | 技术架构 | [ARCHITECTURE](ARCHITECTURE.md) | 当前工程、Java/Python 协作、数据存储及目标技术机制 |
 | 依赖与集成 | [DEPENDENCIES](DEPENDENCIES.md) | 使用方方向、必需/可选关系、数据及能力前置条件 |
-| 模块实现 | [M 模块知识](../knowledge/modules/M/)、[A 模块知识](../knowledge/modules/A/)、[P模块](../knowledge/modules/P/)、[H模块](../knowledge/modules/H/)、[S模块](../knowledge/modules/S/)；单模块从 BUSINESS 表进入 | 模块实现入口、不变量及限制；各P/H/S模块从 BUSINESS 表进入，动态状态看 STATUS |
+| 模块实现 | [M 模块知识](../knowledge/modules/M/)、[A 模块知识](../knowledge/modules/A/)、[P模块](../knowledge/modules/P/)、[H模块](../knowledge/modules/H/)、[S模块](../knowledge/modules/S/)、[B模块](../knowledge/modules/B/)；单模块从 BUSINESS 表进入 | 模块实现入口、不变量及限制；各P/H/S/B模块从 BUSINESS 表进入，动态状态看 STATUS |
 | 公共能力 | [capabilities/INDEX](../knowledge/capabilities/INDEX.md)、[投资复用映射](../knowledge/capabilities/investment-reuse-map.md)、[复用缺口](../bootstrap/REUSE_GAP_ANALYSIS.md) | 24 项 CAP 的接口/使用条件及 29 投资模块的复用判断 |
 | 实际业务流程 | [BUSINESS 流程导航](BUSINESS.md#flows)→模块 §6 / 投资概要 §6 | 已有[日常H流程](../knowledge/workflows/h-daily-account.md)；其他流程查模块/设计，domains暂无文件，不预建空文档 |
 | 开发规范 | [standards/INDEX](../standards/INDEX.md)→架构、API、数据库、前端、Java、Python、测试、安全、Git | 具体规则及适用状态；投资业务规则以需求和概要设计为准 |

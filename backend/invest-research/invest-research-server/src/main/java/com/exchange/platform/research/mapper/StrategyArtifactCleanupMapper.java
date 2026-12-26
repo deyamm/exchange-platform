@@ -11,6 +11,12 @@ public interface StrategyArtifactCleanupMapper extends StrategyArtifactGate {
         + "WHERE d.parent_id=v.id AND JSON_SEARCH(c.snapshot_json,'one',#{digest},NULL,'$.templates.*.implementationDigest') IS NOT NULL))";
     String VERSION_IDS = "SELECT v.id FROM research_strategy_version v WHERE " + MATCH;
 
+    /** All saved B plans protect each fixed digest, including inactive strategies without instances. */
+    @Select("SELECT JSON_OBJECT('id',b.id,'versionId',r.version_id,'status',b.status) "
+        + "FROM research_backtest_artifact_reference r JOIN research_backtest_task b ON b.id=r.task_id "
+        + "WHERE r.digest=#{digest} ORDER BY b.id,r.version_id LIMIT 10001")
+    List<String> backtestTasks(String digest);
+
     /** Gate-fenced reference reads do not lock rows held across existing H remote work.
      * Source-free metadata is bounded; limit overflow is a refusal rather than partial safety evidence. */
     @Select("SELECT JSON_OBJECT('code',implementation_code,'version',version,'source',source) "

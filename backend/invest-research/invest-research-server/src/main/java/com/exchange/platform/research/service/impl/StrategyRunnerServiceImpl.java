@@ -73,7 +73,35 @@ public class StrategyRunnerServiceImpl implements StrategyRunnerService {
     public void validate(String strategyId, String version, JsonNode event) {
         StrategyVersionView root = versions.get(strategyId, version);
         validateEvent(event, root.id());
-        collect(root, event, json.createObjectNode(), new HashSet<>(), 0);
+        collect(root, event.path("environment").asText(), event.path("logicalTime").asText(),
+            json.createObjectNode(), new HashSet<>(), 0);
+    }
+
+    /**
+     * B config admission shares the retained-build matrix with normal Runner admission.
+     * No event, investment state or metric evaluation is created.
+     */
+    @Override
+    public JsonNode inspectConfiguration(String strategyId, String version, String environment) {
+        ObjectNode fixed = json.createObjectNode();
+        collect(versions.get(strategyId, version), environment, null, fixed, new HashSet<>(), 0);
+        for (JsonNode entry : fixed) {
+            for (JsonNode declaration : entry.path("snapshot").path("implementations")) {
+                if ("isolated-python-v1".equals(declaration.path("validator").asText())) {
+                    for (JsonNode dependency : declaration.path("dataDependencies")) {
+                        if (!"market-assets".equals(dependency.path("code").asText())
+                                || !"CURRENT".equals(dependency.path("capability").asText())) {
+                            throw new BusinessException(40001, "固定自定义数据声明超出现有受限SDK支持："
+                                + dependency.path("code").asText());
+                        }
+                    }
+                }
+            }
+            for (JsonNode artifact : entry.path("artifacts")) {
+                ((ObjectNode) artifact).remove("artifactBase64");
+            }
+        }
+        return fixed;
     }
 
     /** Calls the retention callback before sending the unchanged G1 wire plan to Python. */
@@ -93,7 +121,8 @@ public class StrategyRunnerServiceImpl implements StrategyRunnerService {
         LocalDateTime logicalTime = LocalDateTime.parse(event.path("logicalTime").asText());
         ArrayNode coverage = sources.read(logicalTime);
         ObjectNode fixed = json.createObjectNode();
-        collect(root, event, fixed, new HashSet<>(), 0);
+        collect(root, event.path("environment").asText(), event.path("logicalTime").asText(),
+            fixed, new HashSet<>(), 0);
         ArrayNode assets = compiler.assets(coverage, logicalTime);
         LocalDate calendarStart = LocalDate.parse(StrategyRunnerSources.require(coverage,
             "MASTERDATA:MARKET_ASSET_STOCK").path("start").asText());
@@ -166,7 +195,8 @@ public class StrategyRunnerServiceImpl implements StrategyRunnerService {
             if (row == null || !parse(row.getSnapshotJson()).equals(snapshot)) {
                 throw new BusinessException(40901, "计算期间固定版本不可用");
             }
-            admit(versions.get(row.getStrategyId(), row.getVersion()), event);
+            admit(versions.get(row.getStrategyId(), row.getVersion()), event.path("environment").asText(),
+                event.path("logicalTime").asText());
         }
         if (!coverage.equals(sources.read(logicalTime)) || !assets.equals(compiler.assets(coverage, logicalTime))) {
             throw new BusinessException(40901, "计算期间来源覆盖或完整股票范围变化");
@@ -175,9 +205,9 @@ public class StrategyRunnerServiceImpl implements StrategyRunnerService {
     }
 
     /** Rechecks exact dependencies but does not reuse the D3 no-Runner boolean as execution authorization. */
-    private void admit(StrategyVersionView fixed, JsonNode event) {
+    private void admit(StrategyVersionView fixed, String environment, String asOf) {
         JsonNode observation = versions.checkRuntime(fixed.strategyId(), fixed.version(),
-            event.path("environment").asText(), event.path("logicalTime").asText());
+            environment, asOf);
         if (!observation.path("dependenciesComplete").asBoolean() || !observation.path("environmentCompatible").asBoolean()) {
             throw new BusinessException(40001, "原版本依赖失效或运行环境不相容");
         }
@@ -188,7 +218,8 @@ public class StrategyRunnerServiceImpl implements StrategyRunnerService {
     }
 
     /** Materializes retained bytes and exact child snapshots, rejecting cycles and floating replacement. */
-    private void collect(StrategyVersionView view, JsonNode event, ObjectNode result, Set<String> visiting, int depth) {
+    private void collect(StrategyVersionView view, String environment, String asOf, ObjectNode result,
+            Set<String> visiting, int depth) {
         if (depth > 32 || !visiting.add(view.id())) {
             throw new BusinessException(40001, "固定子版本闭包成环或深度超限");
         }
@@ -196,7 +227,7 @@ public class StrategyRunnerServiceImpl implements StrategyRunnerService {
             if (result.size() >= 513) {
                 throw new BusinessException(40001, "固定子版本闭包超限");
             }
-            admit(view, event);
+            admit(view, environment, asOf);
             ObjectNode entry = result.putObject(view.id()).put("versionId", view.id());
             entry.set("snapshot", view.snapshot());
             ObjectNode retained = entry.putObject("artifacts");
@@ -233,7 +264,7 @@ public class StrategyRunnerServiceImpl implements StrategyRunnerService {
                 if (!nested.snapshot().path("identity").path("code").asText().equals(child.path("strategyCode").asText())) {
                     throw new BusinessException(40001, "固定子版本身份不一致");
                 }
-                collect(nested, event, result, visiting, depth + 1);
+                collect(nested, environment, asOf, result, visiting, depth + 1);
             }
         }
         visiting.remove(view.id());

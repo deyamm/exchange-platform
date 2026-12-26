@@ -16,6 +16,7 @@
         <el-table-column prop="source" label="来源" />
       </el-table>
       <el-descriptions :column="3" border>
+        <el-descriptions-item label="待执行回测任务引用">{{ impact.impact.backtestTasks?.length ?? 0 }}</el-descriptions-item>
         <el-descriptions-item label="固定模板">{{ impact.impact.templates.length }}</el-descriptions-item>
         <el-descriptions-item label="直接及传递策略版本">{{ impact.impact.versions.length }}</el-descriptions-item>
         <el-descriptions-item label="草稿">{{ impact.impact.drafts.length }}</el-descriptions-item>
@@ -116,6 +117,7 @@ function blockerLabel(reason: string): string {
     LEASES: '仍有运行租约',
     PENDINGADOPTIONS: '仍有待执行调仓方案',
     OPERATIONS: '仍有执行占用或尚未确认退出的远程操作',
+    BACKTESTTASKS: '仍有待执行或可重试的固定回测任务引用',
   };
   return `${labels[kind] || reason}${id ? `（${id}）` : ''}`;
 }

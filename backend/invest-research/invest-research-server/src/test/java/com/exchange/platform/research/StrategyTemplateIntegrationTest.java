@@ -244,6 +244,8 @@ class StrategyTemplateIntegrationTest {
     void reset() throws Exception {
         for (String table :
                 List.of(
+                        "research_backtest_artifact_reference",
+                        "research_backtest_task",
                         "research_strategy_artifact_operation",
                         "research_strategy_artifact_cleanup",
                         "research_strategy_decision",
@@ -3659,4 +3661,371 @@ class StrategyTemplateIntegrationTest {
         result.get(3, TimeUnit.SECONDS);
     }
 
+
+    /** Resolve the real B application from the isolated research context. */
+    private com.exchange.platform.research.service.BacktestTaskService backtests() {
+        return research.getBean(com.exchange.platform.research.service.BacktestTaskService.class);
+    }
+
+    /** Fixed published identity and exact money, independent of H/P objects. */
+    private ObjectNode b01Request(JsonNode publication, String key) {
+        return json.createObjectNode().put("requestKey", key).put("strategyId", publication.path("strategyId").asText())
+                .put("version", publication.path("version").asText()).put("startDate", "2026-12-22")
+                .put("endDate", "2026-12-23").put("initialCapital", "9007199254740993.01");
+    }
+
+    /** B -> production S/A/M -> MySQL; it must remain independent of all investment objects. */
+    @Test
+    void b01FixedConfigurationOriginalAndSideEffectBoundaries() throws Exception {
+        JsonNode publication = hPublication("b01-fixed", "0.5", List.of("000001.SZ"));
+        ObjectNode request = b01Request(publication, "b01-fixed-key");
+        com.exchange.platform.research.api.response.BacktestTaskView saved = backtests().create(request);
+        assertThat(saved.status()).isEqualTo("CONFIGURED");
+        assertThat(saved.request()).isEqualTo(request);
+        assertThat(saved.plan().path("versions").path(publication.path("id").asText()).path("snapshot"))
+                .isEqualTo(publication.path("snapshot"));
+        assertThat(saved.plan().at("/environment/initialCapital").asText()).isEqualTo("9007199254740993.01");
+        assertThat(saved.plan().path("tradingDays").toString()).isEqualTo("[\"2026-12-22\",\"2026-12-23\"]");
+        assertThat(saved.observation().path("historicalExecutionReady").asBoolean()).isFalse();
+        assertThat(saved.observation().path("historicalContentCoverage").asText()).isEqualTo("UNVERIFIED");
+        assertThat(backtests().list(1, 1).total()).isEqualTo(1);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_artifact_reference", Integer.class))
+                .isEqualTo(1);
+        release(publication.path("strategyId").asText(), "2.0.0", 0);
+        sql.update("UPDATE research_strategy SET status='INACTIVE'");
+        Files.writeString(directory.resolve("control.json"), "{\"mode\":\"timeout\"}");
+        assertThat(backtests().get(saved.id())).isEqualTo(saved);
+        assertThat(backtests().create(request)).isEqualTo(saved);
+        assertThat(backtests().check(saved.id()).path("dependenciesAvailable").asBoolean()).isFalse();
+        assertThat(backtests().get(saved.id())).isEqualTo(saved);
+        for (String table : List.of("research_portfolio", "research_account", "research_strategy_instance",
+                "research_strategy_event",
+                "research_strategy_run", "research_strategy_decision", "research_account_order")) {
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM " + table, Integer.class)).as(table).isZero();
+        }
+    }
+
+    /** Database gate and unique key handle repeated concurrent creates; different content conflicts. */
+    @Test
+    void b01ConcurrentIdempotencyAndReferenceFailureRollback() throws Exception {
+        JsonNode publication = hPublication("b01-concurrent", "0.5", List.of("000001.SZ"));
+        ObjectNode request = b01Request(publication, "b01-concurrent-key");
+        java.util.concurrent.ExecutorService worker = Executors.newFixedThreadPool(3);
+        try {
+            List<Future<com.exchange.platform.research.api.response.BacktestTaskView>> futures = new ArrayList<>();
+            for (int i = 0; i < 3; i++) {
+                futures.add(worker.submit(() -> backtests().create(request)));
+            }
+            String id = futures.get(0).get(30, TimeUnit.SECONDS).id();
+            for (Future<com.exchange.platform.research.api.response.BacktestTaskView> future : futures) {
+                assertThat(future.get(30, TimeUnit.SECONDS).id()).isEqualTo(id);
+            }
+        } finally {
+            worker.shutdownNow();
+        }
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_task", Integer.class)).isEqualTo(1);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_artifact_reference", Integer.class))
+                .isEqualTo(1);
+        org.assertj.core.api.Assertions
+                .assertThatThrownBy(() -> backtests().create(request.deepCopy().put("initialCapital", "1.00")))
+                .hasMessageContaining("创建身份");
+        sql.execute(
+                "CREATE TRIGGER b01_fail BEFORE INSERT ON research_backtest_artifact_reference FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='isolated rollback'");
+        try {
+            org.assertj.core.api.Assertions
+                    .assertThatThrownBy(
+                            () -> backtests().create(request.deepCopy().put("requestKey", "b01-rollback-key")))
+                    .isInstanceOf(RuntimeException.class);
+        } finally {
+            sql.execute("DROP TRIGGER b01_fail");
+        }
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_task", Integer.class)).isEqualTo(1);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_artifact_reference", Integer.class))
+                .isEqualTo(1);
+    }
+
+    /** Actual uploaded child and builtin composite close all B digest references even after S is inactive. */
+    @Test
+    void b01TransitiveSharedDigestProtectsInactiveTasksAndStalePreview() throws Exception {
+        JsonNode child = g3Publication("b01-child", false);
+        JsonNode parent = compositePublication(child, "b01-child", "b01-parent", "0.5");
+        String originalDigest = implementations().get("custom-complete", "1.0.0").digest();
+        sql.update("UPDATE research_strategy SET status='INACTIVE'");
+        JsonNode oldPreview = cleanup().preview("custom-complete", "1.0.0");
+        assertThat(oldPreview.at("/impact/canClean").asBoolean()).isTrue();
+        com.exchange.platform.research.api.response.BacktestTaskView task = backtests()
+                .create(b01Request(parent, "b01-composite-key"));
+        JsonNode impact = cleanup().preview("custom-complete", "1.0.0");
+        assertThat(impact.at("/impact/backtestTasks/0/id").asText()).isEqualTo(task.id());
+        assertThat(impact.at("/impact/canClean").asBoolean()).isFalse();
+        assertThat(impact.at("/impact/blockers").toString()).contains("BACKTESTTASKS");
+        org.assertj.core.api.Assertions
+                .assertThatThrownBy(() -> cleanup().confirm("custom-complete", "1.0.0", oldPreview.path("id").asText()))
+                .hasMessageContaining("变化");
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_artifact_reference WHERE task_id=?",
+                Integer.class, task.id())).isEqualTo(2);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_artifact_reference WHERE digest=?",
+                Integer.class, originalDigest)).isEqualTo(1);
+        assertThat(backtests().get(task.id()).plan().path("versions").size()).isEqualTo(2);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account", Integer.class)).isZero();
+        // A second implementation identity cannot bypass the digest-level B reference.
+        sql.update(
+                "INSERT INTO research_strategy_implementation_version SELECT 'B01-SHARED','b01-shared',version,name,source,kind,stage,digest,declaration_json,registration_check_json,created_at FROM research_strategy_implementation_version WHERE digest=?",
+                originalDigest);
+        assertThat(cleanup().preview("b01-shared", "1.0.0").at("/impact/canClean").asBoolean()).isFalse();
+    }
+
+    /** Real cleanup before the gate-held local recheck wins; creation must roll back completely. */
+    @Test
+    void b01CleanupAndCreationRaceHasAtMostOneWinner() throws Exception {
+        JsonNode publication = g3Publication("b01-race", false);
+        sql.update("UPDATE research_strategy SET status='INACTIVE'");
+        JsonNode preview = cleanup().preview("custom-complete", "1.0.0");
+        java.util.concurrent.ExecutorService worker = Executors.newFixedThreadPool(2);
+        java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+        try {
+            Future<Boolean> created = worker.submit(() -> {
+                start.await();
+                try {
+                    backtests().create(b01Request(publication, "b01-race-key"));
+                    return true;
+                } catch (RuntimeException conflict) {
+                    return false;
+                }
+            });
+            Future<Boolean> cleaned = worker.submit(() -> {
+                start.await();
+                try {
+                    cleanup().confirm("custom-complete", "1.0.0", preview.path("id").asText());
+                    return true;
+                } catch (RuntimeException conflict) {
+                    return false;
+                }
+            });
+            start.countDown();
+            boolean a = created.get(30, TimeUnit.SECONDS);
+            boolean b = cleaned.get(30, TimeUnit.SECONDS);
+            assertThat(a ^ b).as("exactly one outcome: configured with retained bytes, or cleaned without task")
+                    .isTrue();
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_task", Integer.class))
+                    .isEqualTo(a ? 1 : 0);
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_artifact_reference", Integer.class))
+                    .isEqualTo(a ? 1 : 0);
+            if (b) {
+                org.assertj.core.api.Assertions
+                        .assertThatThrownBy(() -> backtests().create(b01Request(publication, "b01-after-clean")))
+                        .isInstanceOf(RuntimeException.class);
+            }
+        } finally {
+            worker.shutdownNow();
+        }
+    }
+
+    /** Invalid calendars and malformed optional benchmark identity cannot become a saved success. */
+    @Test
+    void b01MissingCalendarBrokenChainUnknownBenchmarkAndProtocolReject() throws Exception {
+        JsonNode publication = hPublication("b01-boundaries", "0.5", List.of("000001.SZ"));
+        ObjectNode request = b01Request(publication, "b01-boundary-key");
+        for (String key : List.of("owner", "snapshot", "accountId", "parameters", "backtestType")) {
+            JsonNode response = b01Http("", request.deepCopy().put(key, "forged"));
+            assertThat(response.path("code").asInt()).as(key).isEqualTo(40001);
+        }
+        assertThat(b01Http("", request.deepCopy().put("benchmarkCode", "missing-index")).path("code").asInt())
+                .isNotZero();
+        sql.update("UPDATE md_market_trade_cal SET pretrade_date='2026-12-18' WHERE cal_date='2026-12-23'");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> backtests().create(request))
+                .hasMessageContaining("日历");
+        sql.update("DELETE FROM md_market_trade_cal WHERE cal_date='2026-12-23'");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> backtests().create(request))
+                .hasMessageContaining("日历");
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_task", Integer.class)).isZero();
+    }
+
+    /** Both STAGE and COMPLETE retain original input requirements; known legacy no-algorithm builds reject. */
+    @Test
+    void b01StageModeAndOldBuildRefusal() throws Exception {
+        hPublication("b01-stage-seed", "0.5", List.of("000001.SZ"));
+        JsonNode stage = executableStages("b01-stages", Map.of());
+        com.exchange.platform.research.api.response.BacktestTaskView saved = backtests()
+                .create(b01Request(stage, "b01-stages-key"));
+        assertThat(saved.plan().path("versions").path(stage.path("id").asText()).at("/snapshot/raw/mode").asText())
+                .isEqualTo("STAGE");
+        registerImplementations();
+        for (String code : List.of("template-selection", "template-timing", "template-position",
+                "template-exit-risk")) {
+            registerTemplate(code);
+        }
+        registerTemplate("template-complete");
+        JsonNode old = createComplete("b01-legacy", "template-complete", Map.of("universe", List.of("000001.SZ")));
+        JsonNode published = release(old.path("id").asText(), "1.0.0", 0).path("data");
+        assertThat(published.path("id").asText()).isNotBlank();
+        org.assertj.core.api.Assertions
+                .assertThatThrownBy(() -> backtests().create(b01Request(published, "b01-legacy-key")))
+                .hasMessageContaining("原声明版本没有固定投资算法");
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_task", Integer.class)).isEqualTo(1);
+    }
+
+    /** Production B HTTP envelope for strict external request validation. */
+    private JsonNode b01Http(String suffix, Object body) throws Exception {
+        return json.readTree(http.postForObject(root().replace("strategy-templates", "backtest-tasks") + suffix, body,
+                String.class));
+    }
+
+    /** Real Chrome -> Vite -> Gateway -> B -> S/A/M -> MySQL original reload. */
+    @Test
+    void b01BrowserCreatesAndReloadsFixedTaskThroughGateway() throws Exception {
+        hPublication("b01-browser", "0.5", List.of("000001.SZ"));
+        int gatewayPort = freePort();
+        int frontendPort = freePort();
+        Path gatewayJar = Path.of("../../gateway-server/target/gateway-server-1.0.0-SNAPSHOT.jar").toAbsolutePath()
+                .normalize();
+        assertThat(gatewayJar).exists();
+        ProcessBuilder builder = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin/java").toString(),
+                "-jar", gatewayJar.toString(),
+                "--server.address=127.0.0.1", "--server.port=" + gatewayPort,
+                "--spring.cloud.gateway.globalcors.cors-configurations.[/**].allowedOrigins[0]=http://127.0.0.1:"
+                        + frontendPort,
+                "--logging.level.root=ERROR");
+        builder.environment().put("RESEARCH_SERVICE_URL", "http://127.0.0.1:" + researchPort);
+        Process gateway = builder.redirectErrorStream(true)
+                .redirectOutput(directory.resolve("b01-gateway.log").toFile()).start();
+        processes.add(gateway);
+        try {
+            waitFor(() -> http.getForEntity("http://127.0.0.1:" + gatewayPort + "/actuator/health", String.class)
+                    .getStatusCode().is2xxSuccessful());
+            Path result = directory.resolve("b01-browser-result.json");
+            ProcessBuilder browser = new ProcessBuilder("node", "--test", "tests/backtest-task.browser.cjs")
+                    .directory(Path.of("../../../frontend").toAbsolutePath().normalize().toFile());
+            browser.environment().put("STRATEGY_GATEWAY_URL", "http://127.0.0.1:" + gatewayPort);
+            browser.environment().put("STRATEGY_E2E_RESULT_FILE", result.toString());
+            browser.environment().put("STRATEGY_FRONTEND_PORT", Integer.toString(frontendPort));
+            Process node = browser.redirectErrorStream(true)
+                    .redirectOutput(directory.resolve("b01-browser.log").toFile()).start();
+            processes.add(node);
+            assertThat(node.waitFor(100, TimeUnit.SECONDS)).isTrue();
+            assertThat(node.exitValue()).as(Files.readString(directory.resolve("b01-browser.log"))).isZero();
+            String id = json.readTree(Files.readString(result)).path("id").asText();
+            assertThat(backtests().get(id).request().path("initialCapital").asText()).isEqualTo("9007199254740993.01");
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_task", Integer.class)).isEqualTo(1);
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account", Integer.class)).isZero();
+        } finally {
+            stop(gateway);
+        }
+    }
+
+    /** Optional benchmark identity is resolved at the old interval, not at machine current date. */
+    @Test
+    void b01OptionalHistoricalBenchmarkAndMissingCoverageRemainExplicit() throws Exception {
+        JsonNode publication = hPublication("b01-benchmark", "0.5", List.of("000001.SZ"));
+        sql.update("DELETE FROM md_market_asset_index");
+        sql.update(
+                "INSERT INTO md_market_asset_index(asset_code,asset_name,launch_date,end_date) VALUES('B01.TEST','Historical benchmark','2020-01-01','2026-12-24')");
+        sql.update(
+                "INSERT INTO md_sync_batch(master_data_type,dataset_code,sync_type,status,published_at) VALUES('MARKET_ASSET_INDEX','B01_ISOLATED','FULL','PUBLISHED',NOW())");
+        Files.deleteIfExists(directory.resolve("runner-coverage.json"));
+        ObjectNode request = b01Request(publication, "b01-benchmark-key").put("benchmarkCode", "B01.TEST");
+        request.put("startDate", "2026-12-19");
+        JsonNode preview = backtests().validate(request);
+        assertThat(preview.at("/observation/sourceCoverage/status").asText()).isEqualTo("UNAVAILABLE");
+        assertThat(preview.at("/observation/configurationValid").asBoolean()).isTrue();
+        assertThat(preview.at("/observation/dependenciesAvailable").asBoolean()).isFalse();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_task", Integer.class)).isZero();
+        com.exchange.platform.research.api.response.BacktestTaskView task = backtests().create(request);
+        assertThat(task.plan().at("/environment/benchmark/targetCode").asText()).isEqualTo("B01.TEST");
+        assertThat(task.plan().at("/environment/startDate").asText()).isEqualTo("2026-12-19");
+        assertThat(task.plan().path("tradingDays").get(0).asText()).isEqualTo("2026-12-21");
+        assertThat(task.observation().path("historicalExecutionReady").asBoolean()).isFalse();
+        sql.update("DELETE FROM md_market_asset_index");
+        JsonNode current = backtests().check(task.id());
+        assertThat(current.path("configurationValid").asBoolean()).isTrue();
+        assertThat(current.path("dependenciesAvailable").asBoolean()).isFalse();
+        assertThat(backtests().get(task.id())).isEqualTo(task);
+    }
+
+    /** A queued B create rejects after cleanup wins; the wait may occur at the earlier static-operation pin. */
+    @Test
+    void b01QueuedCreationRechecksRetainedBytesAfterCleanupCommits() throws Exception {
+        JsonNode publication = g3Publication("b01-queued", false);
+        sql.update("UPDATE research_strategy SET status='INACTIVE'");
+        JsonNode preview = cleanup().preview("custom-complete", "1.0.0");
+        ExecutorService worker = Executors.newSingleThreadExecutor();
+        List<Future<Boolean>> results = new ArrayList<>();
+        org.springframework.transaction.support.TransactionTemplate tx = new org.springframework.transaction.support.TransactionTemplate(
+                research.getBean(org.springframework.transaction.PlatformTransactionManager.class));
+        tx.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
+        try {
+            tx.executeWithoutResult(status -> {
+                research.getBean(com.exchange.platform.research.mapper.StrategyArtifactCleanupMapper.class)
+                        .lockArtifactGate();
+                results.add(worker.submit(() -> {
+                    try {
+                        backtests().create(b01Request(publication, "b01-queued-key"));
+                        return true;
+                    } catch (com.exchange.platform.common.core.exception.BusinessException rejected) {
+                        return false;
+                    }
+                }));
+                try {
+                    waitFor(() -> sql.queryForObject(
+                            "SELECT COUNT(*) FROM performance_schema.data_lock_waits w JOIN performance_schema.data_locks l ON l.ENGINE_LOCK_ID=w.REQUESTING_ENGINE_LOCK_ID WHERE l.OBJECT_NAME='research_strategy_artifact_gate'",
+                            Integer.class) > 0);
+                } catch (Exception failure) {
+                    throw new IllegalStateException(failure);
+                }
+                cleanup().confirm("custom-complete", "1.0.0", preview.path("id").asText());
+            });
+            assertThat(results.get(0).get(30, TimeUnit.SECONDS)).isFalse();
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_task", Integer.class)).isZero();
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_artifact_reference", Integer.class))
+                    .isZero();
+        } finally {
+            worker.shutdownNow();
+        }
+    }
+
+    /** Existing candidate admission rejects unsupported SDK dependencies before any fixed B reference. */
+    @Test
+    void b01KnownUnsupportedCustomInputIsRejectedBeforeNewReference() throws Exception {
+        hPublication("b01-sdk-seed", "0.5", List.of("000001.SZ"));
+        ObjectNode upload = g4UploadDocument();
+        byte[] bytes = new String(java.util.Base64.getDecoder().decode(upload.path("sourceBase64").asText()),
+                StandardCharsets.UTF_8)
+                .replace("'code': 'market-assets'", "'code': 'metric-series'").getBytes(StandardCharsets.UTF_8);
+        upload.put("sourceBase64", java.util.Base64.getEncoder().encodeToString(bytes));
+        upload.put("expectedDigest", HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)));
+        JsonNode admission = g4Upload(upload);
+        assertThat(admission.path("code").asInt()).as(admission.toString()).isNotZero();
+        assertThat(admission.path("message").asText()).contains("受限接入检查未通过");
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_task", Integer.class)).isZero();
+    }
+
+    /** Development registration is a third real fixed source, with no B-owned copy or execution. */
+    @Test
+    void b01DevelopmentFixedConfigurationRetainsOriginalDeclaration() throws Exception {
+        JsonNode publication = g3Publication("b01-development", false, true);
+        com.exchange.platform.research.api.response.BacktestTaskView saved = backtests()
+                .create(b01Request(publication, "b01-development-key"));
+        assertThat(implementations().get("custom-complete", "1.0.0").source()).isEqualTo("DEVELOPMENT");
+        assertThat(saved.plan().path("versions").path(publication.path("id").asText()).path("snapshot"))
+                .isEqualTo(publication.path("snapshot"));
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_artifact_reference WHERE task_id=?",
+                Integer.class, saved.id())).isEqualTo(1);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_run", Integer.class)).isZero();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account", Integer.class)).isZero();
+    }
+
+    /** A complete published weekend is not a substitute for an executable trading-day set. */
+    @Test
+    void b01ClosedOnlyIntervalRejectsWithoutMovingOriginalEndpoints() throws Exception {
+        JsonNode publication = hPublication("b01-closed", "0.5", List.of("000001.SZ"));
+        ObjectNode request = b01Request(publication, "b01-closed-key")
+                .put("startDate", "2026-12-19").put("endDate", "2026-12-20");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> backtests().create(request))
+                .hasMessageContaining("请求区间没有交易日");
+        assertThat(request.path("startDate").asText()).isEqualTo("2026-12-19");
+        assertThat(request.path("endDate").asText()).isEqualTo("2026-12-20");
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_task", Integer.class)).isZero();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_artifact_reference", Integer.class))
+                .isZero();
+    }
 }

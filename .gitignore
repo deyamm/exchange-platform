@@ -136,6 +136,8 @@ frontend/tests/*
 !frontend/tests/strategy-history.test.cjs
 !frontend/tests/strategy-runtime.test.cjs
 !frontend/tests/strategy-runtime.browser.cjs
+!frontend/tests/backtest-task.browser.cjs
+!frontend/tests/backtest-task.test.cjs
 
 npm-debug.log*
 yarn-debug.log*
@@ -223,3 +225,6 @@ credentials/
 # docs
 # =========================
 docs/文档
+
+# B-01 bounded configuration regression tests
+!backend/invest-research/invest-research-server/src/test/java/com/exchange/platform/research/BacktestTaskRulesTest.java

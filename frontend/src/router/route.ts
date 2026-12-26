@@ -133,6 +133,12 @@ export const dynamicRoutes: Array<RouteRecordRaw> = [
 				},
 			},
 			{
+				path: '/backtest-tasks',
+				name: 'backtestTasks',
+				component: () => import('/@/views/backtest/BacktestTaskPage.vue'),
+				meta: { title: '回测任务', isLink: '', isHide: false, isKeepAlive: false, isAffix: false, isIframe: false, roles: ['admin', 'common'], icon: 'ele-Clock' },
+			},
+			{
 				path: '/strategies',
 				name: 'strategies',
 				component: () => import('/@/views/strategy/StrategyPage.vue'),

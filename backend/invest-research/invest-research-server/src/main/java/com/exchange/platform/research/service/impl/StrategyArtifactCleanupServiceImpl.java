@@ -93,6 +93,7 @@ public class StrategyArtifactCleanupServiceImpl implements StrategyArtifactClean
         result.set("leases", rows(mapper.runs(digest)));
         result.set("pendingAdoptions", rows(mapper.pendingAdoptions(digest)));
         result.set("operations", rows(mapper.operations(digest)));
+        result.set("backtestTasks", rows(mapper.backtestTasks(digest)));
         ArrayNode blockers = result.putArray("blockers");
         if (!result.path("cleaned").asBoolean() && mapper.present(digest) != 1) {
             blockers.add("ARTIFACT_MISSING_OR_CORRUPT");
@@ -120,7 +121,7 @@ public class StrategyArtifactCleanupServiceImpl implements StrategyArtifactClean
                 blockers.add("ACTIVE_H_BINDING:" + binding.path("accountId").asText());
             }
         }
-        for (String key : List.of("events", "leases", "pendingAdoptions", "operations")) {
+        for (String key : List.of("events", "leases", "pendingAdoptions", "operations", "backtestTasks")) {
             if (!result.path(key).isEmpty()) {
                 blockers.add(key.toUpperCase(java.util.Locale.ROOT));
             }

@@ -30,6 +30,12 @@ public class AccountBenchmarkResolver {
 
     /** 必须取得唯一有效的完整指数身份，依赖失败不伪造成功。 */
     public AccountView.Benchmark resolve(String code) {
+        LocalDate today = LocalDate.now(clock.withZone(ZoneId.of("Asia/Shanghai")));
+        return resolve(code, today, today);
+    }
+
+    /** Historical identity uses the requested interval; a delisted index can remain a valid old benchmark. */
+    public AccountView.Benchmark resolve(String code, LocalDate start, LocalDate through) {
         if (code == null || code.isBlank()) {
             return null;
         }
@@ -57,12 +63,11 @@ public class AccountBenchmarkResolver {
                 || !(row.get("assetName") instanceof String name) || name.isBlank() || name.length() > 200) {
             throw unavailable();
         }
-        LocalDate today = LocalDate.now(clock.withZone(ZoneId.of("Asia/Shanghai")));
         try {
             LocalDate launch = date(row.get("launchDate"));
             LocalDate end = date(row.get("endDate"));
-            if (launch != null && launch.isAfter(today) || end != null && end.isBefore(today)) {
-                throw new BusinessException(40001, "基准指数当前不在有效期间");
+            if (launch != null && launch.isAfter(start) || end != null && end.isBefore(through)) {
+                throw new BusinessException(40001, "基准指数未覆盖所需有效期间");
             }
         } catch (DateTimeParseException failure) {
             throw unavailable();

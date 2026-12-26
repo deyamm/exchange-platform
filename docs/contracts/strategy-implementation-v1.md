@@ -77,3 +77,5 @@ S-02消费固定code/version/digest并复查可用性，S-03固定传递闭包�
 S本地引用写入先取得同一制品gate，再按既有身份/实例/环境锁序检查。gate内对H可能跨远程调用持有的实例/账户/绑定使用NOWAIT；忙返回40901 `HISTORICAL_STATE_BUSY`并回滚本次短事务，调用方按原固定身份重读修订后重试。H advance/adopt不取gate；清理事务只读取受gate保护的引用事实。远程执行在gate外，先以独立短事务提交摘要pin，明确完成/回收后才释放；未知传输结果保留pin，不能以超时猜测退出。
 
 引用或活跃性无法完整判定时拒绝；影响读取最多10000条，超限不能按截断结果放行。未来B/P等新增引用必须参与同一创建/恢复/清理互斥后才能开放，其无对象不算当前已验收。G4实现与历史失败见[TASK-S-04-004](../development/tasks/S/TASK-S-04-004.md#handoff)，锁修复、真实删除/慢H竞态/原读和独立复核的当前证据见[TASK-INT-003](../development/tasks/integration/TASK-INT-003.md#verification)。适用个人受控部署/profile，不构成生产启用、多租户IAM或跨平台验收。
+
+D6/G1兼容新增B固定任务引用：清理impact包含`backtestTasks`，按摘要查询任务直接/传递固定引用，非空以`BACKTESTTASKS`阻止清理。B配置与全部引用在同artifact gate短事务内原子保存，gate内无远程等待；可在以后启动/重试的任务持续保护，不能用S停用或短期pin替代。详细字段和事务边界见[B配置契约](backtest-task-v1.md#b持久引用与s清理)。
