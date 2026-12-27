@@ -6,7 +6,7 @@
 
 `StrategyRuntimeService`为Java内部统一入口。创建固定`strategyId/version/versionId/environment/executionObjectId/environmentAttemptId`及`arrangement`，初始STOPPED；没有换版本、换对象或覆盖参数操作。运行安排恰好覆盖原发布`effective.events`，各值为上海本地`HH:mm:ss`，不改变原版本的交易日周期。实例修订随启停及成功提交递增，Runner状态单独保留自身revision。
 
-环境由服务端`StrategyEnvironmentAdapter`注册，互斥`INDEPENDENT_PORTFOLIO/DAILY_ACCOUNT/HISTORICAL_BACKTEST`；缺适配器明确拒绝，不创建替代P/H对象。G2测试SQL夹具只作隔离用例；G4已接入生产H历史适配，固定H时钟/实际状态和锁序见[h-historical-execution-v1](h-historical-execution-v1.md)，D7/G2已接生产P适配，日常属G3。适配器职责：
+环境由服务端`StrategyEnvironmentAdapter`注册，互斥`INDEPENDENT_PORTFOLIO/DAILY_ACCOUNT/HISTORICAL_BACKTEST`；缺适配器明确拒绝，不创建替代P/H对象。G2测试SQL夹具只作隔离用例；G4已接入生产H历史适配，固定H时钟/实际状态和锁序见[h-historical-execution-v1](h-historical-execution-v1.md)，D7/G2已接生产P适配，日常G3生产适配见[h-daily-execution-v1](h-daily-execution-v1.md)。适配器职责：
 
 - `logicalTime(instance)`提供受信当前时钟，历史由task/attempt提供，不能按机器日期推进。
 - `read(instance,time)`在事务外校验对象/固定绑定/attempt、可运行性、能力及必要数据就绪，返回G1只读状态。
@@ -64,4 +64,4 @@
 
 ## D7/G2 P适配兼容
 
-`StrategyEnvironmentAdapter.created/stopped`为default空hook，在既有S创建/停止本地事务中调用；P保存终身唯一binding/撤销待生效项，H原调用不变。生产INDEPENDENT_PORTFOLIO由P所属适配器提供真实理论状态，准备远程在gate外、最终锁只复核本地原事实；无H/B前置、无状态上传。P的唯一/生命周期/时间/批次和反馈规则见[配置](portfolio-configuration.md#d7-g2策略采用及运行控制)/[估值](portfolio-valuation.md)。固定Runner输入/SDK/构建未改变，DAILY_ACCOUNT仍待G3。
+`StrategyEnvironmentAdapter.created/stopped`为default空hook，在既有S创建/停止本地事务中调用；P保存终身唯一binding/撤销待生效项，H原调用不变。生产INDEPENDENT_PORTFOLIO由P所属适配器提供真实理论状态，准备远程在gate外、最终锁只复核本地原事实；无H/B前置、无状态上传。P的唯一/生命周期/时间/批次和反馈规则见[配置](portfolio-configuration.md#d7-g2策略采用及运行控制)/[估值](portfolio-valuation.md)。固定Runner输入/SDK/构建未改变，DAILY_ACCOUNT由D7/G3接入，H固定binding/方式更换、实际状态与原反馈见[H日常执行](h-daily-execution-v1.md)。固定安排校验抽取共享StrategyArrangementRules，原语义保持。

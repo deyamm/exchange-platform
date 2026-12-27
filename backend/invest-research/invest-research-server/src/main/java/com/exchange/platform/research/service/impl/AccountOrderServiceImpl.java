@@ -100,6 +100,7 @@ public class AccountOrderServiceImpl implements AccountOrderService {
     @Override
     public AccountOrderPreviewView preview(String accountId, AccountOrderRequest request) {
         Account account = dailyAccount(accountId, false);
+        manual(account);
         return preview(account, request, null);
     }
 
@@ -196,6 +197,9 @@ public class AccountOrderServiceImpl implements AccountOrderService {
             AccountService.HistoricalContext context,
             LocalDate planDate) {
         Account account = executionAccount(accountId, true, context);
+        if (context == null && planDate == null) {
+            manual(account);
+        }
         String eventId = identity(request.eventId());
         String payload =
                 encode(
@@ -318,6 +322,7 @@ public class AccountOrderServiceImpl implements AccountOrderService {
     @Transactional(rollbackFor = Exception.class)
     public AccountOrderView cancel(String accountId, String eventId) {
         Account account = dailyAccount(accountId, true);
+        manual(account);
         AccountOrder order =
                 orders.selectOne(
                         new QueryWrapper<AccountOrder>()
@@ -511,8 +516,7 @@ public class AccountOrderServiceImpl implements AccountOrderService {
                 accounts.selectList(
                         new QueryWrapper<Account>()
                                 .eq("owner_id", owner)
-                                .eq("account_type", "DAILY")
-                                .eq("management_mode", "CUSTOM"));
+                                .eq("account_type", "DAILY"));
         int filled = 0;
         for (Account account : candidates) {
             try {
@@ -794,6 +798,11 @@ public class AccountOrderServiceImpl implements AccountOrderService {
                         day.previousTradingDate(),
                         window.cutover(order.getEffectiveDate()),
                         false);
+        if (context == null && "STRATEGY".equals(account.getManagementMode())
+                && order.getEventId().startsWith("H09:")
+                && new BigDecimal(quote.referencePrice()).compareTo(order.getReferencePrice()) != 0) {
+            throw new BusinessException(40901, "方案成交参考价已变化，请重新预览");
+        }
         AccountPosition position = position(order.getAccountId(), order.getAssetCode());
         boolean newPosition = position == null;
         BigDecimal quantityBefore = position == null ? ZERO : position.getQuantity();
@@ -1122,12 +1131,71 @@ public class AccountOrderServiceImpl implements AccountOrderService {
         }
     }
 
+    /** H strategy plans are the sole trusted daily trade entry; product manual orders remain forbidden. */
+    private void manual(Account account) {
+        if (!"CUSTOM".equals(account.getManagementMode())) {
+            throw new BusinessException(40901, "策略账户不允许自主买卖或取消策略委托");
+        }
+    }
+
+    @Override
+    public AccountOrderPreviewView dailyPlanPreview(String id, String executionId, AccountOrderRequest request) {
+        return preview(dailyAccount(id, false), request, null, dailyPlan(id, executionId, request));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AccountOrderView dailyPlanSubmit(String id, String executionId, AccountOrderRequest request) {
+        dailyAccount(id, true);
+        return submit(id, request, null, dailyPlan(id, executionId, request));
+    }
+
+    /** A product cannot choose a date, original decision, scope, or order identity through this boundary. */
+    private LocalDate dailyPlan(String id, String executionId, AccountOrderRequest request) {
+        AccountExecution plan = executions.selectById(executionId);
+        LocalDateTime time = LocalDateTime.ofInstant(clock.instant(), TradingDayWindow.ZONE);
+        if (plan == null || !id.equals(plan.getAccountId())
+                || !"STRATEGY".equals(dailyAccount(id, false).getManagementMode())
+                || !"ADOPTED".equals(plan.getAdoptionStatus()) || !"READY".equals(plan.getExecutionStatus())
+                || !time.toLocalDate().equals(plan.getEffectiveDate()) || time.toLocalTime().isBefore(LocalTime.of(9, 15))
+                || !Objects.equals(request.eventId(), "H09:" + executionId + ":" + request.assetCode() + ":" + request.side())) {
+            throw new BusinessException(40901, "日常委托缺少本日有效的原采用方案");
+        }
+        return plan.getEffectiveDate();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void cancelStrategyOrders(String id) {
+        cancelStrategyOrders(id, null);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void cancelStrategyOrders(String id, String executionId) {
+        dailyAccount(id, true);
+        for (AccountOrder order : orders.selectList(new QueryWrapper<AccountOrder>().eq("account_id", id).eq("status", "PENDING"))) {
+            if (executionId != null && !order.getEventId().startsWith("H09:" + executionId + ":")) { continue; }
+            if ("BUY".equals(order.getSide()) && order.getReservedCash().signum() > 0) {
+                accountService.release(id, reservationEvent(order.getEventId(), "C"), order.getId());
+            } else if ("SELL".equals(order.getSide())) {
+                AccountPosition p = position(id, order.getAssetCode());
+                p.setFrozenQuantity(p.getFrozenQuantity().subtract(order.getQuantity()));
+                positions.updateById(p);
+            }
+            order.setStatus("CANCELLED");
+            order.setProcessedAt(now());
+            orders.updateById(order);
+            bump(id);
+        }
+    }
+
     private Account dailyAccount(String id, boolean lock) {
         Account account = lock ? accounts.lockById(id) : accounts.selectById(id);
         if (account == null
                 || !owner.equals(account.getOwnerId())
                 || !"DAILY".equals(account.getAccountType())
-                || !"CUSTOM".equals(account.getManagementMode())) {
+                || !Set.of("CUSTOM", "STRATEGY").contains(account.getManagementMode())) {
             throw new BusinessException(40401, "账户不存在或不属于当前日常范围");
         }
         return account;

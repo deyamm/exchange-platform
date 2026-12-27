@@ -12,4 +12,4 @@
 
 真实来源只读样本与集成种子分开：600000.SH在2026-07-16除权参考8.89/收盘8.85；当日新买10股不获昨日持仓分红，花88.90、日终999.60。该原行回放验证服务协作，供应商仍是回放边界，非全市场/live完整链验收。D2合成权益例用来核对分红5、送转后11股、清仓原收益；不能冒作该股票实际发生的事件。
 
-契约：[资金](../../contracts/h-account-funds.md)、[快照](../../contracts/h-account-snapshots.md)、[收益](../../contracts/h-account-returns.md)。策略/历史运行、P派生、风险/归因和多账户汇总仍归后续阶段，不共享应隔离的业务状态。
+契约：[资金](../../contracts/h-account-funds.md)、[快照](../../contracts/h-account-snapshots.md)、[收益](../../contracts/h-account-returns.md)。历史运行见H-09及B知识；D7/G3日常策略沿[日常执行契约](../../contracts/h-daily-execution-v1.md)复用本链资金/权益/快照/收益并禁止自主买卖；P派生、风险/归因和多账户汇总仍归后续阶段，不共享应隔离的业务状态。

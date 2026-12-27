@@ -251,6 +251,10 @@ public class AccountServiceImpl implements AccountService {
         if (request.enabled() == null) {
             throw invalid("账户状态不能为空");
         }
+        if (!request.enabled() && "STRATEGY".equals(account.getManagementMode())
+                && ordersActiveStrategy(id)) {
+            throw conflict("停用账户前请先停止策略运行并处理原方案");
+        }
         if (!request.enabled() && reservations.selectCount(new QueryWrapper<AccountReservation>()
                 .eq("account_id", id).eq("status", "ACTIVE")) > 0) {
             throw conflict("请先处理未完成资金预留");
@@ -610,11 +614,16 @@ public class AccountServiceImpl implements AccountService {
         return account;
     }
 
+    /** Only local read under H lock: start/resume must subsequently recheck this same account. */
+    private boolean ordersActiveStrategy(String id) {
+        return accounts.activeDailyStrategy(id) > 0;
+    }
+
     /** 日常对象守卫覆盖所有入口；类型不能由客户端字段绕过。 */
     private Account dailyAccount(String id, boolean lock) {
         Account account = lock ? accounts.lockById(id) : accounts.selectById(id);
         if (account == null || !owner.equals(account.getOwnerId()) || !"DAILY".equals(account.getAccountType())
-                || !"CUSTOM".equals(account.getManagementMode())) {
+                || !Set.of("CUSTOM", "STRATEGY").contains(account.getManagementMode())) {
             throw missing();
         }
         return account;

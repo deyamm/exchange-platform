@@ -102,8 +102,23 @@ class StrategyTemplateIntegrationTest {
 
         /** Verifies funds-environment capability and attempt isolation without creating a fake account product. */
         @org.springframework.context.annotation.Bean
-        com.exchange.platform.research.service.support.StrategyEnvironmentAdapter dailyRuntimeEnvironment(javax.sql.DataSource source) {
-            return new RuntimeEnvironmentFixture(source, "DAILY_ACCOUNT");
+        com.exchange.platform.research.service.support.StrategyEnvironmentAdapter dailyRuntimeEnvironment(javax.sql.DataSource source,
+                com.exchange.platform.research.service.support.DailyAccountStateReader state,
+                com.exchange.platform.research.mapper.DailyStrategyBindingMapper bindings,
+                com.exchange.platform.research.mapper.AccountExecutionMapper executions) {
+            RuntimeEnvironmentFixture fixture = new RuntimeEnvironmentFixture(source, "DAILY_ACCOUNT");
+            var production = new com.exchange.platform.research.service.support.DailyEnvironmentAdapter(state, bindings, executions);
+            return new com.exchange.platform.research.service.support.StrategyEnvironmentAdapter() {
+                private com.exchange.platform.research.service.support.StrategyEnvironmentAdapter owner(com.exchange.platform.research.entity.StrategyInstance i) {
+                    return i.getExecutionObjectId().startsWith("ACCT") ? production : fixture;
+                }
+                public String environment() { return "DAILY_ACCOUNT"; }
+                public java.time.LocalDateTime logicalTime(com.exchange.platform.research.entity.StrategyInstance i) { return owner(i).logicalTime(i); }
+                public JsonNode read(com.exchange.platform.research.entity.StrategyInstance i, java.time.LocalDateTime t) { return owner(i).read(i, t); }
+                public JsonNode lock(com.exchange.platform.research.entity.StrategyInstance i, java.time.LocalDateTime t) { return owner(i).lock(i, t); }
+                public void created(com.exchange.platform.research.entity.StrategyInstance i) { owner(i).created(i); }
+                public void stopped(com.exchange.platform.research.entity.StrategyInstance i) { owner(i).stopped(i); }
+            };
         }
 
         /** Historical clock is a fixture fact, independent from machine date. */
@@ -289,6 +304,8 @@ class StrategyTemplateIntegrationTest {
                                 "--feign.client.config.default.readTimeout=600",
                                 "--portfolio.valuation.scheduler-enabled=false",
                                 "--portfolio.strategy.adapter-enabled=false",
+                                "--account.daily.adapter-enabled=false",
+                                "--account.daily.consumer-enabled=false",
                                 "--portfolio.strategy.consumer-enabled=false",
                                 "--account.order.scheduler-enabled=false",
                                 "--account.trade.fee=" + tradeFee,
@@ -311,6 +328,8 @@ class StrategyTemplateIntegrationTest {
         pStrategyInstant = null;
         for (String table :
                 List.of(
+                        "research_daily_account_state",
+                        "research_daily_strategy_binding",
                         "research_portfolio_adoption",
                         "research_portfolio_strategy_state",
                         "research_portfolio_strategy_binding",
@@ -6294,4 +6313,673 @@ class StrategyTemplateIntegrationTest {
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio_adoption WHERE decision_id=?", Integer.class, decision)).isEqualTo(1);
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio_strategy_binding WHERE portfolio_id=?", Integer.class, id)).isEqualTo(1);
     }
+    /** Production daily environment, with server clock only supplied by the fixture. */
+    private com.exchange.platform.research.service.DailyInvestmentService h09() {
+        return research.getBean(com.exchange.platform.research.service.DailyInvestmentService.class);
+    }
+
+    private String h09Account(String code) {
+        return accounts().create(new com.exchange.platform.research.api.request.AccountCreateRequest(
+            "create-" + code, code, code, null, "1000.00", null)).id();
+    }
+
+    private StrategyInstanceView h09Bind(JsonNode publication, String id, String confirmation) {
+        h09().bind(id, accounts().get(id).version(), publication.path("strategyId").asText(), "1.0.0",
+            json.valueToTree(Map.of("DECISION", "09:14:00", "EXIT_RISK", "09:14:00")), confirmation);
+        StrategyInstanceView i = h09().admit(id);
+        sql.update("UPDATE research_strategy_instance SET created_at='2026-12-21 00:00:00' WHERE id=?", i.id());
+        return h09().control(id, i.revision(), true);
+    }
+
+    private String h09Decision(String id, String type) {
+        String instance = h09().current(id).path("instanceId").asText();
+        StrategyEventView event = runtime().manual(instance, type);
+        runtime().execute(event.id());
+        assertThat(runtime().event(event.id()).status()).as(event.id() + " " + sql.queryForList(
+            "SELECT status,diagnostic_json FROM research_strategy_run WHERE event_id=?", event.id())).isEqualTo("SUCCEEDED");
+        return sql.queryForObject("SELECT id FROM research_strategy_decision WHERE event_id=?", String.class, event.id());
+    }
+
+    /** Known cash/quantity/cost, manual confirmation, actual feedback and independent second account. */
+    @Test
+    void h09DailyActualManualExecutionAndNextState() throws Exception {
+        JsonNode publication = hPublication("h09-loop", "0.8", List.of("000001.SZ", "000002.SZ"));
+        p03Time("2026-12-23T09:14:00");
+        String id = h09Account("H09-LOOP");
+        String other = h09Account("H09-OTHER");
+        StrategyInstanceView instance = h09Bind(publication, id, "MANUAL");
+        h09Bind(publication, other, "MANUAL");
+        String decision = h09Decision(id, "DECISION");
+        JsonNode adopted = h09().adopt(id, decision);
+        assertThat(adopted.path("executionStatus").asText()).isEqualTo("PENDING_WINDOW");
+        assertThat(h09().adopt(id, decision)).isEqualTo(adopted);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> h09().adopt(other, decision)).hasMessageContaining("账户");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> research.getBean(com.exchange.platform.research.service.AccountOrderService.class)
+            .preview(id, new com.exchange.platform.research.api.request.AccountOrderRequest("manual", "000001.SZ", "BUY", "10", accounts().get(id).version())))
+            .hasMessageContaining("自主");
+        p03Time("2026-12-23T09:15:00");
+        String execution = adopted.path("id").asText();
+        JsonNode plan = h09().plan(id, execution);
+        assertThat(plan.path("executionStatus").asText()).isEqualTo("READY");
+        JsonNode result = h09().confirm(id, execution, plan.path("revision").asLong());
+        assertThat(result.path("executionStatus").asText()).isEqualTo("COMPLETED");
+        assertThat(accounts().get(id).cash()).isEqualTo("200.00");
+        assertThat(sql.queryForList("SELECT quantity,average_cost FROM research_account_position WHERE account_id=? ORDER BY asset_code", id))
+            .hasSize(2);
+        assertThat(sql.queryForObject("SELECT SUM(quantity) FROM research_account_position WHERE account_id=?", java.math.BigDecimal.class, id)).isEqualByComparingTo("80");
+        assertThat(accounts().reconcile(id).consistent()).isTrue();
+        assertThat(h09().confirm(id, execution, plan.path("revision").asLong())).isEqualTo(result);
+        assertThat(originalGet("/decisions/" + decision + "/feedback").at("/records/0/executionStatus").asText()).isEqualTo("COMPLETED");
+        assertThat(accounts().get(other).cash()).isEqualTo("1000.00");
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio", Integer.class)).isZero();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_task", Integer.class)).isZero();
+        p03Time("2026-12-24T09:14:00");
+        String next = h09Decision(id, "DECISION");
+        JsonNode state = storedJson("SELECT investment_state_json FROM research_strategy_run WHERE id=(SELECT run_id FROM research_strategy_decision WHERE id=?)", next);
+        assertThat(state.at("/holdings/000001.SZ/quantity").asText()).startsWith("40");
+        assertThat(state.at("/holdings/000001.SZ/cost").asText()).startsWith("10");
+        assertThat(state.at("/holdings/000001.SZ/holdingDays").asInt()).isEqualTo(1);
+        assertThat(state.path("availableAmount").asText()).isEqualTo("200.00");
+    }
+
+    /** A changed deposit/revision or reference price invalidates confirmation, without partial orders. */
+    @Test
+    void h09StaleConfirmationCancellationAndExpiry() throws Exception {
+        JsonNode publication = hPublication("h09-stale", "0.5", List.of("000001.SZ"));
+        p03Time("2026-12-23T09:14:00");
+        String id = h09Account("H09-STALE");
+        h09Bind(publication, id, "MANUAL");
+        JsonNode adopted = h09().adopt(id, h09Decision(id, "DECISION"));
+        String eid = adopted.path("id").asText();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> h09().plan(id, eid)).hasMessageContaining("窗口");
+        p03Time("2026-12-23T09:15:00");
+        JsonNode plan = h09().plan(id, eid);
+        accounts().cashFlow(id, new com.exchange.platform.research.api.request.AccountCashFlowRequest("deposit", "DEPOSIT", "100.00", "fund"));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> h09().confirm(id, eid, plan.path("revision").asLong())).hasMessageContaining("修订");
+        JsonNode refreshed = h09().plan(id, eid);
+        sql.update("UPDATE type_exchange_data.h_price SET close=11 WHERE trade_date='2026-12-22' AND full_symbol='000001.SZ'");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> h09().confirm(id, eid, refreshed.path("revision").asLong())).hasMessageContaining("参考价");
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_order WHERE account_id=?", Integer.class, id)).isZero();
+        JsonNode cancelled = h09().cancel(id, eid, refreshed.path("revision").asLong());
+        assertThat(cancelled.path("executionStatus").asText()).isEqualTo("CANCELLED");
+        assertThat(h09().cancel(id, eid, refreshed.path("revision").asLong())).isEqualTo(cancelled);
+        p03Time("2026-12-24T09:14:00");
+        JsonNode next = h09().adopt(id, h09Decision(id, "DECISION"));
+        p03Time("2026-12-25T09:15:00");
+        assertThat(h09().plan(id, next.path("id").asText()).path("executionStatus").asText()).isEqualTo("EXPIRED");
+        assertThat(accounts().get(id).cash()).isEqualTo("1100.00");
+    }
+
+    /** Replacement retains real assets and originals, including replacing the very same version. */
+    @Test
+    void h09ReplacementKeepsAssetsAndFencesOldScope() throws Exception {
+        JsonNode publication = hPublication("h09-replace", "0.5", List.of("000001.SZ"));
+        p03Time("2026-12-23T09:14:00");
+        String id = h09Account("H09-REPLACE");
+        StrategyInstanceView old = h09Bind(publication, id, "AUTO");
+        String decision = h09Decision(id, "DECISION");
+        h09().consume();
+        p03Time("2026-12-23T09:15:00");
+        h09().consume();
+        assertThat(accounts().get(id).cash()).isEqualTo("500.00");
+        assertThat(sql.queryForObject("SELECT quantity FROM research_account_position WHERE account_id=? AND asset_code='000001.SZ'", java.math.BigDecimal.class, id)).isEqualByComparingTo("50");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> h09().custom(id, accounts().get(id).version())).hasMessageContaining("停止");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> accounts().status(id,
+            new com.exchange.platform.research.api.request.AccountStatusRequest(accounts().get(id).version(), false))).hasMessageContaining("停止");
+        sql.update("UPDATE type_exchange_data.h_price SET close=20 WHERE full_symbol='000001.SZ' AND trade_date='2026-12-23'");
+        p03Time("2026-12-24T09:14:00");
+        String pendingDecision = h09Decision(id, "DECISION");
+        JsonNode pending = h09().adopt(id, pendingDecision);
+        JsonNode previous = h09().current(id);
+        long ledger = sql.queryForObject("SELECT COUNT(*) FROM research_account_event WHERE account_id=?", Long.class, id);
+        StrategyInstanceView fresh = h09Bind(publication, id, "MANUAL");
+        assertThat(fresh.id()).isNotEqualTo(old.id());
+        assertThat(h09().current(id).path("previousBindingId")).isEqualTo(previous.path("id"));
+        assertThat(runtime().instance(old.id()).status()).isEqualTo("STOPPED");
+        assertThat(h09().execution(id, pending.path("id").asText()).path("executionStatus").asText()).isEqualTo("CANCELLED");
+        assertThat(accounts().get(id).cash()).isEqualTo("500.00");
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_event WHERE account_id=?", Long.class, id)).isEqualTo(ledger);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> runtime().control(old.id(), runtime().instance(old.id()).revision(), true)).hasMessageContaining("绑定");
+        String next = h09Decision(id, "DECISION");
+        JsonNode state = storedJson("SELECT investment_state_json FROM research_strategy_run WHERE id=(SELECT run_id FROM research_strategy_decision WHERE id=?)", next);
+        assertThat(state.at("/holdings/000001.SZ/quantity").asText()).startsWith("50");
+        assertThat(state.at("/holdings/000001.SZ/holdingDays").asInt()).isEqualTo(1);
+        assertThat(originalGet("/decisions/" + decision + "/feedback").at("/records/0/executionStatus").asText()).isEqualTo("COMPLETED");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> h09().bind(id, accounts().get(id).version(), publication.path("strategyId").asText(),
+            "9.9.9", json.valueToTree(Map.of("DECISION", "09:14:00", "EXIT_RISK", "09:14:00")), "AUTO"));
+        assertThat(h09().current(id).path("instanceId").asText()).isEqualTo(fresh.id());
+        assertThat(runtime().instance(fresh.id()).status()).isEqualTo("RUNNING");
+    }
+
+    /** Post-action sizing uses 55 shares and 550 cash, and applies the original dividend exactly once. */
+    @Test
+    void h09ActionsPrecedeAutomaticSizing() throws Exception {
+        JsonNode publication = hPublication("h09-actions", "0.5", List.of("000001.SZ"));
+        p03Time("2026-12-23T09:14:00");
+        String id = h09Account("H09-ACTIONS");
+        h09Bind(publication, id, "AUTO");
+        h09Decision(id, "DECISION");
+        h09().consume();
+        p03Time("2026-12-23T09:15:00");
+        h09().consume();
+        sql.update("UPDATE type_exchange_data.h_price SET close=20 WHERE full_symbol='000001.SZ' AND trade_date='2026-12-23'");
+        Files.writeString(directory.resolve("h-events.json"), json.writeValueAsString(List.of(Map.of(
+            "ts_code", "000001.SZ", "end_date", "20251231", "ex_date", "20261224", "div_proc", "实施",
+            "cash_div_tax", "1", "stk_div", "0.1", "stk_bo_rate", "0.1", "stk_co_rate", "0", "imp_ann_date", "20261222"))));
+        p03Time("2026-12-24T09:14:00");
+        String decision = h09Decision(id, "DECISION");
+        JsonNode e = h09().adopt(id, decision);
+        p03Time("2026-12-24T09:15:00");
+        h09().consume();
+        JsonNode result = h09().execution(id, e.path("id").asText());
+        assertThat(result.at("/plan/input/quantities/000001.SZ").asText()).startsWith("55");
+        assertThat(result.at("/plan/input/cash").asText()).isEqualTo("550.00");
+        assertThat(result.path("executionStatus").asText()).isEqualTo("COMPLETED");
+        h09().consume();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_action WHERE account_id=?", Integer.class, id)).isEqualTo(1);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_event WHERE account_id=? AND event_type='DIVIDEND'", Integer.class, id)).isEqualTo(1);
+        assertThat(new java.math.BigDecimal(accounts().get(id).shares())).isEqualByComparingTo("1000");
+        assertThat(accounts().reconcile(id).consistent()).isTrue();
+    }
+
+    /** Cash-only strategy accounts preserve deposit shares, daily snapshots and zero investment return. */
+    @Test
+    void h09FundsSnapshotsReturnsAndManagementSwitch() throws Exception {
+        JsonNode publication = hPublication("h09-funds", "0", List.of("000001.SZ"));
+        p03Time("2026-12-23T09:14:00");
+        String id = h09Account("H09-FUNDS");
+        StrategyInstanceView i = h09Bind(publication, id, "MANUAL");
+        accounts().cashFlow(id, new com.exchange.platform.research.api.request.AccountCashFlowRequest("deposit", "DEPOSIT", "200.00", "external"));
+        assertThat(new java.math.BigDecimal(accounts().get(id).shares())).isEqualByComparingTo("1200");
+        p03Time("2026-12-23T18:01:00");
+        var snapshots = research.getBean(com.exchange.platform.research.service.AccountSnapshotService.class);
+        snapshots.form(id, new com.exchange.platform.research.api.request.AccountSnapshotRequest("first", java.time.LocalDate.parse("2026-12-23")));
+        p03Time("2026-12-24T09:14:00");
+        accounts().cashFlow(id, new com.exchange.platform.research.api.request.AccountCashFlowRequest("withdraw", "WITHDRAW", "100.00", "external"));
+        assertThat(new java.math.BigDecimal(accounts().get(id).shares())).isEqualByComparingTo("1100");
+        p03Time("2026-12-24T18:01:00");
+        snapshots.form(id, new com.exchange.platform.research.api.request.AccountSnapshotRequest("second", java.time.LocalDate.parse("2026-12-24")));
+        var returns = research.getBean(com.exchange.platform.research.service.AccountReturnService.class).calculate(id,
+            new com.exchange.platform.research.api.request.AccountReturnRequest("returns", java.time.LocalDate.parse("2026-12-23"), java.time.LocalDate.parse("2026-12-24")));
+        assertThat(new java.math.BigDecimal(json.readTree(returns.resultJson()).at("/summary/intervalReturn").asText())).isEqualByComparingTo("0");
+        h09().control(id, i.revision(), false);
+        h09().custom(id, accounts().get(id).version());
+        assertThat(accounts().get(id).managementMode()).isEqualTo("CUSTOM");
+        assertThat(accounts().get(id).cash()).isEqualTo("1100.00");
+        assertThat(h09().current(id).isNull()).isTrue();
+        accounts().status(id, new com.exchange.platform.research.api.request.AccountStatusRequest(accounts().get(id).version(), false));
+        assertThat(accounts().get(id).status()).isEqualTo("DISABLED");
+        String historical = hAccount("h09-forbidden", "one", "1000.00");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> h09().bind(historical, 1, publication.path("strategyId").asText(), "1.0.0",
+            json.valueToTree(Map.of("DECISION", "09:14:00", "EXIT_RISK", "09:14:00")), "MANUAL")).hasMessageContaining("日常");
+    }
+
+    /** Failure midway through fills rolls the entire H execution back, and duplicate confirmation is idempotent. */
+    @Test
+    void h09SqlRollbackAndConcurrentConfirm() throws Exception {
+        JsonNode publication = hPublication("h09-tx", "0.8", List.of("000001.SZ", "000002.SZ"));
+        p03Time("2026-12-23T09:14:00");
+        String id = h09Account("H09-TX");
+        h09Bind(publication, id, "MANUAL");
+        String decision = h09Decision(id, "DECISION");
+        sql.execute("CREATE TRIGGER h09_adopt_failure BEFORE INSERT ON research_account_execution FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='h09 injected'");
+        try {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> h09().adopt(id, decision));
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_execution WHERE account_id=?", Integer.class, id)).isZero();
+        } finally { sql.execute("DROP TRIGGER h09_adopt_failure"); }
+        JsonNode adopted = h09().adopt(id, decision);
+        String eid = adopted.path("id").asText();
+        p03Time("2026-12-23T09:15:00");
+        JsonNode plan = h09().plan(id, eid);
+        sql.execute("CREATE TRIGGER h09_fill_failure BEFORE INSERT ON research_account_position FOR EACH ROW BEGIN IF NEW.asset_code='000002.SZ' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='h09 second fill injected'; END IF; END");
+        try {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> h09().confirm(id, eid, plan.path("revision").asLong()));
+            assertThat(accounts().get(id).cash()).isEqualTo("1000.00");
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_order WHERE account_id=?", Integer.class, id)).isZero();
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_position WHERE account_id=?", Integer.class, id)).isZero();
+            assertThat(h09().execution(id, eid).path("executionStatus").asText()).isEqualTo("READY");
+        } finally { sql.execute("DROP TRIGGER h09_fill_failure"); }
+        var worker = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var one = worker.submit(() -> h09().confirm(id, eid, plan.path("revision").asLong()));
+            var two = worker.submit(() -> h09().confirm(id, eid, plan.path("revision").asLong()));
+            assertThat(one.get(15, TimeUnit.SECONDS).path("executionStatus").asText()).isEqualTo("COMPLETED");
+            assertThat(two.get(15, TimeUnit.SECONDS).path("executionStatus").asText()).isEqualTo("COMPLETED");
+        } finally { worker.shutdownNow(); }
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_order WHERE account_id=? AND status='FILLED'", Integer.class, id)).isEqualTo(2);
+        assertThat(accounts().reconcile(id).consistent()).isTrue();
+    }
+
+    /** The H unique reservation and S created hook prevent a second stopped or running instance. */
+    @Test
+    void h09ConcurrentBindingAndReplacementRollback() throws Exception {
+        JsonNode publication = hPublication("h09-race", "0.5", List.of("000001.SZ"));
+        p03Time("2026-12-23T09:14:00");
+        String id = h09Account("H09-RACE");
+        long revision = accounts().get(id).version();
+        var worker = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            java.util.concurrent.Callable<Boolean> bind = () -> {
+                try {
+                    h09().bind(id, revision, publication.path("strategyId").asText(), "1.0.0",
+                        json.valueToTree(Map.of("DECISION", "09:14:00", "EXIT_RISK", "09:14:00")), "MANUAL");
+                    return true;
+                } catch (com.exchange.platform.common.core.exception.BusinessException refused) { return false; }
+            };
+            var one = worker.submit(bind);
+            var two = worker.submit(bind);
+            assertThat(List.of(one.get(10, TimeUnit.SECONDS), two.get(10, TimeUnit.SECONDS))).containsExactlyInAnyOrder(true, false);
+            StrategyInstanceView i = h09().admit(id);
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> runtime().create(
+                new com.exchange.platform.research.api.request.StrategyInstanceCreateRequest(publication.path("strategyId").asText(), "1.0.0",
+                    "DAILY_ACCOUNT", id, h09().current(id).path("id").asText(), json.valueToTree(Map.of("DECISION", "09:14:00", "EXIT_RISK", "09:14:00"))))).hasMessageContaining("绑定");
+            sql.update("UPDATE research_strategy_instance SET created_at='2026-12-21 00:00:00' WHERE id=?", i.id());
+            h09().control(id, i.revision(), true);
+            String pending = h09().adopt(id, h09Decision(id, "DECISION")).path("id").asText();
+            JsonNode before = h09().current(id);
+            sql.execute("CREATE TRIGGER h09_binding_failure BEFORE INSERT ON research_daily_strategy_binding FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='h09 injected'");
+            try {
+                org.assertj.core.api.Assertions.assertThatThrownBy(() -> h09().bind(id, accounts().get(id).version(), publication.path("strategyId").asText(), "1.0.0",
+                    json.valueToTree(Map.of("DECISION", "09:14:00", "EXIT_RISK", "09:14:00")), "AUTO"));
+                assertThat(h09().current(id)).isEqualTo(before);
+                assertThat(h09().execution(id, pending).path("executionStatus").asText()).isEqualTo("PENDING_WINDOW");
+            } finally { sql.execute("DROP TRIGGER h09_binding_failure"); }
+        } finally { worker.shutdownNow(); }
+    }
+
+    /** DEVELOPMENT executes explicit cash and HOLD with original state, and same-window decisions replace safely. */
+    @Test
+    void h09DevelopmentExplicitCashHoldAndReplacement() throws Exception {
+        String algorithm = "    state[\"events\"] += 1\n"
+            + "    if not context[\"sample\"]:\n"
+            + "        output = {\"weights\": {\"000001.SZ\": \"0.5\"}, \"cashWeight\": \"0.5\"} if state[\"events\"] == 1 else ({\"weights\": {\"000001.SZ\": \"0.8\"}, \"cashWeight\": \"0.2\"} if state[\"events\"] == 2 else {\"weights\": {}, \"cashWeight\": \"1\"})\n"
+            + "        return {\"output\": output, \"state\": state, \"evidence\": {\"events\": state[\"events\"]}}\n";
+        JsonNode publication = g3Publication("h09-development", false, true, algorithm);
+        p03Time("2026-12-22T09:15:00");
+        String id = h09Account("H09-DEV");
+        h09Bind(publication, id, "AUTO");
+        JsonNode first = h09().adopt(id, h09Decision(id, "DECISION"));
+        assertThat(first.path("effectiveDate").asText()).isEqualTo("2026-12-23");
+        p03Time("2026-12-23T09:14:00");
+        JsonNode replacement = h09().adopt(id, h09Decision(id, "DECISION"));
+        assertThat(h09().execution(id, first.path("id").asText()).path("executionStatus").asText()).isEqualTo("CANCELLED");
+        JsonNode held = h09().adopt(id, h09Decision(id, "EXIT_RISK"));
+        assertThat(held.path("executionStatus").asText()).isEqualTo("NO_ACTION");
+        assertThat(held.path("reason").asText()).contains("HOLD");
+        p03Time("2026-12-23T09:15:00");
+        h09().consume();
+        assertThat(h09().execution(id, replacement.path("id").asText()).path("executionStatus").asText()).isEqualTo("COMPLETED");
+        assertThat(accounts().get(id).cash()).isEqualTo("200.00");
+        p03Time("2026-12-24T09:14:00");
+        JsonNode cash = h09().adopt(id, h09Decision(id, "DECISION"));
+        assertThat(cash.at("/configuration/allCash").asBoolean()).isTrue();
+        p03Time("2026-12-24T09:15:00");
+        h09().consume();
+        assertThat(accounts().get(id).cash()).isEqualTo("1000.00");
+        assertThat(sql.queryForObject("SELECT SUM(quantity) FROM research_account_position WHERE account_id=?", java.math.BigDecimal.class, id)).isEqualByComparingTo("0");
+        assertThat(h09().execution(id, cash.path("id").asText()).path("executionStatus").asText()).isEqualTo("COMPLETED");
+    }
+
+    /** Actual UPLOAD byte execution uses the production daily adapter and real H sell-before-buy fills. */
+    @Test
+    void h09UploadSellBeforeBuyAndOriginalCleanupProtection() throws Exception {
+        JsonNode publication = g3Publication("h09-upload", false);
+        p03Time("2026-12-23T09:14:00");
+        String id = h09Account("H09-UPLOAD");
+        StrategyInstanceView i = h09Bind(publication, id, "AUTO");
+        h09Decision(id, "DECISION");
+        h09().consume();
+        p03Time("2026-12-23T09:15:00");
+        h09().consume();
+        assertThat(accounts().get(id).cash()).isEqualTo("200.00");
+        sql.update("UPDATE type_exchange_data.h_price SET close=20 WHERE full_symbol='000001.SZ' AND trade_date='2026-12-23'");
+        p03Time("2026-12-24T09:14:00");
+        String decision = h09Decision(id, "DECISION");
+        JsonNode adopted = h09().adopt(id, decision);
+        p03Time("2026-12-24T09:15:00");
+        h09().consume();
+        JsonNode result = h09().execution(id, adopted.path("id").asText());
+        assertThat(result.at("/plan/sizing/lines/0/side").asText()).isEqualTo("SELL");
+        assertThat(result.at("/plan/sizing/lines/1/side").asText()).isEqualTo("BUY");
+        assertThat(result.path("executionStatus").asText()).isEqualTo("COMPLETED");
+        h09().control(id, runtime().instance(i.id()).revision(), false);
+        sql.update("UPDATE research_strategy SET status='INACTIVE'");
+        assertThat(cleanup().preview("custom-complete", "1.0.0").at("/impact/canClean").asBoolean()).isFalse();
+        long states = sql.queryForObject("SELECT COUNT(*) FROM research_daily_account_state", Long.class);
+        Files.writeString(directory.resolve("runner-coverage.json"), "[]");
+        sql.update("UPDATE dataset SET dataset_status=0 WHERE dataset_code='DS_STOCK_DAILY_PRICE'");
+        assertThat(h09().execution(id, result.path("id").asText())).isEqualTo(result);
+        assertThat(h09().state(id, result.at("/result/investmentStateId").asText()).path("holdings").isObject()).isTrue();
+        assertThat(originalGet("/decisions/" + decision + "/feedback").at("/records/0/executionStatus").asText()).isEqualTo("COMPLETED");
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_daily_account_state", Long.class)).isEqualTo(states);
+    }
+
+    /** A genuine restricted custom event failure creates no adoptable decision or H trade. */
+    @Test
+    void h09FailedUploadHasNoDecisionOrTrades() throws Exception {
+        JsonNode publication = g3Publication("h09-failed", true);
+        p03Time("2026-12-23T09:14:00");
+        String id = h09Account("H09-FAILED");
+        StrategyInstanceView i = h09Bind(publication, id, "AUTO");
+        StrategyEventView e = runtime().manual(i.id(), "DECISION");
+        runtime().execute(e.id());
+        assertThat(runtime().event(e.id()).status()).isEqualTo("FAILED");
+        h09().consume();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_decision WHERE instance_id=?", Integer.class, i.id())).isZero();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_execution WHERE account_id=?", Integer.class, id)).isZero();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_order WHERE account_id=?", Integer.class, id)).isZero();
+        assertThat(accounts().get(id).cash()).isEqualTo("1000.00");
+    }
+
+    /** Real STAGE decisions execute without a P object; missing metric data produces NO_DECISION. */
+    @Test
+    void h09StageAndUnknownNeverFabricateTargets() throws Exception {
+        hPublication("h09-stage-seed", "0.5", List.of("000001.SZ"));
+        JsonNode stage = executableStages("h09-stage", Map.of("SELECTION", Map.of("universe", List.of("000001.SZ"), "include-suspended", true)));
+        p03Time("2026-12-23T09:14:00");
+        String id = h09Account("H09-STAGE");
+        h09Bind(stage, id, "AUTO");
+        h09Decision(id, "DECISION");
+        h09().consume();
+        p03Time("2026-12-23T09:15:00");
+        h09().consume();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_order WHERE account_id=? AND status='FILLED'", Integer.class, id)).isPositive();
+        JsonNode unknown = executableStages("h09-unknown", Map.of("SELECTION", Map.of("include-suspended", true,
+            "ranking", Map.of("metric-code", "A", "direction", "DESC"))));
+        writeRunnerCoverage(unknown.at("/snapshot/metrics/A/binding"));
+        sql.update("DELETE FROM type_exchange_data.price_stock WHERE full_symbol='000301.SZ'");
+        p03Time("2026-12-24T09:14:00");
+        String other = h09Account("H09-UNKNOWN");
+        h09Bind(unknown, other, "AUTO");
+        String noDecision = h09Decision(other, "DECISION");
+        assertThat(originalGet("/decisions/" + noDecision).at("/result/status").asText()).isEqualTo("NO_DECISION");
+        assertThat(h09().adopt(other, noDecision).path("executionStatus").asText()).isEqualTo("NO_ACTION");
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_order WHERE account_id=?", Integer.class, other)).isZero();
+    }
+
+    /** Real pending order reservations are released atomically when changing to another fixed strategy. */
+    @Test
+    void h09PendingReservationsReleasedByOtherStrategyReplacement() throws Exception {
+        JsonNode publication = hPublication("h09-pending", "0.5", List.of("000001.SZ"));
+        JsonNode other = executableComplete("h09-other-strategy", "template-complete",
+            Map.of("universe", List.of("000002.SZ"), "target-exposure", "0.5"));
+        p03Time("2026-12-23T09:14:00");
+        String id = h09Account("H09-PENDING");
+        StrategyInstanceView old = h09Bind(publication, id, "MANUAL");
+        JsonNode adopted = h09().adopt(id, h09Decision(id, "DECISION"));
+        String eid = adopted.path("id").asText();
+        p03Time("2026-12-23T09:15:00");
+        h09().plan(id, eid);
+        var trades = research.getBean(com.exchange.platform.research.service.AccountOrderService.class);
+        var request = new com.exchange.platform.research.api.request.AccountOrderRequest("H09:" + eid + ":000001.SZ:BUY",
+            "000001.SZ", "BUY", "50", accounts().get(id).version());
+        var preview = trades.dailyPlanPreview(id, eid, request);
+        var pending = trades.dailyPlanSubmit(id, eid, new com.exchange.platform.research.api.request.AccountOrderRequest(
+            request.eventId(), request.assetCode(), request.side(), request.quantity(), request.version(), preview.fingerprint()));
+        assertThat(pending.status()).isEqualTo("PENDING");
+        assertThat(accounts().get(id).frozen()).isEqualTo("500.00");
+        StrategyInstanceView fresh = h09Bind(other, id, "MANUAL");
+        assertThat(fresh.versionId()).isEqualTo(other.path("id").asText());
+        assertThat(runtime().instance(old.id()).status()).isEqualTo("STOPPED");
+        assertThat(accounts().get(id).cash()).isEqualTo("1000.00");
+        assertThat(accounts().get(id).frozen()).isEqualTo("0.00");
+        assertThat(sql.queryForObject("SELECT status FROM research_account_order WHERE id=?", String.class, pending.id())).isEqualTo("CANCELLED");
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_reservation WHERE account_id=? AND status='ACTIVE'", Integer.class, id)).isZero();
+        assertThat(accounts().reconcile(id).consistent()).isTrue();
+        String cancelledId = h09Account("H09-CANCEL-RESERVE");
+        h09Bind(publication, cancelledId, "MANUAL");
+        String cancelledExecution = h09().adopt(cancelledId, h09Decision(cancelledId, "DECISION")).path("id").asText();
+        // Adoption at 09:15 is next-day; this is a separate genuine due plan.
+        p03Time("2026-12-24T09:15:00");
+        JsonNode cancelPlan = h09().plan(cancelledId, cancelledExecution);
+        var cancelRequest = new com.exchange.platform.research.api.request.AccountOrderRequest("H09:" + cancelledExecution + ":000001.SZ:BUY",
+            "000001.SZ", "BUY", "50", accounts().get(cancelledId).version());
+        var cancelPreview = trades.dailyPlanPreview(cancelledId, cancelledExecution, cancelRequest);
+        trades.dailyPlanSubmit(cancelledId, cancelledExecution, new com.exchange.platform.research.api.request.AccountOrderRequest(
+            cancelRequest.eventId(), cancelRequest.assetCode(), cancelRequest.side(), cancelRequest.quantity(), cancelRequest.version(), cancelPreview.fingerprint()));
+        h09().cancel(cancelledId, cancelledExecution, cancelPlan.path("revision").asLong());
+        assertThat(accounts().get(cancelledId).frozen()).isEqualTo("0.00");
+        assertThat(accounts().get(cancelledId).cash()).isEqualTo("1000.00");
+        assertThat(accounts().reconcile(cancelledId).consistent()).isTrue();
+    }
+
+    /** AUTO retries replan a previously saved preview after a real external deposit instead of waiting forever. */
+    @Test
+    void h09AutoReplansChangedActualRevision() throws Exception {
+        JsonNode publication = hPublication("h09-auto-retry", "0.5", List.of("000001.SZ"));
+        p03Time("2026-12-23T09:14:00");
+        String id = h09Account("H09-AUTO-RETRY");
+        h09Bind(publication, id, "AUTO");
+        String execution = h09().adopt(id, h09Decision(id, "DECISION")).path("id").asText();
+        p03Time("2026-12-23T09:15:00");
+        h09().plan(id, execution);
+        accounts().cashFlow(id, new com.exchange.platform.research.api.request.AccountCashFlowRequest("auto-deposit", "DEPOSIT", "200.00", "external"));
+        h09().consume();
+        assertThat(h09().execution(id, execution).path("executionStatus").asText()).isEqualTo("COMPLETED");
+        assertThat(accounts().get(id).cash()).isEqualTo("600.00");
+        assertThat(sql.queryForObject("SELECT quantity FROM research_account_position WHERE account_id=?", java.math.BigDecimal.class, id)).isEqualByComparingTo("60");
+        assertThat(accounts().reconcile(id).consistent()).isTrue();
+    }
+
+    /** The real Runner may finish after replacement, but cannot create an old decision or H writes. */
+    @Test
+    void h09LateRunnerAndBusyAccountDoNotBlockUnrelatedCleanup() throws Exception {
+        JsonNode publication = g3Publication("h09-late", false);
+        p03Time("2026-12-23T09:14:00");
+        String id = h09Account("H09-LATE");
+        StrategyInstanceView old = h09Bind(publication, id, "AUTO");
+        StrategyEventView event = runtime().manual(old.id(), "DECISION");
+        ExecutorService worker = Executors.newSingleThreadExecutor();
+        holdRunner();
+        try {
+            Future<?> running = worker.submit(() -> runtime().execute(event.id()));
+            waitFor(() -> Files.exists(directory.resolve("runner-entered")));
+            StrategyInstanceView fresh = h09Bind(publication, id, "MANUAL");
+            Files.writeString(directory.resolve("runner-release"), "release");
+            running.get(30, TimeUnit.SECONDS);
+            h09().consume();
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_decision WHERE event_id=?", Integer.class, event.id())).isZero();
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_order WHERE account_id=?", Integer.class, id)).isZero();
+            JsonNode preview = independentCleanupPreview();
+            try (java.sql.Connection holder = DriverManager.getConnection(jdbcUrl(), "root", "")) {
+                holder.setAutoCommit(false);
+                try (java.sql.PreparedStatement lock = holder.prepareStatement("SELECT id FROM research_account WHERE id=? FOR UPDATE")) {
+                    lock.setString(1, id);
+                    try (java.sql.ResultSet row = lock.executeQuery()) { assertThat(row.next()).isTrue(); }
+                    worker.submit(() -> {
+                        org.assertj.core.api.Assertions.assertThatThrownBy(() -> h09().control(id, fresh.revision(), false))
+                            .hasMessageContaining("DAILY_STATE_BUSY");
+                    }).get(3, TimeUnit.SECONDS);
+                    assertThat(worker.submit(() -> cleanup().preview("custom-complete", "2.0.0"))
+                        .get(3, TimeUnit.SECONDS).at("/impact/canClean").asBoolean()).isTrue();
+                } finally { holder.rollback(); }
+            }
+            cleanup().confirm("custom-complete", "2.0.0", preview.path("id").asText());
+            assertThat(runtime().instance(fresh.id()).status()).isEqualTo("RUNNING");
+        } finally {
+            Files.writeString(directory.resolve("runner-release"), "release");
+            Files.writeString(directory.resolve("control.json"), "{}");
+            worker.shutdownNow();
+        }
+    }
+
+    /** Recoverable daily references protect bytes; ending an empty binding permits cleanup, preserving originals. */
+    @Test
+    void h09EndedBindingAllowsCleanupAndOfflineOriginals() throws Exception {
+        JsonNode publication = g3Publication("h09-cleanup", false);
+        p03Time("2026-12-23T09:14:00");
+        String id = h09Account("H09-CLEANUP");
+        StrategyInstanceView i = h09Bind(publication, id, "MANUAL");
+        String decision = h09Decision(id, "DECISION");
+        JsonNode adopted = h09().adopt(id, decision);
+        h09().control(id, runtime().instance(i.id()).revision(), false);
+        JsonNode original = h09().execution(id, adopted.path("id").asText());
+        sql.update("UPDATE research_strategy SET status='INACTIVE'");
+        assertThat(cleanup().preview("custom-complete", "1.0.0").at("/impact/canClean").asBoolean()).isFalse();
+        h09().custom(id, accounts().get(id).version());
+        JsonNode preview = cleanup().preview("custom-complete", "1.0.0");
+        assertThat(preview.at("/impact/canClean").asBoolean()).as(preview.toString()).isTrue();
+        cleanup().confirm("custom-complete", "1.0.0", preview.path("id").asText());
+        Files.writeString(directory.resolve("runner-coverage.json"), "[]");
+        sql.update("UPDATE dataset SET dataset_status=0");
+        assertThat(h09().execution(id, original.path("id").asText())).isEqualTo(original);
+        assertThat(originalGet("/decisions/" + decision + "/feedback").path("status").asText()).isEqualTo("AVAILABLE");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> runtime().control(i.id(), runtime().instance(i.id()).revision(), true));
+    }
+
+    /** Strict next-window adoption and immutable state capture work across 09:15, holidays and source failures. */
+    @Test
+    void h09WindowRetryLateAdoptionAndMissingSources() throws Exception {
+        JsonNode publication = hPublication("h09-window", "0.5", List.of("000001.SZ"));
+        p03Time("2026-12-23T09:14:00");
+        String id = h09Account("H09-WINDOW");
+        StrategyInstanceView i = h09Bind(publication, id, "MANUAL");
+        var reader = research.getBean(com.exchange.platform.research.service.support.DailyAccountStateReader.class);
+        var entity = research.getBean(com.exchange.platform.research.mapper.StrategyInstanceMapper.class).selectById(i.id());
+        java.time.LocalDateTime logical = java.time.LocalDateTime.parse("2026-12-23T09:14:00");
+        reader.prepare(entity, logical);
+        p03Time("2026-12-23T09:15:00");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> reader.locked(entity, logical)).hasMessageContaining("窗口");
+        reader.prepare(entity, logical);
+        assertThat(reader.locked(entity, logical).path("holdings").isObject()).isTrue();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_daily_account_state WHERE account_id=?", Integer.class, id)).isEqualTo(2);
+        String decision = h09Decision(id, "DECISION");
+        JsonNode adopted = h09().adopt(id, decision);
+        assertThat(adopted.path("effectiveDate").asText()).isEqualTo("2026-12-24");
+        p03Time("2026-12-24T09:15:00");
+        sql.update("DELETE FROM type_exchange_data.h_price WHERE trade_date='2026-12-23'");
+        h09().consume();
+        assertThat(h09().execution(id, adopted.path("id").asText()).path("executionStatus").asText()).isEqualTo("PENDING_WINDOW");
+        assertThat(accounts().get(id).cash()).isEqualTo("1000.00");
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_order WHERE account_id=?", Integer.class, id)).isZero();
+        sql.update("INSERT INTO type_exchange_data.h_price VALUES('000001.SZ','2026-12-23',10,10)");
+        assertThat(h09().plan(id, adopted.path("id").asText()).path("executionStatus").asText()).isEqualTo("READY");
+        h09().cancel(id, adopted.path("id").asText(), h09().execution(id, adopted.path("id").asText()).path("revision").asLong());
+        sql.update("INSERT INTO md_market_trade_cal VALUES('2026-12-25',1,'2026-12-24'),('2026-12-26',0,'2026-12-25'),('2026-12-27',0,'2026-12-25'),('2026-12-28',1,'2026-12-25')");
+        JsonNode extended = json.readTree(Files.readString(directory.resolve("runner-coverage.json")));
+        for (JsonNode source : extended) { ((ObjectNode) source).put("through", "2026-12-28").put("watermark", "2026-12-28T18:00:00"); }
+        Files.writeString(directory.resolve("runner-coverage.json"), extended.toString());
+        p03Time("2026-12-25T09:15:00");
+        String friday = h09Decision(id, "DECISION");
+        assertThat(h09().adopt(id, friday).path("effectiveDate").asText()).isEqualTo("2026-12-28");
+        p03Time("2026-12-28T09:14:00");
+        sql.update("UPDATE md_sync_batch SET status='FAILED' WHERE master_data_type='MARKET_TRADE_CAL'");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> runtime().manual(i.id(), "DECISION"));
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_order WHERE account_id=?", Integer.class, id)).isZero();
+    }
+
+    /** Replays the committed observed price sample through actual H sizing/fills; removes one row to prove refusal. */
+    @Test
+    void h09ObservedSourceReplayAndMissingBoundary() throws Exception {
+        JsonNode publication = hPublication("h09-source-replay", "0.5", List.of("600000.SH"));
+        JsonNode sample = json.readTree(Files.readString(Path.of("../../../docs/acceptance/h-d2-source-sample.json")));
+        sql.update("INSERT INTO md_market_asset_stock(asset_code,asset_name,exchange_code,currency_code,list_date) VALUES('600000.SH','source replay','SSE','CNY','2000-01-01')");
+        sql.update("DELETE FROM type_exchange_data.h_price");
+        for (JsonNode day : sample.path("datasetRows")) {
+            for (JsonNode value : day.path("rows")) {
+                sql.update("INSERT INTO type_exchange_data.h_price VALUES(?,?,?,?)", value.path("full_symbol").asText(),
+                    value.path("trade_date").asText(), value.path("close").asText(), value.path("pre_close").asText());
+            }
+        }
+        JsonNode coverage = json.readTree(Files.readString(directory.resolve("runner-coverage.json")));
+        ArrayNode assets = json.createArrayNode();
+        for (int index = 1; index <= 301; index++) {
+            assets.addObject().put("assetCode", String.format("%06d.SZ", index)).put("exchangeCode", "SZSE")
+                .put("currencyCode", "CNY").put("listDate", "2000-01-01").putNull("delistDate");
+        }
+        assets.addObject().put("assetCode", "600000.SH").put("exchangeCode", "SSE")
+            .put("currencyCode", "CNY").put("listDate", "2000-01-01").putNull("delistDate");
+        ((ObjectNode) coverage.get(0)).put("definitionHash", com.exchange.platform.research.service.support.StrategyRunnerProtocol.hash(assets));
+        Files.writeString(directory.resolve("runner-coverage.json"), coverage.toString());
+        p03Time("2026-12-16T09:14:00");
+        String id = h09Account("H09-SOURCE");
+        StrategyInstanceView instance = h09Bind(publication, id, "MANUAL");
+        sql.update("UPDATE research_strategy_instance SET created_at='2026-12-01 00:00:00' WHERE id=?", instance.id());
+        JsonNode adoption = h09().adopt(id, h09Decision(id, "DECISION"));
+        p03Time("2026-12-16T09:15:00");
+        JsonNode plan = h09().plan(id, adoption.path("id").asText());
+        JsonNode result = h09().confirm(id, adoption.path("id").asText(), plan.path("revision").asLong());
+        assertThat(result.path("executionStatus").asText()).isEqualTo("COMPLETED");
+        // 1000 * 0.5 / observed 10.32 floors to 48 shares, leaving 504.64 cash.
+        assertThat(accounts().get(id).cash()).isEqualTo("504.64");
+        assertThat(sql.queryForObject("SELECT quantity FROM research_account_position WHERE account_id=?", java.math.BigDecimal.class, id)).isEqualByComparingTo("48");
+        p03Time("2026-12-16T18:01:00");
+        var snapshots = research.getBean(com.exchange.platform.research.service.AccountSnapshotService.class);
+        snapshots.form(id, new com.exchange.platform.research.api.request.AccountSnapshotRequest("observed-close", java.time.LocalDate.parse("2026-12-16")));
+        assertThat(sql.queryForObject("SELECT total_assets FROM research_account_snapshot WHERE account_id=?", java.math.BigDecimal.class, id)).isEqualByComparingTo("1003.84");
+        sql.update("DELETE FROM type_exchange_data.h_price WHERE trade_date='2026-12-17'");
+        p03Time("2026-12-17T18:01:00");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> snapshots.form(id,
+            new com.exchange.platform.research.api.request.AccountSnapshotRequest("observed-missing", java.time.LocalDate.parse("2026-12-17"))));
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_snapshot WHERE account_id=?", Integer.class, id)).isEqualTo(1);
+        assertThat(h09().execution(id, adoption.path("id").asText())).isEqualTo(result);
+    }
+
+    /** Chrome consumes the production Vue controls and Gateway H/S routes, then reads offline originals. */
+    @Test
+    void h09BrowserDailyBindingConfirmationCancellationAndOfflineOriginals() throws Exception {
+        hPublication("h09-browser", "0.5", List.of("000001.SZ"));
+        p03Time("2026-12-23T09:14:00");
+        String id = h09Account("H09-BROWSER");
+        h09Account("H09-OTHER");
+        int port = freePort();
+        Path jar = Path.of("../../gateway-server/target/gateway-server-1.0.0-SNAPSHOT.jar").toAbsolutePath().normalize();
+        ProcessBuilder builder = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin/java").toString(), "-jar",
+            jar.toString(), "--server.port=" + port, "--server.address=127.0.0.1", "--invest-research.base-url=" + root().replace("/api/v1/research/strategy-templates", ""),
+            "--spring.redis.host=127.0.0.1", "--spring.redis.port=" + redisPort, "--logging.level.root=ERROR");
+        builder.environment().put("RESEARCH_SERVICE_URL", root().replace("/api/v1/research/strategy-templates", ""));
+        Process gateway = builder.redirectErrorStream(true).redirectOutput(directory.resolve("h09-gateway.log").toFile()).start();
+        processes.add(gateway);
+        try {
+            waitFor(() -> http.getForEntity("http://127.0.0.1:" + port + "/actuator/health", String.class).getStatusCode().is2xxSuccessful());
+            Path result = directory.resolve("h09-browser-result.json");
+            ProcessBuilder browser = new ProcessBuilder("node", "--test", "tests/account-gateway.browser.cjs")
+                .directory(Path.of("../../../frontend").toAbsolutePath().normalize().toFile());
+            browser.environment().put("ACCOUNT_GATEWAY_URL", "http://127.0.0.1:" + port);
+            browser.environment().put("ACCOUNT_E2E_RESULT_FILE", result.toString());
+            browser.environment().put("ACCOUNT_E2E_SPEC", json.writeValueAsString(Map.of("daily", true, "id", id)));
+            Process node = browser.redirectErrorStream(true).redirectOutput(directory.resolve("h09-browser.log").toFile()).start();
+            processes.add(node);
+            java.util.Set<String> aligned = new java.util.HashSet<>();
+            java.util.Set<String> phases = new java.util.HashSet<>();
+            long originalCount = -1;
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(140);
+            while (node.isAlive() && System.nanoTime() < deadline) {
+                for (String instance : sql.queryForList("SELECT instance_id FROM research_daily_strategy_binding WHERE instance_id IS NOT NULL", String.class)) {
+                    if (aligned.add(instance)) {
+                        sql.update("UPDATE research_strategy_instance SET created_at='2026-12-21 00:00:00' WHERE id=?", instance);
+                    }
+                }
+                for (String event : sql.queryForList("SELECT id FROM research_strategy_event WHERE status='PENDING'", String.class)) { runtime().execute(event); }
+                h09().consume();
+                for (String phase : List.of("cutover", "next", "offline")) {
+                    if (Files.exists(Path.of(result + "." + phase)) && phases.add(phase)) {
+                        if ("cutover".equals(phase)) { p03Time("2026-12-23T09:15:00"); }
+                        else if ("next".equals(phase)) {
+                            sql.update("UPDATE type_exchange_data.h_price SET close=20 WHERE full_symbol='000001.SZ' AND trade_date='2026-12-23'");
+                            p03Time("2026-12-24T09:14:00");
+                        } else {
+                            Files.writeString(directory.resolve("runner-coverage.json"), "[]");
+                            sql.update("UPDATE dataset SET dataset_status=0");
+                            originalCount = sql.queryForObject("SELECT COUNT(*) FROM research_daily_account_state", Long.class);
+                        }
+                        Files.writeString(Path.of(result + "." + phase + "-ready"), "ready");
+                    }
+                }
+                Thread.sleep(50);
+            }
+            assertThat(node.isAlive()).as("daily Chrome within 140s").isFalse();
+            assertThat(node.exitValue()).as(Files.readString(directory.resolve("h09-browser.log"))
+                + "\nSQL events=" + sql.queryForList("SELECT id,status FROM research_strategy_event")
+                + "\nSQL runs=" + sql.queryForList("SELECT id,status,diagnostic_json FROM research_strategy_run")
+                + "\nSQL executions=" + sql.queryForList("SELECT id,adoption_status,execution_status,reason FROM research_account_execution")).isZero();
+            assertThat(Files.exists(result)).isTrue();
+            JsonNode evidence = json.readTree(Files.readString(result));
+            assertThat(evidence.path("id").asText()).isEqualTo(id);
+            assertThat(h09().execution(id, evidence.path("executionId").asText()).path("executionStatus").asText()).isEqualTo("COMPLETED");
+            assertThat(accounts().get(id).cash()).isEqualTo("500.00");
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_daily_account_state", Long.class)).isEqualTo(originalCount);
+        } finally { stop(gateway); }
+    }
+
 }

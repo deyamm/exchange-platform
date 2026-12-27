@@ -13,7 +13,7 @@
 | GET `/snapshots/{snapshotId}` | 无 | 本账户指定原版、完整输入及逐证券估值依据，不同步证券、不请求行情 |
 | POST `/snapshots/{snapshotId}/corrections` | `eventId`、非空`reason`（≤500字） | snapshotId必须为该日最新修订；保留旧版，新版关联previousId及原因 |
 
-eventId为账号内独立幂等身份，格式沿H（≤64字母数字及`_.:-`，首位字母数字），区分大小写；FORM和CORRECT共用快照请求命名空间。重复同键同内容早于行情/日历校验返回原版本，异内容40901；同状态不同键也保存到原版的映射，后续修订不改变旧请求身份。失败事务没有成功请求映射，同键可重试。JSON拒绝归属、价格、数量、余额等额外字段。普通路由只接受服务器owner、DAILY/CUSTOM；没有历史HTTP入口。
+eventId为账号内独立幂等身份，格式沿H（≤64字母数字及`_.:-`，首位字母数字），区分大小写；FORM和CORRECT共用快照请求命名空间。重复同键同内容早于行情/日历校验返回原版本，异内容40901；同状态不同键也保存到原版的映射，后续修订不改变旧请求身份。失败事务没有成功请求映射，同键可重试。JSON拒绝归属、价格、数量、余额等额外字段。普通路由只接受服务器owner、DAILY（CUSTOM或STRATEGY）；没有历史HTTP入口。
 
 ## 形成、核对与精度
 
@@ -51,3 +51,5 @@ AccountServiceImpl.touch及AccountOrderServiceImpl.bump在原账务事务内将�
 后续H-07等应读取VALID原版；存在缺失/失效必须显式说明，不连接为连续有效序列。当前仅提供H本域服务及页面，P只读契约适配归D7，D6/G2历史形成及受信B调用见[历史账户契约](backtest-account-v1.md)，完整B多日编排归G3。历史读取进程内方法historical复用HistoricalContext，先核验task/attempt归属，再核对快照账户；D6/G2新增formHistorical/historicalSeries，仅进程内受信调用；核验active绑定/精确逻辑时钟/账务版本并复用H原资金核对，普通HTTP守卫保持。
 
 局部错误沿H：40001非法请求/非有效交易日，40401账号/原版不在范围，40901事件冲突、过期修订、未闭市、未核对或后续事实，50301必要日历/市场来源不可用。隔离SQL/HTTP/Chrome及真实来源的证据层级分别见任务验证表，不将供应商fixture或既往选定来源验证升级为全市场或生产安全验收。
+
+D7/G3兼容日常STRATEGY形成/更正/原读，复用同一H事实、水位及Python估值，不增加策略净值账。绑定/更换只使后续状态使用新修订，原快照不覆盖；[日常执行协议](h-daily-execution-v1.md)不提供GET估值。账户派生读者仍归D7/G4。

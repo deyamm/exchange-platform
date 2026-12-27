@@ -613,20 +613,7 @@ public class StrategyRuntimeServiceImpl implements StrategyRuntimeService {
 
     /** Requires all configured events, with fixed second-precision local times rather than caller cron/parameters. */
     private void validateArrangement(JsonNode arrangement, JsonNode configured) {
-        if (arrangement == null || !arrangement.isObject() || configured.isEmpty()
-                || !StrategyDeclarationRules.keys(arrangement).equals(StrategyDeclarationRules.keys(configured))) {
-            throw invalid("运行安排须恰好覆盖原版本事件");
-        }
-        for (JsonNode value : arrangement) {
-            if (!value.isTextual() || !value.asText().matches("[0-2][0-9]:[0-5][0-9]:[0-5][0-9]")) {
-                throw invalid("运行时间须为上海本地HH:mm:ss");
-            }
-            try {
-                LocalTime.parse(value.asText());
-            } catch (java.time.DateTimeException failure) {
-                throw invalid("运行时间非法");
-            }
-        }
+        com.exchange.platform.research.service.support.StrategyArrangementRules.validate(arrangement, configured);
     }
 
     /** Reuses published trading-day evidence; Monday-Friday is not a sufficient trading calendar. */

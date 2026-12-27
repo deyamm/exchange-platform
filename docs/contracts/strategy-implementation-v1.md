@@ -83,3 +83,5 @@ D6/G1兼容新增B固定任务引用：清理impact包含`backtestTasks`，按�
 D7/G1兼容增加`impact.portfolios`，每项含`id/versionId/status/revision`；摘要扫描沿根/全部传递固定发布依赖，包含归档原记录，最多10000项。任一非ARCHIVED独立STRATEGY主档增加`RECOVERABLE_PORTFOLIO:<id>`阻止原因，S停用、无实例均不解除。创建经同gate内ACTIVE/保留复查和P引用原子提交；未发布删除/不可恢复归档取得gate→P行NOWAIT后释放本引用保护。其他P/S/H/B/pin/租约仍分别守卫，不能据单一归档放行。归档原关联/固定定义在真实清理后仍可原读，不恢复字节；运行期生命周期属G2。见[P主档](portfolio-master.md#d7-g1固定策略关联)及[TASK-P-01-002](../development/tasks/P/TASK-P-01-002.md#verification)。
 
 D7/G2独立P运行归档补充：仅当S实例STOPPED、environment=INDEPENDENT_PORTFOLIO、永久P binding.instanceId以及原P的id/executionObjectId/environmentAttemptId/versionId全部匹配、P=STRATEGY/INDEPENDENT/ARCHIVED时，实例视为不可恢复历史。暂停/未归档始终阻止清理；P/根及传递引用释放不放宽H/B绑定、活跃策略/草稿、事件、运行/租约和pin守卫。真实运行→暂停保护→归档→实际清理→原状态/反馈读取见[TASK-P-03-002](../development/tasks/P/TASK-P-03-002.md#verification)。
+
+D7/G3日常H补充：有效`research_daily_strategy_binding`（含尚未准入或暂停可恢复）及待执行方案继续保护固定根/传递制品；只有原scope精确匹配的已结束binding与STOPPED实例才解除本日常引用，其他守卫保持。绑定/更换及方式切换按gate→S→H，gate内H忙行NOWAIT返回`DAILY_STATE_BUSY`；方案/确认沿S→H且不取gate。真实更换、忙行/迟到、实际清理及离线原读见[H日常契约](h-daily-execution-v1.md)和[TASK-H-09-002](../development/tasks/H/TASK-H-09-002.md#verification)。

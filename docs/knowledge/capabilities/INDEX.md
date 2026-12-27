@@ -84,4 +84,6 @@ D5受限调用首用：[S-04](../modules/S/S-04.md)复用CAP-01/02工程和原�
 
 D6/G3首次历史编排消费：[B-02](../modules/B/B-02.md)直接复用CAP-01/02及03～08、统一S Runtime/Runner/原反馈、H账务/日终/INITIAL收益；增加B采用前的必要历史指标/预热完整性检查及H本地reserve防迟到。新增B持久控制/回执属于B自身，无新公共CAP、任务平台、资产账或第二Runner。M调度/A app_result仅参考模式，未改作B事实；验证与来源/规模限制见[TASK-B-02-001](../../development/tasks/B/TASK-B-02-001.md#verification)。
 
-D7/G2首次P生产环境消费：复用S固定Runner/事件/原反馈与P已有日历/配置/估值；P原状态/采用/终身绑定归P，未新增CAP或平台。期初参考为既有Decimal内核的受信投影，不是日终原净值；复用判断及实际证据见[TASK-P-03-002](../../development/tasks/P/TASK-P-03-002.md#verification)和[复用映射](investment-reuse-map.md)，日常/全来源及完整公共能力仍未验收。
+D7/G2首次P生产环境消费：复用S固定Runner/事件/原反馈与P已有日历/配置/估值；P原状态/采用/终身绑定归P，未新增CAP或平台。期初参考为既有Decimal内核的受信投影，不是日终原净值；复用判断及实际证据见[TASK-P-03-002](../../development/tasks/P/TASK-P-03-002.md#verification)和[复用映射](investment-reuse-map.md)，日常G3增量见下文，全来源及完整公共能力仍未验收。
+
+D7/G3 H日常生产消费：直接复用S Runtime/Runner/原反馈、CAP-01/02/03～09和H原资金/交易/权益/日终/收益，兼容新增H所属binding/不可变状态及原execution日常预览确认。实际状态投影由HistoricalAccountState.snapshot共享，数量仍用既有h-rebalance-v1；不新增CAP、另一Runner/账本或公共平台。协议见[H日常执行](../../contracts/h-daily-execution-v1.md)，复用及真实验证见[TASK-H-09-002](../../development/tasks/H/TASK-H-09-002.md#verification)；P派生、聚合及完整来源/安全仍后续。

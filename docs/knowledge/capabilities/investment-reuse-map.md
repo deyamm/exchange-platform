@@ -68,4 +68,6 @@ D2/G1实际增量：[H-01](../modules/H/H-01.md)与[H-02](../modules/H/H-02.md)�
 
 先读目标行及关联 CAP 条目，再核对入口和对应测试；当场确认“直接复用”是否仍满足该任务输入规模、时点和版本要求。兼容扩展须说明现有调用方、失败语义和回归范围；仅参考部分按 P/S/B/H 唯一归属建设，不把 M/A 的表改名或复用状态作为实现捷径。前置缺口和必要验证集中维护在 [差距分析](../../bootstrap/REUSE_GAP_ANALYSIS.md)，不在本表维护动态任务状态。
 
-D7/G2 P首次生产环境消费：直接复用S Runner/instance/event/lease、反馈SPI、CAP-01/02/03～09及既有P配置/日历/Decimal估值；兼容default lifecycle hook、策略专属冻结、18位成员比例和期初参考计算。新增永久binding/prepared state/adoption均为P所属原事实，不登记通用CAP、不复制H账本/事件平台或Runner构建。P可独立于H/B运行，真正跨服务/页面证据及来源边界见[TASK-P-03-002](../../development/tasks/P/TASK-P-03-002.md#verification)；日常H适配及完整公共能力仍后续。
+D7/G2 P首次生产环境消费：直接复用S Runner/instance/event/lease、反馈SPI、CAP-01/02/03～09及既有P配置/日历/Decimal估值；兼容default lifecycle hook、策略专属冻结、18位成员比例和期初参考计算。新增永久binding/prepared state/adoption均为P所属原事实，不登记通用CAP、不复制H账本/事件平台或Runner构建。P可独立于H/B运行，真正跨服务/页面证据及来源边界见[TASK-P-03-002](../../development/tasks/P/TASK-P-03-002.md#verification)；日常H适配增量见下文，完整公共能力仍后续。
+
+D7/G3 H日常策略首用：兼容原H资金/预留/交易/权益/持仓/日终/收益支持DAILY/STRATEGY，但自主preview/submit/cancel保留CUSTOM守卫；新增受信原方案调用，不开放日期/状态上传。复用S Runner及lifecycle/反馈SPI、原制品gate与h-rebalance-v1，抽取HistoricalAccountState.snapshot及安排校验共用；新增binding/prepared state与日常execution均为H原事实，无新CAP/基础设施。真实Gateway/Chrome、三来源/两模式及共享回归见[TASK-H-09-002](../../development/tasks/H/TASK-H-09-002.md#verification)。

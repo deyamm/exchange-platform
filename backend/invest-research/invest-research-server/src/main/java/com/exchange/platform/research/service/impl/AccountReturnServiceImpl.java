@@ -28,6 +28,7 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Set;
 import java.util.Map;
 import java.util.Objects;
 import org.springframework.beans.factory.annotation.Value;
@@ -194,7 +195,7 @@ public class AccountReturnServiceImpl implements AccountReturnService {
     private Account daily(String id) {
         Account account = accounts.lockById(id);
         if (account == null || !owner.equals(account.getOwnerId()) || !"DAILY".equals(account.getAccountType())
-                || !"CUSTOM".equals(account.getManagementMode())) {
+                || !Set.of("CUSTOM", "STRATEGY").contains(account.getManagementMode())) {
             throw new BusinessException(40401, "账户不存在或不属于当前日常范围");
         }
         return account;

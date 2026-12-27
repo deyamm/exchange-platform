@@ -31,4 +31,10 @@ public interface AccountOrderService {
     /** 受信历史权益/成交同步，不替换全局Clock。 */
     void historicalSynchronize(AccountService.HistoricalContext context, String accountId);
 
+    /** Daily H-owned original plans share the existing order, reserve and fill transaction. */
+    AccountOrderPreviewView dailyPlanPreview(String accountId, String executionId, AccountOrderRequest request);
+    AccountOrderView dailyPlanSubmit(String accountId, String executionId, AccountOrderRequest request);
+    /** Rebinding cancels pending originals and releases their original reserves. */
+    void cancelStrategyOrders(String accountId);
+    void cancelStrategyOrders(String accountId, String executionId);
 }

@@ -5,7 +5,7 @@
         ><div class="heading">
           <div>
             <h2>模拟账户</h2>
-            <p>日常自定义账户与资金流水</p>
+            <p>日常账户、策略管理与资金流水</p>
           </div>
           <el-button type="primary" :disabled="saving" @click="openCreate">新建账户</el-button>
         </div></template
@@ -51,7 +51,7 @@
             <p>{{ selected.code }} · {{ selected.benchmark?.targetName || '未设置基准' }}</p>
           </div>
           <div class="actions">
-            <el-button type="primary" :disabled="saving || selected.status !== 'ENABLED'" @click="openOrder">模拟委托</el-button>
+            <el-button type="primary" :disabled="saving || selected.status !== 'ENABLED' || selected.managementMode !== 'CUSTOM'" @click="openOrder">模拟委托</el-button>
             <el-button :disabled="saving" @click="cashDialog('DEPOSIT')">入金</el-button
             ><el-button :disabled="saving" @click="cashDialog('WITHDRAW')">出金</el-button
             ><el-button :disabled="saving" @click="openEdit">编辑资料</el-button
@@ -60,7 +60,7 @@
         </div></template
       >
       <el-descriptions :column="4" border
-        ><el-descriptions-item label="账户类型">日常自定义</el-descriptions-item
+        ><el-descriptions-item label="账户类型">日常{{ selected.managementMode === 'STRATEGY' ? '策略' : '自定义' }}</el-descriptions-item
         ><el-descriptions-item label="初始资金">{{
           money(selected.initialCash)
         }}</el-descriptions-item
@@ -117,7 +117,7 @@
         <el-table-column prop="referencePrice" label="参考价" width="110" />
         <el-table-column label="状态" width="100"><template #default="s">{{ orderStatus(s.row.status) }}</template></el-table-column>
         <el-table-column prop="diagnostic" label="说明" min-width="160" />
-        <el-table-column label="操作" width="90"><template #default="s"><el-button v-if="s.row.status === 'PENDING'" link type="danger" @click="cancelOrder(s.row.eventId)">取消</el-button></template></el-table-column>
+        <el-table-column label="操作" width="90"><template #default="s"><el-button v-if="s.row.status === 'PENDING' && selected.managementMode === 'CUSTOM'" link type="danger" @click="cancelOrder(s.row.eventId)">取消</el-button></template></el-table-column>
       </el-table>
       <div class="pager"><el-pagination v-model:current-page="orderPage" :page-size="20" :total="orderTotal" layout="total, prev, pager, next" @current-change="refreshSelected" /></div>
       <el-table :data="positionRows" row-key="assetCode" size="small" class="ledger">
@@ -139,6 +139,7 @@
         <el-table-column label="核算记录" width="110"><template #default="s"><el-popover placement="left" :width="440" trigger="click"><pre class="action-evidence">{{ s.row.resultJson }}</pre><template #reference><el-button link type="primary">查看</el-button></template></el-popover></template></el-table-column>
       </el-table>
       <div class="pager"><el-pagination v-model:current-page="actionPage" :page-size="20" :total="actionTotal" layout="total, prev, pager, next" @current-change="refreshSelected" /></div>
+      <AccountStrategyRuntime :account="selected" @changed="refreshSelected" />
       <AccountSnapshots :key="`${selected.id}:${selected.version}`" :account-id="selected.id" />
       <AccountReturns :key="`returns:${selected.id}:${selected.version}`" :account-id="selected.id" />
     </el-card>
@@ -216,6 +217,7 @@
 </template>
 <script setup lang="ts">
 import { onMounted, reactive, ref, watch } from 'vue';
+import AccountStrategyRuntime from './AccountStrategyRuntime.vue';
 import AccountSnapshots from './AccountSnapshots.vue';
 import AccountReturns from './AccountReturns.vue';
 import { ElMessage } from 'element-plus';

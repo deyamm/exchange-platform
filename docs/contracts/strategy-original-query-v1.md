@@ -50,3 +50,7 @@ producer返回至多100个Feedback，每条携带`source,feedbackId,revision`及
 ## D7/G2 P原反馈引用
 
 INDEPENDENT_PORTFOLIO已注册PortfolioFeedbackProvider；无P采用返回AWAITING_FEEDBACK，P源失败仍明确失败。RESULT为P原adoptionId，INVESTMENT_STATE为P原prepared stateId，CONFIGURATION为原PCFG，PERFORMANCE为该配置关联的P-04原PSNP（最多90条）；不新增SNAPSHOT种类、不复制净值结果。P adopt状态ADOPTED映射ADOPTED，其余映射REJECTED，NO_ACTION/HOLD详细原因保留；executionStatus独立PENDING/EFFECTIVE/REPLACED/CANCELLED/NO_ACTION。五项Scope、P归属/原配置ID须一致，清理/当前来源中断不阻碍原读；S原查询服务保持已有SPI，无GET采用/重算副作用。
+
+## D7/G3 日常H原反馈引用
+
+DAILY_ACCOUNT已接生产`DailyFeedbackProvider`，复用H历史反馈的原件投影及五项Scope校验；RESULT为H execution，INVESTMENT_STATE为H准备状态或execution的RESULT实际状态。原准备/方案/成交保留各自时点与修订，GET不创建状态、不处理到期账务或重取当前来源。结束绑定和真清理不删除原件；未采用/未生成与失败明确区分。H路由、绑定及执行规则见[日常执行契约](h-daily-execution-v1.md)，G5完整跨环境汇聚另计。

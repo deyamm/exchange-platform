@@ -56,6 +56,9 @@ public interface StrategyArtifactCleanupMapper extends StrategyArtifactGate {
         + "'irreversibleHistory',IF(i.environment='HISTORICAL_BACKTEST' AND i.status='STOPPED' AND EXISTS "
         + "(SELECT 1 FROM research_historical_binding b WHERE b.instance_id=i.id AND b.account_id=i.execution_object_id "
         + "AND b.version_id=i.version_id AND b.attempt_id=i.environment_attempt_id AND b.active=0) "
+        + "OR i.environment='DAILY_ACCOUNT' AND i.status='STOPPED' AND EXISTS "
+        + "(SELECT 1 FROM research_daily_strategy_binding b WHERE b.instance_id=i.id AND b.account_id=i.execution_object_id "
+        + "AND b.version_id=i.version_id AND b.id=i.environment_attempt_id AND b.active_account_key IS NULL) "
         + "OR i.environment='INDEPENDENT_PORTFOLIO' AND i.status='STOPPED' AND EXISTS "
         + "(SELECT 1 FROM research_portfolio_strategy_binding b JOIN research_portfolio p ON p.id=b.portfolio_id "
         + "WHERE b.instance_id=i.id AND p.id=i.execution_object_id AND p.id=i.environment_attempt_id "
@@ -65,7 +68,9 @@ public interface StrategyArtifactCleanupMapper extends StrategyArtifactGate {
     List<String> instances(String digest);
 
     @Select("SELECT JSON_OBJECT('accountId',account_id,'instanceId',instance_id,'versionId',version_id,'active',active,'revision',revision) "
-        + "FROM research_historical_binding WHERE version_id IN (" + VERSION_IDS + ") ORDER BY account_id LIMIT 10001")
+        + "FROM research_historical_binding WHERE version_id IN (" + VERSION_IDS + ") "
+        + "UNION ALL SELECT JSON_OBJECT('accountId',account_id,'instanceId',instance_id,'versionId',version_id,'active',active_account_key IS NOT NULL,'revision',id) "
+        + "FROM research_daily_strategy_binding WHERE version_id IN (" + VERSION_IDS + ") LIMIT 10001")
     List<String> bindings(String digest);
 
     @Select("SELECT JSON_OBJECT('id',e.id,'status',e.status,'attemptId',e.current_attempt_id) FROM research_strategy_event e "
@@ -80,7 +85,7 @@ public interface StrategyArtifactCleanupMapper extends StrategyArtifactGate {
     List<String> runs(String digest);
 
     @Select("SELECT JSON_OBJECT('id',id,'accountId',account_id,'status',execution_status) FROM research_account_execution "
-        + "WHERE version_id IN (" + VERSION_IDS + ") AND execution_status='PENDING_WINDOW' ORDER BY id LIMIT 10001")
+        + "WHERE version_id IN (" + VERSION_IDS + ") AND execution_status IN ('PENDING_WINDOW','READY') ORDER BY id LIMIT 10001")
     List<String> pendingAdoptions(String digest);
 
     @Select("SELECT JSON_OBJECT('id',operation_id,'createdAt',created_at) FROM research_strategy_artifact_operation "

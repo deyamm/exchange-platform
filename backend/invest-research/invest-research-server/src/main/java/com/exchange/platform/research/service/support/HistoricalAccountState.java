@@ -92,24 +92,33 @@ public class HistoricalAccountState {
      */
     public JsonNode refresh(HistoricalBinding b, HistoricalContext context) {
         Account a = account(context, b.getAccountId(), true);
+        JsonNode snapshot = snapshot(a, context.businessTime(), b.getRevision());
+        b.setAccountVersion(a.getVersion());
+        b.setStateJson(snapshot.toString());
+        bindings.updateById(b);
+        return snapshot;
+    }
+
+    /** Shared actual-H projection; the caller supplies only a trusted server or historical clock. */
+    public JsonNode snapshot(Account a, OffsetDateTime time, long revision) {
         ObjectNode state =
                 json.createObjectNode()
                         .put("executionObjectId", a.getId())
-                        .put("asOf", context.businessTime().toLocalDateTime().toString())
-                        .put("revision", b.getRevision());
+                        .put("asOf", time.toLocalDateTime().toString())
+                        .put("revision", revision);
         ObjectNode holdings = state.putObject("holdings");
         java.util.List<com.exchange.platform.research.entity.AccountPosition> rows =
                 holdings(a.getId());
         Map<String, BigDecimal> values = new TreeMap<>();
         BigDecimal total = a.getCash();
-        LocalDate date = context.businessTime().toLocalDate();
+        LocalDate date = time.toLocalDate();
         if (!rows.isEmpty()) {
             java.util.Map<
                             java.time.LocalDate,
                             com.exchange.platform.research.service.support.TradingDayWindow.Day>
                     days = calendars.read(date, false);
             LocalDate effective = window.lastOnOrBefore(date, days);
-            if (context.businessTime().toInstant().isBefore(window.cutover(effective))) {
+            if (time.toInstant().isBefore(window.cutover(effective))) {
                 effective = days.get(effective).previousTradingDate();
             }
             if (effective == null || days.get(effective) == null) {
@@ -117,9 +126,9 @@ public class HistoricalAccountState {
             }
             for (AccountPosition p : rows) {
                 boolean close =
-                        context.businessTime().toLocalTime().isBefore(LocalTime.of(9, 15))
+                        time.toLocalTime().isBefore(LocalTime.of(9, 15))
                                 || date.isAfter(effective)
-                                || !context.businessTime()
+                                || !time
                                         .toLocalTime()
                                         .isBefore(LocalTime.of(15, 0));
                 com.exchange.platform.data.client.dto.AccountMarketResult quote =
@@ -127,7 +136,7 @@ public class HistoricalAccountState {
                                 p.getAssetCode(),
                                 effective,
                                 days.get(effective).previousTradingDate(),
-                                context.businessTime().toInstant(),
+                                time.toInstant(),
                                 close);
                 String price =
                         close && quote.sourceDate().equals(effective)
@@ -150,7 +159,7 @@ public class HistoricalAccountState {
             allocated = allocated.add(weight);
             // Cost/quantity are original H facts; holding duration comes from the earliest actual
             // fill, not last target.
-            int days = holdingDays(p, context.businessTime().toLocalDate());
+            int days = holdingDays(p, time.toLocalDate());
             holdings.putObject(p.getAssetCode())
                     .put("weight", weight.toPlainString())
                     .put("holdingDays", days)
@@ -164,9 +173,6 @@ public class HistoricalAccountState {
                 a.getShares().signum() == 0
                         ? "1"
                         : total.divide(a.getShares(), 18, RoundingMode.HALF_EVEN).toPlainString());
-        b.setAccountVersion(a.getVersion());
-        b.setStateJson(state.toString());
-        bindings.updateById(b);
         return state;
     }
 
