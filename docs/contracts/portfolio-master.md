@@ -1,10 +1,10 @@
-# 独立组合主档（D1及D7 G1）
+# 组合主档与统一只读查询（D1及D7）
 
 首次使用：TASK-P-01-001；TASK-P-02-001接通草稿成员。资源前缀 `/api/v1/research/portfolios`，沿用 ApiResponse 与 PageResult（records）。成员细节见[草稿契约](portfolio-draft.md)，发布及完整配置见[配置契约](portfolio-configuration.md)，G4原快照见[估值契约](portfolio-valuation.md)。
 
 - `GET /capabilities`：MarketAssetType 全量能力，组合本期仅支持 STOCK/INDEX；计算属性 TRADABLE/INDICATOR，空集合属性为 null。先拒绝可交易/指标混类，再拒绝本期不支持类别。
-- `GET /`：keyword（名称/编码）、portfolioType、source、assetType、status，pageNo≥1、pageSize 1～100。按 createdAt DESC、id DESC 稳定排序。现有主档支持 CUSTOM/STRATEGY、INDEPENDENT；ACCOUNT为合法筛选但派生视图尚未接入。
-- `GET /{id}`：稳定字符串身份；编码不作为路径身份。详情及列表含服务端 capabilities、当前草稿真实memberCount、最近有效成功快照的latestNavDate/netValue/returnRate（当日收益）；没有成功快照时为null及缺失原因。
+- `GET /`：keyword（名称/编码）、portfolioType、source、assetType、status，pageNo≥1、pageSize 1～100。来源为首排序键（INDEPENDENT在先），各来源按 createdAt DESC、id DESC 稳定排序；同一只读事务 COUNT + 本页 LIMIT/OFFSET，不全量合并，total为所选来源总数。支持 CUSTOM/STRATEGY、INDEPENDENT/ACCOUNT；独立状态DRAFT/PUBLISHED/ARCHIVED，账户状态ENABLED/DISABLED。不匹配的来源/状态组合返回0条。
+- `GET /{id}`：稳定字符串身份；编码不作为路径身份。详情及列表含服务端 capabilities；独立来源提供当前草稿真实memberCount、最近有效成功快照的latestNavDate/netValue/returnRate（当日收益），没有成功快照时为null及缺失原因；账户来源见下节。兼容新增accountId，独立来源为null。
 - `POST /`：code（1～64，字母数字下划线连字符，转大写）、name（去首尾空白后1～100）、description（≤1000，可null）、assetTypes（MarketAssetType数组，可空，不重复）、benchmark（可null，否则 targetType=INDEX + 完整 targetCode）。source/portfolioType省略时仍为 INDEPENDENT/CUSTOM；STRATEGY另见下节。服务端生成id，DRAFT，version=1。
 - `PUT /{id}`：全量替换上述基础字段，额外必填 version≥1；code不可变。null description/benchmark用于清空。归档不可编辑。
 - `POST /{id}/copy`：仅CUSTOM，code、name、version（源版本）；原子读取源基础字段及草稿成员，生成新身份/DRAFT/version=1；可复制归档主档；基准/成员重新校验，比例和顺序保留，不复制运行历史；失败整体回滚。
@@ -33,3 +33,17 @@ V23给`research_portfolio`增加不可变策略身份/版本/原versionId列和(
 G1不创建S实例、事件、决策、配置、快照或H/B对象，不把空成员和无净值解释为已运行。运行控制/采用/反馈由D7 G2接入，账户派生查询由G4接入；任务完成不表示完整P-01或D7完成。
 
 D7/G2由`PortfolioStrategyService`统一运行期归档：锁外准备日历，gate→S实例NOWAIT→P行NOWAIT内停止/取消待生效/归档及截止一起提交；暂停/未归档仍保护制品，归档不能恢复。基础资料可在PUBLISHED维护，不改固定关联。终身绑定建立后即使尚未发布也不可删除。原GET固定定义、实例及采用均不触发执行，`diagnostic`仅说明本地已建实例/停用/制品状态，不承诺来源就绪；协议见[策略采用](portfolio-configuration.md#d7-g2策略采用及运行控制)。
+
+
+<a id="d7-account"></a>
+## D7/G4 日常账户派生只读来源
+
+每个服务器个人归属（`account.owner-id`，默认PERSONAL）的DAILY账户恰有一个`ACCOUNT:<H账户ID>`身份，无P主档/成员行；编码、名称、说明、基准、状态、version和时间继承H，类型继承CUSTOM/STRATEGY。换管理方式、策略或固定版本不换身份；HISTORICAL、其他owner和缺失账户拒绝，不能从HTTP覆盖归属。assetTypes/fixedAssetType为STOCK，calculationProperty为TRADABLE，memberCount为H当前非零实际持仓数；策略关联取当前H固定binding。所有capabilities=false。
+
+`GET /{id}/account?pageNo=1&pageSize=20`（1～100）返回`AccountPortfolioView.Detail`：source含H AccountView、原策略ID/版本/版本ID、latestSnapshot摘要、已保存原收益的netValue/returnRate/returnId及缺失原因；positions是当前H持仓分页（assetCode升序），含实际数量/冻结量、平均成本、剩余成本、已实现盈亏及费用。当前市值/权重只在最新H原日终VALID且accountVersion等于当前修订时引用，valuationDate保留该原日终交易日；比例为0～1的18位十进制字符串。纯现金当前总资产直接取实际现金，正总资产现金权重为1；零总资产权重未知。缺失/失效/修订不符时当前市值/权重为null并诊断，原快照的ID/日期/金额仍保留。当前账务businessTime与原日终日期分列，不把原日终持仓冒充当前数量。
+
+统一摘要的净值/当日收益只引用已有H收益原结果：选endDate/createdAt/id倒序最近原结果，须CURRENT且有与最新VALID原快照ID及交易日一致的VALID点；保留原returnId，不推导份额净值，不回退其他旧日。缺失时latestNavDate/netValue/returnRate为null及原因。CURRENT仅说明原引用未变，不代表行情最新或比较可用。P不新建账户估值/净值账，无配置依据时不提供配置权重或偏离。
+
+原日终历史和明细沿H `GET /accounts/{accountId}/snapshots[/{snapshotId}]`按原ID读取；前端`/account?account=<H账户ID>`直达原账户。原读与当前投影请求独立，依赖中断不遮蔽已保存H原件。统一来源查询遇H持久化故障明确失败，显式INDEPENDENT查询仍可独立使用，不静默丢失账户行。
+
+创建source=ACCOUNT被拒绝；P编辑/复制/草稿保存及校验/等权/配置提交及撤销/运行控制及采用/归档/删除/估值全部在服务层拒绝该身份（40001）。独立草稿、配置、策略状态及P快照GET同样不接受ACCOUNT，防止混读账本。统一GET不进行同步、交易、行情/Runner调用、日终形成或收益重算；H快照/收益GET使用非锁定归属校验，同一只读事务读一致修订，写路径继续按原H账户锁序执行。证据见[TASK-P-01-003](../development/tasks/P/TASK-P-01-003.md#verification)，任务交付不等于P/H整模块或D7出口通过。

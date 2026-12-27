@@ -1,5 +1,7 @@
 package com.exchange.platform.research.service;
 
+import com.exchange.platform.research.api.response.AccountPortfolioView;
+
 import java.util.List;
 import com.exchange.platform.common.core.enums.MarketAssetType;
 import com.exchange.platform.common.core.page.PageResult;
@@ -10,8 +12,11 @@ import com.exchange.platform.research.api.response.PortfolioView;
 import com.exchange.platform.research.api.response.PortfolioDraftView;
 import com.exchange.platform.research.api.request.PortfolioDraftRequest;
 
-/** 独立自定义主档的查询及事务入口。 */
+/** 统一组合查询及独立组合事务入口。 */
 public interface PortfolioService {
+    /** H所属只读当前资产及持仓投影，不触发估值或账务。 */
+    AccountPortfolioView.Detail account(String id, int pageNo, int pageSize);
+
     /** 返回本期组合能力。 */
     List<PortfolioAssetCapabilityView> capabilities();
 

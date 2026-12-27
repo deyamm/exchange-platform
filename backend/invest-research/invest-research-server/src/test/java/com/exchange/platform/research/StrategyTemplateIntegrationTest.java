@@ -6480,6 +6480,11 @@ class StrategyTemplateIntegrationTest {
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_event WHERE account_id=? AND event_type='DIVIDEND'", Integer.class, id)).isEqualTo(1);
         assertThat(new java.math.BigDecimal(accounts().get(id).shares())).isEqualByComparingTo("1000");
         assertThat(accounts().reconcile(id).consistent()).isTrue();
+        com.exchange.platform.research.api.response.AccountPortfolioView.Detail projection = portfolios().account("ACCOUNT:" + id, 1, 20);
+        assertThat(projection.source().account().cash()).isEqualTo(accounts().get(id).cash());
+        assertThat(new java.math.BigDecimal(projection.positions().records().get(0).quantity())).isEqualByComparingTo(
+            sql.queryForObject("SELECT quantity FROM research_account_position WHERE account_id=?", java.math.BigDecimal.class, id));
+        assertThat(projection.source().account().shares()).isEqualTo(accounts().get(id).shares());
     }
 
     /** Cash-only strategy accounts preserve deposit shares, daily snapshots and zero investment return. */
@@ -6980,6 +6985,332 @@ class StrategyTemplateIntegrationTest {
             assertThat(accounts().get(id).cash()).isEqualTo("500.00");
             assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_daily_account_state", Long.class)).isEqualTo(originalCount);
         } finally { stop(gateway); }
+    }
+
+    /** Every daily H identity appears once; source ordering and offsets cross a real source boundary. */
+    @Test
+    void p01AccountProjectionPagingFiltersAndOwnership() throws Exception {
+        JsonNode publication = hPublication("p01-account-list", "0.5", List.of("000001.SZ"));
+        p03Time("2026-12-23T09:14:00");
+        String first = h09Account("P01-A");
+        String second = h09Account("P01-B");
+        String third = h09Account("P01-C");
+        h09Bind(publication, second, "MANUAL");
+        accounts().status(third, new com.exchange.platform.research.api.request.AccountStatusRequest(1, false));
+        String historical = hAccount("p01-hidden-history", "one", "1000.00");
+        String foreign = h09Account("P01-FOREIGN");
+        sql.update("UPDATE research_account SET owner_id='OTHER' WHERE id=?", foreign);
+        com.exchange.platform.research.api.response.PortfolioView independent = portfolios().create(p01Input(publication, "P01-INDEPENDENT"));
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (int index = 1; index <= 4; index++) {
+            com.exchange.platform.common.core.page.PageResult<com.exchange.platform.research.api.response.PortfolioView> page =
+                portfolios().page(null, null, null, null, null, index, 1);
+            assertThat(page.total()).isEqualTo(4);
+            assertThat(page.records()).hasSize(1);
+            assertThat(seen.add(page.records().get(0).id())).isTrue();
+            if (index == 1) {
+                assertThat(page.records().get(0).id()).isEqualTo(independent.id());
+            }
+        }
+        assertThat(seen).containsExactlyInAnyOrder(independent.id(), "ACCOUNT:" + first, "ACCOUNT:" + second, "ACCOUNT:" + third);
+        assertThat(portfolios().page(null, null, null, null, null, Integer.MAX_VALUE, 100).records()).isEmpty();
+        assertThat(portfolios().page(null, "STRATEGY", "ACCOUNT", null, null, 1, 20).records())
+            .extracting(com.exchange.platform.research.api.response.PortfolioView::accountId).containsExactly(second);
+        assertThat(portfolios().page("P01-C", "CUSTOM", "ACCOUNT", null, "DISABLED", 1, 20).total()).isEqualTo(1);
+        assertThat(portfolios().page(null, null, "ACCOUNT", com.exchange.platform.common.core.enums.MarketAssetType.INDEX, null, 1, 20).total()).isZero();
+        assertThat(portfolios().page(null, null, "ACCOUNT", null, "DRAFT", 1, 20).total()).isZero();
+        assertThat(portfolios().page(null, null, "INDEPENDENT", null, "ENABLED", 1, 20).total()).isZero();
+        for (String unavailable : List.of(historical, foreign, "ACCT-missing")) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> portfolios().get("ACCOUNT:" + unavailable)).hasMessageContaining("不存在");
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> portfolios().account("ACCOUNT:" + unavailable, 1, 20)).hasMessageContaining("不存在");
+        }
+        assertThat(portfolios().get("ACCOUNT:" + first).netValue()).isNull();
+        assertThat(portfolios().get("ACCOUNT:" + first).valuationUnavailableReason()).contains("尚无H原日终");
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio", Integer.class)).isEqualTo(1);
+        JsonNode pageHttp = json.readTree(http.getForObject(root().replace("strategy-templates", "portfolios") + "?source=ACCOUNT&pageSize=2", String.class));
+        assertThat(pageHttp.path("code").asInt()).isZero();
+        assertThat(pageHttp.at("/data/total").asInt()).isEqualTo(3);
+        assertThat(pageHttp.at("/data/records").size()).isEqualTo(2);
+    }
+
+    /** Actual H fills/costs survive binding replacement; strategy mode never changes the derived identity. */
+    @Test
+    void p01AccountStrategyReplacementAndAssetFacts() throws Exception {
+        JsonNode publication = hPublication("p01-account-replace", "0.5", List.of("000001.SZ"));
+        p03Time("2026-12-23T09:14:00");
+        String id = h09Account("P01-REPLACE");
+        String derived = portfolios().get("ACCOUNT:" + id).id();
+        h09Bind(publication, id, "AUTO");
+        h09Decision(id, "DECISION");
+        h09().consume();
+        p03Time("2026-12-23T09:15:00");
+        h09().consume();
+        com.exchange.platform.research.api.response.AccountPortfolioView.Detail actual = portfolios().account(derived, 1, 20);
+        assertThat(actual.source().account().cash()).isEqualTo("500.00");
+        assertThat(actual.positions().records()).hasSize(1);
+        assertThat(new java.math.BigDecimal(actual.positions().records().get(0).quantity())).isEqualByComparingTo("50");
+        assertThat(new java.math.BigDecimal(actual.positions().records().get(0).averageCost())).isEqualByComparingTo("10");
+        assertThat(actual.positions().records().get(0).remainingCost()).isEqualTo("500.00");
+        assertThat(actual.positions().records().get(0).marketValue()).isNull();
+        assertThat(actual.currentTotalAssets()).isNull();
+        p03Time("2026-12-23T18:01:00");
+        com.exchange.platform.research.service.AccountSnapshotService snapshots = research.getBean(com.exchange.platform.research.service.AccountSnapshotService.class);
+        com.exchange.platform.research.api.response.AccountSnapshotView original = snapshots.form(id,
+            new com.exchange.platform.research.api.request.AccountSnapshotRequest("projection-close", java.time.LocalDate.parse("2026-12-23")));
+        actual = portfolios().account(derived, 1, 20);
+        assertThat(actual.source().latestSnapshot().id()).isEqualTo(original.id());
+        assertThat(actual.currentTotalAssets()).isEqualTo("1000.00");
+        assertThat(actual.positions().records().get(0).weight()).isEqualTo("0.500000000000000000");
+        assertThat(actual.currentCashWeight()).isEqualTo("0.500000000000000000");
+        assertThat(actual.valuationDate()).isEqualTo("2026-12-23");
+        p03Time("2026-12-24T09:14:00");
+        h09Bind(publication, id, "MANUAL");
+        assertThat(portfolios().get(derived).id()).isEqualTo(derived);
+        assertThat(portfolios().get(derived).strategyVersionId()).isEqualTo(publication.path("id").asText());
+        assertThat(portfolios().account(derived, 1, 20).source().account().cash()).isEqualTo("500.00");
+        JsonNode replacement = executableComplete("p01-account-replace-other", "template-complete", Map.of("universe", List.of("000001.SZ"), "target-exposure", "0.2"));
+        h09Bind(replacement, id, "MANUAL");
+        assertThat(portfolios().get(derived).strategyId()).isEqualTo(replacement.path("strategyId").asText());
+        assertThat(portfolios().page(null, null, "ACCOUNT", null, null, 1, 20).total()).isEqualTo(1);
+        assertThat(portfolios().account(derived, 1, 20).currentTotalAssets()).isNull();
+        assertThat(snapshots.get(id, original.id()).totalAssets()).isEqualTo(original.totalAssets());
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio", Integer.class)).isZero();
+    }
+
+    /** Original H NAV/date is reused exactly; current cash flows and invalidated old snapshots are distinct. */
+    @Test
+    void p01AccountOriginalNavCashFlowsAndOfflineReads() throws Exception {
+        hPublication("p01-account-nav", "0", List.of("000001.SZ"));
+        p03Time("2026-12-23T09:14:00");
+        String id = h09Account("P01-NAV");
+        sql.update("DELETE FROM md_market_asset_index");
+        sql.update("INSERT INTO md_market_asset_index(asset_code,asset_name,launch_date) VALUES('000300.SH','Projection index','2000-01-01')");
+        sql.update("INSERT INTO md_sync_batch(master_data_type,dataset_code,sync_type,status,published_at) VALUES('MARKET_ASSET_INDEX','P01_INDEX','FULL','PUBLISHED',NOW())");
+        accounts().update(id, new com.exchange.platform.research.api.request.AccountUpdateRequest(1, "P01-NAV", null, "000300.SH"));
+        p03Time("2026-12-23T18:01:00");
+        com.exchange.platform.research.service.AccountSnapshotService snapshots = research.getBean(com.exchange.platform.research.service.AccountSnapshotService.class);
+        com.exchange.platform.research.api.response.AccountSnapshotView first = snapshots.form(id,
+            new com.exchange.platform.research.api.request.AccountSnapshotRequest("first", java.time.LocalDate.parse("2026-12-23")));
+        p03Time("2026-12-24T09:14:00");
+        accounts().cashFlow(id, new com.exchange.platform.research.api.request.AccountCashFlowRequest("deposit", "DEPOSIT", "200.00", "projection"));
+        p03Time("2026-12-24T18:01:00");
+        com.exchange.platform.research.api.response.AccountSnapshotView latest = snapshots.form(id,
+            new com.exchange.platform.research.api.request.AccountSnapshotRequest("second", java.time.LocalDate.parse("2026-12-24")));
+        com.exchange.platform.research.api.response.AccountReturnView result = research.getBean(com.exchange.platform.research.service.AccountReturnService.class).calculate(id,
+            new com.exchange.platform.research.api.request.AccountReturnRequest("nav", java.time.LocalDate.parse("2026-12-23"), java.time.LocalDate.parse("2026-12-24")));
+        JsonNode lastPoint = json.readTree(result.resultJson()).path("points").get(1);
+        com.exchange.platform.research.api.response.AccountPortfolioView.Detail actual = portfolios().account("ACCOUNT:" + id, 1, 20);
+        assertThat(actual.source().netValue()).isEqualTo(lastPoint.path("nav").asText());
+        assertThat(actual.source().returnRate()).isEqualTo(lastPoint.path("dailyReturn").asText());
+        assertThat(actual.source().returnId()).isEqualTo(result.id());
+        assertThat(actual.source().latestSnapshot().id()).isEqualTo(latest.id());
+        assertThat(actual.source().account().benchmark().targetCode()).isEqualTo("000300.SH");
+        assertThat(actual.currentTotalAssets()).isEqualTo("1200.00");
+        assertThat(actual.currentCashWeight()).isEqualTo("1.000000000000000000");
+        java.util.Map<String, JsonNode> facts = p01AccountFacts();
+        Files.writeString(directory.resolve("runner-coverage.json"), "[]");
+        sql.update("UPDATE dataset SET dataset_status=0");
+        for (int count = 0; count < 3; count++) {
+            assertThat(portfolios().account("ACCOUNT:" + id, 1, 20)).isEqualTo(actual);
+            assertThat(snapshots.get(id, first.id()).cash()).isEqualTo("1000.00");
+        }
+        assertThat(p01AccountFacts()).isEqualTo(facts);
+        // A same-day fact invalidates the head; original ID/date/amount stays readable while current cash changes.
+        accounts().cashFlow(id, new com.exchange.platform.research.api.request.AccountCashFlowRequest("deposit-late", "DEPOSIT", "100.00", "invalidate"));
+        com.exchange.platform.research.api.response.AccountPortfolioView.Detail invalid = portfolios().account("ACCOUNT:" + id, 1, 20);
+        assertThat(invalid.source().netValue()).isNull();
+        assertThat(invalid.source().latestSnapshot().id()).isEqualTo(latest.id());
+        assertThat(invalid.source().latestSnapshot().status()).isEqualTo("INVALIDATED");
+        assertThat(snapshots.get(id, latest.id()).totalAssets()).isEqualTo(latest.totalAssets());
+    }
+
+    /** All forged product write channels are rejected, including server-only service calls, with SQL originals unchanged. */
+    @Test
+    void p01AccountAllWriteRoutesRejectWithoutSideEffects() throws Exception {
+        JsonNode publication = hPublication("p01-account-readonly", "0.5", List.of("000001.SZ"));
+        p03Time("2026-12-23T09:14:00");
+        String id = h09Account("P01-READONLY");
+        String derived = "ACCOUNT:" + id;
+        java.util.Map<String, JsonNode> before = p01AccountFacts();
+        String endpoint = root().replace("strategy-templates", "portfolios");
+        java.util.Map<String, Object> version = Map.of("version", 1);
+        java.util.List<java.util.Map<String, Object>> attempts = List.of(
+            Map.of("method", "POST", "path", "", "body", Map.of("code", "FORGED", "name", "forged", "source", "ACCOUNT")),
+            Map.of("method", "POST", "path", "", "body", Map.of("id", derived, "code", "FORGED", "name", "forged")),
+            Map.of("method", "PUT", "path", "/" + derived, "body", Map.of("code", "FORGED", "name", "forged", "version", 1)),
+            Map.of("method", "POST", "path", "/" + derived + "/copy", "body", Map.of("code", "COPY", "name", "copy", "version", 1)),
+            Map.of("method", "POST", "path", "/" + derived + "/archive", "body", version),
+            Map.of("method", "DELETE", "path", "/" + derived + "?version=1", "body", version),
+            Map.of("method", "PUT", "path", "/" + derived + "/draft", "body", Map.of("version", 1, "members", List.of())),
+            Map.of("method", "POST", "path", "/" + derived + "/draft/validate", "body", version),
+            Map.of("method", "POST", "path", "/" + derived + "/draft/equal-weight", "body", Map.of("version", 1, "memberCount", 1)),
+            Map.of("method", "POST", "path", "/" + derived + "/configurations", "body", version),
+            Map.of("method", "POST", "path", "/" + derived + "/configurations/missing/cancel", "body", version),
+            Map.of("method", "POST", "path", "/" + derived + "/valuations", "body", Map.of("throughDate", "2026-12-23")),
+            Map.of("method", "POST", "path", "/" + derived + "/strategy-runtime", "body", Map.of("arrangement", Map.of())),
+            Map.of("method", "POST", "path", "/" + derived + "/strategy-runtime/status", "body", Map.of("running", true, "expectedRevision", 1)));
+        for (java.util.Map<String, Object> attempt : attempts) {
+            String body;
+            try {
+                body = http.exchange(endpoint + attempt.get("path"),
+                    org.springframework.http.HttpMethod.valueOf(attempt.get("method").toString()),
+                    new org.springframework.http.HttpEntity<>(attempt.get("body")), String.class).getBody();
+            } catch (org.springframework.web.client.HttpStatusCodeException rejected) {
+                body = rejected.getResponseBodyAsString();
+            }
+            assertThat(json.readTree(body).path("code").asInt()).as(attempt.toString()).isEqualTo(40001);
+        }
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> portfolios().update(derived, p01Input(publication, "FORGED"))).hasMessageContaining("只读");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> research.getBean(com.exchange.platform.research.service.PortfolioConfigurationService.class).submit(derived, 1)).hasMessageContaining("只读");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> research.getBean(com.exchange.platform.research.service.PortfolioValuationService.class).calculate(derived, null)).hasMessageContaining("只读");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> p03().adopt(derived, "missing")).hasMessageContaining("只读");
+        assertThat(p01AccountFacts()).isEqualTo(before);
+        assertThat(portfolios().get(derived).capabilities()).isEqualTo(new com.exchange.platform.research.api.response.PortfolioView.Operations(false, false, false, false));
+    }
+
+    /** H outage is an explicit failed unified query; independent source remains queryable. */
+    @Test
+    void p01AccountUnavailableSourceDoesNotDisappear() throws Exception {
+        JsonNode publication = hPublication("p01-account-unavailable", "0.5", List.of("000001.SZ"));
+        portfolios().create(p01Input(publication, "P01-AVAILABLE"));
+        sql.execute("RENAME TABLE research_account TO p01_unavailable_account");
+        try {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> portfolios().page(null, null, null, null, null, 1, 20))
+                .isInstanceOf(org.springframework.dao.DataAccessException.class);
+            assertThat(portfolios().page(null, null, "INDEPENDENT", null, null, 1, 20).total()).isEqualTo(1);
+        } finally {
+            sql.execute("RENAME TABLE p01_unavailable_account TO research_account");
+        }
+    }
+
+    /** All owned facts, including S/H/P outputs, are compared before/after read and rejected writes. */
+    private java.util.Map<String, JsonNode> p01AccountFacts() {
+        java.util.Map<String, JsonNode> result = new java.util.LinkedHashMap<>();
+        for (String table : List.of("research_account", "research_account_event", "research_account_position",
+                "research_account_order", "research_account_action", "research_account_reservation",
+                "research_account_snapshot", "research_account_snapshot_head", "research_account_snapshot_position",
+                "research_account_return", "research_daily_strategy_binding", "research_daily_account_state",
+                "research_portfolio", "research_portfolio_draft_member", "research_portfolio_configuration",
+                "research_portfolio_snapshot", "research_strategy_instance", "research_strategy_event", "research_strategy_run")) {
+            result.put(table, new ObjectMapper().findAndRegisterModules().valueToTree(sql.queryForList("SELECT * FROM " + table + " ORDER BY id")));
+        }
+        return result;
+    }
+
+    /** Real Chrome uses the unified P list/detail and original H APIs through production Gateway. */
+    @Test
+    void p01AccountBrowserUnifiedListAndOfflineOriginals() throws Exception {
+        JsonNode publication = hPublication("p01-account-browser", "0.5", List.of("000001.SZ"));
+        p03Time("2026-12-23T09:14:00");
+        String id = h09Account("P01-ACCOUNT-BROWSER");
+        String other = h09Account("P01-OTHER-BROWSER");
+        for (int index = 0; index < 21; index++) {
+            h09Account("P01-PAGE-" + index);
+        }
+        portfolios().create(p01Input(publication, "P01-INDEPENDENT-BROWSER"));
+        h09Bind(publication, id, "AUTO");
+        h09Decision(id, "DECISION");
+        h09().consume();
+        p03Time("2026-12-23T09:15:00");
+        h09().consume();
+        p03Time("2026-12-23T18:01:00");
+        com.exchange.platform.research.api.response.AccountSnapshotView original = research.getBean(com.exchange.platform.research.service.AccountSnapshotService.class).form(id,
+            new com.exchange.platform.research.api.request.AccountSnapshotRequest("browser-close", java.time.LocalDate.parse("2026-12-23")));
+        java.util.Map<String, JsonNode> before = p01AccountFacts();
+        int gatewayPort = freePort();
+        Path gatewayJar = Path.of("../../gateway-server/target/gateway-server-1.0.0-SNAPSHOT.jar").toAbsolutePath().normalize();
+        ProcessBuilder builder = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-jar", gatewayJar.toString(),
+            "--server.address=127.0.0.1", "--server.port=" + gatewayPort, "--spring.redis.host=127.0.0.1", "--spring.redis.port=" + redisPort,
+            "--logging.level.root=ERROR");
+        builder.environment().put("RESEARCH_SERVICE_URL", "http://127.0.0.1:" + researchPort);
+        Process gateway = builder.redirectErrorStream(true).redirectOutput(directory.resolve("p01-account-gateway.log").toFile()).start();
+        processes.add(gateway);
+        try {
+            waitFor(() -> http.getForEntity("http://127.0.0.1:" + gatewayPort + "/actuator/health", String.class).getStatusCode().is2xxSuccessful());
+            Path result = directory.resolve("p01-account-browser-result.json");
+            ProcessBuilder browser = new ProcessBuilder("node", "--test", "tests/portfolio-gateway.browser.cjs")
+                .directory(Path.of("../../../frontend").toAbsolutePath().normalize().toFile());
+            browser.environment().put("PORTFOLIO_GATEWAY_URL", "http://127.0.0.1:" + gatewayPort);
+            browser.environment().put("PORTFOLIO_E2E_RESULT_FILE", result.toString());
+            browser.environment().put("PORTFOLIO_E2E_SPEC", json.writeValueAsString(Map.of("account", true, "id", "ACCOUNT:" + id,
+                "accountId", id, "otherAccountId", other, "snapshotId", original.id(), "date", original.tradeDate())));
+            Process node = browser.redirectErrorStream(true).redirectOutput(directory.resolve("p01-account-browser.log").toFile()).start();
+            processes.add(node);
+            java.util.Set<String> phases = new java.util.HashSet<>();
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(100);
+            while (node.isAlive() && System.nanoTime() < deadline) {
+                for (String phase : List.of("rebind", "offline")) {
+                    if (Files.exists(Path.of(result + "." + phase)) && phases.add(phase)) {
+                        if ("rebind".equals(phase)) {
+                            assertThat(p01AccountFacts()).isEqualTo(before);
+                            p03Time("2026-12-24T09:14:00");
+                            h09Bind(publication, id, "MANUAL");
+                            accounts().update(id, new com.exchange.platform.research.api.request.AccountUpdateRequest(
+                                accounts().get(id).version(), "P01-ACCOUNT-UPDATED", null, null));
+                            before = p01AccountFacts();
+                        } else {
+                            Files.writeString(directory.resolve("runner-coverage.json"), "[]");
+                            sql.update("UPDATE dataset SET dataset_status=0");
+                        }
+                        Files.writeString(Path.of(result + "." + phase + "-ready"), "ready");
+                    }
+                }
+                Thread.sleep(50);
+            }
+            assertThat(node.isAlive()).as("Chrome within 100s").isFalse();
+            assertThat(node.exitValue()).as(Files.readString(directory.resolve("p01-account-browser.log"))).isZero();
+            assertThat(json.readTree(Files.readString(result)).path("snapshotId").asText()).isEqualTo(original.id());
+            assertThat(p01AccountFacts()).isEqualTo(before);
+            assertThat(portfolios().get("ACCOUNT:" + id).portfolioType()).isEqualTo("STRATEGY");
+        } finally {
+            stop(gateway);
+        }
+    }
+
+    /** GET remains a snapshot read while a real H cash-flow transaction owns its write lock. */
+    @Test
+    void p01AccountConcurrentLedgerCommitHasCoherentReadRevision() throws Exception {
+        hPublication("p01-account-concurrent", "0", List.of("000001.SZ"));
+        p03Time("2026-12-23T18:01:00");
+        String id = h09Account("P01-CONCURRENT");
+        research.getBean(com.exchange.platform.research.service.AccountSnapshotService.class).form(id,
+            new com.exchange.platform.research.api.request.AccountSnapshotRequest("before", java.time.LocalDate.parse("2026-12-23")));
+        java.util.concurrent.CountDownLatch changed = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        ExecutorService workers = Executors.newFixedThreadPool(2);
+        org.springframework.transaction.support.TransactionTemplate tx = new org.springframework.transaction.support.TransactionTemplate(
+            research.getBean(org.springframework.transaction.PlatformTransactionManager.class));
+        try {
+            Future<?> writer = workers.submit(() -> tx.execute(status -> {
+                accounts().cashFlow(id, new com.exchange.platform.research.api.request.AccountCashFlowRequest("concurrent", "DEPOSIT", "200.00", "projection"));
+                changed.countDown();
+                try {
+                    assertThat(release.await(10, TimeUnit.SECONDS)).isTrue();
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(interrupted);
+                }
+                return null;
+            }));
+            assertThat(changed.await(10, TimeUnit.SECONDS)).isTrue();
+            Future<com.exchange.platform.research.api.response.AccountPortfolioView.Detail> reader = workers.submit(
+                () -> portfolios().account("ACCOUNT:" + id, 1, 20));
+            com.exchange.platform.research.api.response.AccountPortfolioView.Detail old = reader.get(3, TimeUnit.SECONDS);
+            assertThat(old.source().account().cash()).isEqualTo("1000.00");
+            assertThat(old.source().account().version()).isEqualTo(1);
+            assertThat(old.source().latestSnapshot().status()).isEqualTo("VALID");
+            release.countDown();
+            writer.get(10, TimeUnit.SECONDS);
+            com.exchange.platform.research.api.response.AccountPortfolioView.Detail fresh = portfolios().account("ACCOUNT:" + id, 1, 20);
+            assertThat(fresh.source().account().cash()).isEqualTo("1200.00");
+            assertThat(fresh.source().account().version()).isEqualTo(2);
+            assertThat(fresh.source().latestSnapshot().status()).isEqualTo("INVALIDATED");
+            assertThat(fresh.source().latestSnapshot().totalAssets()).isEqualTo("1000.00");
+            assertThat(fresh.currentTotalAssets()).isEqualTo("1200.00");
+        } finally {
+            release.countDown();
+            workers.shutdownNow();
+        }
     }
 
 }

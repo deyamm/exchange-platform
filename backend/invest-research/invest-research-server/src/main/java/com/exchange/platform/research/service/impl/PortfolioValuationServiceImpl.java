@@ -1,5 +1,7 @@
 package com.exchange.platform.research.service.impl;
 
+import com.exchange.platform.research.service.support.AccountPortfolioIdentity;
+
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -79,6 +81,7 @@ public class PortfolioValuationServiceImpl implements PortfolioValuationService 
     /** {@inheritDoc} */
     @Override
     public PortfolioValuationRunView calculate(String id, PortfolioValuationRequest request) {
+        AccountPortfolioIdentity.requireIndependent(id);
         validateRequest(request);
         require(id);
         LocalDateTime started = LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
@@ -321,6 +324,7 @@ public class PortfolioValuationServiceImpl implements PortfolioValuationService 
     @Override
     @Transactional(readOnly = true)
     public PortfolioValuationStateView state(String id, int pageNo, int pageSize) {
+        AccountPortfolioIdentity.requireIndependent(id);
         require(id);
         int page = Math.max(1, pageNo);
         int size = Math.max(1, Math.min(100, pageSize));
@@ -338,6 +342,7 @@ public class PortfolioValuationServiceImpl implements PortfolioValuationService 
     @Override
     @Transactional(readOnly = true)
     public PortfolioSnapshotView get(String id, String snapshotId) {
+        AccountPortfolioIdentity.requireIndependent(id);
         require(id);
         PortfolioSnapshot snapshot = snapshots.selectById(snapshotId);
         if (snapshot == null || !id.equals(snapshot.getPortfolioId())) {

@@ -247,7 +247,7 @@ public class AccountSnapshotServiceImpl implements AccountSnapshotService {
     /** {@inheritDoc} */
     @Override
     public PageResult<AccountSnapshotView> page(String accountId, LocalDate tradeDate, int pageNo, int pageSize) {
-        daily(accountId);
+        daily(accountId, false);
         if (pageNo < 1 || pageSize < 1 || pageSize > 100) {
             throw invalid("快照分页参数不合法");
         }
@@ -261,7 +261,7 @@ public class AccountSnapshotServiceImpl implements AccountSnapshotService {
     /** {@inheritDoc} */
     @Override
     public AccountSnapshotView get(String accountId, String snapshotId) {
-        daily(accountId);
+        daily(accountId, false);
         return view(requireSnapshot(accountId, snapshotId), true);
     }
 
@@ -431,9 +431,14 @@ public class AccountSnapshotServiceImpl implements AccountSnapshotService {
         return day;
     }
 
-    /** 所有日常入口首先锁定并验证服务器个人归属及账户类型。 */
+    /** 日常写入口首先锁定并验证服务器个人归属及账户类型。 */
     private Account daily(String accountId) {
-        Account account = accounts.lockById(accountId);
+        return daily(accountId, true);
+    }
+
+    /** 原结果GET不获取账务写锁；写路径仍使用同一归属条件及锁。 */
+    private Account daily(String accountId, boolean lock) {
+        Account account = lock ? accounts.lockById(accountId) : accounts.selectById(accountId);
         if (account == null || !owner.equals(account.getOwnerId()) || !"DAILY".equals(account.getAccountType())
                 || !Set.of("CUSTOM", "STRATEGY").contains(account.getManagementMode())) {
             throw new BusinessException(40401, "账户不存在或不属于当前日常范围");

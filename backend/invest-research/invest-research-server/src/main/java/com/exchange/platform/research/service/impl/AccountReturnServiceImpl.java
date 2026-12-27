@@ -150,7 +150,7 @@ public class AccountReturnServiceImpl implements AccountReturnService {
     /** {@inheritDoc} */
     @Override
     public PageResult<AccountReturnView> page(String accountId, int pageNo, int pageSize) {
-        Account account = daily(accountId);
+        Account account = daily(accountId, false);
         if (pageNo < 1 || pageSize < 1 || pageSize > 100) {
             throw new BusinessException(40001, "收益分页参数不合法");
         }
@@ -163,7 +163,7 @@ public class AccountReturnServiceImpl implements AccountReturnService {
     /** {@inheritDoc} */
     @Override
     public AccountReturnView get(String accountId, String returnId) {
-        Account account = daily(accountId);
+        Account account = daily(accountId, false);
         AccountReturn row = returns.selectById(returnId);
         if (row == null || !accountId.equals(row.getAccountId())) {
             throw new BusinessException(40401, "账户收益原结果不存在");
@@ -191,9 +191,14 @@ public class AccountReturnServiceImpl implements AccountReturnService {
             row.getBenchmarkCode(), full ? row.getResultJson() : null, full ? row.getInputJson() : null);
     }
 
-    /** 仅服务配置归属下的日常自定义账户；普通接口不能伪造历史上下文。 */
+    /** 日常写入口锁定配置归属下的账户；普通接口不能伪造历史上下文。 */
     private Account daily(String id) {
-        Account account = accounts.lockById(id);
+        return daily(id, true);
+    }
+
+    /** 原结果GET不获取账务写锁；写路径仍使用同一归属条件及锁。 */
+    private Account daily(String id, boolean lock) {
+        Account account = lock ? accounts.lockById(id) : accounts.selectById(id);
         if (account == null || !owner.equals(account.getOwnerId()) || !"DAILY".equals(account.getAccountType())
                 || !Set.of("CUSTOM", "STRATEGY").contains(account.getManagementMode())) {
             throw new BusinessException(40401, "账户不存在或不属于当前日常范围");

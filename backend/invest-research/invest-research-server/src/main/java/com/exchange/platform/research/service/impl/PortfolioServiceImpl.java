@@ -1,5 +1,10 @@
 package com.exchange.platform.research.service.impl;
 
+import com.exchange.platform.research.service.AccountPortfolioService;
+import com.exchange.platform.research.api.response.AccountView;
+import com.exchange.platform.research.api.response.AccountPortfolioView;
+import com.exchange.platform.research.service.support.AccountPortfolioIdentity;
+
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -21,7 +26,6 @@ import com.exchange.platform.research.service.StrategyIdentityService;
 import com.exchange.platform.research.api.response.StrategyVersionView;
 import com.exchange.platform.research.api.response.PortfolioStrategyView;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.exchange.platform.common.core.enums.MarketAssetType;
 import com.exchange.platform.common.core.exception.BusinessException;
 import com.exchange.platform.common.core.page.PageResult;
@@ -48,6 +52,7 @@ import com.exchange.platform.research.api.response.PortfolioTargetView;
 @Transactional(readOnly = true)
 public class PortfolioServiceImpl implements PortfolioService {
     private final PortfolioMapper mapper;
+    private final AccountPortfolioService accountPortfolios;
     private final PortfolioAssetPolicy assets;
     private final PortfolioBenchmarkResolver benchmarks;
     private final PortfolioDraftMemberMapper members;
@@ -72,7 +77,9 @@ public class PortfolioServiceImpl implements PortfolioService {
             StrategyVersionService versions, StrategyRunnerService runner, StrategyIdentityService strategies,
             PlatformTransactionManager manager,
             com.exchange.platform.research.service.PortfolioStrategyService strategyRuntime,
-            com.exchange.platform.research.mapper.PortfolioStrategyBindingMapper strategyBindings) {
+            com.exchange.platform.research.mapper.PortfolioStrategyBindingMapper strategyBindings,
+            AccountPortfolioService accountPortfolios) {
+        this.accountPortfolios = accountPortfolios;
         this.mapper = mapper;
         this.strategyRuntime = strategyRuntime;
         this.strategyBindings = strategyBindings;
@@ -106,28 +113,64 @@ public class PortfolioServiceImpl implements PortfolioService {
         }
         validateFilter(portfolioType, Set.of("CUSTOM", "STRATEGY"), "组合类型");
         validateFilter(source, Set.of("INDEPENDENT", "ACCOUNT"), "组合来源");
-        validateFilter(status, Set.of("DRAFT", "PUBLISHED", "ARCHIVED"), "主档状态");
-        QueryWrapper<Portfolio> query = new QueryWrapper<>();
+        validateFilter(status, Set.of("DRAFT", "PUBLISHED", "ARCHIVED", "ENABLED", "DISABLED"), "来源状态");
+        QueryWrapper<Portfolio> query = new QueryWrapper<Portfolio>().eq("source", "INDEPENDENT");
         if (keyword != null && !keyword.isBlank()) {
             query.and(group -> group.like("name", keyword.trim()).or().like("code", keyword.trim()));
         }
         query.eq(portfolioType != null && !portfolioType.isBlank(), "portfolio_type", portfolioType)
-            .eq(source != null && !source.isBlank(), "source", source)
             .eq(status != null && !status.isBlank(), "status", status);
         if (assetType != null) {
             query.apply("(fixed_asset_type={0} OR FIND_IN_SET({0}, asset_types) > 0 OR EXISTS (SELECT 1 FROM "
                 + "research_portfolio_draft_member d WHERE d.portfolio_id = research_portfolio.id AND d.asset_type = {0}))",
                 assetType.name());
         }
-        query.orderByDesc("created_at", "id");
-        Page<Portfolio> page = mapper.selectPage(new Page<>(pageNo, pageSize), query);
-        return new PageResult<>(pageNo, pageSize, page.getTotal(), page.getRecords().stream().map(this::view).toList());
+        boolean includeIndependent = !"ACCOUNT".equals(source);
+        boolean includeAccount = !"INDEPENDENT".equals(source);
+        long independentTotal = includeIndependent ? mapper.selectCount(query) : 0;
+        long accountTotal = includeAccount ? accountPortfolios.count(keyword, portfolioType, assetType, status) : 0;
+        long offset = ((long) pageNo - 1) * pageSize;
+        List<PortfolioView> rows = new java.util.ArrayList<>();
+        // 来源是首排序键，源内created_at/id倒序；跨边界只取本页所需数据。
+        if (includeIndependent && offset < independentTotal) {
+            rows.addAll(mapper.selectList(query.orderByDesc("created_at", "id")
+                .last("LIMIT " + offset + "," + pageSize)).stream().map(this::view).toList());
+        }
+        if (includeAccount && rows.size() < pageSize && offset + rows.size() < independentTotal + accountTotal) {
+            long accountOffset = Math.max(0, offset - independentTotal);
+            rows.addAll(accountPortfolios.slice(keyword, portfolioType, assetType, status, accountOffset,
+                pageSize - rows.size()).stream().map(this::accountView).toList());
+        }
+        return new PageResult<>(pageNo, pageSize, independentTotal + accountTotal, rows);
     }
 
     /** {@inheritDoc} */
     @Override
     public PortfolioView get(String id) {
-        return view(require(mapper.selectById(id)));
+        return AccountPortfolioIdentity.isAccount(id)
+            ? accountView(accountPortfolios.get(AccountPortfolioIdentity.accountId(id)))
+            : view(require(mapper.selectById(id)));
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public AccountPortfolioView.Detail account(String id, int pageNo, int pageSize) {
+        return accountPortfolios.detail(AccountPortfolioIdentity.accountId(id), pageNo, pageSize);
+    }
+
+    /** H原事实只读投影到统一P契约，不复制资产或伪造独立配置。 */
+    private PortfolioView accountView(AccountPortfolioView source) {
+        AccountView account = source.account();
+        PortfolioView.Benchmark benchmark = account.benchmark() == null ? null : new PortfolioView.Benchmark(
+            MarketAssetType.INDEX, account.benchmark().targetCode(), account.benchmark().targetName());
+        return new PortfolioView(AccountPortfolioIdentity.of(account.id()),
+            account.code(), account.name(), account.description(), account.managementMode(), "ACCOUNT",
+            List.of(MarketAssetType.STOCK), "TRADABLE", benchmark, account.status(), account.version(), "STOCK",
+            source.memberCount(), source.netValue() == null ? null : java.time.LocalDate.parse(source.latestSnapshot().tradeDate()),
+            source.netValue() == null ? null : new BigDecimal(source.netValue()),
+            source.returnRate() == null ? null : new BigDecimal(source.returnRate()), source.valuationUnavailableReason(),
+            new PortfolioView.Operations(false, false, false, false), source.strategyId(), source.strategyVersion(),
+            source.strategyVersionId(), source.createdAt(), source.updatedAt(), account.id());
     }
 
     /** {@inheritDoc} */
@@ -162,6 +205,7 @@ public class PortfolioServiceImpl implements PortfolioService {
     @Override
     @Transactional
     public PortfolioView update(String id, PortfolioSaveRequest request) {
+        AccountPortfolioIdentity.requireIndependent(id);
         validateInput(request);
         Portfolio portfolio = locked(id, request.version());
         editable(portfolio);
@@ -199,6 +243,7 @@ public class PortfolioServiceImpl implements PortfolioService {
     @Override
     @Transactional
     public PortfolioView copy(String id, PortfolioCopyRequest request) {
+        AccountPortfolioIdentity.requireIndependent(id);
         Portfolio source = locked(id, request.version());
         manual(source);
         Portfolio portfolio = fresh(request.code(), request.name());
@@ -229,6 +274,7 @@ public class PortfolioServiceImpl implements PortfolioService {
     @Override
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public PortfolioView archive(String id, long version) {
+        AccountPortfolioIdentity.requireIndependent(id);
         Portfolio observed = require(mapper.selectById(id));
         if ("STRATEGY".equals(observed.getPortfolioType())) {
             strategyRuntime.archive(id, version);
@@ -249,6 +295,7 @@ public class PortfolioServiceImpl implements PortfolioService {
     @Override
     @Transactional
     public void delete(String id, long version) {
+        AccountPortfolioIdentity.requireIndependent(id);
         Portfolio portfolio = lifecycleLocked(id, version);
         if (!operations(portfolio).canDelete()) {
             throw new BusinessException(40903, "已发布、留有发布历史或已归档的组合不可删除");
@@ -260,6 +307,7 @@ public class PortfolioServiceImpl implements PortfolioService {
     /** 获取真实草稿成员与当前版本。 */
     @Override
     public PortfolioDraftView draft(String id) {
+        AccountPortfolioIdentity.requireIndependent(id);
         Portfolio portfolio = require(mapper.selectById(id));
         manual(portfolio);
         return evaluate(portfolio);
@@ -269,6 +317,7 @@ public class PortfolioServiceImpl implements PortfolioService {
     @Override
     @Transactional
     public PortfolioDraftView saveDraft(String id, PortfolioDraftRequest request) {
+        AccountPortfolioIdentity.requireIndependent(id);
         Portfolio portfolio = locked(id, request.version());
         manual(portfolio);
         editable(portfolio);
@@ -333,6 +382,7 @@ public class PortfolioServiceImpl implements PortfolioService {
     /** 校验版本，防止用户对过期编辑副本执行提交前判断。 */
     @Override
     public PortfolioDraftView validateDraft(String id, long version) {
+        AccountPortfolioIdentity.requireIndependent(id);
         Portfolio portfolio = require(mapper.selectById(id));
         manual(portfolio);
         if (portfolio.getVersion() != version) {
@@ -350,6 +400,7 @@ public class PortfolioServiceImpl implements PortfolioService {
     /** 等权只返回编辑副本的新比例，保存仍为独立显式动作。 */
     @Override
     public List<String> equalWeightDraft(String id, long version, int memberCount) {
+        AccountPortfolioIdentity.requireIndependent(id);
         Portfolio portfolio = require(mapper.selectById(id));
         manual(portfolio);
         editable(portfolio);
@@ -365,6 +416,7 @@ public class PortfolioServiceImpl implements PortfolioService {
     /** Original metadata remains available with Python/market services offline. */
     @Override
     public PortfolioStrategyView strategy(String id) {
+        AccountPortfolioIdentity.requireIndependent(id);
         Portfolio portfolio = require(mapper.selectById(id));
         if (!"STRATEGY".equals(portfolio.getPortfolioType())) {
             throw new BusinessException(40001, "自定义组合没有固定策略关联");
@@ -532,7 +584,7 @@ public class PortfolioServiceImpl implements PortfolioService {
             latest == null ? null : latest.getTradeDate(), latest == null ? null : latest.getNetValue(),
             latest == null ? null : latest.getDailyReturn(), latest == null ? "尚无成功估值记录" : null, operations(portfolio),
             portfolio.getStrategyId(), portfolio.getStrategyVersion(), portfolio.getStrategyVersionId(),
-            portfolio.getCreatedAt().toInstant(ZoneOffset.UTC), portfolio.getUpdatedAt().toInstant(ZoneOffset.UTC));
+            portfolio.getCreatedAt().toInstant(ZoneOffset.UTC), portfolio.getUpdatedAt().toInstant(ZoneOffset.UTC), null);
     }
 
     private PortfolioDraftView evaluate(Portfolio portfolio) {

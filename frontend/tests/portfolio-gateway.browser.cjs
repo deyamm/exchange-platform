@@ -34,7 +34,8 @@ test(
         import {createMemoryHistory,createRouter} from 'vue-router';
         import Detail from '${frontend}/src/views/portfolio/PortfolioDetailPage.vue';
         import List from '${frontend}/src/views/portfolio/PortfolioPage.vue';
-        const router=createRouter({history:createMemoryHistory(),routes:[{path:'/portfolio/:id',component:Detail},{path:'/portfolio',component:List}]});
+        import Account from '${frontend}/src/views/account/AccountPage.vue';
+        const router=createRouter({history:createMemoryHistory(),routes:[{path:'/portfolio/:id',component:Detail},{path:'/portfolio',component:List},{path:'/account',component:Account}]});
         window.testRouter=router;
         await router.push(${JSON.stringify(
           spec.strategy,
@@ -193,8 +194,15 @@ test(
           )};el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));})()`,
         );
       };
-      const rowClick = async (key, text) =>
-        evaluate(
+      const rowClick = async (key, text) => {
+        await waitFor(
+          `[...document.querySelectorAll('tr')].some(el=>el.innerText.includes(${JSON.stringify(
+            key,
+          )}) && [...el.querySelectorAll('button')].some(button=>button.textContent.trim()===${JSON.stringify(
+            text,
+          )}))`,
+        );
+        return evaluate(
           `(()=>{const row=[...document.querySelectorAll('tr')].find(el=>el.innerText.includes(${JSON.stringify(
             key,
           )}) && [...el.querySelectorAll('button')].some(button=>button.textContent.trim()===${JSON.stringify(
@@ -203,6 +211,7 @@ test(
             text,
           )});if(!button)throw Error('Missing row action');button.click()})()`,
         );
+      };
       const waitHeld = async () => {
         for (let i = 0; i < 300 && held.length === 0; i++) await pause(50);
         assert.equal(
@@ -224,7 +233,7 @@ test(
       const contains = (value) =>
         `(document.body?.innerText || '').includes(${JSON.stringify(value)})`;
       await call('Runtime.enable');
-      if (spec.strategy || spec.runtime) {
+      if (spec.strategy || spec.runtime || spec.account) {
         await call('Network.enable');
         await call('Fetch.enable', {
           patterns: [{ urlPattern: '*/api/v1/research/*', requestStage: 'Response' }],
@@ -233,6 +242,174 @@ test(
       await call('Page.navigate', {
         url: 'http://localhost:8888/__portfolio_gateway_test.html',
       });
+
+      if (spec.account) {
+        const derived = 'ACCOUNT:' + spec.accountId;
+        const section = '[data-testid="account-portfolio"]';
+        const signal = async (phase) => {
+          await fs.writeFile(`${resultFile}.${phase}`, phase);
+          for (let i = 0; i < 400; i++) {
+            try {
+              await fs.access(`${resultFile}.${phase}-ready`);
+              return;
+            } catch {
+              await pause(50);
+            }
+          }
+          throw Error('Java fixture phase timed out: ' + phase);
+        };
+        const select = async (label, option) => {
+          const point = await evaluate(
+            `(() => { const item=[...document.querySelectorAll('.el-form-item')].find(el=>el.querySelector('.el-form-item__label')?.textContent.trim()===${JSON.stringify(
+              label,
+            )}); if(!item)throw Error('Missing filter'); const el=item.querySelector('.el-input__wrapper'); el.scrollIntoView({block:'center'}); const r=el.getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2}; })()`,
+          );
+          await call('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+          await call('Input.dispatchMouseEvent', {
+            type: 'mousePressed',
+            ...point,
+            button: 'left',
+            clickCount: 1,
+          });
+          await call('Input.dispatchMouseEvent', {
+            type: 'mouseReleased',
+            ...point,
+            button: 'left',
+            clickCount: 1,
+          });
+          await waitFor(
+            `[...document.querySelectorAll('.el-select-dropdown__item')].some(el=>el.offsetParent!==null&&el.textContent.trim()===${JSON.stringify(
+              option,
+            )})`,
+          );
+          await evaluate(
+            `(() => { [...document.querySelectorAll('.el-select-dropdown__item')].find(el=>el.offsetParent!==null&&el.textContent.trim()===${JSON.stringify(
+              option,
+            )}).click(); })()`,
+          );
+        };
+        await waitFor(
+          `document.querySelector('${section}') && ${contains(spec.accountId)} && ${contains(
+            '500.00',
+          )}`,
+        );
+        await waitFor(contains('50.000000%'));
+        assert.equal(
+          await evaluate(`!!document.querySelector('.valuations,.draft-editor,.runtime-card')`),
+          false,
+        );
+        await rowClick(spec.date, '查看原快照');
+        await waitFor(contains(spec.snapshotId));
+        await click('查看H原账户');
+        await waitFor(
+          `document.querySelector('.account-page .detail h3')?.textContent.trim()==='P01-ACCOUNT-BROWSER' && document.querySelector('.account-page .detail')?.innerText.includes('500.00')`,
+        );
+        assert.equal(
+          await evaluate('window.testRouter.currentRoute.value.query.account'),
+          spec.accountId,
+        );
+        await evaluate(`window.testRouter.push('/portfolio/${derived}')`);
+        await waitFor(`document.querySelector('${section}') && ${contains('500.00')}`);
+        await call('Page.reload');
+        await waitFor(`document.querySelector('${section}') && ${contains('500.00')}`);
+        await rowClick(spec.date, '查看原快照');
+        await waitFor(contains(spec.snapshotId));
+
+        // Hold the completed original H response, then move to another P account identity.
+        holdWhen = (url) => url.pathname.endsWith('/snapshots/' + spec.snapshotId);
+        await rowClick(spec.date, '查看原快照');
+        await waitHeld();
+        await evaluate(`window.testRouter.push('/portfolio/ACCOUNT:${spec.otherAccountId}')`);
+        await waitFor(contains(spec.otherAccountId));
+        await releaseHeld();
+        assert.equal(
+          await evaluate(
+            `document.querySelector('[data-testid="account-portfolio-original"]')!==null`,
+          ),
+          false,
+        );
+        await evaluate(`window.testRouter.push('/portfolio/${derived}')`);
+        await waitFor(contains(spec.accountId));
+        await signal('rebind');
+        await click('刷新原事实');
+        await waitFor(contains('STRATEGY / 1.0.0'));
+        await waitFor(
+          `document.querySelector('.heading h2')?.textContent.trim()==='P01-ACCOUNT-UPDATED'`,
+        );
+        assert.equal(await evaluate(`window.testRouter.currentRoute.value.params.id`), derived);
+
+        // Current market input is unavailable; original H snapshots still load by their own ID.
+        await signal('offline');
+        await click('刷新原事实');
+        await rowClick(spec.date, '查看原快照');
+        await waitFor(contains(spec.snapshotId));
+        await waitFor(contains('500.00'));
+        await evaluate(`window.testRouter.push('/portfolio')`);
+        await waitFor(
+          `document.querySelector('.portfolio-page table') && !document.querySelector('.el-loading-mask')`,
+        );
+        await select('来源', '账户');
+        await click('查询');
+        await waitFor(
+          `document.querySelectorAll('.el-table__body-wrapper tbody tr').length===20 && !document.querySelector('.el-loading-mask')`,
+        );
+        assert.equal(
+          await evaluate(
+            `document.querySelector('.el-table__body-wrapper').innerText.includes('独立')`,
+          ),
+          false,
+        );
+        // A late ACCOUNT list response cannot replace the newer independent-source page.
+        holdWhen = (url) =>
+          url.pathname.endsWith('/portfolios') && url.searchParams.get('source') === 'ACCOUNT';
+        await click('查询');
+        await waitHeld();
+        await select('来源', '独立');
+        await click('查询');
+        await waitFor(
+          `document.querySelectorAll('.el-table__body-wrapper tbody tr').length===1 && ${contains(
+            'P01-INDEPENDENT-BROWSER',
+          )} && !document.querySelector('.el-loading-mask')`,
+        );
+        await releaseHeld();
+        assert.equal(
+          await evaluate(`document.querySelectorAll('.el-table__body-wrapper tbody tr').length`),
+          1,
+        );
+        assert.equal(
+          await evaluate(
+            `document.querySelector('.el-table__body-wrapper').innerText.includes('H账户')`,
+          ),
+          false,
+        );
+        await select('来源', '账户');
+        await click('查询');
+        await waitFor(
+          `document.querySelectorAll('.el-table__body-wrapper tbody tr').length===20 && !document.querySelector('.el-loading-mask')`,
+        );
+        await evaluate(`document.querySelector('.btn-next').click()`);
+        await waitFor(
+          `document.querySelectorAll('.el-table__body-wrapper tbody tr').length===3 && !document.querySelector('.el-loading-mask')`,
+        );
+        await select('类型', '策略');
+        await select('状态', '账户启用');
+        await click('查询');
+        await waitFor(
+          `document.querySelectorAll('.el-table__body-wrapper tbody tr').length===1 && ${contains(
+            'P01-ACCOUNT-BROWSER',
+          )} && !document.querySelector('.el-loading-mask')`,
+        );
+        await rowClick('P01-ACCOUNT-BROWSER', '详情');
+        await waitFor(`document.querySelector('${section}') && ${contains(spec.accountId)}`);
+        await rowClick(spec.date, '查看原快照');
+        await waitFor(contains(spec.snapshotId));
+        await fs.writeFile(
+          resultFile,
+          JSON.stringify({ id: derived, snapshotId: spec.snapshotId }),
+        );
+        assert.deepEqual(errors, []);
+        return;
+      }
 
       if (spec.runtime) {
         const signal = async (phase) => {

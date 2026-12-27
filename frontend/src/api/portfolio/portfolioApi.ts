@@ -183,3 +183,13 @@ export function getPortfolioStrategy(
 ): Promise<import('/@/types/portfolio').PortfolioStrategyView> {
   return http.get(`/api/v1/research/portfolios/${encodeURIComponent(id)}/strategy`);
 }
+
+/** H-owned read projection; never invokes independent portfolio valuation/configuration. */
+export function getAccountPortfolio(
+  id: string,
+  pageNo = 1,
+): Promise<import('/@/types/portfolio').AccountPortfolioDetail> {
+  return http.get(`/api/v1/research/portfolios/${encodeURIComponent(id)}/account`, {
+    params: { pageNo, pageSize: 20 },
+  });
+}

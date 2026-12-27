@@ -1,5 +1,7 @@
 package com.exchange.platform.research.service.impl;
 
+import com.exchange.platform.research.service.support.AccountPortfolioIdentity;
+
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -65,6 +67,7 @@ public class PortfolioConfigurationServiceImpl implements PortfolioConfiguration
     /** {@inheritDoc} */
     @Override
     public PortfolioConfigurationStateView state(String id, int pageNo, int pageSize) {
+        AccountPortfolioIdentity.requireIndependent(id);
         if (pageNo < 1 || pageSize < 1 || pageSize > 100) throw new BusinessException(40001, "配置历史分页超出范围");
         return state(require(portfolios.lockById(id)), now(), pageNo, pageSize);
     }
@@ -72,6 +75,7 @@ public class PortfolioConfigurationServiceImpl implements PortfolioConfiguration
     /** {@inheritDoc} */
     @Override
     public PortfolioConfigurationStateView submit(String id, long version) {
+        AccountPortfolioIdentity.requireIndependent(id);
         Portfolio portfolio = locked(id, version);
         writable(portfolio);
         List<PortfolioDraftMember> rows = drafts.selectByPortfolio(id);
@@ -160,6 +164,7 @@ public class PortfolioConfigurationServiceImpl implements PortfolioConfiguration
     /** {@inheritDoc} */
     @Override
     public PortfolioConfigurationStateView cancel(String id, String configurationId, long version) {
+        AccountPortfolioIdentity.requireIndependent(id);
         Portfolio portfolio = locked(id, version);
         writable(portfolio);
         List<PortfolioConfiguration> history = configurations.history(id);

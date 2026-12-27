@@ -2,7 +2,7 @@ import type { PageResult } from '/@/types/common';
 
 /** G1组合主档公开字段；净值/成员在后续阶段有事实后再补接。 */
 export type MarketAssetType = 'STOCK' | 'INDEX' | 'FUTURE' | 'FUND' | 'BOND';
-export type PortfolioStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
+export type PortfolioStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED' | 'ENABLED' | 'DISABLED';
 export type PortfolioMemberAssetType = 'STOCK' | 'INDEX';
 
 /** P原快照的Decimal值均为归一比例/净值文本。 */
@@ -91,7 +91,8 @@ export interface PortfolioView {
   strategyId: string | null;
   strategyVersion: string | null;
   strategyVersionId: string | null;
-  source: 'INDEPENDENT';
+  source: 'INDEPENDENT' | 'ACCOUNT';
+  accountId: string | null;
   assetTypes: MarketAssetType[];
   calculationProperty: 'TRADABLE' | 'INDICATOR' | null;
   benchmark: PortfolioBenchmark | null;
@@ -187,4 +188,41 @@ export interface PortfolioAdoption {
   effectiveDate?: string;
   snapshotId?: string;
   replacedBy?: string | null;
+}
+
+/** H-owned originals and current ledger use distinct dates and identities. */
+export interface AccountPortfolioSource {
+  account: import('/@/types/account').AccountView;
+  strategyId: string | null;
+  strategyVersion: string | null;
+  strategyVersionId: string | null;
+  memberCount: number;
+  latestSnapshot: import('/@/types/account').AccountSnapshotView | null;
+  netValue: string | null;
+  returnRate: string | null;
+  returnId: string | null;
+  valuationUnavailableReason: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Ratios are normalized decimal text; missing prices are never represented by zero. */
+export interface AccountPortfolioDetail {
+  source: AccountPortfolioSource;
+  positions: PageResult<{
+    assetCode: string;
+    assetName: string;
+    quantity: string;
+    frozenQuantity: string;
+    averageCost: string;
+    remainingCost: string;
+    realizedPnl: string;
+    fees: string;
+    marketValue: string | null;
+    weight: string | null;
+  }>;
+  currentTotalAssets: string | null;
+  currentCashWeight: string | null;
+  valuationDate: string | null;
+  diagnostic: string;
 }

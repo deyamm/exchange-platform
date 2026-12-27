@@ -1,5 +1,7 @@
 package com.exchange.platform.research.controller;
 
+import com.exchange.platform.research.api.response.AccountPortfolioView;
+
 import java.util.List;
 import javax.servlet.http.HttpServletRequest;
 import javax.validation.Valid;
@@ -47,7 +49,7 @@ public class PortfolioController {
         return ApiResponse.success(service.capabilities(), RequestIdHolder.getRequestId(http));
     }
 
-    /** 标准有界分页，不生成账户派生或策略来源占位数据。 */
+    /** 统一有界分页，独立主档及H日常账户各自保留原事实归属。 */
     @GetMapping
     public ApiResponse<PageResult<PortfolioView>> page(
             @RequestParam(required = false) @Size(max = 100) String keyword,
@@ -65,6 +67,14 @@ public class PortfolioController {
     @GetMapping("/{id}")
     public ApiResponse<PortfolioView> get(@PathVariable String id, HttpServletRequest http) {
         return ApiResponse.success(service.get(id), RequestIdHolder.getRequestId(http));
+    }
+
+    /** H所属原资产投影，不触发交易、市场取数或日终/收益计算。 */
+    @GetMapping("/{id}/account")
+    public ApiResponse<AccountPortfolioView.Detail> account(
+            @PathVariable String id, @RequestParam(defaultValue = "1") @Min(1) int pageNo,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int pageSize, HttpServletRequest http) {
+        return ApiResponse.success(service.account(id, pageNo, pageSize), RequestIdHolder.getRequestId(http));
     }
 
     /** Original fixed logic remains readable after strategy deactivation or artifact cleanup. */

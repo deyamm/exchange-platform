@@ -1,5 +1,7 @@
 package com.exchange.platform.research.service.impl;
 
+import com.exchange.platform.research.service.support.AccountPortfolioIdentity;
+
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -91,6 +93,7 @@ public class PortfolioStrategyServiceImpl implements PortfolioStrategyService {
     /** The product chooses schedule only; P supplies all five scope identities. */
     @Override
     public StrategyInstanceView create(String id, JsonNode arrangement) {
+        AccountPortfolioIdentity.requireIndependent(id);
         Portfolio p = require(id);
         writable(p);
         if (bindings.selectById(id) != null) {
@@ -103,6 +106,7 @@ public class PortfolioStrategyServiceImpl implements PortfolioStrategyService {
     /** Original identity read has no data readiness or execution side effects. */
     @Override
     public StrategyInstanceView instance(String id) {
+        AccountPortfolioIdentity.requireIndependent(id);
         require(id);
         PortfolioStrategyBinding binding = bindings.selectById(id);
         return binding == null ? null : runtime.instance(binding.getInstanceId());
@@ -111,6 +115,7 @@ public class PortfolioStrategyServiceImpl implements PortfolioStrategyService {
     /** Generic S controls also invoke the P pause hook, so they cannot bypass cancellation. */
     @Override
     public StrategyInstanceView control(String id, long revision, boolean running) {
+        AccountPortfolioIdentity.requireIndependent(id);
         Portfolio p = require(id);
         writable(p);
         return runtime.control(binding(id).getInstanceId(), revision, running);
@@ -119,6 +124,7 @@ public class PortfolioStrategyServiceImpl implements PortfolioStrategyService {
     /** Actual submission time is read again after all source/identity preparation. */
     @Override
     public JsonNode adopt(String id, String decisionId) {
+        AccountPortfolioIdentity.requireIndependent(id);
         Portfolio p = require(id);
         StrategyInstance i = instances.selectById(binding(id).getInstanceId());
         StrategyDecision decision = decisions.selectById(decisionId);
@@ -225,6 +231,7 @@ public class PortfolioStrategyServiceImpl implements PortfolioStrategyService {
     /** Bounded originals and dynamic lifecycle projection; reading cannot adopt or compute. */
     @Override
     public JsonNode history(String id, int pageNo, int pageSize) {
+        AccountPortfolioIdentity.requireIndependent(id);
         require(id);
         if (pageNo < 1 || pageSize < 1 || pageSize > 100) {
             throw new BusinessException(40001, "采用历史分页超出范围");
@@ -239,6 +246,7 @@ public class PortfolioStrategyServiceImpl implements PortfolioStrategyService {
     /** Exact P ownership and original ID, even when current data/Runner is unavailable. */
     @Override
     public JsonNode state(String id, String stateId) {
+        AccountPortfolioIdentity.requireIndependent(id);
         require(id);
         PortfolioStrategyState original = states.selectById(stateId);
         if (original == null || !id.equals(original.getPortfolioId())) {
@@ -256,6 +264,7 @@ public class PortfolioStrategyServiceImpl implements PortfolioStrategyService {
     /** Remote cutoff selection precedes gate -> S instance -> P; all lifecycle writes share one transaction. */
     @Override
     public void archive(String id, long expectedVersion) {
+        AccountPortfolioIdentity.requireIndependent(id);
         Portfolio observed = require(id);
         writable(observed);
         Instant before = clock.instant();

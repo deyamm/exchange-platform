@@ -216,7 +216,8 @@
   </div>
 </template>
 <script setup lang="ts">
-import { onMounted, reactive, ref, watch } from 'vue';
+import { onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
 import AccountStrategyRuntime from './AccountStrategyRuntime.vue';
 import AccountSnapshots from './AccountSnapshots.vue';
 import AccountReturns from './AccountReturns.vue';
@@ -235,6 +236,8 @@ import {
 } from '/@/api/account/accountApi';
 import type { AccountLedgerView, AccountReconciliationView, AccountView, AccountOrderPreviewView,
   AccountOrderView, AccountPositionView, AccountCorporateActionView } from '/@/types/account';
+const route = useRoute();
+let routeSerial = 0;
 const rows = ref<AccountView[]>([]);
 const selected = ref<AccountView | null>(null);
 const ledgerRows = ref<AccountLedgerView[]>([]);
@@ -334,6 +337,7 @@ async function load() {
 }
 /** 选择账户详情并绑定后续请求身份。 */
 async function selectAccount(row: AccountView) {
+  routeSerial++;
   orderInputEpoch++;
   orderVisible.value = false;
   orderAccount.value = null;
@@ -609,6 +613,23 @@ function eventLabel(kind: string) {
     )[kind] || kind
   );
 }
+/** 从只读组合按H稳定身份直达；迟到路由响应不能覆盖手动选择或新路由。 */
+watch(() => route.query.account, async (id) => {
+  const serial = ++routeSerial;
+  if (typeof id !== 'string' || !id) return;
+  try {
+    const account = await getAccount(id);
+    if (serial === routeSerial) await selectAccount(account);
+  } catch (failure) {
+    if (serial === routeSerial) pageError.value = message(failure);
+  }
+}, { immediate: true });
+onBeforeUnmount(() => {
+  routeSerial++;
+  listEpoch++;
+  selectionEpoch++;
+  orderInputEpoch++;
+});
 onMounted(load);
 </script>
 <style scoped>

@@ -3,8 +3,8 @@
     <el-card shadow="never">
       <div class="toolbar">
         <div>
-          <h2>独立组合</h2>
-          <p>管理自定义或固定策略组合；策略组合继承版本类别与投资逻辑。</p>
+          <h2>组合</h2>
+          <p>统一查询独立组合与日常账户组合；账户来源只读，资产及日终事实由H账户提供。</p>
         </div>
         <el-button type="primary" @click="openCreate">新建组合</el-button>
       </div>
@@ -37,12 +37,14 @@
             <el-option label="草稿" value="DRAFT" />
             <el-option label="已发布" value="PUBLISHED" />
             <el-option label="已归档" value="ARCHIVED" />
+            <el-option label="账户启用" value="ENABLED" />
+            <el-option label="账户停用" value="DISABLED" />
           </el-select>
         </el-form-item>
         <el-form-item><el-button @click="search">查询</el-button></el-form-item>
       </el-form>
       <el-alert v-if="loadError" type="error" :closable="false" :title="loadError" />
-      <el-table v-loading="loading" :data="rows" row-key="id" empty-text="尚无独立组合">
+      <el-table v-loading="loading" :data="rows" row-key="id" empty-text="当前条件下无组合">
         <el-table-column prop="code" label="编码" min-width="150" />
         <el-table-column prop="name" label="名称" min-width="160" />
         <el-table-column label="类型 / 固定版本" min-width="160"
@@ -50,6 +52,11 @@
             row.portfolioType === 'STRATEGY' ? `策略 · ${row.strategyVersion}` : '自定义'
           }}</template></el-table-column
         >
+        <el-table-column label="来源" width="130">
+          <template #default="{ row }">{{
+            row.source === 'ACCOUNT' ? 'H账户 · 只读' : '独立'
+          }}</template>
+        </el-table-column>
         <el-table-column label="资产类别" min-width="140">
           <template #default="{ row }">{{ categoryText(row.assetTypes) }}</template>
         </el-table-column>
@@ -62,9 +69,7 @@
           </template>
         </el-table-column>
         <el-table-column label="状态" width="100">
-          <template #default="{ row }">{{
-            row.status === 'DRAFT' ? '未发布' : row.status === 'PUBLISHED' ? '已发布' : '已归档'
-          }}</template>
+          <template #default="{ row }">{{ statusText(row.status) }}</template>
         </el-table-column>
         <el-table-column label="操作" width="310" fixed="right">
           <template #default="{ row }">
@@ -281,6 +286,7 @@ async function load() {
   const current = ++serial.value;
   loading.value = true;
   loadError.value = '';
+  rows.value = [];
   try {
     const page = await queryPortfolioPage({
       ...filters,
@@ -310,6 +316,21 @@ function resize() {
   void load();
 }
 
+/** 独立生命周期与H账户启停状态分别展示。 */
+function statusText(status: string) {
+  return (
+    (
+      {
+        DRAFT: '未发布',
+        PUBLISHED: '已发布',
+        ARCHIVED: '已归档',
+        ENABLED: '账户启用',
+        DISABLED: '账户停用',
+      } as Record<string, string>
+    )[status] || status
+  );
+}
+
 /** 类别为空明示未限定。 */
 function categoryText(types: string[]) {
   return types.length ? types.join('、') : '不限定';
@@ -336,6 +357,7 @@ function openCopy(row: PortfolioView) {
 }
 
 function begin(mode: 'create' | 'edit' | 'copy', row: PortfolioView | null) {
+  if (row?.source === 'ACCOUNT') return;
   dialogEpoch.value++;
   selectedStrategy.value = null;
   dialogMode.value = mode;

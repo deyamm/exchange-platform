@@ -9,7 +9,11 @@
             <span>
               {{ portfolio.code }} ·
               {{
-                portfolio.status === 'DRAFT'
+                portfolio.status === 'ENABLED'
+                  ? '账户启用'
+                  : portfolio.status === 'DISABLED'
+                  ? '账户停用'
+                  : portfolio.status === 'DRAFT'
                   ? '未发布'
                   : portfolio.status === 'PUBLISHED'
                   ? '已发布'
@@ -25,7 +29,9 @@
           <el-descriptions-item label="组合类型">{{
             portfolio.portfolioType === 'STRATEGY' ? '策略' : '自定义'
           }}</el-descriptions-item>
-          <el-descriptions-item label="组合来源">独立</el-descriptions-item>
+          <el-descriptions-item label="组合来源">{{
+            portfolio.source === 'ACCOUNT' ? 'H账户 · 只读' : '独立'
+          }}</el-descriptions-item>
           <el-descriptions-item label="资产类别">
             {{ portfolio.assetTypes.join('、') || '不限定' }}
           </el-descriptions-item>
@@ -43,14 +49,17 @@
           <el-descriptions-item label="最新净值日期">
             {{ portfolio.latestNavDate || '暂无' }}
           </el-descriptions-item>
-          <el-descriptions-item label="理论净值">
+          <el-descriptions-item :label="portfolio.source === 'ACCOUNT' ? 'H原净值' : '理论净值'">
             {{ portfolio.netValue ?? portfolio.valuationUnavailableReason }}
           </el-descriptions-item>
           <el-descriptions-item label="说明" :span="2">
             {{ portfolio.description || '暂无说明' }}
           </el-descriptions-item>
         </el-descriptions>
-        <section v-if="portfolio.portfolioType === 'STRATEGY'" class="fixed-strategy">
+        <section
+          v-if="portfolio.source === 'INDEPENDENT' && portfolio.portfolioType === 'STRATEGY'"
+          class="fixed-strategy"
+        >
           <h3>固定策略 {{ portfolio.strategyVersion }}（只读）</h3>
           <p>原版本身份：{{ portfolio.strategyVersionId }}</p>
           <el-alert
@@ -69,14 +78,14 @@
           <el-alert v-if="strategyError" :title="strategyError" type="error" :closable="false" />
         </section>
         <PortfolioStrategyRuntime
-          v-if="portfolio.portfolioType === 'STRATEGY'"
+          v-if="portfolio.source === 'INDEPENDENT' && portfolio.portfolioType === 'STRATEGY'"
           :key="`${portfolio.id}-runtime`"
           :portfolio-id="portfolio.id"
           :archived="portfolio.status === 'ARCHIVED'"
           :events="strategyEvents"
           @changed="refreshMaster"
         />
-        <template v-if="portfolio.portfolioType === 'CUSTOM'">
+        <template v-if="portfolio.source === 'INDEPENDENT' && portfolio.portfolioType === 'CUSTOM'">
           <PortfolioDraftEditor
             :key="portfolio.id"
             :portfolio-id="portfolio.id"
@@ -99,7 +108,7 @@
         </template>
         <PortfolioConfigurations
           :strategy="true"
-          v-if="portfolio.portfolioType === 'STRATEGY'"
+          v-if="portfolio.source === 'INDEPENDENT' && portfolio.portfolioType === 'STRATEGY'"
           :key="`${portfolio.id}-strategy-configurations`"
           :portfolio-id="portfolio.id"
           :master-version="portfolio.version"
@@ -107,14 +116,26 @@
           :draft-dirty="false"
           :latest-snapshot="latestSnapshot"
         />
+        <AccountPortfolio
+          v-if="portfolio.source === 'ACCOUNT' && portfolio.accountId"
+          :key="portfolio.id"
+          :portfolio-id="portfolio.id"
+          :account-id="portfolio.accountId"
+          @changed="refreshMaster"
+        />
         <PortfolioValuations
+          v-if="portfolio.source === 'INDEPENDENT'"
           :key="`${portfolio.id}-valuations`"
           :portfolio-id="portfolio.id"
           @latest="latestSnapshot = $event"
           @changed="refreshMaster"
         />
         <el-alert
-          v-if="!portfolio.capabilities.canEdit && portfolio.portfolioType === 'CUSTOM'"
+          v-if="
+            portfolio.source === 'INDEPENDENT' &&
+            !portfolio.capabilities.canEdit &&
+            portfolio.portfolioType === 'CUSTOM'
+          "
           class="empty"
           type="info"
           :closable="false"
@@ -132,6 +153,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { getPortfolio, getPortfolioStrategy } from '/@/api/portfolio/portfolioApi';
 import type { PortfolioView, PortfolioStrategyView } from '/@/types/portfolio';
+import AccountPortfolio from './AccountPortfolio.vue';
 import PortfolioDraftEditor from './PortfolioDraftEditor.vue';
 import PortfolioStrategyRuntime from './PortfolioStrategyRuntime.vue';
 import PortfolioConfigurations from './PortfolioConfigurations.vue';
@@ -179,7 +201,7 @@ async function load() {
     const result = await getPortfolio(String(route.params.id));
     if (current !== serial) return;
     portfolio.value = result;
-    if (result.portfolioType === 'STRATEGY') {
+    if (result.source === 'INDEPENDENT' && result.portfolioType === 'STRATEGY') {
       try {
         const fixed = await getPortfolioStrategy(result.id);
         if (current === serial) strategy.value = fixed;
