@@ -42,6 +42,7 @@ declare type RouteItem<T = any> = {
 		isLink?: string;
 		isHide?: boolean;
 		isKeepAlive?: boolean;
+		reuseOnQuery?: boolean;
 		isAffix?: boolean;
 		isIframe?: boolean;
 		roles?: string[];

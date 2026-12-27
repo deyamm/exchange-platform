@@ -15,52 +15,28 @@ test('原结果标签、矩阵与清理制品停Python后的Chrome重载', { tim
   assert.ok(gateway && frontendPort && resultFile, '由隔离Java用例提供Gateway配置');
   const frontend = path.resolve(__dirname, '..');
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 's03-browser-'));
-  const entry = path.join(directory, 'entry.js');
-  await fs.writeFile(
-    entry,
-    `import {createApp} from 'vue';import {createRouter,createWebHistory} from 'vue-router';import ElementPlus from 'element-plus';import 'element-plus/dist/index.css';import Page from '${frontend}/src/views/backtest/BacktestResultPage.vue';const router=createRouter({history:createWebHistory(),routes:[{path:'/:pathMatch(.*)*',component:Page}]});createApp({template:'<router-view />'}).use(ElementPlus).use(router).mount('#app');`,
-  );
   let server;
   let chrome;
   let ws;
   try {
-    const { createServer } = require('vite');
-    const vue = require('@vitejs/plugin-vue');
+    const { createServer, loadConfigFromFile } = require('vite');
+    const loaded = await loadConfigFromFile(
+      { command: 'serve', mode: 'development' },
+      path.join(frontend, 'vite.config.ts'),
+      frontend,
+    );
+    // Use the real main/App/router/layout/menu, with only the isolated Gateway address changed.
     server = await createServer({
+      ...loaded.config,
       configFile: false,
       root: frontend,
       logLevel: 'error',
-      plugins: [
-        vue(),
-        {
-          name: 's03-test-page',
-          configureServer(vite) {
-            vite.middlewares.use((req, res, next) => {
-              if (!req.url.startsWith('/__strategy_test.html')) return next();
-              res.setHeader('Content-Type', 'text/html');
-              res.end(
-                `<html><body><div id="app"></div><script type="module" src="/@fs${entry}"></script></body></html>`,
-              );
-            });
-          },
-        },
-      ],
-      resolve: {
-        alias: [
-          { find: '/@', replacement: path.join(frontend, 'src') },
-          { find: 'vue-router', replacement: path.join(frontend, 'node_modules/vue-router') },
-          {
-            find: 'vue',
-            replacement: path.join(frontend, 'node_modules/vue/dist/vue.esm-bundler.js'),
-          },
-          { find: 'element-plus', replacement: path.join(frontend, 'node_modules/element-plus') },
-        ],
-      },
       server: {
+        ...loaded.config.server,
         host: '127.0.0.1',
         port: frontendPort,
+        open: false,
         strictPort: true,
-        fs: { allow: [frontend, directory] },
         proxy: { '/api': { target: gateway, changeOrigin: true } },
       },
     });
@@ -175,9 +151,23 @@ test('原结果标签、矩阵与清理制品停Python后的Chrome重载', { tim
     };
     await call('Runtime.enable');
     await call('Network.enable');
+    await call('Emulation.setDeviceMetricsOverride', {
+      width: 1440,
+      height: 1000,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await call('Network.setCookie', {
+      name: 'token',
+      value: 'isolated-d6',
+      url: `http://127.0.0.1:${frontendPort}`,
+    });
+    await call('Page.addScriptToEvaluateOnNewDocument', {
+      source: `sessionStorage.setItem('exchange-sys-data-collection:userInfo',JSON.stringify({userName:'admin',photo:'',time:0,roles:['admin'],authBtnList:[]}))`,
+    });
     const identities = JSON.parse(process.env.BACKTEST_RESULT_IDENTITIES);
     const [one, two] = identities;
-    const url = `http://127.0.0.1:${frontendPort}/__strategy_test.html?taskId=${one.taskId}&attemptId=${one.attemptId}`;
+    const url = `http://127.0.0.1:${frontendPort}/#/backtest-results?taskId=${one.taskId}&attemptId=${one.attemptId}`;
     await call('Page.navigate', { url });
     await waitFor(
       `document.querySelector('[data-testid="result-analysis-id"]')?.textContent===${JSON.stringify(
@@ -194,12 +184,31 @@ test('原结果标签、矩阵与清理制品停Python后的Chrome重载', { tim
     await waitFor(
       `document.querySelector('[data-testid="label-message"]').textContent.includes('已保存')`,
     );
+    await evaluate(
+      `(()=>{const input=document.querySelector('[data-testid="result-labels"] textarea')||document.querySelector('textarea[data-testid="result-labels"]');input.value='未保存草稿';input.dispatchEvent(new Event('input',{bubbles:true}));const filter=document.querySelector('.result-page .el-form input');filter.value='未提交筛选';filter.dispatchEvent(new Event('input',{bubbles:true}));})()`,
+    );
     for (const identity of identities) {
       await evaluate(
         `document.querySelector('[data-testid="pick-${identity.attemptId}"]').click()`,
       );
       await pause(100);
     }
+    assert.ok(
+      await evaluate(
+        `document.body.innerText.includes('回测任务') && document.body.innerText.includes('回测结果')`,
+      ),
+      'real menus render',
+    );
+    assert.equal(
+      await evaluate(
+        `(document.querySelector('[data-testid="result-labels"] textarea')||document.querySelector('textarea[data-testid="result-labels"]')).value`,
+      ),
+      '未保存草稿',
+    );
+    assert.equal(
+      await evaluate(`document.querySelector('.result-page .el-form input').value`),
+      '未提交筛选',
+    );
     await click('读取原比较矩阵');
     await waitFor(
       `document.querySelector('[data-testid="comparison"]')?.textContent.includes('不可用')`,

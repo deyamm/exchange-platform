@@ -215,3 +215,151 @@ test('URL reload pins original identities; unmount rejects late comparison and d
   await settle();
   assert.equal(h.error.value, '');
 });
+
+test('comparison URL changes preserve the active original, label draft and independent list state', async () => {
+  let reads = 0;
+  const h = harness({
+    getBacktestResult: async (_task, id) => {
+      reads++;
+      return original(id);
+    },
+  });
+  try {
+    await settle();
+    h.labelDraft.value = '未保存草稿';
+    h.draft.label = '未提交筛选';
+    h.page.value = 3;
+    await h.pick(summary('two'));
+    await settle();
+    assert.equal(reads, 1);
+    assert.equal(h.labelDraft.value, '未保存草稿');
+    assert.equal(h.draft.label, '未提交筛选');
+    assert.equal(h.page.value, 3);
+  } finally {
+    h.close();
+  }
+});
+
+// Exercise the real shared parent: query reuse is opt-in and explicit tag refresh still works.
+{
+  const fs = require('node:fs');
+  const root = require('node:path').resolve(__dirname, '..');
+  const compiler = require('@vue/compiler-sfc');
+  async function renderShell(reuseOnQuery) {
+    const handlers = {};
+    const route = vue.reactive({
+      path: '/backtest-results',
+      fullPath: '/backtest-results',
+      meta: { reuseOnQuery },
+      name: 'backtestResults',
+    });
+    const source = fs.readFileSync(root + '/src/layout/routerView/parent.vue', 'utf8');
+    const script = compiler.compileScript(compiler.parse(source).descriptor, {
+      id: 'probe',
+      inlineTemplate: true,
+    });
+    const out = {};
+    const stubs = {
+      vue: {
+        ...vue,
+        Transition: { setup: (_, s) => () => s.slots.default() },
+        vShow: {},
+        defineAsyncComponent: () => ({ render: () => null }),
+      },
+      'vue-router': { useRoute: () => route, useRouter: () => ({ getRoutes: () => [] }) },
+      pinia: { storeToRefs: (x) => x },
+      '/@/stores/keepAliveNames': {
+        useKeepALiveNames: () => ({ keepAliveNames: vue.ref([]), cachedViews: vue.ref([]) }),
+      },
+      '/@/stores/themeConfig': { useThemeConfig: () => ({ themeConfig: vue.ref({}) }) },
+      '/@/utils/storage': { Session: { get: () => null } },
+      '/@/utils/mitt': {
+        default: {
+          on(name, fn) {
+            handlers[name] = fn;
+          },
+          off() {},
+        },
+      },
+    };
+    new Function(
+      'require',
+      'exports',
+      ts.transpileModule(script.content, {
+        compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+      }).outputText,
+    )((name) => stubs[name], out);
+    let mounts = 0,
+      unmounts = 0,
+      state;
+    const Page = {
+      setup() {
+        mounts++;
+        state = vue.reactive({ filter: '', page: 1, labelDraft: '' });
+        vue.onBeforeUnmount(() => unmounts++);
+        return () => vue.h('p', state.filter);
+      },
+    };
+    const renderer = vue.createRenderer({
+      createElement: (type) => ({ type, children: [] }),
+      createText: (text) => ({ text }),
+      createComment: (text) => ({ text }),
+      insert(x, p) {
+        x.parent = p;
+        p.children.push(x);
+      },
+      remove(x) {
+        if (x.parent) x.parent.children = x.parent.children.filter((y) => y !== x);
+      },
+      setElementText(x, text) {
+        x.text = text;
+      },
+      setText(x, text) {
+        x.text = text;
+      },
+      parentNode: (x) => x.parent,
+      nextSibling: () => null,
+      patchProp() {},
+    });
+    const app = renderer.createApp(out.default);
+    app.config.warnHandler = () => {};
+    app.component('router-view', { setup: (_, s) => () => s.slots.default({ Component: Page }) });
+    app.mount({ children: [] });
+    await vue.nextTick();
+    Object.assign(state, { filter: '用户筛选', page: 3, labelDraft: '未保存标签' });
+    route.fullPath = '/backtest-results?results=one';
+    await vue.nextTick();
+    await vue.nextTick();
+    const afterQuery = { mounts, unmounts, ...state };
+    assert.equal(mounts, reuseOnQuery ? 1 : 2);
+    assert.equal(state.page, reuseOnQuery ? 3 : 1);
+    assert.equal(state.labelDraft, reuseOnQuery ? '未保存标签' : '');
+    if (reuseOnQuery) {
+      handlers.onTagsViewRefreshRouterView(route.fullPath);
+      await vue.nextTick();
+      await vue.nextTick();
+      Object.assign(state, { filter: '刷新后筛选', page: 4, labelDraft: '刷新后草稿' });
+      const before = mounts;
+      route.fullPath = '/backtest-results?results=two';
+      await vue.nextTick();
+      await vue.nextTick();
+      assert.equal(mounts, before);
+      assert.equal(state.page, 4);
+      assert.equal(state.labelDraft, '刷新后草稿');
+      app.unmount();
+      return;
+    }
+    route.path = '/other';
+    route.fullPath = '/other?results=one';
+    await vue.nextTick();
+    await vue.nextTick();
+    assert.equal(mounts, reuseOnQuery ? 2 : 3);
+
+    app.unmount();
+  }
+
+  test('real layout parent preserves opted-in query state after tag refresh and retains ordinary remounts', async () => {
+    await renderShell(true);
+    await renderShell(false);
+  });
+}

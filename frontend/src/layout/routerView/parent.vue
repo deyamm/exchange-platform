@@ -69,7 +69,7 @@ onBeforeMount(() => {
 		state.refreshRouterViewKey = '';
 		state.iframeRefreshKey = '';
 		nextTick(() => {
-			state.refreshRouterViewKey = fullPath;
+			state.refreshRouterViewKey = decodeURI(route.meta.reuseOnQuery ? route.path : fullPath);
 			state.iframeRefreshKey = fullPath;
 			state.keepAliveNameList = keepAliveNames.value;
 		});
@@ -99,7 +99,8 @@ onUnmounted(() => {
 watch(
 	() => route.fullPath,
 	() => {
-		state.refreshRouterViewKey = decodeURI(route.fullPath);
+		// Query-owned pages fence their own requests and preserve independent drafts on URL edits.
+		state.refreshRouterViewKey = decodeURI(route.meta.reuseOnQuery ? route.path : route.fullPath);
 	},
 	{
 		immediate: true,

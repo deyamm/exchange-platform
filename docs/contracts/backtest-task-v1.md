@@ -28,7 +28,7 @@ plan schemaVersion=1保存root及全部传递版本原snapshot（含构建模式
 
 日历经既有 `PublishedTradingCalendar/TradingDayWindow/StrategyRunnerCompiler` 和A已发布生产查询取得，验证全部分页、日期连续、开市状态及pretrade链，冻结开始前一交易日至结束后首个交易日。起止原日期不改写；实际推进集合是原闭区间内的交易日，空集合拒绝；非交易日端点在规则中显式为 `INCLUSIVE_TRADING_DAYS_WITHIN_REQUEST`。该日历不替代指标表达式或自定义预热、逐日数据完整性，G3按原声明逐事件核验预热及有效数据时点，详见B执行契约。
 
-规则 `backtest-daily-v1` 固定Asia/Shanghai、09:15、前收盘/除权除息参考价、初始空持仓、默认零佣金/税/滑点及有效全额成交假设；策略参数和周期只从原版本来。可选基准经已发布完整指数身份及所选历史期间解析；无基准不查指数身份/行情。生产收益口径未证实则UNVERIFIED，不默认价格/全收益口径。
+规则 `backtest-daily-v1` 固定Asia/Shanghai、09:15、前收盘/除权除息参考价、初始空持仓、零佣金/税/滑点及有效全额成交假设；策略参数和周期只从原版本来。当前H部署`account.trade.fee`须为零，非零时新增配置/校验明确拒绝；已有任务的GET及同请求身份创建重放仍读原事实，显式check报告不兼容，不修改原计划。启动及重试在任何H/S初始化写入前复核部署费用与原`rules.commission`相等，见[账户初始化契约](backtest-account-v1.md)。可选基准经已发布完整指数身份及所选历史期间解析；无基准不查指数身份/行情。生产收益口径未证实则UNVERIFIED，不默认价格/全收益口径。
 
 observation分开表示configurationValid、dependenciesAvailable、historicalExecutionReady（静态观测恒false；运行结果另见attempt）、实际checkedAt、来源覆盖声明、warmupCoverage/historicalContentCoverage及diagnostics。来源端点日期声明存在仅为DECLARED_ONLY；真实事件水位留G3复核，不能将日初水位当收盘可用证明。声明缺失/不足为UNAVAILABLE、dependenciesAvailable=false并保留具体原因，可保存不可启动任务；绝不据此宣称整段历史已验。check返回当次观测，不把依赖故障抹去原依据，也不写失败回测尝试。
 

@@ -459,7 +459,7 @@ watch(
   { immediate: true },
 );
 watch(
-  () => [route.query.taskId, route.query.attemptId],
+  [() => route.query.taskId, () => route.query.attemptId],
   ([task, attempt]) => {
     if (typeof task === 'string' && typeof attempt === 'string') void loadDetail(task, attempt);
     else {

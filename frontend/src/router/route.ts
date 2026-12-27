@@ -136,13 +136,13 @@ export const dynamicRoutes: Array<RouteRecordRaw> = [
 				path: '/backtest-results',
 				name: 'backtestResults',
 				component: () => import('/@/views/backtest/BacktestResultPage.vue'),
-				meta: { title: '回测结果', isLink: '', isHide: false, isKeepAlive: false, isAffix: false, isIframe: false, roles: ['admin', 'common'], icon: 'ele-DataAnalysis' },
+				meta: { title: '回测结果', reuseOnQuery: true, isLink: '', isHide: false, isKeepAlive: false, isAffix: false, isIframe: false, roles: ['admin', 'common'], icon: 'ele-DataAnalysis' },
 			},
 			{
 				path: '/backtest-tasks',
 				name: 'backtestTasks',
 				component: () => import('/@/views/backtest/BacktestTaskPage.vue'),
-				meta: { title: '回测任务', isLink: '', isHide: false, isKeepAlive: false, isAffix: false, isIframe: false, roles: ['admin', 'common'], icon: 'ele-Clock' },
+				meta: { title: '回测任务', reuseOnQuery: true, isLink: '', isHide: false, isKeepAlive: false, isAffix: false, isIframe: false, roles: ['admin', 'common'], icon: 'ele-Clock' },
 			},
 			{
 				path: '/strategies',

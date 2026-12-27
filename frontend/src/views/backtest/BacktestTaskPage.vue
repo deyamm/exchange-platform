@@ -138,7 +138,12 @@
         初始资金：{{ detail.request.initialCapital }} 元；固定版本：{{ detail.request.version }}
       </p>
       <p>创建时历史执行就绪状态：未验证。实际执行逐事件核验必要数据。</p>
-      <BacktestExecutionPanel :key="detail.id" :task-id="detail.id" />
+      <BacktestExecutionPanel
+        :key="detail.id"
+        :task-id="detail.id"
+        :attempt-id="typeof route.query.attemptId === 'string' ? route.query.attemptId : ''"
+        @select-attempt="selectAttempt"
+      />
       <el-button :loading="checking" :disabled="checking" @click="check">复查当前依赖</el-button>
       <div v-if="currentObservation">
         <h4>当前观测（不改变原依据）</h4>
@@ -323,7 +328,9 @@ async function submit(save: boolean): Promise<void> {
     validation.value = result;
     if (save && 'id' in result) {
       if (selection === detailEpoch) {
-        await router.replace({ query: { ...route.query, taskId: result.id } });
+        await router.replace({
+          query: { ...route.query, taskId: result.id, attemptId: undefined },
+        });
       }
       await loadTasks();
     }
@@ -350,7 +357,11 @@ async function loadTasks(): Promise<void> {
   }
 }
 async function openTask(row: BacktestTaskSummaryView): Promise<void> {
-  await router.replace({ query: { ...route.query, taskId: row.id } });
+  await router.replace({ query: { ...route.query, taskId: row.id, attemptId: undefined } });
+}
+/** Preserve the original attempt on direct links and browser reload. */
+async function selectAttempt(id: string): Promise<void> {
+  await router.replace({ query: { ...route.query, attemptId: id } });
 }
 /** The URL owns detail identity so reloading reads the same fixed task. */
 async function loadDetail(id: string): Promise<void> {

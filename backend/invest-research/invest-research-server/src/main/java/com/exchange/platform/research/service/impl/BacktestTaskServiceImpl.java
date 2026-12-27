@@ -50,12 +50,14 @@ public class BacktestTaskServiceImpl implements BacktestTaskService {
     private final ObjectMapper json;
     private final Clock clock;
     private final TransactionTemplate transaction;
+    private final java.math.BigDecimal tradeFee;
 
     /** Reuses research transactions and owned S/H-neutral read adapters; no new infrastructure. */
     public BacktestTaskServiceImpl(BacktestTaskMapper tasks, StrategyVersionService versions,
             StrategyRunnerService runner, StrategyRunnerCompiler compiler, PublishedTradingCalendar calendars,
             TradingDayWindow windows, AccountBenchmarkResolver benchmarks, StrategyRunnerSources sources,
-            ObjectMapper json, Clock clock, PlatformTransactionManager manager) {
+            ObjectMapper json, Clock clock, PlatformTransactionManager manager,
+            @org.springframework.beans.factory.annotation.Value("${account.trade.fee:0.00}") String tradeFee) {
         this.tasks = tasks;
         this.versions = versions;
         this.runner = runner;
@@ -66,6 +68,7 @@ public class BacktestTaskServiceImpl implements BacktestTaskService {
         this.sources = sources;
         this.json = json;
         this.clock = clock;
+        this.tradeFee = new java.math.BigDecimal(tradeFee);
         transaction = new TransactionTemplate(manager);
         transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
@@ -170,6 +173,10 @@ public class BacktestTaskServiceImpl implements BacktestTaskService {
 
     /** Retains the exact closure and declaration inputs without making a synthetic Runner invocation. */
     private Prepared prepare(JsonNode request) {
+        // D6 fixes zero commission in the original plan; deployment settings cannot override it.
+        if (tradeFee.signum() != 0) {
+            throw new BusinessException(40901, "当前交易费用与回测固定零费用规则不兼容");
+        }
         String strategy = request.path("strategyId").asText();
         String version = request.path("version").asText();
         StrategyVersionView root = versions.get(strategy, version);

@@ -15,52 +15,28 @@ test('真实回测启动、运行中取消、全新重试、进度与重载原�
   assert.ok(gateway && frontendPort && resultFile, '由隔离Java用例提供Gateway配置');
   const frontend = path.resolve(__dirname, '..');
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 's03-browser-'));
-  const entry = path.join(directory, 'entry.js');
-  await fs.writeFile(
-    entry,
-    `import {createApp} from 'vue';import {createRouter,createWebHistory} from 'vue-router';import ElementPlus from 'element-plus';import 'element-plus/dist/index.css';import Page from '${frontend}/src/views/backtest/BacktestTaskPage.vue';const router=createRouter({history:createWebHistory(),routes:[{path:'/:pathMatch(.*)*',component:Page}]});createApp({template:'<router-view />'}).use(ElementPlus).use(router).mount('#app');`,
-  );
   let server;
   let chrome;
   let ws;
   try {
-    const { createServer } = require('vite');
-    const vue = require('@vitejs/plugin-vue');
+    const { createServer, loadConfigFromFile } = require('vite');
+    const loaded = await loadConfigFromFile(
+      { command: 'serve', mode: 'development' },
+      path.join(frontend, 'vite.config.ts'),
+      frontend,
+    );
+    // Use the real main/App/router/layout/menu, with only the isolated Gateway address changed.
     server = await createServer({
+      ...loaded.config,
       configFile: false,
       root: frontend,
       logLevel: 'error',
-      plugins: [
-        vue(),
-        {
-          name: 's03-test-page',
-          configureServer(vite) {
-            vite.middlewares.use((req, res, next) => {
-              if (!req.url.startsWith('/__strategy_test.html')) return next();
-              res.setHeader('Content-Type', 'text/html');
-              res.end(
-                `<html><body><div id="app"></div><script type="module" src="/@fs${entry}"></script></body></html>`,
-              );
-            });
-          },
-        },
-      ],
-      resolve: {
-        alias: [
-          { find: '/@', replacement: path.join(frontend, 'src') },
-          { find: 'vue-router', replacement: path.join(frontend, 'node_modules/vue-router') },
-          {
-            find: 'vue',
-            replacement: path.join(frontend, 'node_modules/vue/dist/vue.esm-bundler.js'),
-          },
-          { find: 'element-plus', replacement: path.join(frontend, 'node_modules/element-plus') },
-        ],
-      },
       server: {
+        ...loaded.config.server,
         host: '127.0.0.1',
         port: frontendPort,
+        open: false,
         strictPort: true,
-        fs: { allow: [frontend, directory] },
         proxy: { '/api': { target: gateway, changeOrigin: true } },
       },
     });
@@ -175,10 +151,24 @@ test('真实回测启动、运行中取消、全新重试、进度与重载原�
     };
     await call('Runtime.enable');
     await call('Network.enable');
+    await call('Emulation.setDeviceMetricsOverride', {
+      width: 1440,
+      height: 1000,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await call('Network.setCookie', {
+      name: 'token',
+      value: 'isolated-d6',
+      url: `http://127.0.0.1:${frontendPort}`,
+    });
+    await call('Page.addScriptToEvaluateOnNewDocument', {
+      source: `sessionStorage.setItem('exchange-sys-data-collection:userInfo',JSON.stringify({userName:'admin',photo:'',time:0,roles:['admin'],authBtnList:[]}))`,
+    });
     const taskId = process.env.BACKTEST_TASK_ID;
     assert.ok(taskId);
     await call('Page.navigate', {
-      url: `http://127.0.0.1:${frontendPort}/__strategy_test.html?taskId=${taskId}`,
+      url: `http://127.0.0.1:${frontendPort}/#/backtest-tasks?taskId=${taskId}`,
     });
     await waitFor(
       `document.querySelector('[data-testid="start-backtest"]') && !document.querySelector('[data-testid="start-backtest"]').disabled`,
@@ -232,6 +222,28 @@ test('真实回测启动、运行中取消、全新重试、进度与重载原�
       `window.__backtestBeforeReload===undefined && document.querySelector('[data-testid="backtest-attempt"]')?.textContent.includes(${JSON.stringify(
         done.id,
       )}) && document.body.innerText.includes('历史执行已完成')`,
+    );
+
+    // The failed original remains addressable after a successful retry and a full app reload.
+    await call('Page.navigate', {
+      url: `http://127.0.0.1:${frontendPort}/#/backtest-tasks?taskId=${taskId}&attemptId=${original.id}`,
+    });
+    await waitFor(
+      `document.querySelector('[data-testid="backtest-attempt"]')?.textContent.includes(${JSON.stringify(
+        original.id,
+      )})`,
+    );
+    await call('Page.reload');
+    await waitFor(
+      `document.querySelector('[data-testid="backtest-attempt"]')?.textContent.includes(${JSON.stringify(
+        original.id,
+      )})`,
+    );
+    assert.ok(
+      await evaluate(
+        `document.body.innerText.includes('回测任务') && document.body.innerText.includes('回测结果')`,
+      ),
+      'real menus render',
     );
     const reloaded = await read();
     assert.deepEqual(reloaded, done);

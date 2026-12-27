@@ -206,6 +206,11 @@ class StrategyTemplateIntegrationTest {
 
     /** Isolated fixtures normally drive workers explicitly; browser scenario enables the production poller. */
     private void startResearch(boolean backtestScheduler) {
+        startResearch(backtestScheduler, "0.00");
+    }
+
+    /** Vary deployment fees without changing the saved B plan or any daily H semantics. */
+    private void startResearch(boolean backtestScheduler, String tradeFee) {
         research =
                 new SpringApplicationBuilder(ResearchTestApplication.class)
                         .run(
@@ -234,6 +239,7 @@ class StrategyTemplateIntegrationTest {
                                 "--feign.client.config.default.readTimeout=600",
                                 "--portfolio.valuation.scheduler-enabled=false",
                                 "--account.order.scheduler-enabled=false",
+                                "--account.trade.fee=" + tradeFee,
                                 "--strategy.runtime.scheduler-enabled=false",
                                 "--backtest.execution.scheduler-enabled=" + backtestScheduler,
                                 "--backtest.execution.poll-ms=100",
@@ -4103,7 +4109,7 @@ class StrategyTemplateIntegrationTest {
                         research.getBean(com.exchange.platform.research.service.support.TradingDayWindow.class),
                         research.getBean(com.exchange.platform.research.service.support.AccountBenchmarkResolver.class),
                         research.getBean(com.exchange.platform.research.service.support.StrategyRunnerSources.class),
-                        research.getBean(ObjectMapper.class), research.getBean(java.time.Clock.class), observedManager);
+                        research.getBean(ObjectMapper.class), research.getBean(java.time.Clock.class), observedManager, "0.00");
         ExecutorService worker = Executors.newSingleThreadExecutor();
         try {
             Future<?> creation = worker.submit(() -> org.assertj.core.api.Assertions.assertThatThrownBy(
@@ -4376,6 +4382,87 @@ class StrategyTemplateIntegrationTest {
         assertThat(b06().get(task, failed).at("/analysis/status").asText()).isEqualTo("NOT_FORMED");
         assertThat(b06().list(1, 20, task, "FAILED", null, null, null, null).total()).isEqualTo(1);
         assertThat(b06().list(1, 20, task, "CANCELLED", null, null, null, null).total()).isEqualTo(1);
+    }
+
+    /** Replay previously observed source prices, not invented prices, through the complete production B chain. */
+    @Test
+    void b06ObservedSourceReplayAndMissingPriceBoundary() throws Exception {
+        JsonNode publication = hPublication("b06-source-replay", "0.5", List.of("600000.SH"));
+        JsonNode sample = json.readTree(Files.readString(Path.of("../../../docs/acceptance/h-d2-source-sample.json")));
+        sql.update("INSERT INTO md_market_asset_stock(asset_code,asset_name,exchange_code,currency_code,list_date) VALUES('600000.SH','source replay','SSE','CNY','2000-01-01')");
+        sql.update("DELETE FROM type_exchange_data.h_price");
+        for (JsonNode day : sample.path("datasetRows")) {
+            for (JsonNode value : day.path("rows")) {
+                sql.update("INSERT INTO type_exchange_data.h_price VALUES(?,?,?,?)",
+                        value.path("full_symbol").asText(), value.path("trade_date").asText(),
+                        value.path("close").asText(), value.path("pre_close").asText());
+            }
+        }
+        // Metadata and calendar remain explicit fixture controls; fixed single-asset scope needs no dynamic members.
+        JsonNode coverage = json.readTree(Files.readString(directory.resolve("runner-coverage.json")));
+        ArrayNode assets = json.createArrayNode();
+        for (int index = 1; index <= 301; index++) {
+            assets.addObject().put("assetCode", String.format("%06d.SZ", index)).put("exchangeCode", "SZSE")
+                    .put("currencyCode", "CNY").put("listDate", "2000-01-01").putNull("delistDate");
+        }
+        assets.addObject().put("assetCode", "600000.SH").put("exchangeCode", "SSE")
+                .put("currencyCode", "CNY").put("listDate", "2000-01-01").putNull("delistDate");
+        ((ObjectNode) coverage.get(0)).put("definitionHash",
+                com.exchange.platform.research.service.support.StrategyRunnerProtocol.hash(assets));
+        Files.writeString(directory.resolve("runner-coverage.json"), coverage.toString());
+        ObjectNode request = b01Request(publication, "b06-source-replay-task")
+                .put("startDate", "2026-12-15").put("endDate", "2026-12-18").put("initialCapital", "1000.00");
+        ObjectNode identity = b06Execute(request, "b06-source-replay");
+        String accountId = b02().get(identity.path("taskId").asText(), identity.path("attemptId").asText()).accountId();
+        assertThat(sql.queryForObject("SELECT total_assets FROM research_account_snapshot WHERE account_id=? AND trade_date='2026-12-18'",
+                java.math.BigDecimal.class, accountId)).isEqualByComparingTo("1004.32");
+        assertThat(sql.queryForObject("SELECT reference_price FROM research_account_order WHERE account_id=? AND side='BUY' LIMIT 1",
+                java.math.BigDecimal.class, accountId)).isEqualByComparingTo("10.32");
+        assertThat(b06().get(identity.path("taskId").asText(), identity.path("attemptId").asText()).toString()).contains("600000.SH");
+        // A deliberately removed observed row is a missing-input test, never a successful substitute value.
+        sql.update("DELETE FROM type_exchange_data.h_price WHERE trade_date='2026-12-17'");
+        String rejectedTask = backtests().create(request.deepCopy().put("requestKey", "b06-source-missing-task")).id();
+        String rejectedAttempt = b02Start(rejectedTask, "b06-source-missing-start").id();
+        b02().work();
+        assertThat(b02().get(rejectedTask, rejectedAttempt).status()).isEqualTo("FAILED");
+        assertThat(b02().get(rejectedTask, rejectedAttempt).diagnostic().toString()).contains("600000.SH", "2026-12-17");
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_analysis WHERE attempt_id=?", Integer.class,
+                rejectedAttempt)).isZero();
+        assertThat(b06().get(identity.path("taskId").asText(), identity.path("attemptId").asText()).toString()).contains(identity.path("analysisId").asText());
+    }
+
+    /** A deployment fee change cannot silently change fixed B rules or create a historical account. */
+    @Test
+    void b06FixedZeroFeeRejectsDeploymentChangeAndRetryKeepsOriginalRules() throws Exception {
+        JsonNode publication = hPublication("b06-fee", "0.5", List.of("000001.SZ"));
+        ObjectNode request = b01Request(publication, "b06-fee-original").put("initialCapital", "1000.00");
+        String task = backtests().create(request).id();
+        JsonNode originalPlan = backtests().get(task).plan();
+        research.close();
+        startResearch(false, "1.00");
+        try {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> backtests().create(
+                    b01Request(publication, "b06-fee-new"))).hasMessageContaining("零费用");
+            assertThat(backtests().check(task).path("dependenciesAvailable").asBoolean()).isFalse();
+            String first = b02().start(task, json.createObjectNode().put("requestKey", "b06-fee-attempt-one")).id();
+            b02().work();
+            assertThat(b02().get(task, first).status()).isEqualTo("FAILED");
+            assertThat(b02().get(task, first).diagnostic().toString()).contains("费用");
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account WHERE task_id=?", Integer.class, task)).isZero();
+            assertThat(backtests().get(task).plan()).isEqualTo(originalPlan);
+            research.close();
+            startResearch(false);
+            String retry = b02().start(task, json.createObjectNode().put("requestKey", "b06-fee-attempt-two")
+                    .put("previousAttemptId", first)).id();
+            b02().work();
+            assertThat(b02().get(task, retry).status()).isEqualTo("SUCCEEDED");
+            assertThat(backtests().get(task).plan()).isEqualTo(originalPlan);
+            assertThat(sql.queryForObject("SELECT COALESCE(SUM(fee),0) FROM research_account_order WHERE account_id=?",
+                    java.math.BigDecimal.class, b02().get(task, retry).accountId())).isEqualByComparingTo("0");
+        } finally {
+            research.close();
+            startResearch(false);
+        }
     }
 
     /** Chrome/Gateway originals survive actual custom byte cleanup and stopped Python/market reads. */

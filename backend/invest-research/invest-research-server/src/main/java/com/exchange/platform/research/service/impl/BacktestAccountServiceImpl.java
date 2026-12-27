@@ -29,12 +29,14 @@ public class BacktestAccountServiceImpl implements BacktestAccountService {
     private final ObjectMapper json;
     private final BacktestAttemptMapper attempts;
     private final TransactionTemplate tx;
+    private final java.math.BigDecimal tradeFee;
 
     /** 仅注入所属服务，不在B直接访问H/S持久化。 */
     public BacktestAccountServiceImpl(BacktestTaskService tasks, AccountService accounts,
             HistoricalInvestmentService investment, AccountSnapshotService snapshots,
             AccountReturnService returns, ObjectMapper json, BacktestAttemptMapper attempts,
-            PlatformTransactionManager manager) {
+            PlatformTransactionManager manager,
+            @org.springframework.beans.factory.annotation.Value("${account.trade.fee:0.00}") String tradeFee) {
         this.tasks = tasks;
         this.accounts = accounts;
         this.investment = investment;
@@ -43,6 +45,7 @@ public class BacktestAccountServiceImpl implements BacktestAccountService {
         this.json = json;
         this.attempts = attempts;
         this.tx = new TransactionTemplate(manager);
+        this.tradeFee = new java.math.BigDecimal(tradeFee);
     }
 
     /** 单次调用固定原计划、受信身份及唯一H账户。 */
@@ -53,6 +56,10 @@ public class BacktestAccountServiceImpl implements BacktestAccountService {
     @Override
     public JsonNode initialize(String taskId, String attemptId) {
         JsonNode plan = plan(taskId, attemptId);
+        // Recheck after restart and before any H/S writes, including explicit retries of old tasks.
+        if (tradeFee.compareTo(new java.math.BigDecimal(plan.required("rules").required("commission").asText())) != 0) {
+            throw new BusinessException(40901, "当前交易费用与回测原计划不兼容");
+        }
         LocalDate first = LocalDate.parse(plan.required("tradingDays").get(0).asText());
         HistoricalContext context = new HistoricalContext(taskId, attemptId,
                 first.atTime(9, 14).atOffset(ZoneOffset.ofHours(8)));

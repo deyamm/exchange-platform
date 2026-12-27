@@ -16,6 +16,8 @@
 
 requestKey为8～64位ASCII字母/数字/短横线，同task/同key/同前序返回同一个原attempt；异前序40901。第一次启动不带前序；以后仅最后FAILED/CANCELLED允许显式新key和该前序ID重试。SUCCEEDED不重跑，旧任务计划始终不变；新尝试创建新H账户、S实例及父子状态。B attempt与S worker attempt不是同一身份。非法输入40001，不存在/异任务40401，控制冲突40901，依赖错误保留在运行诊断，不伪装HTTP接收失败或成功执行。
 
+任务页面URL以`taskId/attemptId`固定原身份；显式旧attempt通过该task所属GET读取，不要求出现在当前分页，也不静默替换成最新尝试。切换/新建任务清除旧attempt；URL清除attempt后重新选择最新尝试，旧异步请求不得恢复原选择。选择尝试更新URL，刷新仍读取同一原身份。
+
 ## 状态与并发
 
 `QUEUED → RUNNING → TERMINATING → SUCCEEDED/FAILED`；QUEUED/RUNNING可持久化CANCEL_REQUESTED，安全边界后经TERMINATING成为CANCELLED。运行出错/中断进入FAILED；取消优先于同时出现的执行异常。task.status仅为最新attempt摘要，原plan/request/创建观测不变。

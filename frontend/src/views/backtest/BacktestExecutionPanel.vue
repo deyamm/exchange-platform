@@ -102,7 +102,8 @@ import {
   listBacktestEvents,
 } from '/@/api/backtest/taskApi';
 
-const props = defineProps<{ taskId: string }>();
+const props = defineProps<{ taskId: string; attemptId?: string }>();
+const emit = defineEmits<{ (event: 'select-attempt', id: string): void }>();
 const attempts = ref<BacktestAttempt[]>([]);
 const latest = ref<BacktestAttempt | null>(null);
 const selected = ref<BacktestAttempt | null>(null);
@@ -158,7 +159,9 @@ async function refresh(): Promise<void> {
     attemptTotal.value = result.total;
     latest.value = (head || result).records[0] || null;
     ready.value = true;
-    if (selection === selectionEpoch && !selected.value && result.records.length)
+    if (selection === selectionEpoch && !selected.value && props.attemptId)
+      await readOriginal(props.attemptId);
+    else if (selection === selectionEpoch && !selected.value && result.records.length)
       await select(result.records[0]);
     else if (selected.value && selection === selectionEpoch) {
       const id = selected.value.id;
@@ -191,7 +194,29 @@ async function select(row: BacktestAttempt): Promise<void> {
   eventPage.value = 1;
   events.value = [];
   eventTotal.value = 0;
+  if (props.attemptId !== row.id) emit('select-attempt', row.id);
   await loadEvents();
+}
+
+/** Resolve URL identity directly, even when the original attempt is outside the visible page. */
+async function readOriginal(id: string): Promise<void> {
+  const task = props.taskId;
+  const current = generation;
+  const epoch = ++selectionEpoch;
+  ++eventEpoch;
+  selected.value = null;
+  events.value = [];
+  eventTotal.value = 0;
+  eventPage.value = 1;
+  error.value = '';
+  try {
+    const original = await getBacktestAttempt(task, id);
+    if (!active || current !== generation || epoch !== selectionEpoch) return;
+    await select(original);
+  } catch (failure) {
+    if (active && current === generation && epoch === selectionEpoch)
+      error.value = message(failure);
+  }
 }
 
 /** Scope every receipt page to the exact selected attempt. */
@@ -270,6 +295,21 @@ async function cancel(): Promise<void> {
   }
 }
 
+watch(
+  () => props.attemptId,
+  (id) => {
+    if (id && id !== selected.value?.id) readOriginal(id);
+    else if (!id) {
+      ++selectionEpoch;
+      ++eventEpoch;
+      selected.value = null;
+      events.value = [];
+      eventTotal.value = 0;
+      eventPage.value = 1;
+      void refresh();
+    }
+  },
+);
 watch(
   () => props.taskId,
   () => {

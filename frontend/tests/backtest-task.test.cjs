@@ -277,3 +277,19 @@ test('unmount rejects both late fixed-version details and version pages', async 
   assert.equal(h.versionPage.value, 1);
   assert.equal(h.error.value, '');
 });
+
+test('creating a different task clears the original attempt from the URL', async () => {
+  const h = harness({
+    createBacktestTask: async () => ({ id: 'new-task' }),
+    getBacktestTask: async (id) => ({ id }),
+  });
+  try {
+    h.route.query = { taskId: 'old-task', attemptId: 'old-attempt' };
+    await settle();
+    await h.create();
+    assert.equal(h.route.query.taskId, 'new-task');
+    assert.equal(h.route.query.attemptId, undefined);
+  } finally {
+    h.close();
+  }
+});
