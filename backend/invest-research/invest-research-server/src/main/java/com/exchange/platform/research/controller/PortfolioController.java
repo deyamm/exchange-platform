@@ -34,6 +34,13 @@ public class PortfolioController {
         this.service = service;
     }
 
+    /** 拒绝未知主档字段或非法JSON类型，保持诊断有界且不回显请求内容。 */
+    @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
+    public org.springframework.http.ResponseEntity<ApiResponse<Void>> invalidJson(HttpServletRequest http) {
+        return org.springframework.http.ResponseEntity.badRequest().body(ApiResponse.fail(40001,
+            "组合请求字段或类型不合法，不接受未开放的覆盖字段", RequestIdHolder.getRequestId(http)));
+    }
+
     /** 供前端展示实际组合能力。 */
     @GetMapping("/capabilities")
     public ApiResponse<List<PortfolioAssetCapabilityView>> capabilities(HttpServletRequest http) {
@@ -60,7 +67,14 @@ public class PortfolioController {
         return ApiResponse.success(service.get(id), RequestIdHolder.getRequestId(http));
     }
 
-    /** 创建新的独立自定义草稿。 */
+    /** Original fixed logic remains readable after strategy deactivation or artifact cleanup. */
+    @GetMapping("/{id}/strategy")
+    public ApiResponse<com.exchange.platform.research.api.response.PortfolioStrategyView> strategy(
+            @PathVariable String id, HttpServletRequest http) {
+        return ApiResponse.success(service.strategy(id), RequestIdHolder.getRequestId(http));
+    }
+
+    /** 创建新的独立组合主档。 */
     @PostMapping
     public ApiResponse<PortfolioView> create(@Valid @RequestBody PortfolioSaveRequest request, HttpServletRequest http) {
         return ApiResponse.success(service.create(request), RequestIdHolder.getRequestId(http));

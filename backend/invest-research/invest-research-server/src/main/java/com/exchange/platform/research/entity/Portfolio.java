@@ -24,6 +24,9 @@ public class Portfolio {
     private String status;
     private Long version;
     private String fixedAssetType;
+    private String strategyId;
+    private String strategyVersion;
+    private String strategyVersionId;
     private LocalDateTime archivedAt;
     private java.time.LocalDate valuationCutoffDate;
     private LocalDateTime createdAt;

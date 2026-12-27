@@ -176,3 +176,10 @@ export function cancelPortfolioConfiguration(
     { version },
   );
 }
+
+/** Reads local fixed metadata only; no admission/evaluation is triggered. */
+export function getPortfolioStrategy(
+  id: string,
+): Promise<import('/@/types/portfolio').PortfolioStrategyView> {
+  return http.get(`/api/v1/research/portfolios/${encodeURIComponent(id)}/strategy`);
+}

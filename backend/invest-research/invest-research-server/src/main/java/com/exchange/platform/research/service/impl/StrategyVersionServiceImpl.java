@@ -267,6 +267,27 @@ public class StrategyVersionServiceImpl implements StrategyVersionService {
         }
     }
 
+    /** The caller holds the cleanup gate; all status writers use that same fence. */
+    @Override
+    public void requireActiveRetained(String versionId) {
+        requireRetained(versionId);
+        List<String> all = new ArrayList<>(versions.closure(versionId));
+        all.add(versionId);
+        for (String id : all) {
+            StrategyVersion row = versions.selectById(id);
+            StrategyIdentity identity = row == null ? null : identities.selectById(row.getStrategyId());
+            if (identity == null || !"ACTIVE".equals(identity.getStatus())) {
+                throw new BusinessException(40901, "固定策略或子策略已停用，不能创建组合");
+            }
+        }
+    }
+
+    /** Availability is an observation, never execution admission or an implicit repair. */
+    @Override
+    public boolean retained(String versionId) {
+        return versions.selectById(versionId) != null && versions.missingArtifacts(versionId) == 0;
+    }
+
     /** Keeps an exact original even when deployment, metadata or artifacts are unavailable. */
     @Override
     public StrategyVersionView get(String id, String version) {

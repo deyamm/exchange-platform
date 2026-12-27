@@ -17,7 +17,21 @@ public record PortfolioSaveRequest(
         @Valid Benchmark benchmark,
         @Positive Long version,
         String portfolioType,
-        String source) {
+        String source,
+        @Size(max = 40) String strategyId,
+        @Size(max = 20) String strategyVersion) {
+
+    /** Existing CUSTOM service callers retain the original constructor. */
+    public PortfolioSaveRequest(String code, String name, String description, List<MarketAssetType> assetTypes,
+            Benchmark benchmark, Long version, String portfolioType, String source) {
+        this(code, name, description, assetTypes, benchmark, version, portfolioType, source, null, null);
+    }
+
+    /** Reject unrecognized overrides rather than silently accepting parameters or caller-created state. */
+    @com.fasterxml.jackson.annotation.JsonAnySetter
+    public void rejectUnknown(String field, com.fasterxml.jackson.databind.JsonNode value) {
+        throw new IllegalArgumentException("未知组合字段：" + field);
+    }
 
     /** 基准只接收完整指数身份，名称由已发布主数据解析。 */
     public record Benchmark(@javax.validation.constraints.NotNull MarketAssetType targetType,

@@ -258,6 +258,12 @@ class StrategyTemplateIntegrationTest {
     void reset() throws Exception {
         for (String table :
                 List.of(
+                        "research_portfolio_valuation_attempt",
+                        "research_portfolio_snapshot",
+                        "research_portfolio_configuration_member",
+                        "research_portfolio_configuration",
+                        "research_portfolio_draft_member",
+                        "research_portfolio",
                         "research_backtest_result_tag",
                         "research_backtest_result_annotation",
                         "research_backtest_analysis",
@@ -5366,5 +5372,310 @@ class StrategyTemplateIntegrationTest {
         assertThat(service.initialize(task, "one").at("/account/id").asText())
                 .isEqualTo(created.at("/account/id").asText());
     }
+
+    /** P owns a fixed identity; new releases/deactivation never replace the original configuration. */
+    @Test
+    void p01FixedIdentityOriginalReadAndAllManualGuards() throws Exception {
+        JsonNode publication = runtimePublication("p01-fixed");
+        com.exchange.platform.research.api.response.PortfolioView saved = portfolios().create(p01Input(publication, "P01-FIXED"));
+        assertThat(saved.strategyVersionId()).isEqualTo(publication.path("id").asText());
+        assertThat(saved.assetTypes()).containsExactly(com.exchange.platform.common.core.enums.MarketAssetType.STOCK);
+        assertThat(saved.netValue()).isNull();
+        assertThat(saved.capabilities().canCopy()).isFalse();
+        assertThat(portfolios().page(null, "STRATEGY", "INDEPENDENT",
+                com.exchange.platform.common.core.enums.MarketAssetType.STOCK, "DRAFT", 1, 20).total()).isEqualTo(1);
+        release(publication.path("strategyId").asText(), "2.0.0", 0);
+        sql.update("UPDATE research_strategy SET name='renamed',status='INACTIVE'");
+        Files.writeString(directory.resolve("control.json"), "{\"mode\":\"timeout\"}");
+        assertThat(portfolios().strategy(saved.id()).fixed().snapshot()).isEqualTo(publication.path("snapshot"));
+        assertThat(portfolios().strategy(saved.id()).strategyStatus()).isEqualTo("INACTIVE");
+        com.exchange.platform.research.api.request.PortfolioSaveRequest original = p01Input(publication, "P01-FIXED");
+        com.exchange.platform.research.api.request.PortfolioSaveRequest edit = new com.exchange.platform.research.api.request.PortfolioSaveRequest(
+                original.code(), "updated", null, saved.assetTypes(), null, saved.version(), "STRATEGY", "INDEPENDENT",
+                saved.strategyId(), saved.strategyVersion());
+        com.exchange.platform.research.api.response.PortfolioView updated = portfolios().update(saved.id(), edit);
+        assertThat(updated.strategyVersionId()).isEqualTo(saved.strategyVersionId());
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> portfolios().update(saved.id(), edit)).hasMessageContaining("已变更");
+        String id = saved.id();
+        long revision = updated.version();
+        List<Runnable> rejected = List.of(
+                () -> portfolios().draft(id),
+                () -> portfolios().saveDraft(id, new com.exchange.platform.research.api.request.PortfolioDraftRequest(revision, List.of())),
+                () -> portfolios().validateDraft(id, revision),
+                () -> portfolios().equalWeightDraft(id, revision, 1),
+                () -> portfolios().copy(id, new com.exchange.platform.research.api.request.PortfolioCopyRequest("p01-copy", "copy", revision)),
+                () -> research.getBean(com.exchange.platform.research.service.PortfolioConfigurationService.class).submit(id, revision),
+                () -> research.getBean(com.exchange.platform.research.service.PortfolioConfigurationService.class).cancel(id, "forged", revision),
+                () -> research.getBean(com.exchange.platform.research.service.PortfolioValuationService.class).calculate(id,
+                        new com.exchange.platform.research.api.request.PortfolioValuationRequest(java.time.LocalDate.parse("2026-12-24"), null, null)));
+        for (Runnable action : rejected) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(action::run).isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class);
+        }
+        for (String table : List.of("research_account", "research_backtest_task", "research_strategy_instance", "research_strategy_event",
+                "research_strategy_run", "research_portfolio_configuration", "research_portfolio_snapshot", "research_portfolio_draft_member")) {
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM " + table, Integer.class)).as(table).isZero();
+        }
+    }
+
+    /** A real uploaded child protects its digest through the P root, without any instance. */
+    @Test
+    void p01TransitiveCleanupArchiveDeleteAndOriginalAfterCleanup() throws Exception {
+        JsonNode child = g3Publication("p01-child", false);
+        JsonNode parent = compositePublication(child, "p01-child", "p01-parent", "0.5");
+        com.exchange.platform.research.api.response.PortfolioView one = portfolios().create(p01Input(parent, "P01-ONE"));
+        com.exchange.platform.research.api.response.PortfolioView two = portfolios().create(p01Input(child, "P01-TWO"));
+        sql.update("UPDATE research_strategy SET status='INACTIVE'");
+        JsonNode protectedImpact = cleanup().preview("custom-complete", "1.0.0");
+        assertThat(protectedImpact.at("/impact/portfolios").size()).isEqualTo(2);
+        assertThat(protectedImpact.at("/impact/blockers").toString()).contains("RECOVERABLE_PORTFOLIO");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> cleanup().confirm("custom-complete", "1.0.0", protectedImpact.path("id").asText()))
+                .hasMessageContaining("活跃引用");
+        portfolios().archive(one.id(), one.version());
+        assertThat(cleanup().preview("custom-complete", "1.0.0").at("/impact/canClean").asBoolean()).isFalse();
+        portfolios().delete(two.id(), two.version());
+        JsonNode released = cleanup().preview("custom-complete", "1.0.0");
+        assertThat(released.at("/impact/portfolios/0/status").asText()).isEqualTo("ARCHIVED");
+        assertThat(released.at("/impact/canClean").asBoolean()).isTrue();
+        cleanup().confirm("custom-complete", "1.0.0", released.path("id").asText());
+        assertThat(portfolios().strategy(one.id()).artifactsRetained()).isFalse();
+        assertThat(portfolios().strategy(one.id()).fixed().snapshot()).isEqualTo(parent.path("snapshot"));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> portfolios().create(p01Input(parent, "P01-CLEANED")))
+                .isInstanceOf(RuntimeException.class);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio", Integer.class)).isEqualTo(1);
+    }
+
+    /** Production admission covers both modes and a real DEVELOPMENT source, with no execution side effects. */
+    @Test
+    void p01ModesDevelopmentAndUnavailableBoundaries() throws Exception {
+        JsonNode development = g3Publication("p01-development", false, true);
+        assertThat(portfolios().create(p01Input(development, "P01-DEV")).strategyVersionId()).isEqualTo(development.path("id").asText());
+        assertThat(implementations().get("custom-complete", "1.0.0").source()).isEqualTo("DEVELOPMENT");
+        JsonNode stages = executableStages("p01-stages", Map.of());
+        assertThat(portfolios().create(p01Input(stages, "P01-STAGES")).assetTypes()).hasSize(1);
+        sql.update("UPDATE research_strategy SET status='INACTIVE'");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> portfolios().create(p01Input(stages, "P01-INACTIVE")))
+                .hasMessageContaining("停用");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> portfolios().create(new com.exchange.platform.research.api.request.PortfolioSaveRequest(
+                "P01-UNPUBLISHED", "unpublished", null, List.of(), null, null, "STRATEGY", "INDEPENDENT", stages.path("strategyId").asText(), "9.9.9")))
+                .isInstanceOf(RuntimeException.class);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio", Integer.class)).isEqualTo(2);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_run", Integer.class)).isZero();
+    }
+
+    /** Unique conflicts, SQL failures and forbidden replacement fields never leave a partial P identity. */
+    @Test
+    void p01ConcurrentUniqueRollbackAndForbiddenFields() throws Exception {
+        JsonNode publication = runtimePublication("p01-rollback");
+        ExecutorService worker = Executors.newFixedThreadPool(2);
+        try {
+            List<Future<Boolean>> futures = new ArrayList<>();
+            for (int i = 0; i < 2; i++) {
+                futures.add(worker.submit(() -> {
+                    try {
+                        portfolios().create(p01Input(publication, "P01-UNIQUE"));
+                        return true;
+                    } catch (com.exchange.platform.common.core.exception.BusinessException conflict) {
+                        return false;
+                    }
+                }));
+            }
+            assertThat(futures.get(0).get(30, TimeUnit.SECONDS) ^ futures.get(1).get(30, TimeUnit.SECONDS)).isTrue();
+        } finally {
+            worker.shutdownNow();
+        }
+        sql.execute("CREATE TRIGGER p01_fail BEFORE INSERT ON research_portfolio FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='isolated failure'");
+        try {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> portfolios().create(p01Input(publication, "P01-ROLLBACK")))
+                    .isInstanceOf(RuntimeException.class);
+        } finally {
+            sql.execute("DROP TRIGGER p01_fail");
+        }
+        com.exchange.platform.research.api.response.PortfolioView row = portfolios().page(null, null, null, null, null, 1, 20).records().get(0);
+        for (ObjectNode forged : List.of(
+                ((ObjectNode) json.valueToTree(p01Input(publication, "P01-INVALID"))).put("source", "ACCOUNT"),
+                ((ObjectNode) json.valueToTree(p01Input(publication, "P01-INVALID"))).put("strategyVersion", "9.9.9"))) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> portfolios().create(json.treeToValue(forged,
+                    com.exchange.platform.research.api.request.PortfolioSaveRequest.class))).isInstanceOf(Exception.class);
+        }
+        ObjectNode changed = json.valueToTree(p01Input(publication, row.code()));
+        changed.put("version", row.version()).put("strategyVersion", "2.0.0");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> portfolios().update(row.id(), json.treeToValue(changed,
+                com.exchange.platform.research.api.request.PortfolioSaveRequest.class))).hasMessageContaining("不可更改");
+        changed.put("strategyVersion", "1.0.0").putArray("assetTypes").add("INDEX");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> portfolios().update(row.id(), json.treeToValue(changed,
+                com.exchange.platform.research.api.request.PortfolioSaveRequest.class))).hasMessageContaining("继承");
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio", Integer.class)).isEqualTo(1);
+    }
+
+    /** A blocked create must see cleanup committed after its successful lock-free static admission. */
+    @Test
+    void p01CleanupWinsAfterStaticAdmission() throws Exception {
+        JsonNode publication = g3Publication("p01-cleanup-race", false);
+        ExecutorService worker = Executors.newSingleThreadExecutor();
+        List<Future<Boolean>> futures = new ArrayList<>();
+        org.springframework.transaction.support.TransactionTemplate tx = new org.springframework.transaction.support.TransactionTemplate(
+                research.getBean(org.springframework.transaction.PlatformTransactionManager.class));
+        tx.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
+        try {
+            tx.executeWithoutResult(status -> {
+                research.getBean(com.exchange.platform.research.mapper.StrategyArtifactCleanupMapper.class).lockArtifactGate();
+                futures.add(worker.submit(() -> {
+                    try {
+                        portfolios().create(p01Input(publication, "P01-RACE"));
+                        return true;
+                    } catch (RuntimeException conflict) {
+                        return false;
+                    }
+                }));
+                try {
+                    waitFor(() -> sql.queryForObject("SELECT COUNT(*) FROM performance_schema.data_lock_waits w JOIN performance_schema.data_locks l ON l.ENGINE_LOCK_ID=w.REQUESTING_ENGINE_LOCK_ID WHERE l.OBJECT_NAME='research_strategy_artifact_gate'", Integer.class) > 0);
+                } catch (Exception failure) {
+                    throw new IllegalStateException(failure);
+                }
+                research.getBean(com.exchange.platform.research.service.StrategyIdentityService.class).setActive(publication.path("strategyId").asText(), false);
+                JsonNode preview = cleanup().preview("custom-complete", "1.0.0");
+                cleanup().confirm("custom-complete", "1.0.0", preview.path("id").asText());
+            });
+            assertThat(futures.get(0).get(30, TimeUnit.SECONDS)).isFalse();
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio", Integer.class)).isZero();
+        } finally {
+            worker.shutdownNow();
+        }
+    }
+
+    /** Product inputs contain only P identity and an explicit S fixed version. */
+    private com.exchange.platform.research.api.request.PortfolioSaveRequest p01Input(JsonNode publication, String code) {
+        return new com.exchange.platform.research.api.request.PortfolioSaveRequest(code, code, null, List.of(), null, null,
+                "STRATEGY", "INDEPENDENT", publication.path("strategyId").asText(), publication.path("version").asText());
+    }
+
+    /** Uses the production P application service and the same isolated SQL as real S publication. */
+    private com.exchange.platform.research.service.PortfolioService portfolios() {
+        return research.getBean(com.exchange.platform.research.service.PortfolioService.class);
+    }
+
+
+    /** Chrome manages fixed strategy P identities through production Gateway/P/S and reloads the same SQL original. */
+    @Test
+    void p01BrowserCreatesEditsArchivesAndDeletesThroughGateway() throws Exception {
+        JsonNode publication = runtimePublication("p01-browser-strategy");
+        com.exchange.platform.research.api.response.PortfolioView initial = portfolios().create(p01Input(publication, "P01-BROWSER"));
+        executableComplete("p01-browser-other", "template-complete", Map.of("universe", List.of("000001.SZ"), "target-exposure", "0.2"));
+        int gatewayPort = freePort();
+        Path gatewayJar = Path.of("../../gateway-server/target/gateway-server-1.0.0-SNAPSHOT.jar").toAbsolutePath().normalize();
+        ProcessBuilder builder = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin/java").toString(),
+                "-jar", gatewayJar.toString(), "--server.address=127.0.0.1", "--server.port=" + gatewayPort,
+                "--logging.level.root=ERROR");
+        builder.environment().put("RESEARCH_SERVICE_URL", "http://127.0.0.1:" + researchPort);
+        Process gateway = builder.redirectErrorStream(true).redirectOutput(directory.resolve("p01-gateway.log").toFile()).start();
+        processes.add(gateway);
+        try {
+            waitFor(() -> http.getForEntity("http://127.0.0.1:" + gatewayPort + "/actuator/health", String.class).getStatusCode().is2xxSuccessful());
+            Path result = directory.resolve("p01-browser-result.json");
+            ProcessBuilder browser = new ProcessBuilder("node", "--test", "tests/portfolio-gateway.browser.cjs")
+                    .directory(Path.of("../../../frontend").toAbsolutePath().normalize().toFile());
+            browser.environment().put("PORTFOLIO_GATEWAY_URL", "http://127.0.0.1:" + gatewayPort);
+            browser.environment().put("PORTFOLIO_E2E_RESULT_FILE", result.toString());
+            browser.environment().put("PORTFOLIO_E2E_SPEC", json.writeValueAsString(Map.of("strategy", true, "id", "unused",
+                    "strategyCode", "p01-browser-strategy", "strategyId", publication.path("strategyId").asText(),
+                    "initialPortfolioId", initial.id(), "versionId", publication.path("id").asText())));
+            Process node = browser.redirectErrorStream(true).redirectOutput(directory.resolve("p01-browser.log").toFile()).start();
+            processes.add(node);
+            assertThat(node.waitFor(100, TimeUnit.SECONDS)).isTrue();
+            assertThat(node.exitValue()).as(Files.readString(directory.resolve("p01-browser.log"))).isZero();
+            JsonNode original = json.readTree(Files.readString(result));
+            assertThat(portfolios().get(original.path("id").asText()).status()).isEqualTo("ARCHIVED");
+            assertThat(portfolios().strategy(original.path("id").asText()).fixed().id()).isEqualTo(publication.path("id").asText());
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio WHERE code='P01-BROWSER'", Integer.class)).isZero();
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio_snapshot", Integer.class)).isZero();
+        } finally {
+            stop(gateway);
+        }
+    }
+
+
+    /** Busy P edits cannot freeze S gate holders; failed archive/delete preserve the reference atomically. */
+    @Test
+    void p01BusyRowsAndLifecycleSqlRollbackKeepProtection() throws Exception {
+        JsonNode publication = g3Publication("p01-busy", false);
+        com.exchange.platform.research.api.response.PortfolioView saved = portfolios().create(p01Input(publication, "P01-BUSY"));
+        ExecutorService worker = Executors.newSingleThreadExecutor();
+        org.springframework.transaction.support.TransactionTemplate tx = new org.springframework.transaction.support.TransactionTemplate(
+                research.getBean(org.springframework.transaction.PlatformTransactionManager.class));
+        try {
+            tx.executeWithoutResult(status -> {
+                research.getBean(com.exchange.platform.research.mapper.PortfolioMapper.class).lockById(saved.id());
+                Future<Boolean> denied = worker.submit(() -> {
+                    try {
+                        portfolios().archive(saved.id(), saved.version());
+                        return false;
+                    } catch (com.exchange.platform.common.core.exception.BusinessException busy) {
+                        assertThat(busy.getMessage()).contains("正在修改");
+                        return true;
+                    }
+                });
+                try {
+                    assertThat(denied.get(3, TimeUnit.SECONDS)).isTrue();
+                    assertThat(worker.submit(() -> cleanup().preview("custom-complete", "1.0.0")).get(3, TimeUnit.SECONDS)
+                            .at("/impact/portfolios/0/id").asText()).isEqualTo(saved.id());
+                } catch (Exception failure) {
+                    throw new IllegalStateException(failure);
+                }
+            });
+        } finally {
+            worker.shutdownNow();
+        }
+        sql.execute("CREATE TRIGGER p01_archive_fail BEFORE UPDATE ON research_portfolio FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='isolated archive rollback'");
+        try {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> portfolios().archive(saved.id(), saved.version()))
+                    .isInstanceOf(RuntimeException.class);
+        } finally {
+            sql.execute("DROP TRIGGER p01_archive_fail");
+        }
+        sql.execute("CREATE TRIGGER p01_delete_fail BEFORE DELETE ON research_portfolio FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='isolated delete rollback'");
+        try {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> portfolios().delete(saved.id(), saved.version()))
+                    .isInstanceOf(RuntimeException.class);
+        } finally {
+            sql.execute("DROP TRIGGER p01_delete_fail");
+        }
+        assertThat(portfolios().get(saved.id()).version()).isEqualTo(1);
+        assertThat(portfolios().get(saved.id()).status()).isEqualTo("DRAFT");
+        assertThat(cleanup().preview("custom-complete", "1.0.0").at("/impact/blockers").toString()).contains("RECOVERABLE_PORTFOLIO");
+    }
+
+    /** Unrecognized HTTP overrides and real incompatible/legacy publications cannot create P references. */
+    @Test
+    void p01StrictHttpOverridesAndWrongEnvironmentAreRejected() throws Exception {
+        runtimePublication("p01-strict-seed");
+        ObjectNode upload = g4UploadDocument();
+        byte[] source = new String(java.util.Base64.getDecoder().decode(upload.path("sourceBase64").asText()), StandardCharsets.UTF_8)
+                .replace("['INDEPENDENT_PORTFOLIO', 'DAILY_ACCOUNT', 'HISTORICAL_BACKTEST']", "['DAILY_ACCOUNT', 'HISTORICAL_BACKTEST']")
+                .getBytes(StandardCharsets.UTF_8);
+        upload.put("sourceBase64", java.util.Base64.getEncoder().encodeToString(source));
+        upload.put("expectedDigest", HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(source)));
+        JsonNode accepted = g4Upload(upload);
+        assertThat(accepted.path("code").asInt()).as(accepted.toString()).isZero();
+        JsonNode created = createComplete("p01-daily-only", "g4-complete", Map.of());
+        JsonNode publication = release(created.path("id").asText(), "1.0.0", 0).path("data");
+        assertThat(publication.path("id").asText()).isNotBlank();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> portfolios().create(p01Input(publication, "P01-WRONG-ENV")))
+                .hasMessageContaining("不相容");
+        String portfolioRoot = root().replace("strategy-templates", "portfolios");
+        for (String field : List.of("parameters", "strategyVersionId", "members", "accountId")) {
+            ObjectNode forged = json.valueToTree(p01Input(publication, "P01-FORGED"));
+            forged.put(field, "forged");
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> http.postForObject(portfolioRoot, forged, String.class))
+                    .isInstanceOf(org.springframework.web.client.HttpClientErrorException.BadRequest.class);
+        }
+        registerImplementations();
+        registerTemplate("template-complete");
+        JsonNode legacy = createComplete("p01-old-build", "template-complete", Map.of("universe", List.of("000001.SZ")));
+        JsonNode old = release(legacy.path("id").asText(), "1.0.0", 0).path("data");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> portfolios().create(p01Input(old, "P01-OLD")))
+                .hasMessageContaining("没有固定投资算法");
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio", Integer.class)).isZero();
+    }
+
 
 }

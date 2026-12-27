@@ -21,6 +21,8 @@ public interface PortfolioService {
 
     /** 按稳定身份查询。 */
     PortfolioView get(String id);
+    /** Reads the bound original without re-admission or executing an event. */
+    com.exchange.platform.research.api.response.PortfolioStrategyView strategy(String id);
 
     /** 生成新身份；相同编码重试返回冲突。 */
     PortfolioView create(PortfolioSaveRequest request);

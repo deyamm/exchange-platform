@@ -3,14 +3,24 @@
     <el-card shadow="never">
       <div class="toolbar">
         <div>
-          <h2>自定义组合</h2>
-          <p>独立维护组合身份，在详情中编辑草稿成分与配置权重。</p>
+          <h2>独立组合</h2>
+          <p>管理自定义或固定策略组合；策略组合继承版本类别与投资逻辑。</p>
         </div>
         <el-button type="primary" @click="openCreate">新建组合</el-button>
       </div>
       <el-form inline @submit.prevent="search">
         <el-form-item label="名称或编码">
           <el-input v-model="filters.keyword" clearable @keyup.enter="search" />
+        </el-form-item>
+        <el-form-item label="类型">
+          <el-select v-model="filters.portfolioType" clearable
+            ><el-option label="自定义" value="CUSTOM" /><el-option label="策略" value="STRATEGY"
+          /></el-select>
+        </el-form-item>
+        <el-form-item label="来源">
+          <el-select v-model="filters.source" clearable
+            ><el-option label="独立" value="INDEPENDENT" /><el-option label="账户" value="ACCOUNT"
+          /></el-select>
         </el-form-item>
         <el-form-item label="资产类别">
           <el-select v-model="filters.assetType" clearable>
@@ -32,9 +42,14 @@
         <el-form-item><el-button @click="search">查询</el-button></el-form-item>
       </el-form>
       <el-alert v-if="loadError" type="error" :closable="false" :title="loadError" />
-      <el-table v-loading="loading" :data="rows" row-key="id" empty-text="尚无自定义组合">
+      <el-table v-loading="loading" :data="rows" row-key="id" empty-text="尚无独立组合">
         <el-table-column prop="code" label="编码" min-width="150" />
         <el-table-column prop="name" label="名称" min-width="160" />
+        <el-table-column label="类型 / 固定版本" min-width="160"
+          ><template #default="{ row }">{{
+            row.portfolioType === 'STRATEGY' ? `策略 · ${row.strategyVersion}` : '自定义'
+          }}</template></el-table-column
+        >
         <el-table-column label="资产类别" min-width="140">
           <template #default="{ row }">{{ categoryText(row.assetTypes) }}</template>
         </el-table-column>
@@ -82,7 +97,24 @@
     </el-card>
 
     <el-dialog v-model="dialogOpen" :title="dialogTitle" width="620px" destroy-on-close>
-      <el-form ref="formRef" :model="form" :rules="rules" label-width="100px">
+      <el-form ref="formRef" :model="form" :rules="rules" label-width="100px" :disabled="saving">
+        <el-form-item v-if="dialogMode === 'create'" label="组合类型">
+          <el-radio-group v-model="form.portfolioType"
+            ><el-radio label="CUSTOM">自定义</el-radio
+            ><el-radio label="STRATEGY">策略组合</el-radio></el-radio-group
+          >
+        </el-form-item>
+        <PortfolioStrategyPicker
+          v-if="dialogOpen && dialogMode === 'create' && form.portfolioType === 'STRATEGY'"
+          :key="dialogEpoch"
+          @selected="selectedStrategy = $event"
+        />
+        <el-form-item
+          v-if="dialogMode === 'edit' && form.portfolioType === 'STRATEGY'"
+          label="固定策略"
+        >
+          {{ source?.strategyId }} · {{ source?.strategyVersion }}（不可更换）
+        </el-form-item>
         <el-form-item v-if="dialogMode !== 'edit'" label="组合编码" prop="code">
           <el-input v-model="form.code" maxlength="64" :disabled="dialogMode === 'edit'" />
         </el-form-item>
@@ -98,7 +130,10 @@
             :disabled="dialogMode === 'copy'"
           />
         </el-form-item>
-        <el-form-item label="资产类别">
+        <el-form-item v-if="form.portfolioType === 'STRATEGY'" label="资产类别"
+          >STOCK（继承固定版本，只读）</el-form-item
+        >
+        <el-form-item v-else label="资产类别">
           <el-select
             v-model="form.assetTypes"
             multiple
@@ -140,14 +175,25 @@
       </el-form>
       <template #footer>
         <el-button @click="dialogOpen = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="save">保存</el-button>
+        <el-button
+          type="primary"
+          :loading="saving"
+          :disabled="
+            saving ||
+            (dialogMode === 'create' && form.portfolioType === 'STRATEGY' && !selectedStrategy)
+          "
+          @click="save"
+          >保存</el-button
+        >
       </template>
     </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import PortfolioStrategyPicker from './PortfolioStrategyPicker.vue';
+import type { StrategyVersionView } from '/@/api/strategy/versionApi';
 import { useRouter } from 'vue-router';
 import { useRoute } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
@@ -184,14 +230,19 @@ const pageSize = ref(20);
 const serial = ref(0);
 const filters = reactive({
   keyword: '',
+  portfolioType: undefined as string | undefined,
+  source: undefined as string | undefined,
   assetType: undefined as string | undefined,
   status: undefined as string | undefined,
 });
 const dialogOpen = ref(false);
+const dialogEpoch = ref(0);
+const selectedStrategy = ref<StrategyVersionView | null>(null);
 const dialogMode = ref<'create' | 'edit' | 'copy'>('create');
 const source = ref<PortfolioView | null>(null);
 const formRef = ref<FormInstance>();
 const form = reactive({
+  portfolioType: 'CUSTOM' as 'CUSTOM' | 'STRATEGY',
   code: '',
   name: '',
   description: '',
@@ -205,7 +256,7 @@ const supportedCapabilities = computed(() =>
 );
 const dialogTitle = computed(
   () =>
-    ({ create: '新建自定义组合', edit: '编辑组合基础信息', copy: '复制为新自定义组合' }[
+    ({ create: '新建独立组合', edit: '编辑组合基础信息', copy: '复制为新自定义组合' }[
       dialogMode.value
     ]),
 );
@@ -285,11 +336,14 @@ function openCopy(row: PortfolioView) {
 }
 
 function begin(mode: 'create' | 'edit' | 'copy', row: PortfolioView | null) {
+  dialogEpoch.value++;
+  selectedStrategy.value = null;
   dialogMode.value = mode;
   source.value = row;
   Object.assign(form, {
+    portfolioType: row?.portfolioType || 'CUSTOM',
     code: mode === 'create' ? '' : `${row?.code || ''}-COPY`,
-    name: mode === 'edit' ? row?.name || '' : `${row?.name || ''}（副本）`,
+    name: mode === 'create' ? '' : mode === 'edit' ? row?.name || '' : `${row?.name || ''}（副本）`,
     description: row?.description || '',
     assetTypes: [...(row?.assetTypes || [])],
     benchmark: row?.benchmark ? { ...row.benchmark } : null,
@@ -314,15 +368,32 @@ async function searchBenchmarks(keyword: string) {
 
 /** 保存创建/编辑/复制；服务端仍复核所有规则与状态。 */
 async function save() {
-  if (!formRef.value) return;
+  if (!formRef.value || saving.value) return;
+  const token = dialogEpoch.value;
   await formRef.value.validate();
+  if (token !== dialogEpoch.value || !dialogOpen.value) return;
+  if (form.portfolioType === 'STRATEGY' && dialogMode.value === 'create' && !selectedStrategy.value)
+    return;
   saving.value = true;
   try {
     const base: PortfolioSaveRequest = {
       code: form.code.trim().toUpperCase(),
       name: form.name.trim(),
       description: form.description.trim() || null,
-      assetTypes: [...form.assetTypes] as PortfolioSaveRequest['assetTypes'],
+      portfolioType: form.portfolioType,
+      source: 'INDEPENDENT',
+      strategyId:
+        form.portfolioType === 'STRATEGY'
+          ? source.value?.strategyId || selectedStrategy.value?.strategyId
+          : null,
+      strategyVersion:
+        form.portfolioType === 'STRATEGY'
+          ? source.value?.strategyVersion || selectedStrategy.value?.version
+          : null,
+      assetTypes:
+        form.portfolioType === 'STRATEGY'
+          ? ['STOCK']
+          : ([...form.assetTypes] as PortfolioSaveRequest['assetTypes']),
       benchmark: form.benchmark,
     };
     if (dialogMode.value === 'edit' && source.value)
@@ -338,20 +409,24 @@ async function save() {
         version: source.value.version,
       });
     else await createPortfolio(base);
+    if (token !== dialogEpoch.value) return;
     ElMessage.success(dialogMode.value === 'copy' ? '已复制为新草稿' : '组合主档已保存');
     dialogOpen.value = false;
     await load();
   } catch {
     /* HTTP 层已显示业务错误；保留编辑副本供用户修正。 */
   } finally {
-    saving.value = false;
+    if (token === dialogEpoch.value) saving.value = false;
   }
 }
 
 /** 后端状态守卫是最终依据。 */
 async function archive(row: PortfolioView) {
   try {
-    await ElMessageBox.confirm(`归档组合“${row.name}”？归档后将保留查询及复制能力。`, '归档确认');
+    await ElMessageBox.confirm(
+      `归档组合“${row.name}”？归档后仅保留适用查询与历史，不能恢复运行。`,
+      '归档确认',
+    );
     await archivePortfolio(row.id, row.version);
     ElMessage.success('组合已归档');
     await load();
@@ -374,12 +449,33 @@ async function remove(row: PortfolioView) {
   }
 }
 
+watch(dialogOpen, (open) => {
+  if (!open) {
+    dialogEpoch.value++;
+    saving.value = false;
+  }
+});
+watch(
+  () => form.portfolioType,
+  () => {
+    selectedStrategy.value = null;
+  },
+);
+onBeforeUnmount(() => {
+  serial.value++;
+  dialogEpoch.value++;
+});
+
 onMounted(async () => {
   try {
     capabilities.value = await queryPortfolioCapabilities();
     await load();
     const editId = typeof route.query.edit === 'string' ? route.query.edit : '';
-    if (editId) openEdit(await getPortfolio(editId));
+    if (editId) {
+      const token = dialogEpoch.value;
+      const original = await getPortfolio(editId);
+      if (token === dialogEpoch.value) openEdit(original);
+    }
   } catch {
     loadError.value = '组合能力暂不可用';
   }

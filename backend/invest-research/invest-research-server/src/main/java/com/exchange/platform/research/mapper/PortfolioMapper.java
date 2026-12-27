@@ -7,7 +7,7 @@ import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.exchange.platform.research.entity.Portfolio;
 
 /** 主档行锁与明确的可空字段替换，避免默认NOT_NULL策略阻止清空。 */
-public interface PortfolioMapper extends BaseMapper<Portfolio> {
+public interface PortfolioMapper extends StrategyArtifactGate, BaseMapper<Portfolio> {
     /** 日任务按身份游标分批，不无界加载主档或重复处理已完成归档组合。 */
     @Select("""
         SELECT p.* FROM research_portfolio p
@@ -22,6 +22,10 @@ public interface PortfolioMapper extends BaseMapper<Portfolio> {
     /** 在本地事务中串行化同一主档的修改、复制及生命周期动作。 */
     @Select("SELECT * FROM research_portfolio WHERE id = #{id} FOR UPDATE")
     Portfolio lockById(@Param("id") String id);
+
+    /** Gate holders never wait for a row held across a remote benchmark read. */
+    @Select("SELECT * FROM research_portfolio WHERE id = #{id} FOR UPDATE NOWAIT")
+    Portfolio lockNowait(@Param("id") String id);
 
     /** 显式替换全部基础字段并提升版本；业务编码和身份保持稳定。 */
     @Update("""

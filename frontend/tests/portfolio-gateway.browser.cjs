@@ -36,7 +36,11 @@ test(
         import List from '${frontend}/src/views/portfolio/PortfolioPage.vue';
         const router=createRouter({history:createMemoryHistory(),routes:[{path:'/portfolio/:id',component:Detail},{path:'/portfolio',component:List}]});
         window.testRouter=router;
-        await router.push(${JSON.stringify(spec.crud)} && !sessionStorage.getItem('portfolio-crud-complete')?'/portfolio':'/portfolio/${portfolioId}');
+        await router.push(${JSON.stringify(
+          spec.strategy,
+        )} ? (sessionStorage.getItem('p01-strategy-id') ? '/portfolio/'+sessionStorage.getItem('p01-strategy-id') : '/portfolio') : ${JSON.stringify(
+        spec.crud,
+      )} && !sessionStorage.getItem('portfolio-crud-complete')?'/portfolio':'/portfolio/${portfolioId}');
         await router.isReady();
         createApp({template:'<router-view />'}).use(router).use(ElementPlus).mount('#app');
       `,
@@ -102,9 +106,9 @@ test(
       let debuggingPort;
       for (let i = 0; i < 100; i++) {
         try {
-          debuggingPort = (await fs.readFile(`${directory}/profile/DevToolsActivePort`, 'utf8')).split(
-            '\n',
-          )[0];
+          debuggingPort = (
+            await fs.readFile(`${directory}/profile/DevToolsActivePort`, 'utf8')
+          ).split('\n')[0];
           break;
         } catch {
           await pause(100);
@@ -116,8 +120,16 @@ test(
       await once(ws, 'open');
       let serial = 0;
       const pending = new Map();
+      const held = [];
+      const completed = new Set();
+      let holdWhen = () => false;
       ws.addEventListener('message', (event) => {
         const message = JSON.parse(event.data);
+        if (message.method === 'Fetch.requestPaused') {
+          if (holdWhen(new URL(message.params.request.url))) held.push(message.params);
+          else call('Fetch.continueRequest', { requestId: message.params.requestId });
+        }
+        if (message.method === 'Network.loadingFinished') completed.add(message.params.requestId);
         if (message.id) {
           const item = pending.get(message.id);
           pending.delete(message.id);
@@ -140,7 +152,9 @@ test(
           awaitPromise: true,
         });
         if (result.exceptionDetails)
-          throw Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
+          throw Error(
+            result.exceptionDetails.exception?.description || result.exceptionDetails.text,
+          );
         return result.result.value;
       };
       const waitFor = async (expression) => {
@@ -149,30 +163,224 @@ test(
           await pause(50);
         }
         throw Error(
-          `Timed out: ${expression}\n${await evaluate('(document.body?.innerText || "")')}\n${errors.join('\n')}`,
+          `Timed out: ${expression}\n${await evaluate(
+            '(document.body?.innerText || "")',
+          )}\n${errors.join('\n')}`,
         );
       };
       const click = async (text) => {
         const labels = JSON.stringify(text === '确定' ? ['确定', 'OK'] : [text]);
-        await waitFor(`[...document.querySelectorAll('button')].some(el=>el.offsetParent!==null && !el.disabled && ${labels}.includes(el.textContent.trim()))`);
+        await waitFor(
+          `[...document.querySelectorAll('button')].some(el=>el.offsetParent!==null && !el.disabled && ${labels}.includes(el.textContent.trim()))`,
+        );
         await evaluate(
-          `(()=>{const button=[...document.querySelectorAll('button')].find(el=>el.offsetParent!==null && !el.disabled && ${labels}.includes(el.textContent.trim()));if(!button)throw Error('Missing '+${JSON.stringify(text)});button.click()})()`,
+          `(()=>{const button=[...document.querySelectorAll('button')].find(el=>el.offsetParent!==null && !el.disabled && ${labels}.includes(el.textContent.trim()));if(!button)throw Error('Missing '+${JSON.stringify(
+            text,
+          )});button.click()})()`,
         );
       };
       const input = async (selector, value) => {
-        await waitFor(`document.querySelector(${JSON.stringify(selector)})?.offsetParent!==null && !!document.querySelector(${JSON.stringify(selector)})`);
+        await waitFor(
+          `document.querySelector(${JSON.stringify(
+            selector,
+          )})?.offsetParent!==null && !!document.querySelector(${JSON.stringify(selector)})`,
+        );
         await evaluate(
-          `(()=>{const el=document.querySelector(${JSON.stringify(selector)});el.value=${JSON.stringify(value)};el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));})()`,
+          `(()=>{const el=document.querySelector(${JSON.stringify(
+            selector,
+          )});el.value=${JSON.stringify(
+            value,
+          )};el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));})()`,
         );
       };
-      const rowClick = async (key, text) => evaluate(
-        `(()=>{const row=[...document.querySelectorAll('tr')].find(el=>el.innerText.includes(${JSON.stringify(key)}) && [...el.querySelectorAll('button')].some(button=>button.textContent.trim()===${JSON.stringify(text)}));const button=row&&[...row.querySelectorAll('button')].find(el=>el.textContent.trim()===${JSON.stringify(text)});if(!button)throw Error('Missing row action');button.click()})()`,
-      );
-      const contains = (value) => `(document.body?.innerText || '').includes(${JSON.stringify(value)})`;
+      const rowClick = async (key, text) =>
+        evaluate(
+          `(()=>{const row=[...document.querySelectorAll('tr')].find(el=>el.innerText.includes(${JSON.stringify(
+            key,
+          )}) && [...el.querySelectorAll('button')].some(button=>button.textContent.trim()===${JSON.stringify(
+            text,
+          )}));const button=row&&[...row.querySelectorAll('button')].find(el=>el.textContent.trim()===${JSON.stringify(
+            text,
+          )});if(!button)throw Error('Missing row action');button.click()})()`,
+        );
+      const waitHeld = async () => {
+        for (let i = 0; i < 300 && held.length === 0; i++) await pause(50);
+        assert.equal(
+          held.length,
+          1,
+          'real Gateway response must reach the response-stage interceptor',
+        );
+      };
+      const releaseHeld = async () => {
+        const response = held.shift();
+        holdWhen = () => false;
+        await call('Fetch.continueRequest', { requestId: response.requestId });
+        for (let i = 0; i < 300 && !completed.has(response.networkId); i++) await pause(50);
+        assert.ok(completed.has(response.networkId));
+        await evaluate(
+          'new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))',
+        );
+      };
+      const contains = (value) =>
+        `(document.body?.innerText || '').includes(${JSON.stringify(value)})`;
       await call('Runtime.enable');
+      if (spec.strategy) {
+        await call('Network.enable');
+        await call('Fetch.enable', {
+          patterns: [{ urlPattern: '*/api/v1/research/*', requestStage: 'Response' }],
+        });
+      }
       await call('Page.navigate', {
         url: 'http://localhost:8888/__portfolio_gateway_test.html',
       });
+
+      if (spec.strategy) {
+        await waitFor(contains('P01-BROWSER'));
+        await click('新建组合');
+        await evaluate(
+          `(()=>{const radio=[...document.querySelectorAll('.el-dialog .el-radio')].find(el=>el.innerText.includes('策略组合'));radio.click()})()`,
+        );
+        await waitFor(`document.querySelector('.strategy-picker .el-select')`);
+        const choose = async (index, label) => {
+          const control = `document.querySelectorAll('.strategy-picker .el-select')[${index}]`;
+          await waitFor(`!(${control}).querySelector('input').disabled`);
+          const point = await evaluate(
+            `(()=>{const el=(${control}).querySelector('.el-input__wrapper');el.scrollIntoView({block:'center'});const r=el.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`,
+          );
+          await call('Input.dispatchMouseEvent', {
+            type: 'mousePressed',
+            ...point,
+            button: 'left',
+            clickCount: 1,
+          });
+          await call('Input.dispatchMouseEvent', {
+            type: 'mouseReleased',
+            ...point,
+            button: 'left',
+            clickCount: 1,
+          });
+          await waitFor(
+            `[...document.querySelectorAll('.el-select-dropdown__item')].some(el=>el.offsetParent!==null && el.innerText.includes(${JSON.stringify(
+              label,
+            )}))`,
+          );
+          await evaluate(
+            `(()=>{const el=[...document.querySelectorAll('.el-select-dropdown__item')].find(el=>el.offsetParent!==null && el.innerText.includes(${JSON.stringify(
+              label,
+            )}));el.click()})()`,
+          );
+        };
+        // Hold genuine Gateway bytes, switch identity, then let the old detail finish.
+        holdWhen = (url) => url.pathname.endsWith(`/${spec.strategyId}/versions/1.0.0`);
+        await choose(0, spec.strategyCode);
+        await choose(1, '1.0.0');
+        await waitHeld();
+        await choose(0, 'p01-browser-other');
+        await choose(1, '1.0.0');
+        await waitFor(
+          `document.querySelector('.strategy-picker pre')?.textContent.includes('p01-browser-other')`,
+        );
+        await releaseHeld();
+        assert.equal(
+          await evaluate(
+            `JSON.parse(document.querySelector('.strategy-picker pre').textContent).identity.code`,
+          ),
+          'p01-browser-other',
+        );
+        holdWhen = (url) => url.pathname.endsWith(`/${spec.strategyId}/versions`);
+        await choose(0, spec.strategyCode);
+        await waitHeld();
+        await choose(0, 'p01-browser-other');
+        await choose(1, '1.0.0');
+        await releaseHeld();
+        assert.equal(
+          await evaluate(`document.querySelectorAll('.strategy-picker .el-select input')[1].value`),
+          '1.0.0',
+        );
+
+        await choose(0, spec.strategyCode);
+        await choose(1, '1.0.0');
+        await waitFor(contains('固定策略原配置（只读）'));
+        await input('.el-dialog input[maxlength="64"]', 'P01-BROWSER');
+        await input('.el-dialog input[maxlength="100"]', '浏览器策略组合');
+        await click('保存');
+        await waitFor(contains('组合编码已存在'));
+        assert.equal(
+          await evaluate(`document.querySelector('.el-dialog input[maxlength="100"]').value`),
+          '浏览器策略组合',
+        );
+        await input('.el-dialog input[maxlength="64"]', 'P01-UI-G1');
+        await click('保存');
+        await waitFor(
+          `![...document.querySelectorAll('.el-dialog')].some(el=>el.offsetParent!==null) && ${contains(
+            'P01-UI-G1',
+          )}`,
+        );
+        await rowClick('P01-UI-G1', '编辑');
+        await input('.el-dialog input[maxlength="100"]', '浏览器策略已编辑');
+        await click('保存');
+        await waitFor(
+          `![...document.querySelectorAll('.el-dialog')].some(el=>el.offsetParent!==null) && ${contains(
+            '浏览器策略已编辑',
+          )}`,
+        );
+        await rowClick('P01-UI-G1', '详情');
+        await waitFor(contains(spec.versionId));
+        await waitFor(contains('主档尚未运行'));
+        assert.equal(await evaluate(`!!document.querySelector('.valuations')`), false);
+        const id = await evaluate(`window.testRouter.currentRoute.value.params.id`);
+        holdWhen = (url) => url.pathname.endsWith('/portfolios/' + spec.initialPortfolioId);
+        await evaluate(`window.testRouter.push('/portfolio/${spec.initialPortfolioId}')`);
+        await waitHeld();
+        await evaluate(`window.testRouter.push('/portfolio/${id}')`);
+        await waitFor(`document.querySelector('.heading h2')?.textContent==='浏览器策略已编辑'`);
+        await releaseHeld();
+        assert.equal(
+          await evaluate(`document.querySelector('.heading h2').textContent`),
+          '浏览器策略已编辑',
+        );
+        await evaluate(`sessionStorage.setItem('p01-strategy-id',${JSON.stringify(id)})`);
+        await call('Page.reload');
+        await waitFor(contains(spec.versionId));
+        await waitFor(contains('主档尚未运行'));
+        await evaluate(`window.testRouter.push('/portfolio')`);
+        await waitFor(contains('P01-UI-G1'));
+        holdWhen = (url) =>
+          url.pathname.endsWith('/portfolios') && url.searchParams.get('keyword') === 'P01-BROWSER';
+        await input('.el-form--inline input', 'P01-BROWSER');
+        await click('查询');
+        await waitHeld();
+        await input('.el-form--inline input', 'P01-UI-G1');
+        await click('查询');
+        await waitFor(
+          `[...document.querySelectorAll('tr')].some(el=>el.innerText.includes('P01-UI-G1'))`,
+        );
+        await releaseHeld();
+        assert.equal(
+          await evaluate(
+            `[...document.querySelectorAll('tr')].some(el=>el.innerText.includes('P01-BROWSER'))`,
+          ),
+          false,
+        );
+        await input('.el-form--inline input', '');
+        await click('查询');
+        await waitFor(contains('P01-BROWSER'));
+        await rowClick('P01-UI-G1', '归档');
+        await waitFor(`document.querySelector('.el-message-box')`);
+        await pause(350);
+        await click('确定');
+        await waitFor(
+          `[...document.querySelectorAll('tr')].some(el=>el.innerText.includes('P01-UI-G1') && el.innerText.includes('已归档'))`,
+        );
+        await rowClick('P01-BROWSER', '删除');
+        await waitFor(`document.querySelector('.el-message-box')`);
+        await pause(350);
+        await click('确定');
+        await waitFor(`!${contains('P01-BROWSER')}`);
+        await fs.writeFile(resultFile, JSON.stringify({ id, versionId: spec.versionId }));
+        assert.deepEqual(errors, []);
+        return;
+      }
 
       if (spec.crud) {
         await waitFor(contains('INT-BROWSER-GATEWAY'));
@@ -180,16 +388,28 @@ test(
         await input('.el-dialog input[maxlength="64"]', 'INT-UI-CRUD');
         await input('.el-dialog input[maxlength="100"]', '浏览器主档');
         await click('保存');
-        await waitFor(`![...document.querySelectorAll('.el-dialog')].some(el=>el.offsetParent!==null) && ${contains('INT-UI-CRUD')}`);
+        await waitFor(
+          `![...document.querySelectorAll('.el-dialog')].some(el=>el.offsetParent!==null) && ${contains(
+            'INT-UI-CRUD',
+          )}`,
+        );
         await rowClick('INT-UI-CRUD', '编辑');
         await input('.el-dialog input[maxlength="100"]', '浏览器已编辑');
         await click('保存');
-        await waitFor(`![...document.querySelectorAll('.el-dialog')].some(el=>el.offsetParent!==null) && ${contains('浏览器已编辑')}`);
+        await waitFor(
+          `![...document.querySelectorAll('.el-dialog')].some(el=>el.offsetParent!==null) && ${contains(
+            '浏览器已编辑',
+          )}`,
+        );
         await rowClick('INT-UI-CRUD', '复制');
         await input('.el-dialog input[maxlength="64"]', 'INT-UI-COPY');
         await input('.el-dialog input[maxlength="100"]', '浏览器副本');
         await click('保存');
-        await waitFor(`![...document.querySelectorAll('.el-dialog')].some(el=>el.offsetParent!==null) && ${contains('INT-UI-COPY')}`);
+        await waitFor(
+          `![...document.querySelectorAll('.el-dialog')].some(el=>el.offsetParent!==null) && ${contains(
+            'INT-UI-COPY',
+          )}`,
+        );
         await rowClick('INT-UI-CRUD', '删除');
         await waitFor(`document.querySelector('.el-message-box')`);
         await click('确定');
@@ -198,11 +418,15 @@ test(
         await waitFor(`document.querySelector('.el-message-box')`);
         await pause(350);
         await click('确定');
-        await waitFor(`[...document.querySelectorAll('tr')].some(el=>el.innerText.includes('INT-UI-COPY') && el.innerText.includes('已归档'))`);
+        await waitFor(
+          `[...document.querySelectorAll('tr')].some(el=>el.innerText.includes('INT-UI-COPY') && el.innerText.includes('已归档'))`,
+        );
         await evaluate(`sessionStorage.setItem('portfolio-crud-complete','1')`);
         await evaluate(`window.testRouter.push('/portfolio/${portfolioId}')`);
       }
-      await waitFor(`document.querySelector('.el-date-editor input') && !document.querySelector('.valuations .el-loading-mask')`);
+      await waitFor(
+        `document.querySelector('.el-date-editor input') && !document.querySelector('.valuations .el-loading-mask')`,
+      );
       if (spec.startEmpty) await waitFor(contains('尚无成功估值；发布初始1.0不属于日终结果'));
       if (spec.revisionDate) {
         await rowClick(spec.revisionDate, '显式修订');
@@ -212,13 +436,16 @@ test(
         await click('确定');
       } else if (!spec.readOnly) {
         await evaluate(
-          `(()=>{const input=document.querySelector('.el-date-editor input');input.value=${JSON.stringify(spec.throughDate)};input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',bubbles:true}));input.blur()})()`,
+          `(()=>{const input=document.querySelector('.el-date-editor input');input.value=${JSON.stringify(
+            spec.throughDate,
+          )};input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',bubbles:true}));input.blur()})()`,
         );
         await pause(300);
         await click('顺序补算');
       }
       await waitFor(contains(spec.expectedNav));
-      if (spec.expectedDays !== undefined) await waitFor(contains(`本次完成${spec.expectedDays}个交易日`));
+      if (spec.expectedDays !== undefined)
+        await waitFor(contains(`本次完成${spec.expectedDays}个交易日`));
       for (const text of spec.expectedText || []) await waitFor(contains(text));
       await waitFor(contains(`当前权重与现金漂移来自 ${spec.expectedDate} 原快照`));
       // 整页重载后必须仍能读到原事实；每个场景再对照SQL，而非只检查计算响应。
@@ -226,7 +453,9 @@ test(
       await waitFor(contains(spec.expectedNav));
       await waitFor(contains(`当前权重与现金漂移来自 ${spec.expectedDate} 原快照`));
       await evaluate(
-        `(()=>{const row=[...document.querySelectorAll('.valuations tr')].find(el=>el.innerText.includes(${JSON.stringify(spec.expectedDate)})&&el.innerText.includes('有效原记录'));if(!row)throw Error('Missing valid snapshot');[...row.querySelectorAll('button')].find(el=>el.textContent.trim()==='原依据').click()})()`,
+        `(()=>{const row=[...document.querySelectorAll('.valuations tr')].find(el=>el.innerText.includes(${JSON.stringify(
+          spec.expectedDate,
+        )})&&el.innerText.includes('有效原记录'));if(!row)throw Error('Missing valid snapshot');[...row.querySelectorAll('button')].find(el=>el.textContent.trim()==='原依据').click()})()`,
       );
       await waitFor(`document.querySelector('.el-dialog__body')?.innerText.includes('原快照')`);
       const snapshotId = await evaluate(

@@ -16,6 +16,7 @@
         <el-table-column prop="source" label="来源" />
       </el-table>
       <el-descriptions :column="3" border>
+        <el-descriptions-item label="固定组合引用">{{ impact.impact.portfolios?.length ?? 0 }}</el-descriptions-item>
         <el-descriptions-item label="待执行回测任务引用">{{ impact.impact.backtestTasks?.length ?? 0 }}</el-descriptions-item>
         <el-descriptions-item label="固定模板">{{ impact.impact.templates.length }}</el-descriptions-item>
         <el-descriptions-item label="直接及传递策略版本">{{ impact.impact.versions.length }}</el-descriptions-item>
@@ -111,6 +112,7 @@ function blockerLabel(reason: string): string {
     ARTIFACT_MISSING_OR_CORRUPT: '原代码缺失或内容不符，无法安全清理',
     BUILTIN_DEPLOYMENT_COPY_PRESENT: '内置代码仍有部署副本，禁止清理',
     ACTIVE_STRATEGY: '仍有启用策略直接或传递引用',
+    RECOVERABLE_PORTFOLIO: '仍有可恢复的未归档策略组合',
     RECOVERABLE_INSTANCE: '仍有可恢复运行实例',
     ACTIVE_H_BINDING: '仍有有效历史账户绑定',
     EVENTS: '仍有排队或运行事件',

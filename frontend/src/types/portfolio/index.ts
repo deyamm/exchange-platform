@@ -87,7 +87,10 @@ export interface PortfolioView {
   code: string;
   name: string;
   description: string | null;
-  portfolioType: 'CUSTOM';
+  portfolioType: 'CUSTOM' | 'STRATEGY';
+  strategyId: string | null;
+  strategyVersion: string | null;
+  strategyVersionId: string | null;
   source: 'INDEPENDENT';
   assetTypes: MarketAssetType[];
   calculationProperty: 'TRADABLE' | 'INDICATOR' | null;
@@ -120,6 +123,10 @@ export interface PortfolioSaveRequest {
   assetTypes: MarketAssetType[];
   benchmark: PortfolioBenchmark | null;
   version?: number;
+  portfolioType?: 'CUSTOM' | 'STRATEGY';
+  source?: 'INDEPENDENT';
+  strategyId?: string | null;
+  strategyVersion?: string | null;
 }
 
 export type PortfolioPage = PageResult<PortfolioView>;
@@ -156,4 +163,12 @@ export interface PortfolioConfigurationStateView {
   historyTotal: number;
   pageNo: number;
   pageSize: number;
+}
+
+/** Original version data is readable independently of execution availability. */
+export interface PortfolioStrategyView {
+  fixed: import('/@/api/strategy/versionApi').StrategyVersionView;
+  strategyStatus: string;
+  artifactsRetained: boolean;
+  diagnostic: string;
 }

@@ -11,6 +11,12 @@ public interface StrategyArtifactCleanupMapper extends StrategyArtifactGate {
         + "WHERE d.parent_id=v.id AND JSON_SEARCH(c.snapshot_json,'one',#{digest},NULL,'$.templates.*.implementationDigest') IS NOT NULL))";
     String VERSION_IDS = "SELECT v.id FROM research_strategy_version v WHERE " + MATCH;
 
+    /** P owns the fixed association; archived originals remain visible but cannot recover execution. */
+    @Select("SELECT JSON_OBJECT('id',p.id,'versionId',p.strategy_version_id,'status',p.status,'revision',p.version) "
+        + "FROM research_portfolio p WHERE p.portfolio_type='STRATEGY' AND p.source='INDEPENDENT' "
+        + "AND p.strategy_version_id IN (" + VERSION_IDS + ") ORDER BY p.id LIMIT 10001")
+    List<String> portfolios(String digest);
+
     /** Pending/retryable plans protect bytes. Irreversible success with a saved analysis needs only originals. */
     @Select("SELECT JSON_OBJECT('id',b.id,'versionId',r.version_id,'status',b.status) "
         + "FROM research_backtest_artifact_reference r JOIN research_backtest_task b ON b.id=r.task_id "

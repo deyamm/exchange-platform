@@ -178,7 +178,7 @@ export const dynamicRoutes: Array<RouteRecordRaw> = [
 				path: '/portfolio',
 				name: 'portfolio',
 				component: () => import('/@/views/portfolio/PortfolioPage.vue'),
-				meta: { title: '自定义组合', isLink: '', isHide: false, isKeepAlive: false, isAffix: false, isIframe: false, roles: ['admin', 'common'], icon: 'ele-PieChart' },
+				meta: { title: '独立组合', isLink: '', isHide: false, isKeepAlive: false, isAffix: false, isIframe: false, roles: ['admin', 'common'], icon: 'ele-PieChart' },
 			},
 			{
 				path: '/portfolio/:id',

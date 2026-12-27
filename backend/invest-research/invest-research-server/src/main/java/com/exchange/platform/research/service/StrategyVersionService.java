@@ -18,5 +18,9 @@ public interface StrategyVersionService {
     StrategyView copy(String id, String version, String code, String name);
     /** Local gate-held validation before an environment creates a new fixed-version reference. */
     void requireRetained(String versionId);
+    /** Gate-held creation check includes enabled root/children and retained original bytes. */
+    void requireActiveRetained(String versionId);
+    /** Local, non-locking observation for original readers; never calls Python or A/M. */
+    boolean retained(String versionId);
 
 }

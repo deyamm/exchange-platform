@@ -22,7 +22,9 @@
           >
         </div>
         <el-descriptions :column="2" border>
-          <el-descriptions-item label="组合类型">自定义</el-descriptions-item>
+          <el-descriptions-item label="组合类型">{{
+            portfolio.portfolioType === 'STRATEGY' ? '策略' : '自定义'
+          }}</el-descriptions-item>
           <el-descriptions-item label="组合来源">独立</el-descriptions-item>
           <el-descriptions-item label="资产类别">
             {{ portfolio.assetTypes.join('、') || '不限定' }}
@@ -48,33 +50,53 @@
             {{ portfolio.description || '暂无说明' }}
           </el-descriptions-item>
         </el-descriptions>
-        <PortfolioDraftEditor
-          :key="portfolio.id"
-          :portfolio-id="portfolio.id"
-          :initial-asset-types="memberAssetTypes"
-          :editable="portfolio.capabilities.canEdit"
-          :master-version="portfolio.version"
-          :latest-snapshot="latestSnapshot"
-          @dirty-change="draftDirty = $event"
-          @saved="refreshMaster"
-        />
-        <PortfolioConfigurations
-          :key="`${portfolio.id}-configurations`"
-          :portfolio-id="portfolio.id"
-          :master-version="portfolio.version"
-          :editable="portfolio.capabilities.canEdit"
-          :draft-dirty="draftDirty"
-          :latest-snapshot="latestSnapshot"
-          @changed="refreshMaster"
-        />
-        <PortfolioValuations
-          :key="`${portfolio.id}-valuations`"
-          :portfolio-id="portfolio.id"
-          @latest="latestSnapshot = $event"
-          @changed="refreshMaster"
-        />
+        <section v-if="portfolio.portfolioType === 'STRATEGY'" class="fixed-strategy">
+          <h3>固定策略 {{ portfolio.strategyVersion }}（只读）</h3>
+          <p>原版本身份：{{ portfolio.strategyVersionId }}</p>
+          <el-alert
+            :title="strategy?.diagnostic || '正在读取固定原配置'"
+            type="info"
+            :closable="false"
+          />
+          <template v-if="strategy">
+            <p>构建模式：{{ strategyMode }}；继承类别：{{ portfolio.assetTypes.join('、') }}</p>
+            <el-collapse
+              ><el-collapse-item title="固定策略原配置（只读）" name="fixed">
+                <pre>{{ JSON.stringify(strategy.fixed.snapshot, null, 2) }}</pre>
+              </el-collapse-item></el-collapse
+            >
+          </template>
+          <el-alert v-if="strategyError" :title="strategyError" type="error" :closable="false" />
+        </section>
+        <template v-else>
+          <PortfolioDraftEditor
+            :key="portfolio.id"
+            :portfolio-id="portfolio.id"
+            :initial-asset-types="memberAssetTypes"
+            :editable="portfolio.capabilities.canEdit"
+            :master-version="portfolio.version"
+            :latest-snapshot="latestSnapshot"
+            @dirty-change="draftDirty = $event"
+            @saved="refreshMaster"
+          />
+          <PortfolioConfigurations
+            :key="`${portfolio.id}-configurations`"
+            :portfolio-id="portfolio.id"
+            :master-version="portfolio.version"
+            :editable="portfolio.capabilities.canEdit"
+            :draft-dirty="draftDirty"
+            :latest-snapshot="latestSnapshot"
+            @changed="refreshMaster"
+          />
+          <PortfolioValuations
+            :key="`${portfolio.id}-valuations`"
+            :portfolio-id="portfolio.id"
+            @latest="latestSnapshot = $event"
+            @changed="refreshMaster"
+          />
+        </template>
         <el-alert
-          v-if="!portfolio.capabilities.canEdit"
+          v-if="!portfolio.capabilities.canEdit && portfolio.portfolioType === 'CUSTOM'"
           class="empty"
           type="info"
           :closable="false"
@@ -90,8 +112,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { getPortfolio } from '/@/api/portfolio/portfolioApi';
-import type { PortfolioView } from '/@/types/portfolio';
+import { getPortfolio, getPortfolioStrategy } from '/@/api/portfolio/portfolioApi';
+import type { PortfolioView, PortfolioStrategyView } from '/@/types/portfolio';
 import PortfolioDraftEditor from './PortfolioDraftEditor.vue';
 import PortfolioConfigurations from './PortfolioConfigurations.vue';
 import PortfolioValuations from './PortfolioValuations.vue';
@@ -103,6 +125,12 @@ const router = useRouter();
 const portfolio = ref<PortfolioView | null>(null);
 const loading = ref(false);
 const error = ref('');
+const strategy = ref<PortfolioStrategyView | null>(null);
+const strategyError = ref('');
+const strategyMode = computed(() => {
+  const raw = strategy.value?.fixed.snapshot.raw;
+  return raw && typeof raw === 'object' && 'mode' in raw ? raw.mode : '未知';
+});
 const draftDirty = ref(false);
 const latestSnapshot = ref<PortfolioSnapshot | null>(null);
 const memberAssetTypes = computed(() =>
@@ -118,11 +146,23 @@ async function load() {
   const current = ++serial;
   loading.value = true;
   portfolio.value = null;
+  strategy.value = null;
+  strategyError.value = '';
   latestSnapshot.value = null;
   error.value = '';
   try {
     const result = await getPortfolio(String(route.params.id));
-    if (current === serial) portfolio.value = result;
+    if (current !== serial) return;
+    portfolio.value = result;
+    if (result.portfolioType === 'STRATEGY') {
+      try {
+        const fixed = await getPortfolioStrategy(result.id);
+        if (current === serial) strategy.value = fixed;
+      } catch (failure) {
+        if (current === serial)
+          strategyError.value = failure instanceof Error ? failure.message : '原版本读取失败';
+      }
+    }
   } catch (failure) {
     if (current === serial)
       error.value = failure instanceof Error ? failure.message : '组合详情加载失败';
@@ -177,6 +217,11 @@ onBeforeUnmount(() => {
 
 .heading span {
   color: var(--el-text-color-secondary);
+}
+
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .empty {

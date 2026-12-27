@@ -11,6 +11,15 @@ import java.util.stream.Collectors;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+import com.exchange.platform.research.service.StrategyVersionService;
+import com.exchange.platform.research.service.StrategyRunnerService;
+import com.exchange.platform.research.service.StrategyIdentityService;
+import com.exchange.platform.research.api.response.StrategyVersionView;
+import com.exchange.platform.research.api.response.PortfolioStrategyView;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.exchange.platform.common.core.enums.MarketAssetType;
@@ -34,7 +43,7 @@ import com.exchange.platform.research.api.request.PortfolioDraftRequest;
 import com.exchange.platform.research.api.response.PortfolioDraftView;
 import com.exchange.platform.research.api.response.PortfolioTargetView;
 
-/** P主档与草稿应用事务；不依赖账户、策略或估值服务。 */
+/** P主档与草稿事务；策略关联通过S公开服务校验，不创建运行或账户事实。 */
 @Service
 @Transactional(readOnly = true)
 public class PortfolioServiceImpl implements PortfolioService {
@@ -47,12 +56,19 @@ public class PortfolioServiceImpl implements PortfolioService {
     private final com.exchange.platform.research.service.PortfolioConfigurationService configurations;
     private final com.exchange.platform.research.mapper.PortfolioSnapshotMapper snapshots;
 
-    /** 只注入本域持久化与已存在的只读外部适配。 */
+    private final StrategyVersionService versions;
+    private final StrategyRunnerService runner;
+    private final StrategyIdentityService strategies;
+    private final TransactionTemplate referenceTransaction;
+
+    /** P owns identity; S owns fixed logic and byte retention. */
     public PortfolioServiceImpl(PortfolioMapper mapper, PortfolioAssetPolicy assets,
             PortfolioBenchmarkResolver benchmarks, PortfolioDraftMemberMapper members,
             PortfolioMemberResolver memberResolver, PortfolioWeightRules weights,
             com.exchange.platform.research.service.PortfolioConfigurationService configurations,
-            com.exchange.platform.research.mapper.PortfolioSnapshotMapper snapshots) {
+            com.exchange.platform.research.mapper.PortfolioSnapshotMapper snapshots,
+            StrategyVersionService versions, StrategyRunnerService runner, StrategyIdentityService strategies,
+            PlatformTransactionManager manager) {
         this.mapper = mapper;
         this.assets = assets;
         this.benchmarks = benchmarks;
@@ -61,6 +77,12 @@ public class PortfolioServiceImpl implements PortfolioService {
         this.weights = weights;
         this.configurations = configurations;
         this.snapshots = snapshots;
+        this.versions = versions;
+        this.runner = runner;
+        this.strategies = strategies;
+        referenceTransaction = new TransactionTemplate(manager);
+        referenceTransaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        referenceTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     /** {@inheritDoc} */
@@ -104,13 +126,30 @@ public class PortfolioServiceImpl implements PortfolioService {
 
     /** {@inheritDoc} */
     @Override
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public PortfolioView create(PortfolioSaveRequest request) {
         validateInput(request);
         Portfolio portfolio = fresh(request.code(), request.name());
         apply(portfolio, request);
-        insert(portfolio);
-        return view(portfolio);
+        if ("STRATEGY".equals(request.portfolioType())) {
+            StrategyVersionView fixed = versions.get(request.strategyId(), request.strategyVersion());
+            runner.inspectConfiguration(fixed.strategyId(), fixed.version(), "INDEPENDENT_PORTFOLIO");
+            portfolio.setPortfolioType("STRATEGY");
+            portfolio.setAssetTypes(fixed.snapshot().path("assetTypes").path(0).asText());
+            portfolio.setStrategyId(fixed.strategyId());
+            portfolio.setStrategyVersion(fixed.version());
+            portfolio.setStrategyVersionId(fixed.id());
+            return referenceTransaction.execute(status -> {
+                mapper.lockArtifactGate();
+                versions.requireActiveRetained(fixed.id());
+                insert(portfolio);
+                return view(portfolio);
+            });
+        }
+        return referenceTransaction.execute(status -> {
+            insert(portfolio);
+            return view(portfolio);
+        });
     }
 
     /** {@inheritDoc} */
@@ -120,6 +159,23 @@ public class PortfolioServiceImpl implements PortfolioService {
         validateInput(request);
         Portfolio portfolio = locked(id, request.version());
         editable(portfolio);
+        if (!normalizedCode(request.code()).equals(portfolio.getCode())) {
+            throw new BusinessException(40001, "组合编码创建后不可更改");
+        }
+        if ("STRATEGY".equals(portfolio.getPortfolioType())) {
+            if (!"STRATEGY".equals(request.portfolioType())
+                    || !portfolio.getStrategyId().equals(request.strategyId())
+                    || !portfolio.getStrategyVersion().equals(request.strategyVersion())
+                    || !types(portfolio).equals(request.assetTypes())) {
+                throw new BusinessException(40001, "策略组合类别及固定版本关联不可更改");
+            }
+            apply(portfolio, request);
+            replace(portfolio);
+            return view(portfolio);
+        }
+        if ("STRATEGY".equals(request.portfolioType())) {
+            throw new BusinessException(40001, "组合类型创建后不可更改");
+        }
         if (portfolio.getFixedAssetType() != null && !types(portfolio).equals(assets.validate(request.assetTypes()))) {
             throw new BusinessException(40001, "首次发布后不可更改类别限定，撤销或清空草稿也不解除");
         }
@@ -127,9 +183,6 @@ public class PortfolioServiceImpl implements PortfolioService {
         if (!existingMembers.isEmpty() && request.assetTypes() != null && !request.assetTypes().isEmpty()
                 && !request.assetTypes().get(0).name().equals(existingMembers.get(0).getAssetType())) {
             throw new BusinessException(40001, "移除草稿成员后才能更改组合资产类别");
-        }
-        if (!portfolio.getCode().equals(normalizedCode(request.code()))) {
-            throw new BusinessException(40001, "组合编码创建后不可更改");
         }
         apply(portfolio, request);
         replace(portfolio);
@@ -141,6 +194,7 @@ public class PortfolioServiceImpl implements PortfolioService {
     @Transactional
     public PortfolioView copy(String id, PortfolioCopyRequest request) {
         Portfolio source = locked(id, request.version());
+        manual(source);
         Portfolio portfolio = fresh(request.code(), request.name());
         PortfolioSaveRequest.Benchmark benchmark = source.getBenchmarkCode() == null ? null
             : new PortfolioSaveRequest.Benchmark(MarketAssetType.INDEX, source.getBenchmarkCode());
@@ -169,9 +223,13 @@ public class PortfolioServiceImpl implements PortfolioService {
     @Override
     @Transactional
     public PortfolioView archive(String id, long version) {
-        Portfolio portfolio = locked(id, version);
+        Portfolio portfolio = lifecycleLocked(id, version);
         editable(portfolio);
-        configurations.prepareArchive(portfolio);
+        if ("STRATEGY".equals(portfolio.getPortfolioType())) {
+            portfolio.setArchivedAt(LocalDateTime.now(ZoneOffset.UTC));
+        } else {
+            configurations.prepareArchive(portfolio);
+        }
         portfolio.setStatus("ARCHIVED");
         replace(portfolio);
         return view(portfolio);
@@ -181,7 +239,7 @@ public class PortfolioServiceImpl implements PortfolioService {
     @Override
     @Transactional
     public void delete(String id, long version) {
-        Portfolio portfolio = locked(id, version);
+        Portfolio portfolio = lifecycleLocked(id, version);
         if (!operations(portfolio).canDelete()) {
             throw new BusinessException(40903, "已发布、留有发布历史或已归档的组合不可删除");
         }
@@ -193,6 +251,7 @@ public class PortfolioServiceImpl implements PortfolioService {
     @Override
     public PortfolioDraftView draft(String id) {
         Portfolio portfolio = require(mapper.selectById(id));
+        manual(portfolio);
         return evaluate(portfolio);
     }
 
@@ -201,6 +260,7 @@ public class PortfolioServiceImpl implements PortfolioService {
     @Transactional
     public PortfolioDraftView saveDraft(String id, PortfolioDraftRequest request) {
         Portfolio portfolio = locked(id, request.version());
+        manual(portfolio);
         editable(portfolio);
         List<PortfolioDraftRequest.Member> inputs = request.members();
         if (inputs == null || inputs.size() > 500 || inputs.stream().anyMatch(item -> item == null
@@ -264,6 +324,7 @@ public class PortfolioServiceImpl implements PortfolioService {
     @Override
     public PortfolioDraftView validateDraft(String id, long version) {
         Portfolio portfolio = require(mapper.selectById(id));
+        manual(portfolio);
         if (portfolio.getVersion() != version) {
             throw new BusinessException(40902, "组合已变更，请重新加载草稿");
         }
@@ -280,6 +341,7 @@ public class PortfolioServiceImpl implements PortfolioService {
     @Override
     public List<String> equalWeightDraft(String id, long version, int memberCount) {
         Portfolio portfolio = require(mapper.selectById(id));
+        manual(portfolio);
         editable(portfolio);
         if (portfolio.getVersion() != version) {
             throw new BusinessException(40902, "组合已变更，请重新加载草稿");
@@ -290,18 +352,79 @@ public class PortfolioServiceImpl implements PortfolioService {
         return weights.equalWeights(memberCount).stream().map(BigDecimal::toPlainString).toList();
     }
 
+    /** Original metadata remains available with Python/market services offline. */
+    @Override
+    public PortfolioStrategyView strategy(String id) {
+        Portfolio portfolio = require(mapper.selectById(id));
+        if (!"STRATEGY".equals(portfolio.getPortfolioType())) {
+            throw new BusinessException(40001, "自定义组合没有固定策略关联");
+        }
+        StrategyVersionView fixed = versions.get(portfolio.getStrategyId(), portfolio.getStrategyVersion());
+        if (!fixed.id().equals(portfolio.getStrategyVersionId())) {
+            throw new BusinessException(40901, "原固定策略身份不一致，禁止替代");
+        }
+        String status = strategies.get(fixed.strategyId()).status();
+        boolean retained = versions.retained(fixed.id());
+        String diagnostic = !retained ? "原固定制品已清理或缺失，不能运行；原配置仍可查看"
+            : !"ACTIVE".equals(status) ? "策略已停用；原配置仍可查看"
+            : "主档尚未运行；固定配置不代表运行或数据已就绪";
+        return new PortfolioStrategyView(fixed, status, retained, diagnostic);
+    }
+
+    /** Only CUSTOM can mutate allocation manually; request type cannot grant this capability. */
+    private void manual(Portfolio portfolio) {
+        if (!"CUSTOM".equals(portfolio.getPortfolioType()) || !"INDEPENDENT".equals(portfolio.getSource())) {
+            throw new BusinessException(40903, "策略或账户组合不支持手工草稿、成员、权重或复制");
+        }
+    }
+
+    /** Gate -> NOWAIT P row, never wait on remote work held by a basic editor. */
+    private Portfolio lifecycleLocked(String id, Long version) {
+        Portfolio observed = require(mapper.selectById(id));
+        if (!"STRATEGY".equals(observed.getPortfolioType())) {
+            return locked(id, version);
+        }
+        mapper.lockArtifactGate();
+        Portfolio portfolio;
+        try {
+            portfolio = require(mapper.lockNowait(id));
+        } catch (org.springframework.dao.PessimisticLockingFailureException busy) {
+            throw new BusinessException(40901, "组合正在修改，请稍后重试");
+        }
+        if (version == null || !version.equals(portfolio.getVersion())) {
+            throw new BusinessException(40902, "组合已变更，请重新加载后操作");
+        }
+        return portfolio;
+    }
+
     /** 主档基础校验对所有调用方生效，不能仅依赖HTTP Bean Validation。 */
     private void validateInput(PortfolioSaveRequest request) {
+        if (request == null) {
+            throw new BusinessException(40001, "组合基础信息不能为空");
+        }
         normalizedCode(request.code());
         if (request.name() == null || request.name().isBlank() || request.name().length() > 100
                 || request.description() != null && request.description().length() > 1000) {
             throw new BusinessException(40001, "名称必填且不超过100字符，说明不超过1000字符");
         }
-        if (request.portfolioType() != null && !"CUSTOM".equals(request.portfolioType())
+        if (request.portfolioType() != null && !Set.of("CUSTOM", "STRATEGY").contains(request.portfolioType())
                 || request.source() != null && !"INDEPENDENT".equals(request.source())) {
-            throw new BusinessException(40001, "当前仅可创建和维护独立自定义组合");
+            throw new BusinessException(40001, "当前仅可创建和维护独立组合");
         }
-        assets.validate(request.assetTypes());
+        if ("STRATEGY".equals(request.portfolioType())) {
+            if (request.strategyId() == null || !request.strategyId().matches("[A-Za-z0-9-]{1,32}")
+                    || request.strategyVersion() == null || !request.strategyVersion().matches("[0-9]+\\.[0-9]+\\.[0-9]+")
+                    || request.strategyVersion().length() > 16
+                    || request.assetTypes() != null && !request.assetTypes().isEmpty()
+                        && !List.of(MarketAssetType.STOCK).equals(request.assetTypes())) {
+                throw new BusinessException(40001, "须选择固定策略版本；类别由版本继承，不接受覆盖");
+            }
+        } else {
+            if (request.strategyId() != null || request.strategyVersion() != null) {
+                throw new BusinessException(40001, "自定义组合不能绑定策略版本");
+            }
+            assets.validate(request.assetTypes());
+        }
     }
 
     /** 生成新身份；副作用幂等由编码唯一键保证不重复创建。 */
@@ -321,7 +444,8 @@ public class PortfolioServiceImpl implements PortfolioService {
 
     /** 校验远程引用后替换字段；空值显式清除，不写任何跨域状态。 */
     private void apply(Portfolio portfolio, PortfolioSaveRequest request) {
-        List<MarketAssetType> types = assets.validate(request.assetTypes());
+        List<MarketAssetType> types = "STRATEGY".equals(request.portfolioType())
+            ? List.of(MarketAssetType.STOCK) : assets.validate(request.assetTypes());
         PortfolioView.Benchmark benchmark = benchmarks.resolve(request.benchmark());
         portfolio.setName(request.name().trim());
         portfolio.setDescription(request.description());
@@ -372,12 +496,15 @@ public class PortfolioServiceImpl implements PortfolioService {
         return portfolio;
     }
 
-    /** 本期只有独立自定义主档，其他业务来源不自动获得操作权限。 */
+    /** Strategy drafts allow basic maintenance only; manual allocation has a separate server guard. */
     private PortfolioView.Operations operations(Portfolio portfolio) {
-        boolean own = "CUSTOM".equals(portfolio.getPortfolioType()) && "INDEPENDENT".equals(portfolio.getSource());
+        boolean custom = "CUSTOM".equals(portfolio.getPortfolioType());
+        boolean strategy = "STRATEGY".equals(portfolio.getPortfolioType()) && "DRAFT".equals(portfolio.getStatus());
+        boolean own = (custom || strategy) && "INDEPENDENT".equals(portfolio.getSource());
         boolean draft = own && "DRAFT".equals(portfolio.getStatus());
         boolean mutable = draft || own && "PUBLISHED".equals(portfolio.getStatus());
-        return new PortfolioView.Operations(mutable, own, mutable, draft && portfolio.getFixedAssetType() == null);
+        return new PortfolioView.Operations(mutable, custom && "INDEPENDENT".equals(portfolio.getSource()),
+            mutable, draft && portfolio.getFixedAssetType() == null);
     }
 
     /** 摘要只取最近有效原快照；失败及初始1.0均不伪装成功估值。 */
@@ -393,6 +520,7 @@ public class PortfolioServiceImpl implements PortfolioService {
             benchmark, portfolio.getStatus(), portfolio.getVersion(), portfolio.getFixedAssetType(), rows.size(),
             latest == null ? null : latest.getTradeDate(), latest == null ? null : latest.getNetValue(),
             latest == null ? null : latest.getDailyReturn(), latest == null ? "尚无成功估值记录" : null, operations(portfolio),
+            portfolio.getStrategyId(), portfolio.getStrategyVersion(), portfolio.getStrategyVersionId(),
             portfolio.getCreatedAt().toInstant(ZoneOffset.UTC), portfolio.getUpdatedAt().toInstant(ZoneOffset.UTC));
     }
 

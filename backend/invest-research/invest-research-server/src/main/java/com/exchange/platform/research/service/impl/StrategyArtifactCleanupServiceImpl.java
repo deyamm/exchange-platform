@@ -93,6 +93,7 @@ public class StrategyArtifactCleanupServiceImpl implements StrategyArtifactClean
         result.set("leases", rows(mapper.runs(digest)));
         result.set("pendingAdoptions", rows(mapper.pendingAdoptions(digest)));
         result.set("operations", rows(mapper.operations(digest)));
+        result.set("portfolios", rows(mapper.portfolios(digest)));
         result.set("backtestTasks", rows(mapper.backtestTasks(digest)));
         ArrayNode blockers = result.putArray("blockers");
         if (!result.path("cleaned").asBoolean() && mapper.present(digest) != 1) {
@@ -109,6 +110,11 @@ public class StrategyArtifactCleanupServiceImpl implements StrategyArtifactClean
                 if (!"INACTIVE".equals(ref.path("status").asText())) {
                     blockers.add("ACTIVE_STRATEGY:" + ref.path("id").asText());
                 }
+            }
+        }
+        for (JsonNode portfolio : result.path("portfolios")) {
+            if (!"ARCHIVED".equals(portfolio.path("status").asText())) {
+                blockers.add("RECOVERABLE_PORTFOLIO:" + portfolio.path("id").asText());
             }
         }
         for (JsonNode instance : result.path("instances")) {
