@@ -105,3 +105,35 @@ export function listBacktestAnalysisFacts(
     { params: filter },
   );
 }
+
+/** B-06 reads retained originals without invoking execution or analysis formation. */
+export function listBacktestResults(
+  filter: import('/@/types/backtest').BacktestResultFilter,
+): Promise<PageResult<import('/@/types/backtest').BacktestResultSummary>> {
+  return http.get('/api/v1/research/backtest-results', { params: filter });
+}
+export function getBacktestResult(
+  task: string,
+  attempt: string,
+): Promise<import('/@/types/backtest').BacktestResultDetail> {
+  return http.get(
+    `/api/v1/research/backtest-results/${encodeURIComponent(task)}/${encodeURIComponent(attempt)}`,
+  );
+}
+export function saveBacktestResultLabels(
+  task: string,
+  attempt: string,
+  request: { revision: number; labels: string[] },
+): Promise<import('/@/types/backtest').BacktestResultDetail['annotation']> {
+  return http.put(
+    `/api/v1/research/backtest-results/${encodeURIComponent(task)}/${encodeURIComponent(
+      attempt,
+    )}/labels`,
+    request,
+  );
+}
+export function compareBacktestResults(
+  results: import('/@/types/backtest').BacktestResultIdentity[],
+): Promise<import('/@/types/backtest').BacktestComparison> {
+  return http.post('/api/v1/research/backtest-results/compare', { results });
+}

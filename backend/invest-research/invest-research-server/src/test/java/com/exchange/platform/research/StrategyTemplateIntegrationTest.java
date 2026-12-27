@@ -252,6 +252,8 @@ class StrategyTemplateIntegrationTest {
     void reset() throws Exception {
         for (String table :
                 List.of(
+                        "research_backtest_result_tag",
+                        "research_backtest_result_annotation",
                         "research_backtest_analysis",
                         "research_backtest_event",
                         "research_backtest_attempt",
@@ -4212,6 +4214,228 @@ class StrategyTemplateIntegrationTest {
         assertThat(b02().get(task, done.id())).isEqualTo(done);
         assertThat(b02().events(task, done.id(), 1, 100).records().toString()).contains("snapshotId", "strategyRunId", "decisionId");
         assertThat(backtests().get(task).status()).isEqualTo("SUCCEEDED");
+    }
+
+    /** Resolve production result management; no replacement accounting or calculation service. */
+    private com.exchange.platform.research.service.BacktestResultService b06() {
+        return research.getBean(com.exchange.platform.research.service.BacktestResultService.class);
+    }
+
+    /** Real B/S/H/Python execution and original analysis provide explicit matrix identities. */
+    private ObjectNode b06Run(JsonNode publication, String key, boolean singleDay) {
+        ObjectNode request = b01Request(publication, key + "-task").put("initialCapital", singleDay ? "2000.00" : "1000.00");
+        if (singleDay) {
+            request.put("endDate", "2026-12-22");
+        }
+        return b06Execute(request, key);
+    }
+
+    /** Execute an explicitly prepared fixed B request through production services. */
+    private ObjectNode b06Execute(ObjectNode request, String key) {
+        String task = backtests().create(request).id();
+        String attempt = b02Start(task, key + "-start").id();
+        b02().work();
+        assertThat(b02().get(task, attempt).status()).as(b02().get(task, attempt).toString()).isEqualTo("SUCCEEDED");
+        JsonNode original = b04().form(task, attempt);
+        return json.createObjectNode().put("taskId", task).put("attemptId", attempt)
+                .put("analysisId", original.path("id").asText());
+    }
+
+    /** Original values, automatic labels, exact AND filtering and unavailable matrix cells. */
+    @Test
+    void b06OriginalLabelsFiltersAndComparison() throws Exception {
+        JsonNode publication = hPublication("b06-original", "0.5", List.of("000001.SZ"));
+        sql.update("UPDATE type_exchange_data.h_price SET close=11 WHERE trade_date='2026-12-23'");
+        ObjectNode one = b06Run(publication, "b06-original-one", false);
+        JsonNode newer = release(publication.path("strategyId").asText(), "1.0.1", 0).path("data");
+        assertThat(newer.path("version").asText()).isEqualTo("1.0.1");
+        sql.update("INSERT INTO md_market_asset_index(asset_code,asset_name,launch_date,end_date) VALUES('B06.TEST','Fixed B6 index','2020-01-01','2026-12-24')");
+        sql.update("INSERT INTO md_sync_batch(master_data_type,dataset_code,sync_type,status,published_at) VALUES('MARKET_ASSET_INDEX','B06_INDEX','FULL','PUBLISHED',NOW())");
+        ObjectNode secondRequest = b01Request(newer, "b06-original-two-task").put("initialCapital", "2000.00")
+                .put("endDate", "2026-12-22").put("benchmarkCode", "B06.TEST");
+        ObjectNode two = b06Execute(secondRequest, "b06-original-two");
+        String task = one.path("taskId").asText();
+        String attempt = one.path("attemptId").asText();
+        JsonNode original = b06().get(task, attempt);
+        JsonNode savedAnalysis = original.path("analysis");
+        assertThat(savedAnalysis.at("/result/metrics/cumulativeReturn/value").asText()).isEqualTo("0.050000000000000000");
+        ObjectNode labels = json.createObjectNode().put("revision", 0);
+        labels.putArray("labels").add("研究甲").add("精确结果");
+        JsonNode annotation = b06().labels(task, attempt, labels);
+        assertThat(annotation.path("revision").asLong()).isEqualTo(1);
+        assertThat(b06().labels(task, attempt, labels)).isEqualTo(annotation);
+        assertThat(b06().get(task, attempt).path("analysis")).isEqualTo(savedAnalysis);
+        assertThat(b06().get(task, attempt).path("configuration")).isEqualTo(original.path("configuration"));
+        assertThat(b06().get(task, attempt).path("automaticLabels")).isEqualTo(original.path("automaticLabels"));
+        for (JsonNode automatic : original.path("automaticLabels")) {
+            assertThat(b06().list(1, 20, task, null, null, null, null, automatic.asText()).total()).isEqualTo(1);
+        }
+        assertThat(b06().list(1, 20, task, null, null, null, null, "规则:forged").total()).isZero();
+        assertThat(b06().list(1, 1, null, "SUCCEEDED", publication.path("strategyId").asText(), publication.path("id").asText(), "研究甲", null).total()).isEqualTo(1);
+        assertThat(b06().list(1, 1, null, "SUCCEEDED", null, null, null, null).total()).isEqualTo(2);
+        assertThat(b06().list(2, 1, null, null, null, null, null, null).records()).hasSize(1);
+        assertThat(b06().list(Integer.MAX_VALUE, 100, null, null, null, null, null, null).records()).isEmpty();
+        assertThat(b06().list(1, 20, two.path("taskId").asText(), null, null, null, "研究甲", null).total()).isZero();
+        ObjectNode selection = json.createObjectNode();
+        selection.putArray("results").add(one).add(two);
+        JsonNode matrix = b06().compare(selection);
+        assertThat(matrix.at("/columns/0/metrics/cumulativeReturn/value").asText()).isEqualTo("0.050000000000000000");
+        assertThat(matrix.at("/columns/1/metrics/annualizedReturn/value").isNull()).isTrue();
+        assertThat(matrix.at("/columns/1/metrics/annualizedReturn/status").asText()).isEqualTo("UNAVAILABLE");
+        assertThat(matrix.at("/columns/0/basis/samples/returnSamples").asInt()).isEqualTo(2);
+        assertThat(matrix.at("/columns/1/basis/samples/returnSamples").asInt()).isEqualTo(1);
+        for (String dimension : List.of("interval", "version", "parameters", "capital", "benchmark", "samples", "availability")) {
+            assertThat(java.util.stream.StreamSupport.stream(matrix.path("differences").spliterator(), false)
+                    .filter(item -> dimension.equals(item.path("dimension").asText())).findFirst().orElseThrow()
+                    .path("different").asBoolean()).as(dimension).isTrue();
+        }
+        assertThat(matrix.at("/columns/1/basis/benchmark/targetCode").asText()).isEqualTo("B06.TEST");
+        ObjectNode swapped = one.deepCopy().put("taskId", two.path("taskId").asText());
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> b06().get(swapped.path("taskId").asText(), attempt)).hasMessageContaining("不属于");
+        selection.withArray("results").set(0, swapped);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> b06().compare(selection)).hasMessageContaining("不属于");
+        selection.withArray("results").set(0, two);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> b06().compare(selection)).hasMessageContaining("不同");
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_analysis WHERE status='SUCCEEDED'", Integer.class)).isEqualTo(2);
+    }
+
+    /** Mid-replacement SQL failures roll back both annotation revision and relations; stale writers conflict. */
+    @Test
+    void b06LabelsAtomicRollbackConcurrentAndStrictInputs() throws Exception {
+        JsonNode publication = hPublication("b06-labels", "0", List.of("000001.SZ"));
+        ObjectNode identity = b06Run(publication, "b06-labels-original", false);
+        String task = identity.path("taskId").asText();
+        String attempt = identity.path("attemptId").asText();
+        ObjectNode initial = json.createObjectNode().put("revision", 0);
+        initial.putArray("labels").add("old");
+        JsonNode before = b06().labels(task, attempt, initial);
+        sql.execute("CREATE TRIGGER b06_fail_tag BEFORE INSERT ON research_backtest_result_tag FOR EACH ROW BEGIN IF NEW.label='z-fail' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='injected tag SQL failure'; END IF; END");
+        try {
+            ObjectNode failed = json.createObjectNode().put("revision", 1);
+            failed.putArray("labels").add("a-first").add("z-fail");
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> b06().labels(task, attempt, failed)).isInstanceOf(RuntimeException.class);
+            assertThat(b06().get(task, attempt).path("annotation")).isEqualTo(before);
+        } finally {
+            sql.execute("DROP TRIGGER b06_fail_tag");
+        }
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            List<Future<Boolean>> results = new ArrayList<>();
+            for (String label : List.of("one", "two")) {
+                results.add(pool.submit(() -> {
+                    ObjectNode request = json.createObjectNode().put("revision", 1);
+                    request.putArray("labels").add(label);
+                    try {
+                        b06().labels(task, attempt, request);
+                        return true;
+                    } catch (com.exchange.platform.common.core.exception.BusinessException conflict) {
+                        assertThat(conflict.getMessage()).contains("标签已变化");
+                        return false;
+                    }
+                }));
+            }
+            assertThat(results.get(0).get(10, TimeUnit.SECONDS) ^ results.get(1).get(10, TimeUnit.SECONDS)).isTrue();
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(b06().get(task, attempt).at("/annotation/revision").asLong()).isEqualTo(2);
+        for (String bad : List.of("", " leading", "trailing ", "a\n", "x".repeat(65), "e\u0301")) {
+            ObjectNode request = json.createObjectNode().put("revision", 2);
+            request.putArray("labels").add(bad);
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> b06().labels(task, attempt, request)).isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class);
+        }
+        ObjectNode duplicate = json.createObjectNode().put("revision", 2);
+        duplicate.putArray("labels").add("same").add("same");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> b06().labels(task, attempt, duplicate)).hasMessageContaining("重复");
+        ObjectNode extra = initial.deepCopy().put("automaticLabels", "forged");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> b06().labels(task, attempt, extra)).hasMessageContaining("字段");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> b06().list(0, 101, null, null, null, null, null, null)).hasMessageContaining("分页");
+    }
+
+    /** Cancelled/failed originals remain diagnostic, and cannot silently become formal comparison columns. */
+    @Test
+    void b06RejectedTerminalAndCrossAnalysisIdentities() throws Exception {
+        JsonNode publication = hPublication("b06-failed", "0.5", List.of("000001.SZ"));
+        ObjectNode one = b06Run(publication, "b06-good-one", false);
+        ObjectNode two = b06Run(publication, "b06-good-two", true);
+        String task = backtests().create(b01Request(publication, "b06-cancel-task").put("initialCapital", "1000.00")).id();
+        String cancelled = b02Start(task, "b06-cancel-start").id();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> b06().get(task, cancelled)).hasMessageContaining("尚未终结");
+        b02().cancel(task, cancelled);
+        b02().maintain();
+        assertThat(b06().get(task, cancelled).at("/analysis/status").asText()).isEqualTo("NOT_FORMED");
+        ObjectNode selection = json.createObjectNode();
+        selection.putArray("results").add(one).add(two.deepCopy().put("analysisId", one.path("analysisId").asText()));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> b06().compare(selection)).hasMessageContaining("不属于");
+        selection.withArray("results").set(1, json.createObjectNode().put("taskId", task).put("attemptId", cancelled).put("analysisId", one.path("analysisId").asText()));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> b06().compare(selection)).isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class);
+        String failed = b02().start(task, json.createObjectNode().put("requestKey", "b06-failed-start").put("previousAttemptId", cancelled)).id();
+        sql.update("DELETE FROM type_exchange_data.h_price");
+        b02().work();
+        assertThat(b06().get(task, failed).at("/attempt/status").asText()).isEqualTo("FAILED");
+        assertThat(b06().get(task, failed).at("/analysis/status").asText()).isEqualTo("NOT_FORMED");
+        assertThat(b06().list(1, 20, task, "FAILED", null, null, null, null).total()).isEqualTo(1);
+        assertThat(b06().list(1, 20, task, "CANCELLED", null, null, null, null).total()).isEqualTo(1);
+    }
+
+    /** Chrome/Gateway originals survive actual custom byte cleanup and stopped Python/market reads. */
+    @Test
+    void b06BrowserCleanedArtifactsOfflineOriginalLabelsAndMatrix() throws Exception {
+        JsonNode publication = g3Publication("b06-browser-custom", false);
+        ObjectNode one = b06Run(publication, "b06-browser-one", false);
+        ObjectNode two = b06Run(publication, "b06-browser-two", true);
+        identities().setActive(publication.path("strategyId").asText(), false);
+        // Successful execution without a formal original still protects bytes.
+        String savedKey = one.path("attemptId").asText();
+        sql.update("UPDATE research_backtest_analysis SET success_attempt_key=NULL WHERE success_attempt_key=?", savedKey);
+        assertThat(cleanup().preview("custom-complete", "1.0.0").at("/impact/backtestTasks").size()).isEqualTo(1);
+        sql.update("UPDATE research_backtest_analysis SET success_attempt_key=? WHERE id=?", savedKey, one.path("analysisId").asText());
+        JsonNode preview = cleanup().preview("custom-complete", "1.0.0");
+        assertThat(preview.at("/impact/canClean").asBoolean()).as(preview.toString()).isTrue();
+        int gatewayPort = freePort();
+        int frontendPort = freePort();
+        Path gatewayJar = Path.of("../../gateway-server/target/gateway-server-1.0.0-SNAPSHOT.jar").toAbsolutePath().normalize();
+        ProcessBuilder builder = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin/java").toString(),
+                "-jar", gatewayJar.toString(), "--server.address=127.0.0.1", "--server.port=" + gatewayPort,
+                "--spring.cloud.gateway.globalcors.cors-configurations.[/**].allowedOrigins[0]=http://127.0.0.1:" + frontendPort,
+                "--logging.level.root=ERROR");
+        builder.environment().put("RESEARCH_SERVICE_URL", "http://127.0.0.1:" + researchPort);
+        Process gateway = builder.redirectErrorStream(true).redirectOutput(directory.resolve("b06-gateway.log").toFile()).start();
+        processes.add(gateway);
+        try {
+            waitFor(() -> http.getForEntity("http://127.0.0.1:" + gatewayPort + "/actuator/health", String.class).getStatusCode().is2xxSuccessful());
+            Path result = directory.resolve("b06-browser-result.json");
+            ProcessBuilder browser = new ProcessBuilder("node", "--test", "tests/backtest-result.browser.cjs")
+                    .directory(Path.of("../../../frontend").toAbsolutePath().normalize().toFile());
+            browser.environment().put("STRATEGY_GATEWAY_URL", "http://127.0.0.1:" + gatewayPort);
+            browser.environment().put("STRATEGY_E2E_RESULT_FILE", result.toString());
+            browser.environment().put("STRATEGY_FRONTEND_PORT", Integer.toString(frontendPort));
+            browser.environment().put("BACKTEST_RESULT_IDENTITIES", json.writeValueAsString(List.of(one, two)));
+            Process node = browser.redirectErrorStream(true).redirectOutput(directory.resolve("b06-browser.log").toFile()).start();
+            processes.add(node);
+            waitFor(() -> Files.exists(Path.of(result + ".formed")));
+            cleanup().confirm("custom-complete", "1.0.0", preview.path("id").asText());
+            assertThat(implementations().get("custom-complete", "1.0.0").artifactStatus()).isEqualTo("CLEANED");
+            assertThat(sql.queryForObject("SELECT content IS NULL FROM research_strategy_artifact WHERE digest=(SELECT digest FROM research_strategy_implementation_version WHERE implementation_code='custom-complete')", Boolean.class)).isTrue();
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> b02().start(one.path("taskId").asText(), json.createObjectNode().put("requestKey", "b06-no-retry-success").put("previousAttemptId", savedKey))).hasMessageContaining("仅可显式");
+            stop(pythonProcess);
+            sql.update("DELETE FROM type_exchange_data.h_price");
+            Files.writeString(directory.resolve("runner-coverage.json"), "[]");
+            Files.writeString(Path.of(result + ".offline"), "offline");
+            assertThat(node.waitFor(100, TimeUnit.SECONDS)).isTrue();
+            assertThat(node.exitValue()).as(Files.readString(directory.resolve("b06-browser.log"))).isZero();
+            JsonNode evidence = json.readTree(Files.readString(result));
+            assertThat(evidence.path("original")).isEqualTo(evidence.path("reloaded"));
+            assertThat(evidence.path("matrix")).isEqualTo(evidence.path("reloadedMatrix"));
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_analysis WHERE status='SUCCEEDED'", Integer.class)).isEqualTo(2);
+        } finally {
+            stop(gateway);
+            if (!pythonProcess.isAlive()) {
+                pythonProcess = pythonBuilder.start();
+                processes.add(pythonProcess);
+                waitFor(() -> http.getForEntity("http://127.0.0.1:" + pythonPort + "/api/v1/research/strategy-implementations/builtins", String.class).getStatusCode().is2xxSuccessful());
+            }
+        }
     }
 
     /** Resolve the production B analysis boundary; every calculation uses the real Python service. */

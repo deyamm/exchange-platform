@@ -1,6 +1,6 @@
 # B 历史执行与原证据 v1
 
-适用[D6/G3](../development/tasks/B/TASK-B-02-001.md)，消费[B固定计划](backtest-task-v1.md)、[历史账户](backtest-account-v1.md)、[S运行](strategy-runtime-v1.md)。B拥有运行控制和执行回执；S拥有实例/事件/worker尝试/决策，H拥有全部账户、采用、方案、委托/成交、日终及原收益。B不增加资产账或第二策略引擎。G4正式绩效由[B分析契约](backtest-analysis-v1.md)兼容消费原事实，G5结果管理仍待交付。
+适用[D6/G3](../development/tasks/B/TASK-B-02-001.md)，消费[B固定计划](backtest-task-v1.md)、[历史账户](backtest-account-v1.md)、[S运行](strategy-runtime-v1.md)。B拥有运行控制和执行回执；S拥有实例/事件/worker尝试/决策，H拥有全部账户、采用、方案、委托/成交、日终及原收益。B不增加资产账或第二策略引擎。G4正式绩效由[B分析契约](backtest-analysis-v1.md)兼容消费原事实，G5原结果/标签/比较由[结果契约](backtest-result-v1.md)兼容消费。
 
 ## HTTP 与身份
 
@@ -38,6 +38,6 @@ requestKey为8～64位ASCII字母/数字/短横线，同task/同key/同前序返
 
 V20 `research_backtest_attempt`持久控制、计数、逻辑时点/环节、诊断及原account/instance/event/return引用；workerToken/lease不对外展示。`research_backtest_event`按attempt/sequence保存ACCEPTED、STARTED、COMPLETED、终态回执。远程失败可只有STARTED，H/S原身份仍可追溯；不补造成功回执或重算遗失的原结果。
 
-原S run保存原plan/输入实际投资状态/原输出/异常；B回执保存event/run/decision、H采用/方案、日终和原收益引用。H原事实通过所属原读或S反馈核对，B不复制账本。失败/取消中间事实只供诊断，H原收益也不是B正式绩效。GET均SQL原读，离线不调用市场/Runner。B原计划长期制品引用继续保护待执行与可重试身份，没有归档/删除/自动释放入口。
+原S run保存原plan/输入实际投资状态/原输出/异常；B回执保存event/run/decision、H采用/方案、日终和原收益引用。H原事实通过所属原读或S反馈核对，B不复制账本。失败/取消中间事实只供诊断，H原收益也不是B正式绩效。GET均SQL原读，离线不调用市场/Runner。B原计划长期制品引用继续保护待执行与可重试身份，没有归档/删除入口；G5只将已有正式原分析的不可重跑成功身份退出B清理阻止项，引用行保留，详见[结果契约](backtest-result-v1.md)。
 
 所选隔离来源、样本与资源证据见任务；不是live、全市场/最大区间、生产IAM或完整D6验收。数量/JSON上限沿S/H/B既有契约，超限失败，不能裁剪为成功。

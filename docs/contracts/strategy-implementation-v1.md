@@ -78,4 +78,4 @@ S本地引用写入先取得同一制品gate，再按既有身份/实例/环境�
 
 引用或活跃性无法完整判定时拒绝；影响读取最多10000条，超限不能按截断结果放行。未来B/P等新增引用必须参与同一创建/恢复/清理互斥后才能开放，其无对象不算当前已验收。G4实现与历史失败见[TASK-S-04-004](../development/tasks/S/TASK-S-04-004.md#handoff)，锁修复、真实删除/慢H竞态/原读和独立复核的当前证据见[TASK-INT-003](../development/tasks/integration/TASK-INT-003.md#verification)。适用个人受控部署/profile，不构成生产启用、多租户IAM或跨平台验收。
 
-D6/G1兼容新增B固定任务引用：清理impact包含`backtestTasks`，按摘要查询任务直接/传递固定引用，非空以`BACKTESTTASKS`阻止清理。B配置与全部引用在同artifact gate短事务内原子保存，gate内无远程等待；可在以后启动/重试的任务持续保护，不能用S停用或短期pin替代。详细字段和事务边界见[B配置契约](backtest-task-v1.md#b持久引用与s清理)。
+D6/G1兼容新增B固定任务引用：清理impact包含`backtestTasks`，按摘要查询任务直接/传递固定引用，非空以`BACKTESTTASKS`阻止清理。B配置与全部引用在同artifact gate短事务内原子保存，gate内无远程等待；可在以后启动/重试的任务持续保护，不能用S停用或短期pin替代。G5仅排除已有原成功分析、无活动尝试且不可重跑的成功B任务，不删除引用行、不豁免S/H其他守卫；详细条件见[B结果契约](backtest-result-v1.md#比较口径及清理边界)，创建事务仍见[B配置契约](backtest-task-v1.md#b持久引用与s清理)。

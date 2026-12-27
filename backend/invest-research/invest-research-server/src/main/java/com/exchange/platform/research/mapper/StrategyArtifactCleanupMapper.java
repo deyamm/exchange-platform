@@ -11,10 +11,15 @@ public interface StrategyArtifactCleanupMapper extends StrategyArtifactGate {
         + "WHERE d.parent_id=v.id AND JSON_SEARCH(c.snapshot_json,'one',#{digest},NULL,'$.templates.*.implementationDigest') IS NOT NULL))";
     String VERSION_IDS = "SELECT v.id FROM research_strategy_version v WHERE " + MATCH;
 
-    /** All saved B plans protect each fixed digest, including inactive strategies without instances. */
+    /** Pending/retryable plans protect bytes. Irreversible success with a saved analysis needs only originals. */
     @Select("SELECT JSON_OBJECT('id',b.id,'versionId',r.version_id,'status',b.status) "
         + "FROM research_backtest_artifact_reference r JOIN research_backtest_task b ON b.id=r.task_id "
-        + "WHERE r.digest=#{digest} ORDER BY b.id,r.version_id LIMIT 10001")
+        + "WHERE r.digest=#{digest} AND NOT (b.status='SUCCEEDED' "
+        + "AND EXISTS (SELECT 1 FROM research_backtest_attempt a JOIN research_backtest_analysis p "
+        + "ON p.success_attempt_key=a.id AND p.task_id=b.id WHERE a.task_id=b.id AND a.status='SUCCEEDED' "
+        + "AND a.completed_days=a.total_days AND p.status='SUCCEEDED') "
+        + "AND NOT EXISTS (SELECT 1 FROM research_backtest_attempt a WHERE a.task_id=b.id "
+        + "AND a.status NOT IN ('SUCCEEDED','FAILED','CANCELLED'))) ORDER BY b.id,r.version_id LIMIT 10001")
     List<String> backtestTasks(String digest);
 
     /** Gate-fenced reference reads do not lock rows held across existing H remote work.

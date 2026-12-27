@@ -134,3 +134,53 @@ export interface BacktestFactFilter {
   tradeDate?: string;
   side?: 'BUY' | 'SELL';
 }
+
+/** B-06 annotations are mutable; original configuration and analysis remain immutable. */
+export interface BacktestResultIdentity {
+  taskId: string;
+  attemptId: string;
+  analysisId: string;
+}
+export interface BacktestResultSummary {
+  taskId: string;
+  attemptId: string;
+  attemptNo: number;
+  status: BacktestAttemptStatus;
+  request: BacktestTaskRequest;
+  versionId: string;
+  analysisId: string | null;
+  userLabels: string[];
+}
+export interface BacktestResultDetail {
+  taskId: string;
+  attemptId: string;
+  configuration: BacktestTaskView;
+  attempt: BacktestAttempt;
+  analysis: BacktestAnalysis;
+  automaticLabels: string[];
+  annotation: { revision: number; labels: string[] };
+  evidencePath: string;
+  notice: string;
+}
+export interface BacktestResultFilter {
+  pageNo: number;
+  pageSize: number;
+  taskId?: string;
+  status?: string;
+  strategyId?: string;
+  versionId?: string;
+  label?: string;
+  automaticLabel?: string;
+}
+export interface BacktestComparison {
+  columns: Array<{
+    identity: BacktestResultIdentity;
+    basis: Record<string, unknown>;
+    metrics: Record<string, BacktestMetric>;
+    statistics: NonNullable<BacktestAnalysis['result']>['statistics'];
+    benchmark: NonNullable<BacktestAnalysis['result']>['benchmark'];
+    inputDigest: string;
+  }>;
+  differences: Array<{ dimension: string; different: boolean }>;
+  notice: string;
+}

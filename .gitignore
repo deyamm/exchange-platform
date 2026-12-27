@@ -234,3 +234,7 @@ docs/文档
 # B-04 original analysis lifecycle and real browser evidence
 !frontend/tests/backtest-analysis.test.cjs
 !frontend/tests/backtest-analysis.browser.cjs
+
+# B-06 original result annotations, comparison lifecycle and real offline browser evidence
+!frontend/tests/backtest-result.test.cjs
+!frontend/tests/backtest-result.browser.cjs

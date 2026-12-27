@@ -34,7 +34,7 @@ observation分开表示configurationValid、dependenciesAvailable、historicalEx
 
 ## B持久引用与S清理
 
-V19 `research_backtest_artifact_reference(task_id,version_id,digest)`主键保证同任务/闭包版本/摘要不重复，digest索引供S清理查询。每个G1任务都可能以后启动或重试，全部长期保护；不依赖S当前启停、运行实例或短期operation pin，也不因未来FAILED/STOPPED字样自动释放。G3增加生命周期时须继续在同gate判断实际可恢复性；本组无归档/删除产品功能。
+V19 `research_backtest_artifact_reference(task_id,version_id,digest)`主键保证同任务/闭包版本/摘要不重复，digest索引供S清理查询。可在以后启动或重试的任务长期保护；不依赖S当前启停、运行实例或短期operation pin，也不因FAILED/STOPPED自动释放。G5仅兼容排除任务SUCCEEDED且已有完整原成功分析、无活动尝试的不可重跑身份，引用行仍保留；全部条件见[原结果清理边界](backtest-result-v1.md#比较口径及清理边界)。无归档/删除产品功能。
 
 创建先在事务外完成远程静态检查及日历/基准/来源观测，再以READ_COMMITTED短事务取得既有artifact gate，复查幂等、完整固定版本及原制品保留，原子保存任务和所有引用。gate内只有本地元数据/摘要/行锁，没有HTTP或自定义执行。SQL失败任务和引用一起回滚；清理确认同gate复算B引用，新增B引用使旧preview失效，至多创建或清理一方成功。
 
