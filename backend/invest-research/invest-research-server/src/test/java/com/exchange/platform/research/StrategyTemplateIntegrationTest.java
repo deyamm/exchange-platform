@@ -45,10 +45,59 @@ class StrategyTemplateIntegrationTest {
         "com.exchange.platform.research.controller", "com.exchange.platform.research.service"})
     @org.mybatis.spring.annotation.MapperScan("com.exchange.platform.research.mapper")
     static class ResearchTestApplication {
-        /** SQL-owned isolated environment; no test implementation is packaged in production sources. */
+        /** Production P IDs always use the real adapter; old synthetic S tests keep their explicit fixture. */
         @org.springframework.context.annotation.Bean
-        com.exchange.platform.research.service.support.StrategyEnvironmentAdapter independentRuntimeEnvironment(javax.sql.DataSource source) {
-            return new RuntimeEnvironmentFixture(source, "INDEPENDENT_PORTFOLIO");
+        com.exchange.platform.research.service.support.StrategyEnvironmentAdapter independentRuntimeEnvironment(
+                javax.sql.DataSource source,
+                com.exchange.platform.research.service.support.PortfolioStrategyStateReader state,
+                com.exchange.platform.research.mapper.PortfolioStrategyBindingMapper bindings,
+                com.exchange.platform.research.mapper.PortfolioMapper portfolios,
+                com.exchange.platform.research.mapper.PortfolioConfigurationMapper configurations,
+                java.time.Clock clock) {
+            RuntimeEnvironmentFixture fixture = new RuntimeEnvironmentFixture(source, "INDEPENDENT_PORTFOLIO");
+            com.exchange.platform.research.service.support.PortfolioEnvironmentAdapter production =
+                new com.exchange.platform.research.service.support.PortfolioEnvironmentAdapter(state, bindings, portfolios, configurations, clock);
+            return new com.exchange.platform.research.service.support.StrategyEnvironmentAdapter() {
+                /** Dispatch only the old synthetic objects to the old fixture. */
+                private com.exchange.platform.research.service.support.StrategyEnvironmentAdapter owner(
+                        com.exchange.platform.research.entity.StrategyInstance i) {
+                    return i.getExecutionObjectId().startsWith("PORT") ? production : fixture;
+                }
+                /** Exact production environment. */
+                public String environment() { return "INDEPENDENT_PORTFOLIO"; }
+                /** Only time is controlled for deterministic P window tests. */
+                public java.time.LocalDateTime logicalTime(com.exchange.platform.research.entity.StrategyInstance i) {
+                    return owner(i).logicalTime(i);
+                }
+                /** P originals and real source preparation. */
+                public JsonNode read(com.exchange.platform.research.entity.StrategyInstance i, java.time.LocalDateTime t) {
+                    return owner(i).read(i, t);
+                }
+                /** Production local fence. */
+                public JsonNode lock(com.exchange.platform.research.entity.StrategyInstance i, java.time.LocalDateTime t) {
+                    return owner(i).lock(i, t);
+                }
+                /** Production lifetime binding, including unique constraints. */
+                public void created(com.exchange.platform.research.entity.StrategyInstance i) { owner(i).created(i); }
+                /** Production pause cancellation. */
+                public void stopped(com.exchange.platform.research.entity.StrategyInstance i) { owner(i).stopped(i); }
+            };
+        }
+
+        /** Default wall clock for old tests; P cases explicitly advance an isolated Shanghai clock. */
+        @org.springframework.context.annotation.Bean
+        @org.springframework.context.annotation.Primary
+        java.time.Clock pStrategyTestClock() {
+            return new java.time.Clock() {
+                /** Clock interface uses UTC instants. */
+                public java.time.ZoneId getZone() { return java.time.ZoneOffset.UTC; }
+                /** Business services perform the explicit Shanghai conversion. */
+                public java.time.Clock withZone(java.time.ZoneId zone) { return this; }
+                /** The mutable value is test time only, never investment state. */
+                public java.time.Instant instant() {
+                    return pStrategyInstant == null ? java.time.Instant.now() : pStrategyInstant;
+                }
+            };
         }
 
         /** Verifies funds-environment capability and attempt isolation without creating a fake account product. */
@@ -128,6 +177,7 @@ class StrategyTemplateIntegrationTest {
     private static volatile java.util.concurrent.CountDownLatch g4RemoteEntered;
     private static volatile java.util.concurrent.CountDownLatch g4RemoteRelease;
     private static volatile boolean g5HoldCalendar;
+    private static volatile java.time.Instant pStrategyInstant;
 
     private final String g3Key = "isolated-g3-integration-capability-0001";
     private final ObjectMapper json = new ObjectMapper();
@@ -238,6 +288,8 @@ class StrategyTemplateIntegrationTest {
                                 "--feign.client.config.default.connectTimeout=1000",
                                 "--feign.client.config.default.readTimeout=600",
                                 "--portfolio.valuation.scheduler-enabled=false",
+                                "--portfolio.strategy.adapter-enabled=false",
+                                "--portfolio.strategy.consumer-enabled=false",
                                 "--account.order.scheduler-enabled=false",
                                 "--account.trade.fee=" + tradeFee,
                                 "--strategy.runtime.scheduler-enabled=false",
@@ -256,8 +308,12 @@ class StrategyTemplateIntegrationTest {
     /** 每例只清理隔离S表和部署副本。 */
     @BeforeEach
     void reset() throws Exception {
+        pStrategyInstant = null;
         for (String table :
                 List.of(
+                        "research_portfolio_adoption",
+                        "research_portfolio_strategy_state",
+                        "research_portfolio_strategy_binding",
                         "research_portfolio_valuation_attempt",
                         "research_portfolio_snapshot",
                         "research_portfolio_configuration_member",
@@ -1498,7 +1554,7 @@ class StrategyTemplateIntegrationTest {
             assertThat(new java.math.BigDecimal(saved.at("/result/configuration/exposure").asText())).isEqualByComparingTo("0.5");
             assertThat(originalGet("/runs/" + runId).path("result")).isEqualTo(originalResult);
             assertThat(originalGet("/events/" + event.id()).at("/event/triggerSource").asText()).isEqualTo("MANUAL");
-            assertThat(originalGet("/decisions/" + decisionId + "/feedback").path("status").asText()).isEqualTo("NOT_CONNECTED");
+            assertThat(originalGet("/decisions/" + decisionId + "/feedback").path("status").asText()).isEqualTo("AWAITING_FEEDBACK");
             JsonNode attempts = originalGet("/runs?eventId=" + event.id() + "&pageSize=1");
             assertThat(attempts.path("total").asInt()).isEqualTo(2);
             assertThat(attempts.path("records").get(0).path("attemptNo").asInt()).isEqualTo(2);
@@ -3042,6 +3098,11 @@ class StrategyTemplateIntegrationTest {
     }
 
     private JsonNode g3Publication(String code, boolean failEvent, boolean development) throws Exception {
+        return g3Publication(code, failEvent, development, null);
+    }
+
+    /** Reuses the real custom registration path with an explicit isolated event algorithm. */
+    private JsonNode g3Publication(String code, boolean failEvent, boolean development, String eventHook) throws Exception {
         hPublication("seed-" + code, "0.8", List.of("000001.SZ", "000002.SZ"));
         String source = Files.readString(Path.of("../../../data-server/app/strategy_skeletons/complete_skeleton.py"));
         String hook = "    state[\"events\"] += 1\n"
@@ -3049,7 +3110,7 @@ class StrategyTemplateIntegrationTest {
             + (failEvent ? "        raise ValueError('isolated event failure')\n" :
                 "        assert sdk.read('000001.SZ', 'exchangeCode', context['logicalTime']) == 'SZSE'\n"
                 + "        return {\"output\": {\"weights\": {\"000001.SZ\": \"0.4\", \"000002.SZ\": \"0.4\"}, \"cashWeight\": \"0.2\"}, \"state\": state, \"evidence\": {\"events\": state[\"events\"]}}\n");
-        source = source.replace("    state[\"events\"] += 1\n", hook);
+        source = source.replace("    state[\"events\"] += 1\n", eventHook == null ? hook : eventHook);
         byte[] bytes = source.getBytes(StandardCharsets.UTF_8);
         ObjectNode request = json.createObjectNode().put("implementationCode", "custom-complete").put("version", "1.0.0")
             .put("templateCode", "g3-complete").put("templateVersion", "1.0.0").put("fileName", "complete.py")
@@ -5678,4 +5739,559 @@ class StrategyTemplateIntegrationTest {
     }
 
 
+    /** Fixes only the trusted business clock; no request can set this value. */
+    private void p03Time(String local) {
+        pStrategyInstant = java.time.LocalDateTime.parse(local).atZone(java.time.ZoneId.of("Asia/Shanghai")).toInstant();
+    }
+
+    /** Production P service entry, without a fabricated environment adapter. */
+    private com.exchange.platform.research.service.PortfolioStrategyService p03() {
+        return research.getBean(com.exchange.platform.research.service.PortfolioStrategyService.class);
+    }
+
+    /** P valuation uses real M metadata, A calendar, Dataset SQL, provider fixture and Python HTTP. */
+    private void p03Prices() throws Exception {
+        sql.execute("CREATE TABLE IF NOT EXISTS type_exchange_data.p03_prices(full_symbol VARCHAR(32),trade_date DATE,close DECIMAL(22,10),pre_close DECIMAL(22,10))");
+        sql.update("DELETE FROM type_exchange_data.p03_prices");
+        sql.update("INSERT INTO type_exchange_data.p03_prices VALUES('000001.SZ','2026-12-21',10,10),('000001.SZ','2026-12-22',10,10),('000001.SZ','2026-12-23',10.1,10),('000001.SZ','2026-12-24',10.201,10.1)");
+        sql.update("DELETE FROM dataset WHERE dataset_code='DS_STOCK_DAILY_PRICE'");
+        sql.update("DELETE FROM storage_column_mapping WHERE storage_mapping_code='DS_STOCK_DAILY_PRICE'");
+        sql.update("DELETE FROM storage_mapping WHERE storage_mapping_code='DS_STOCK_DAILY_PRICE'");
+        sql.update("DELETE FROM data_type_version WHERE data_type_code='DS_STOCK_DAILY_PRICE'");
+        List<String> fields = List.of("full_symbol", "trade_date", "close", "pre_close");
+        ArrayNode schema = json.createArrayNode();
+        for (String field : fields) {
+            schema.addObject().put("fieldCode", field).put("fieldType", field.equals("full_symbol") ? "VARCHAR" : field.equals("trade_date") ? "DATE" : "DECIMAL");
+        }
+        sql.update("INSERT INTO data_type_version(version,data_type_code,field_schema_content,created_at,updated_at) VALUES(1,'DS_STOCK_DAILY_PRICE',?,NOW(),NOW())", schema.toString());
+        sql.update("INSERT INTO storage_mapping(storage_mapping_code,task_config_code,data_source_code,physical_schema_name,physical_table_name,created_at,updated_at) VALUES('DS_STOCK_DAILY_PRICE','DS_STOCK_DAILY_PRICE','FIXTURE','type_exchange_data','p03_prices',NOW(),NOW())");
+        sql.update("INSERT INTO dataset(dataset_code,dataset_name,asset_type,data_type_code,data_type_version_no,storage_mapping_code,dataset_status,created_at,updated_at) VALUES('DS_STOCK_DAILY_PRICE','P03 fixture','STOCK','DS_STOCK_DAILY_PRICE',1,'DS_STOCK_DAILY_PRICE',1,NOW(),NOW())");
+        for (String field : fields) {
+            sql.update("INSERT INTO storage_column_mapping(storage_mapping_code,data_type_field_code,physical_column_name,created_at,updated_at) VALUES('DS_STOCK_DAILY_PRICE',?,?,NOW(),NOW())", field, field);
+        }
+        Long datasetId = sql.queryForObject("SELECT id FROM dataset WHERE dataset_code='DS_STOCK_DAILY_PRICE'", Long.class);
+        for (Map.Entry<String, String> entry : Map.of("data_time_field", "trade_date", "data_granularity", "{\"unit\":\"DAY\",\"interval\":1}").entrySet()) {
+            sql.update("INSERT INTO dataset_metadata(dataset_id,metadata_group,metadata_key,metadata_name,metadata_value,created_at,updated_at) VALUES(?,'BUSINESS',?,?,?,NOW(),NOW())", datasetId, entry.getKey(), entry.getKey(), entry.getValue());
+        }
+    }
+
+    /** Original P identity -> unique instance -> actual event/Runner -> adopted configuration. */
+    private String p03Instance(JsonNode publication, String code) throws Exception {
+        com.exchange.platform.research.api.response.PortfolioView p = portfolios().create(p01Input(publication, code));
+        StrategyInstanceView instance = p03().create(p.id(), json.valueToTree(Map.of("DECISION", "09:00:00", "EXIT_RISK", "09:10:00")));
+        // Same fixture-only timestamp alignment as existing runtimeInstance: no production clock guard is weakened.
+        sql.update("UPDATE research_strategy_instance SET created_at='2026-12-21 00:00:00' WHERE id=?", instance.id());
+        p03().control(p.id(), instance.revision(), true);
+        return p.id();
+    }
+
+    /** Executes the production worker and P consumer; no expected result/decision is injected. */
+    private String p03Decision(String id, String type) {
+        StrategyEventView event = runtime().manual(p03().instance(id).id(), type);
+        runtime().execute(event.id());
+        assertThat(runtime().event(event.id()).status()).isEqualTo("SUCCEEDED");
+        return sql.queryForObject("SELECT id FROM research_strategy_decision WHERE event_id=?", String.class, event.id());
+    }
+
+    /** Independent known values, original feedback and next real drift; no H/B objects are created. */
+    @Test
+    void p03TheoryLoopDriftFeedbackAndScopeIsolation() throws Exception {
+        JsonNode publication = runtimePublication("p03-loop");
+        p03Prices();
+        p03Time("2026-12-23T09:14:00");
+        String id = p03Instance(publication, "P03-LOOP");
+        String other = p03Instance(publication, "P03-OTHER");
+        String decision = p03Decision(id, "DECISION");
+        JsonNode adopted = p03().adopt(id, decision);
+        assertThat(adopted.path("adoptionStatus").asText()).isEqualTo("ADOPTED");
+        assertThat(adopted.path("effectiveDate").asText()).isEqualTo("2026-12-23");
+        assertThat(p03().adopt(id, decision)).isEqualTo(adopted);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> p03().adopt(other, decision)).hasMessageContaining("Scope");
+        assertThat(originalGet("/decisions/" + decision + "/feedback").at("/records/0/executionStatus").asText()).isEqualTo("PENDING");
+        p03Time("2026-12-23T18:01:00");
+        research.getBean(com.exchange.platform.research.service.PortfolioValuationService.class)
+            .calculate(id, new com.exchange.platform.research.api.request.PortfolioValuationRequest(java.time.LocalDate.parse("2026-12-23"), null, null));
+        JsonNode first = storedJson("SELECT result_json FROM research_portfolio_snapshot WHERE portfolio_id=?", id);
+        assertThat(new java.math.BigDecimal(first.path("netValue").asText())).isEqualByComparingTo("1.005");
+        assertThat(new java.math.BigDecimal(first.path("cashValue").asText())).isEqualByComparingTo("0.5");
+        assertThat(first.at("/members/0/currentWeight").asText()).isEqualTo("0.502487562189054726");
+        JsonNode feedback = originalGet("/decisions/" + decision + "/feedback");
+        assertThat(feedback.path("status").asText()).isEqualTo("AVAILABLE");
+        assertThat(feedback.at("/records/0/references").toString()).contains("PERFORMANCE", "PSNP");
+        p03Time("2026-12-24T09:14:00");
+        String next = p03Decision(id, "DECISION");
+        JsonNode input = storedJson("SELECT investment_state_json FROM research_strategy_run WHERE id=(SELECT run_id FROM research_strategy_decision WHERE id=?)", next);
+        assertThat(input.at("/holdings/000001.SZ/weight")).isEqualTo(first.at("/members/0/currentWeight"));
+        assertThat(input.at("/holdings/000001.SZ/holdingDays").asInt()).isEqualTo(1);
+        assertThat(input.path("netValue").asText()).isEqualTo("1.005000000000000000");
+        assertThat(input.has("availableAmount")).isFalse();
+        String otherDecision = p03Decision(other, "DECISION");
+        JsonNode otherInput = storedJson("SELECT investment_state_json FROM research_strategy_run WHERE id=(SELECT run_id FROM research_strategy_decision WHERE id=?)", otherDecision);
+        assertThat(otherInput.path("holdings").size()).isZero();
+        assertThat(otherInput.path("cashWeight").asText()).isEqualTo("1");
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account", Integer.class)).isZero();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_task", Integer.class)).isZero();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio_configuration", Integer.class)).isEqualTo(1);
+    }
+
+    /** Pause cancels future targets, effective allocation keeps valuing, resume never duplicates/replays old work. */
+    @Test
+    void p03CutoverPauseResumeArchiveAndOriginalReads() throws Exception {
+        JsonNode publication = runtimePublication("p03-time");
+        p03Prices();
+        p03Time("2026-12-23T09:15:00");
+        String id = p03Instance(publication, "P03-TIME");
+        JsonNode adopted = p03().adopt(id, p03Decision(id, "DECISION"));
+        assertThat(adopted.path("effectiveDate").asText()).isEqualTo("2026-12-24");
+        String configuration = adopted.path("configurationId").asText();
+        StrategyInstanceView original = p03().instance(id);
+        p03().control(id, original.revision(), false);
+        assertThat(sql.queryForObject("SELECT state FROM research_portfolio_configuration WHERE id=?", String.class, configuration)).isEqualTo("CANCELLED");
+        assertThat(portfolios().get(id).status()).isEqualTo("DRAFT");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> p03().create(id, json.valueToTree(Map.of("DECISION", "09:00:00", "EXIT_RISK", "09:10:00")))).hasMessageContaining("已有");
+        p03Time("2026-12-23T09:16:00");
+        StrategyInstanceView stopped = p03().instance(id);
+        p03().control(id, stopped.revision(), true);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> runtime().manual(stopped.id(), "EXIT_RISK")).hasMessageContaining("补跑");
+        // A later event of the same fixed arrangement remains runnable after the precise resume boundary.
+        p03Time("2026-12-24T09:14:00");
+        JsonNode second = p03().adopt(id, p03Decision(id, "DECISION"));
+        assertThat(second.path("effectiveDate").asText()).isEqualTo("2026-12-24");
+        p03Time("2026-12-24T18:01:00");
+        research.getBean(com.exchange.platform.research.service.PortfolioValuationService.class)
+            .calculate(id, new com.exchange.platform.research.api.request.PortfolioValuationRequest(java.time.LocalDate.parse("2026-12-24"), null, null));
+        StrategyInstanceView running = p03().instance(id);
+        p03().control(id, running.revision(), false);
+        assertThat(sql.queryForObject("SELECT state FROM research_portfolio_configuration WHERE id=?", String.class, second.path("configurationId").asText())).isEqualTo("ACCEPTED");
+        portfolios().archive(id, portfolios().get(id).version());
+        assertThat(portfolios().get(id).status()).isEqualTo("ARCHIVED");
+        assertThat(p03().instance(id).status()).isEqualTo("STOPPED");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> p03().control(id, p03().instance(id).revision(), true)).hasMessageContaining("不允许");
+        long originals = sql.queryForObject("SELECT COUNT(*) FROM research_portfolio_strategy_state", Long.class);
+        Files.writeString(directory.resolve("runner-coverage.json"), "[]");
+        assertThat(p03().history(id, 1, 20).path("total").asInt()).isEqualTo(2);
+        assertThat(p03().state(id, second.path("stateId").asText()).path("original").isObject()).isTrue();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio_strategy_state", Long.class)).isEqualTo(originals);
+    }
+
+
+    /** Two actual daily decisions share one future window; explicit cash clears, HOLD never creates a target. */
+    @Test
+    void p03ReplacementExplicitCashHoldAndDevelopmentOriginals() throws Exception {
+        String algorithm = "    state[\"events\"] += 1\n"
+            + "    if not context[\"sample\"]:\n"
+            + "        output = {\"weights\": {\"000001.SZ\": \"0.5\"}, \"cashWeight\": \"0.5\"} if state[\"events\"] == 1 else ({\"weights\": {\"000001.SZ\": \"0.8\"}, \"cashWeight\": \"0.2\"} if state[\"events\"] == 2 else {\"weights\": {}, \"cashWeight\": \"1\"})\n"
+            + "        return {\"output\": output, \"state\": state, \"evidence\": {\"events\": state[\"events\"]}}\n";
+        JsonNode publication = g3Publication("p03-cash-dev", false, true, algorithm);
+        p03Prices();
+        p03Time("2026-12-22T09:15:00");
+        String id = p03Instance(publication, "P03-CASH");
+        JsonNode first = p03().adopt(id, p03Decision(id, "DECISION"));
+        assertThat(first.path("effectiveDate").asText()).isEqualTo("2026-12-23");
+        p03Time("2026-12-23T09:14:00");
+        JsonNode cash = p03().adopt(id, p03Decision(id, "DECISION"));
+        assertThat(cash.path("adoptionStatus").asText()).isEqualTo("ADOPTED");
+        assertThat(cash.path("effectiveDate").asText()).isEqualTo("2026-12-23");
+        assertThat(sql.queryForObject("SELECT state FROM research_portfolio_configuration WHERE id=?", String.class, first.path("configurationId").asText())).isEqualTo("REPLACED");
+        assertThat(sql.queryForObject("SELECT replaced_by FROM research_portfolio_configuration WHERE id=?", String.class, first.path("configurationId").asText())).isEqualTo(cash.path("configurationId").asText());
+        assertThat(sql.queryForObject("SELECT weight_ratio FROM research_portfolio_configuration_member WHERE configuration_id=?", java.math.BigDecimal.class, cash.path("configurationId").asText())).isEqualByComparingTo("0.8");
+        JsonNode held = p03().adopt(id, p03Decision(id, "EXIT_RISK"));
+        assertThat(held.path("adoptionStatus").asText()).isEqualTo("NO_ACTION");
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio_configuration", Integer.class)).isEqualTo(2);
+        p03Time("2026-12-23T18:01:00");
+        research.getBean(com.exchange.platform.research.service.PortfolioValuationService.class).calculate(id,
+            new com.exchange.platform.research.api.request.PortfolioValuationRequest(java.time.LocalDate.parse("2026-12-23"), null, null));
+        p03Time("2026-12-24T09:14:00");
+        JsonNode cleared = p03().adopt(id, p03Decision(id, "DECISION"));
+        assertThat(cleared.path("adoptionStatus").asText()).isEqualTo("ADOPTED");
+        assertThat(cleared.path("effectiveDate").asText()).isEqualTo("2026-12-24");
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio_configuration_member WHERE configuration_id=?", Integer.class, cleared.path("configurationId").asText())).isZero();
+        p03Time("2026-12-24T18:01:00");
+        research.getBean(com.exchange.platform.research.service.PortfolioValuationService.class).calculate(id,
+            new com.exchange.platform.research.api.request.PortfolioValuationRequest(java.time.LocalDate.parse("2026-12-24"), null, null));
+        JsonNode result = storedJson("SELECT result_json FROM research_portfolio_snapshot WHERE portfolio_id=? AND trade_date='2026-12-24'", id);
+        assertThat(result.path("cashWeight").asText()).isEqualTo("1.000000000000000000");
+        assertThat(new java.math.BigDecimal(result.path("netValue").asText())).isEqualByComparingTo("1.008");
+    }
+
+    /** Stage NO_DECISION and genuine custom failure produce no P target, including the background consumer. */
+    @Test
+    void p03StageUnknownAndUploadFailureNeverPublish() throws Exception {
+        seedRunnerInputs();
+        registerExecutableTemplates();
+        JsonNode unknown = executableStages("p03-stage-unknown", Map.of("SELECTION", Map.of("include-suspended", true,
+            "ranking", Map.of("metric-code", "A", "direction", "DESC"))));
+        writeRunnerCoverage(unknown.at("/snapshot/metrics/A/binding"));
+        sql.update("DELETE FROM type_exchange_data.price_stock WHERE full_symbol='000301.SZ'");
+        p03Time("2026-12-23T09:14:00");
+        String id = p03Instance(unknown, "P03-UNKNOWN");
+        String decision = p03Decision(id, "DECISION");
+        p03().consume();
+        assertThat(p03().adopt(id, decision).path("reason").asText()).contains("NO_DECISION");
+        JsonNode failed = g3Publication("p03-upload-fail", true);
+        String failureId = p03Instance(failed, "P03-FAILED");
+        StrategyEventView event = runtime().manual(p03().instance(failureId).id(), "DECISION");
+        runtime().execute(event.id());
+        assertThat(runtime().event(event.id()).status()).isEqualTo("FAILED");
+        p03().consume();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_decision WHERE event_id=?", Integer.class, event.id())).isZero();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio_configuration", Integer.class)).isZero();
+    }
+
+    /** Real SQL failure rolls back adoption/member/header/P revision; concurrent retries return the same original. */
+    @Test
+    void p03AdoptionSqlRollbackConcurrentIdempotencyAndStaleRevision() throws Exception {
+        JsonNode publication = runtimePublication("p03-adoption-tx");
+        p03Time("2026-12-23T09:14:00");
+        String id = p03Instance(publication, "P03-TX");
+        String decision = p03Decision(id, "DECISION");
+        long before = portfolios().get(id).version();
+        sql.execute("CREATE TRIGGER p03_fail_adoption BEFORE INSERT ON research_portfolio_adoption FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='isolated P adoption rollback'");
+        try {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> p03().adopt(id, decision)).isInstanceOf(RuntimeException.class);
+        } finally {
+            sql.execute("DROP TRIGGER p03_fail_adoption");
+        }
+        assertThat(portfolios().get(id).version()).isEqualTo(before);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio_configuration", Integer.class)).isZero();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio_configuration_member", Integer.class)).isZero();
+        ExecutorService workers = Executors.newFixedThreadPool(2);
+        try {
+            Future<JsonNode> a = workers.submit(() -> p03().adopt(id, decision));
+            Future<JsonNode> b = workers.submit(() -> p03().adopt(id, decision));
+            assertThat(a.get(10, TimeUnit.SECONDS)).isEqualTo(b.get(10, TimeUnit.SECONDS));
+        } finally {
+            workers.shutdownNow();
+        }
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio_configuration", Integer.class)).isEqualTo(1);
+        String staleId = p03Instance(publication, "P03-STALE");
+        String staleDecision = p03Decision(staleId, "DECISION");
+        // An actual independent edit advances the P revision after successful S execution.
+        portfolios().update(staleId, new com.exchange.platform.research.api.request.PortfolioSaveRequest("P03-STALE", "edited", null, java.util.List.of(com.exchange.platform.common.core.enums.MarketAssetType.STOCK), null, portfolios().get(staleId).version(), "STRATEGY", "INDEPENDENT", publication.path("strategyId").asText(), "1.0.0"));
+        assertThat(p03().adopt(staleId, staleDecision).path("reason").asText()).contains("STALE_P_STATE");
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio_configuration WHERE portfolio_id=?", Integer.class, staleId)).isZero();
+    }
+
+    /** Missing/invalid original NAV and missing source rows refuse; the last good snapshot is never overwritten. */
+    @Test
+    void p03MissingSnapshotAndSourceAreNotInitialCash() throws Exception {
+        JsonNode publication = runtimePublication("p03-missing");
+        p03Prices();
+        p03Time("2026-12-23T09:14:00");
+        String id = p03Instance(publication, "P03-MISSING");
+        p03().adopt(id, p03Decision(id, "DECISION"));
+        p03Time("2026-12-24T09:14:00");
+        StrategyEventView event = runtime().manual(p03().instance(id).id(), "DECISION");
+        runtime().execute(event.id());
+        assertThat(runtime().event(event.id()).status()).isEqualTo("FAILED");
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_decision WHERE event_id=?", Integer.class, event.id())).isZero();
+        p03Time("2026-12-23T18:01:00");
+        sql.update("DELETE FROM type_exchange_data.p03_prices WHERE trade_date='2026-12-23'");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> research.getBean(com.exchange.platform.research.service.PortfolioValuationService.class).calculate(id,
+            new com.exchange.platform.research.api.request.PortfolioValuationRequest(java.time.LocalDate.parse("2026-12-23"), null, null))).isInstanceOf(RuntimeException.class);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio_snapshot", Integer.class)).isZero();
+        sql.update("INSERT INTO type_exchange_data.p03_prices VALUES('000001.SZ','2026-12-23',10.1,10)");
+        research.getBean(com.exchange.platform.research.service.PortfolioValuationService.class).calculate(id,
+            new com.exchange.platform.research.api.request.PortfolioValuationRequest(java.time.LocalDate.parse("2026-12-23"), null, null));
+        sql.update("UPDATE research_portfolio_snapshot SET current_slot=NULL WHERE portfolio_id=?", id);
+        p03Time("2026-12-24T09:14:00");
+        runtime().retry(event.id());
+        runtime().execute(event.id());
+        assertThat(runtime().event(event.id()).status()).isEqualTo("FAILED");
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio_snapshot", Integer.class)).isEqualTo(1);
+    }
+
+    /** A late genuine Runner result after pause cannot commit; P/S originals stay mutually consistent. */
+    @Test
+    void p03LateWorkerAndBusyLifecycleNeverHoldArtifactGate() throws Exception {
+        JsonNode publication = g3Publication("p03-late", false);
+        p03Time("2026-12-23T09:14:00");
+        String id = p03Instance(publication, "P03-LATE");
+        StrategyEventView event = runtime().manual(p03().instance(id).id(), "DECISION");
+        ExecutorService worker = Executors.newSingleThreadExecutor();
+        holdRunner();
+        try {
+            Future<?> active = worker.submit(() -> runtime().execute(event.id()));
+            waitFor(() -> Files.exists(directory.resolve("runner-entered")));
+            StrategyInstanceView running = p03().instance(id);
+            p03().control(id, running.revision(), false);
+            Files.writeString(directory.resolve("runner-release"), "release");
+            active.get(30, TimeUnit.SECONDS);
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_decision WHERE event_id=?", Integer.class, event.id())).isZero();
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio_configuration", Integer.class)).isZero();
+            org.springframework.transaction.support.TransactionTemplate tx = new org.springframework.transaction.support.TransactionTemplate(
+                research.getBean(org.springframework.transaction.PlatformTransactionManager.class));
+            tx.executeWithoutResult(status -> {
+                research.getBean(com.exchange.platform.research.mapper.PortfolioMapper.class).lockById(id);
+                Future<Boolean> denied = worker.submit(() -> {
+                    try {
+                        portfolios().archive(id, portfolios().get(id).version());
+                        return false;
+                    } catch (com.exchange.platform.common.core.exception.BusinessException busy) {
+                        assertThat(busy.getCode()).isEqualTo(40901);
+                        assertThat(busy.getMessage()).contains("组合正在修改");
+                        return true;
+                    }
+                });
+                try {
+                    assertThat(denied.get(3, TimeUnit.SECONDS)).isTrue();
+                    assertThat(worker.submit(() -> cleanup().preview("custom-complete", "1.0.0")).get(3, TimeUnit.SECONDS)
+                        .at("/impact/canClean").asBoolean()).isFalse();
+                } catch (Exception failure) {
+                    throw new IllegalStateException(failure);
+                }
+            });
+        } finally {
+            Files.writeString(directory.resolve("runner-release"), "release");
+            Files.writeString(directory.resolve("control.json"), "{}");
+            worker.shutdownNow();
+        }
+    }
+
+    /** A real running upload remains protected while paused, then archived originals survive actual byte cleanup. */
+    @Test
+    void p03ArchiveCleanupRetainsOriginalsAndPauseProtection() throws Exception {
+        JsonNode publication = g3Publication("p03-cleanup", false);
+        p03Time("2026-12-23T09:14:00");
+        String id = p03Instance(publication, "P03-CLEANUP");
+        JsonNode adoption = p03().adopt(id, p03Decision(id, "DECISION"));
+        StrategyInstanceView running = p03().instance(id);
+        p03().control(id, running.revision(), false);
+        sql.update("UPDATE research_strategy SET status='INACTIVE'");
+        assertThat(cleanup().preview("custom-complete", "1.0.0").at("/impact/canClean").asBoolean()).isFalse();
+        portfolios().archive(id, portfolios().get(id).version());
+        JsonNode preview = cleanup().preview("custom-complete", "1.0.0");
+        assertThat(preview.at("/impact/canClean").asBoolean()).as(preview.toString()).isTrue();
+        cleanup().confirm("custom-complete", "1.0.0", preview.path("id").asText());
+        assertThat(portfolios().strategy(id).artifactsRetained()).isFalse();
+        Files.writeString(directory.resolve("runner-coverage.json"), "[]");
+        long count = sql.queryForObject("SELECT COUNT(*) FROM research_portfolio_strategy_state", Long.class);
+        assertThat(p03().state(id, adoption.path("stateId").asText()).path("original").isObject()).isTrue();
+        assertThat(originalGet("/decisions/" + adoption.path("decisionId").asText() + "/feedback").path("status").asText()).isEqualTo("AVAILABLE");
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio_strategy_state", Long.class)).isEqualTo(count);
+    }
+
+
+    /** A fresh P supports actual STAGE execution; lifetime uniqueness and lifecycle SQL writes are atomic. */
+    @Test
+    void p03StageExecutionConcurrentCreateAndLifecycleRollback() throws Exception {
+        runtimePublication("p03-stage-seed");
+        JsonNode stage = executableStages("p03-stage-live", Map.of("SELECTION", Map.of("universe", List.of("000001.SZ"), "include-suspended", true)));
+        p03Time("2026-12-23T09:14:00");
+        String id = portfolios().create(p01Input(stage, "P03-CONCURRENT")).id();
+        ExecutorService workers = Executors.newFixedThreadPool(2);
+        java.util.concurrent.Callable<Boolean> create = () -> {
+            try {
+                p03().create(id, json.valueToTree(Map.of("DECISION", "09:00:00", "EXIT_RISK", "09:10:00")));
+                return true;
+            } catch (RuntimeException rejected) {
+                return false;
+            }
+        };
+        try {
+            Future<Boolean> a = workers.submit(create);
+            Future<Boolean> b = workers.submit(create);
+            assertThat(java.util.List.of(a.get(15, TimeUnit.SECONDS), b.get(15, TimeUnit.SECONDS))).containsExactlyInAnyOrder(true, false);
+        } finally {
+            workers.shutdownNow();
+        }
+        StrategyInstanceView instance = p03().instance(id);
+        sql.update("UPDATE research_strategy_instance SET created_at='2026-12-21 00:00:00' WHERE id=?", instance.id());
+        p03().control(id, instance.revision(), true);
+        JsonNode adoption = p03().adopt(id, p03Decision(id, "DECISION"));
+        assertThat(adoption.path("adoptionStatus").asText()).as(adoption.toString()).isEqualTo("ADOPTED");
+        sql.execute("CREATE TRIGGER p03_fail_pause BEFORE UPDATE ON research_portfolio FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='isolated P lifecycle rollback'");
+        try {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> p03().control(id, p03().instance(id).revision(), false)).isInstanceOf(RuntimeException.class);
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> portfolios().archive(id, portfolios().get(id).version())).isInstanceOf(RuntimeException.class);
+        } finally {
+            sql.execute("DROP TRIGGER p03_fail_pause");
+        }
+        assertThat(p03().instance(id).status()).isEqualTo("RUNNING");
+        assertThat(sql.queryForObject("SELECT state FROM research_portfolio_configuration WHERE id=?", String.class, adoption.path("configurationId").asText())).isEqualTo("ACCEPTED");
+        assertThat(portfolios().get(id).status()).isEqualTo("PUBLISHED");
+        // Archive while running performs stop + pending cancellation + archive in a single transaction.
+        portfolios().archive(id, portfolios().get(id).version());
+        assertThat(p03().instance(id).status()).isEqualTo("STOPPED");
+        assertThat(portfolios().get(id).status()).isEqualTo("ARCHIVED");
+        assertThat(sql.queryForObject("SELECT state FROM research_portfolio_configuration WHERE id=?", String.class, adoption.path("configurationId").asText())).isEqualTo("CANCELLED");
+    }
+
+    /** Real Chrome/Vite -> Gateway -> P/S -> Python/SQL, then drift, route fencing and offline original reads. */
+    @Test
+    void p03BrowserTheoryLoopAndOfflineOriginalsThroughGateway() throws Exception {
+        JsonNode publication = runtimePublication("p03-browser");
+        p03Prices();
+        p03Time("2026-12-23T09:14:00");
+        String id = portfolios().create(p01Input(publication, "P03-BROWSER")).id();
+        String other = portfolios().create(p01Input(publication, "P03-BROWSER-OTHER")).id();
+        int port = freePort();
+        Path jar = Path.of("../../gateway-server/target/gateway-server-1.0.0-SNAPSHOT.jar").toAbsolutePath().normalize();
+        ProcessBuilder builder = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin/java").toString(),
+            "-jar", jar.toString(), "--server.address=127.0.0.1", "--server.port=" + port, "--logging.level.root=ERROR");
+        builder.environment().put("RESEARCH_SERVICE_URL", "http://127.0.0.1:" + researchPort);
+        Process gateway = builder.redirectErrorStream(true).redirectOutput(directory.resolve("p03-gateway.log").toFile()).start();
+        processes.add(gateway);
+        try {
+            waitFor(() -> http.getForEntity("http://127.0.0.1:" + port + "/actuator/health", String.class).getStatusCode().is2xxSuccessful());
+            Path result = directory.resolve("p03-browser-result.json");
+            ProcessBuilder browser = new ProcessBuilder("node", "--test", "tests/portfolio-gateway.browser.cjs")
+                .directory(Path.of("../../../frontend").toAbsolutePath().normalize().toFile());
+            browser.environment().put("PORTFOLIO_GATEWAY_URL", "http://127.0.0.1:" + port);
+            browser.environment().put("PORTFOLIO_E2E_RESULT_FILE", result.toString());
+            browser.environment().put("PORTFOLIO_E2E_SPEC", json.writeValueAsString(Map.of("runtime", true, "id", id, "otherId", other)));
+            Process node = browser.redirectErrorStream(true).redirectOutput(directory.resolve("p03-browser.log").toFile()).start();
+            processes.add(node);
+            java.util.Set<String> aligned = new java.util.HashSet<>();
+            java.util.Set<String> phases = new java.util.HashSet<>();
+            long originalCount = -1;
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(110);
+            while (node.isAlive() && System.nanoTime() < deadline) {
+                for (String instance : sql.queryForList("SELECT instance_id FROM research_portfolio_strategy_binding", String.class)) {
+                    if (aligned.add(instance)) {
+                        // Align database creation time with the fixture clock, never positions/revisions/results.
+                        sql.update("UPDATE research_strategy_instance SET created_at='2026-12-21 00:00:00' WHERE id=?", instance);
+                    }
+                }
+                for (String event : sql.queryForList("SELECT id FROM research_strategy_event WHERE status='PENDING'", String.class)) {
+                    runtime().execute(event);
+                }
+                p03().consume();
+                for (String phase : List.of("close", "next", "offline")) {
+                    if (Files.exists(Path.of(result + "." + phase)) && phases.add(phase)) {
+                        if ("close".equals(phase)) {
+                            p03Time("2026-12-23T18:01:00");
+                        } else if ("next".equals(phase)) {
+                            p03Time("2026-12-24T09:14:00");
+                        } else {
+                            Files.writeString(directory.resolve("runner-coverage.json"), "[]");
+                            sql.update("UPDATE dataset SET dataset_status=0");
+                            originalCount = sql.queryForObject("SELECT COUNT(*) FROM research_portfolio_strategy_state", Long.class);
+                        }
+                        Files.writeString(Path.of(result + "." + phase + "-ready"), "ready");
+                    }
+                }
+                Thread.sleep(50);
+            }
+            assertThat(node.isAlive()).isFalse();
+            assertThat(node.exitValue()).as(Files.readString(directory.resolve("p03-browser.log"))).isZero();
+            assertThat(json.readTree(Files.readString(result)).path("instanceId").asText()).isEqualTo(p03().instance(id).id());
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio_adoption WHERE portfolio_id=?", Integer.class, id)).isEqualTo(2);
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio_snapshot WHERE portfolio_id=?", Integer.class, id)).isEqualTo(1);
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio_strategy_state", Long.class)).isEqualTo(originalCount);
+            assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account", Integer.class)).isZero();
+        } finally {
+            stop(gateway);
+        }
+    }
+
+    /** Adoption uses actual trusted submission, including delayed consumption across closed days. */
+    @Test
+    void p03LateSubmissionAcrossHolidayDoesNotBackdate() throws Exception {
+        JsonNode publication = runtimePublication("p03-holiday");
+        p03Time("2026-12-23T09:14:00");
+        String id = p03Instance(publication, "P03-HOLIDAY");
+        String decision = p03Decision(id, "DECISION");
+        sql.update("INSERT INTO md_market_trade_cal VALUES('2026-12-25',0,'2026-12-24'),('2026-12-26',0,'2026-12-24'),('2026-12-27',0,'2026-12-24'),('2026-12-28',1,'2026-12-24')");
+        p03Time("2026-12-25T09:14:00");
+        JsonNode adoption = p03().adopt(id, decision);
+        assertThat(adoption.path("adoptionStatus").asText()).isEqualTo("ADOPTED");
+        assertThat(adoption.path("effectiveDate").asText()).isEqualTo("2026-12-28");
+        assertThat(sql.queryForObject("SELECT submitted_at FROM research_portfolio_configuration WHERE id=?", java.time.LocalDateTime.class, adoption.path("configurationId").asText()))
+            .isEqualTo(java.time.LocalDateTime.parse("2026-12-25T01:14:00"));
+    }
+
+    /** Replays retained observed 600000.SH closes through real P/S, then proves a removed price is not zero return. */
+    @Test
+    void p03ObservedSourceReplayAndMissingBoundary() throws Exception {
+        JsonNode publication = hPublication("p03-source-replay", "0.5", List.of("600000.SH"));
+        JsonNode sample = json.readTree(Files.readString(Path.of("../../../docs/acceptance/h-d2-source-sample.json")));
+        sql.update("INSERT INTO md_market_asset_stock(asset_code,asset_name,exchange_code,currency_code,list_date) VALUES('600000.SH','source replay','SSE','CNY','2000-01-01')");
+        sql.update("DELETE FROM type_exchange_data.h_price");
+        for (JsonNode day : sample.path("datasetRows")) {
+            for (JsonNode value : day.path("rows")) {
+                sql.update("INSERT INTO type_exchange_data.h_price VALUES(?,?,?,?)", value.path("full_symbol").asText(),
+                    value.path("trade_date").asText(), value.path("close").asText(), value.path("pre_close").asText());
+            }
+        }
+        JsonNode coverage = json.readTree(Files.readString(directory.resolve("runner-coverage.json")));
+        ArrayNode assets = json.createArrayNode();
+        for (int index = 1; index <= 301; index++) {
+            assets.addObject().put("assetCode", String.format("%06d.SZ", index)).put("exchangeCode", "SZSE")
+                .put("currencyCode", "CNY").put("listDate", "2000-01-01").putNull("delistDate");
+        }
+        assets.addObject().put("assetCode", "600000.SH").put("exchangeCode", "SSE")
+            .put("currencyCode", "CNY").put("listDate", "2000-01-01").putNull("delistDate");
+        ((ObjectNode) coverage.get(0)).put("definitionHash", com.exchange.platform.research.service.support.StrategyRunnerProtocol.hash(assets));
+        Files.writeString(directory.resolve("runner-coverage.json"), coverage.toString());
+        p03Time("2026-12-16T09:14:00");
+        String id = p03Instance(publication, "P03-SOURCE");
+        sql.update("UPDATE research_strategy_instance SET created_at='2026-12-01 00:00:00' WHERE id=?", p03().instance(id).id());
+        JsonNode adoption = p03().adopt(id, p03Decision(id, "DECISION"));
+        assertThat(adoption.path("effectiveDate").asText()).isEqualTo("2026-12-16");
+        p03Time("2026-12-16T18:01:00");
+        research.getBean(com.exchange.platform.research.service.PortfolioValuationService.class).calculate(id,
+            new com.exchange.platform.research.api.request.PortfolioValuationRequest(java.time.LocalDate.parse("2026-12-16"), null, null));
+        JsonNode original = storedJson("SELECT result_json FROM research_portfolio_snapshot WHERE portfolio_id=?", id);
+        // Independent expression: 50% cash + 50% * observed 10.40 / 10.32, rounded once to 18 places.
+        assertThat(original.path("netValue").asText()).isEqualTo("1.003875968992248062");
+        String snapshotId = sql.queryForObject("SELECT id FROM research_portfolio_snapshot WHERE portfolio_id=?", String.class, id);
+        p03Time("2026-12-17T09:14:00");
+        String next = p03Decision(id, "DECISION");
+        JsonNode input = storedJson("SELECT investment_state_json FROM research_strategy_run WHERE id=(SELECT run_id FROM research_strategy_decision WHERE id=?)", next);
+        assertThat(input.path("netValue")).isEqualTo(original.path("netValue"));
+        assertThat(input.at("/holdings/600000.SH/holdingDays").asInt()).isEqualTo(1);
+        sql.update("DELETE FROM type_exchange_data.h_price WHERE trade_date='2026-12-17'");
+        p03Time("2026-12-17T18:01:00");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> research.getBean(com.exchange.platform.research.service.PortfolioValuationService.class).calculate(id,
+            new com.exchange.platform.research.api.request.PortfolioValuationRequest(java.time.LocalDate.parse("2026-12-17"), null, null))).isInstanceOf(RuntimeException.class);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio_snapshot WHERE portfolio_id=?", Integer.class, id)).isEqualTo(1);
+        assertThat(storedJson("SELECT result_json FROM research_portfolio_snapshot WHERE id=?", snapshotId)).isEqualTo(original);
+    }
+
+    /** Real P adoption/stop/archive compete on the same scope; every winner leaves one coherent original lifecycle. */
+    @Test
+    void p03ConcurrentAdoptPauseArchiveLeaveNoPendingTarget() throws Exception {
+        JsonNode publication = runtimePublication("p03-control-races");
+        p03Time("2026-12-23T09:14:00");
+        String id = p03Instance(publication, "P03-CONTROL-RACE");
+        String decision = p03Decision(id, "DECISION");
+        long version = portfolios().get(id).version();
+        long revision = p03().instance(id).revision();
+        ExecutorService workers = Executors.newFixedThreadPool(3);
+        java.util.concurrent.CountDownLatch go = new java.util.concurrent.CountDownLatch(1);
+        try {
+            Future<?> adopt = workers.submit(() -> {
+                try { go.await(); p03().adopt(id, decision); }
+                catch (com.exchange.platform.common.core.exception.BusinessException refused) { /* retry after the competing lifecycle commits */ }
+                catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); throw new IllegalStateException(interrupted); }
+            });
+            Future<?> pause = workers.submit(() -> {
+                try { go.await(); p03().control(id, revision, false); }
+                catch (com.exchange.platform.common.core.exception.BusinessException refused) { /* exact revision can lose */ }
+                catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); throw new IllegalStateException(interrupted); }
+            });
+            Future<?> archive = workers.submit(() -> {
+                try { go.await(); portfolios().archive(id, version); }
+                catch (com.exchange.platform.common.core.exception.BusinessException refused) { /* exact revision can lose */ }
+                catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); throw new IllegalStateException(interrupted); }
+            });
+            go.countDown();
+            adopt.get(15, TimeUnit.SECONDS);
+            pause.get(15, TimeUnit.SECONDS);
+            archive.get(15, TimeUnit.SECONDS);
+        } finally {
+            workers.shutdownNow();
+        }
+        if (!"ARCHIVED".equals(portfolios().get(id).status())) {
+            portfolios().archive(id, portfolios().get(id).version());
+        }
+        JsonNode retained = p03().adopt(id, decision);
+        assertThat(java.util.Set.of("ADOPTED", "REJECTED")).contains(retained.path("adoptionStatus").asText());
+        assertThat(portfolios().get(id).status()).isEqualTo("ARCHIVED");
+        assertThat(p03().instance(id).status()).isEqualTo("STOPPED");
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio_configuration WHERE portfolio_id=? AND state='ACCEPTED'", Integer.class, id)).isZero();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio_adoption WHERE decision_id=?", Integer.class, decision)).isEqualTo(1);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio_strategy_binding WHERE portfolio_id=?", Integer.class, id)).isEqualTo(1);
+    }
 }

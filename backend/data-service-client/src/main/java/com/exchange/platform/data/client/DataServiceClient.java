@@ -94,6 +94,11 @@ public interface DataServiceClient {
     com.exchange.platform.data.client.dto.PortfolioValuationResult evaluatePortfolio(
         @RequestBody com.exchange.platform.data.client.dto.PortfolioValuationPlan plan);
 
+    /** Prepare P reference state without a current close; never creates a daily NAV fact. */
+    @PostMapping("/research/portfolio-valuation/open")
+    com.exchange.platform.data.client.dto.PortfolioValuationResult preparePortfolioOpen(
+        @RequestBody com.exchange.platform.data.client.dto.PortfolioValuationPlan plan);
+
     /** 读取指定指数当前全部成分股代码，不分页。 */
     @GetMapping("/data-analytics/index-constituent-codes")
     List<String> getIndexConstituentCodes(

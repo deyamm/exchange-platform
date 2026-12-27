@@ -81,3 +81,5 @@ S本地引用写入先取得同一制品gate，再按既有身份/实例/环境�
 D6/G1兼容新增B固定任务引用：清理impact包含`backtestTasks`，按摘要查询任务直接/传递固定引用，非空以`BACKTESTTASKS`阻止清理。B配置与全部引用在同artifact gate短事务内原子保存，gate内无远程等待；可在以后启动/重试的任务持续保护，不能用S停用或短期pin替代。G5仅排除已有原成功分析、无活动尝试且不可重跑的成功B任务，不删除引用行、不豁免S/H其他守卫；详细条件见[B结果契约](backtest-result-v1.md#比较口径及清理边界)，创建事务仍见[B配置契约](backtest-task-v1.md#b持久引用与s清理)。
 
 D7/G1兼容增加`impact.portfolios`，每项含`id/versionId/status/revision`；摘要扫描沿根/全部传递固定发布依赖，包含归档原记录，最多10000项。任一非ARCHIVED独立STRATEGY主档增加`RECOVERABLE_PORTFOLIO:<id>`阻止原因，S停用、无实例均不解除。创建经同gate内ACTIVE/保留复查和P引用原子提交；未发布删除/不可恢复归档取得gate→P行NOWAIT后释放本引用保护。其他P/S/H/B/pin/租约仍分别守卫，不能据单一归档放行。归档原关联/固定定义在真实清理后仍可原读，不恢复字节；运行期生命周期属G2。见[P主档](portfolio-master.md#d7-g1固定策略关联)及[TASK-P-01-002](../development/tasks/P/TASK-P-01-002.md#verification)。
+
+D7/G2独立P运行归档补充：仅当S实例STOPPED、environment=INDEPENDENT_PORTFOLIO、永久P binding.instanceId以及原P的id/executionObjectId/environmentAttemptId/versionId全部匹配、P=STRATEGY/INDEPENDENT/ARCHIVED时，实例视为不可恢复历史。暂停/未归档始终阻止清理；P/根及传递引用释放不放宽H/B绑定、活跃策略/草稿、事件、运行/租约和pin守卫。真实运行→暂停保护→归档→实际清理→原状态/反馈读取见[TASK-P-03-002](../development/tasks/P/TASK-P-03-002.md#verification)。

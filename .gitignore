@@ -127,6 +127,7 @@ frontend/tests/*
 !frontend/tests/portfolio-configuration.browser.cjs
 !frontend/tests/portfolio-valuation.browser.cjs
 !frontend/tests/portfolio-gateway.browser.cjs
+!frontend/tests/portfolio-runtime.test.cjs
 !frontend/tests/account-gateway.browser.cjs
 !frontend/tests/strategy-implementation.browser.cjs
 !frontend/tests/strategy-template.browser.cjs

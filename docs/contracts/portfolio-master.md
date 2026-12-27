@@ -24,10 +24,12 @@ TASK-P-03-001兼容扩展：PortfolioView新增fixedAssetType（null或STOCK/IND
 
 [TASK-P-01-002](../development/tasks/P/TASK-P-01-002.md#verification)兼容增加STRATEGY/INDEPENDENT。创建必填`strategyId`和明确三段`strategyVersion`；服务端读取S原发布版本，经`inspectConfiguration(INDEPENDENT_PORTFOLIO)`校验完整固定闭包、构建、制品和环境能力。类别继承原版本，本期仅STOCK；assetTypes只允许省略、空集合或相同STOCK，其他覆盖拒绝。不接收参数、成员、账户、versionId等未知字段；未知主档字段HTTP 400。CUSTOM不能带策略关联，ACCOUNT不能创建。
 
-列表/详情兼容新增`strategyId/strategyVersion/strategyVersionId`，CUSTOM均为null。STRATEGY编辑须原样带回类型、固定策略及STOCK类别；编码、类型、类别、绑定不可改，仅名称/说明/可选基准可维护。停用不妨碍未归档组合编辑基础资料。DRAFT策略组合可归档或按原version删除；归档不可恢复/删除/复制。服务端拒绝所有策略组合复制、草稿读写/校验/等权、手工配置提交/撤销及手工估值，不依赖页面隐藏。
+列表/详情兼容新增`strategyId/strategyVersion/strategyVersionId`，CUSTOM均为null。STRATEGY编辑须原样带回类型、固定策略及STOCK类别；编码、类型、类别、绑定不可改，仅名称/说明/可选基准可维护。停用不妨碍未归档组合编辑基础资料。尚未建立终身运行实例/发布历史的DRAFT策略组合可按原version删除；DRAFT/PUBLISHED可归档；归档不可恢复/删除/复制。服务端拒绝所有策略组合复制、草稿读写/校验/等权、手工配置提交/撤销，不依赖页面隐藏。G2允许按正式P生效配置顺序估值，空主档仍拒绝；不是手工改写配置。
 
 `GET /{id}/strategy`返回`{fixed: StrategyVersionView, strategyStatus, artifactsRetained, diagnostic}`，只读本地原版本及制品保留观测，不执行检查/evaluate或读取行情。原versionId必须一致，不跟随新发布/改名；停用或制品清理后原配置仍可读，明确诊断。`artifactsRetained`不代表运行或数据就绪。
 
 V23给`research_portfolio`增加不可变策略身份/版本/原versionId列和(versionId,status)索引，不修改既有CUSTOM行或历史迁移。创建在锁外完成静态准入后，以独立READ_COMMITTED短事务取得artifact gate，重查根及全部传递子版本ACTIVE/原字节保留，再写主档。归档/删除遵循gate→P行NOWAIT；遇到基础编辑持锁返回40901，避免gate等待可选基准远程读取。普通资料编辑只取P行锁，不更改绑定或活跃保护；清理只读取gate保护的引用事实。SQL失败整体回滚，保护规则见[S清理契约](strategy-implementation-v1.md#d5-cleanup)。
 
 G1不创建S实例、事件、决策、配置、快照或H/B对象，不把空成员和无净值解释为已运行。运行控制/采用/反馈由D7 G2接入，账户派生查询由G4接入；任务完成不表示完整P-01或D7完成。
+
+D7/G2由`PortfolioStrategyService`统一运行期归档：锁外准备日历，gate→S实例NOWAIT→P行NOWAIT内停止/取消待生效/归档及截止一起提交；暂停/未归档仍保护制品，归档不能恢复。基础资料可在PUBLISHED维护，不改固定关联。终身绑定建立后即使尚未发布也不可删除。原GET固定定义、实例及采用均不触发执行，`diagnostic`仅说明本地已建实例/停用/制品状态，不承诺来源就绪；协议见[策略采用](portfolio-configuration.md#d7-g2策略采用及运行控制)。

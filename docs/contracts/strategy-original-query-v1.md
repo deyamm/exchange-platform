@@ -46,3 +46,7 @@ producer返回至多100个Feedback，每条携带`source,feedbackId,revision`及
 `/strategy-runtime`动态路由/菜单，Vue页面、runtimeApi及strategyRuntime类型消费上述协议；查询条件和原kind/id写入URL，刷新恢复原ID。列表/详情/反馈分别保护请求顺序，失败提示并标识上次成功结果，旧响应不覆盖新身份。数值按原文本显示，原版本、参数、来源/指标、阶段或完整诊断可展开。
 
 控制沿G2原接口：只有已注册执行适配器且非HISTORICAL_BACKTEST时展示启停/固定事件触发及适用取消/失败重试；服务端仍复核原修订/守卫。未注册适配不展示虚构对象创建；历史控制只属于受信任务，页面仅原读。G3浏览器使用明确的隔离环境适配夹具，不代表真实P/日常产品已接通。
+
+## D7/G2 P原反馈引用
+
+INDEPENDENT_PORTFOLIO已注册PortfolioFeedbackProvider；无P采用返回AWAITING_FEEDBACK，P源失败仍明确失败。RESULT为P原adoptionId，INVESTMENT_STATE为P原prepared stateId，CONFIGURATION为原PCFG，PERFORMANCE为该配置关联的P-04原PSNP（最多90条）；不新增SNAPSHOT种类、不复制净值结果。P adopt状态ADOPTED映射ADOPTED，其余映射REJECTED，NO_ACTION/HOLD详细原因保留；executionStatus独立PENDING/EFFECTIVE/REPLACED/CANCELLED/NO_ACTION。五项Scope、P归属/原配置ID须一致，清理/当前来源中断不阻碍原读；S原查询服务保持已有SPI，无GET采用/重算副作用。

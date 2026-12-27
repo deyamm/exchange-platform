@@ -162,5 +162,81 @@ class PortfolioValuationTest(unittest.TestCase):
             ValuationPlan(**{**p.model_dump(), "sql": "not allowed"})
 
 
+class PortfolioOpeningReferenceTest(unittest.IsolatedAsyncioTestCase):
+    """Opening uses prior closes and visible actions, never current-day prices or a saved close fact."""
+
+    async def opening(self, previous=None, config="C1", events=None, missing=False, late_read=False):
+        """Inject reader/provider only, retain production validation and Decimal calculation."""
+        from app.schemas.analytics.dataset_rows import DatasetRowsQuery, DatasetRow
+        from app.service.portfolio_valuation import PortfolioValuationService
+        p = plan(previous=previous, config=config, day="2026-12-18", prior="2026-12-17")
+        requested = []
+        fields = ["full_symbol", "trade_date", "close", "pre_close"]
+        reads = [DatasetRowsQuery(
+            targetType="STOCK", datasetCode="DS_STOCK_DAILY_PRICE", storageType="MYSQL",
+            dataSourceCode="fixture", schemaName="fixture", tableName="prices",
+            targetCodeColumn="full_symbol", dataTimeColumn="trade_date", fieldCodes=fields,
+            physicalColumns={field: field for field in fields}, assetCodes=[code],
+            filters={"trade_date": "2026-12-17"}, pageNo=1, pageSize=2,
+        ) for code in ("A", "B")]
+        if late_read:
+            reads.append(reads[0].model_copy(update={"filters": {"trade_date": "2026-12-18"}}))
+        p = p.model_copy(update={"reads": reads})
+
+        class Reader:
+            async def query_rows(self, read):
+                requested.append(read.filters["trade_date"])
+                code = read.asset_codes[0]
+                values = [] if missing else [dict(full_symbol=code, trade_date="2026-12-17", close="10" if code == "A" else "20", pre_close="10")]
+                return [DatasetRow(fields=row) for row in values]
+
+        class Provider:
+            async def dividend(self, **kwargs):
+                values = [row for row in (events or []) if row["ts_code"] == kwargs["ts_code"]]
+                return pd.DataFrame(values, columns=["ts_code", "end_date", "ex_date", "div_proc", "cash_div_tax", "stk_div", "imp_ann_date"])
+
+            async def suspend_d(self, **kwargs):
+                return pd.DataFrame([])
+
+        result = await PortfolioValuationService(Reader(), Provider()).evaluate(p, opening=True)
+        self.assertEqual(set(requested), {"2026-12-17"})
+        self.assertEqual(result.evidence["phase"], "OPEN_REFERENCE")
+        return result
+
+    async def test_initial_and_continued_reference_without_current_close(self):
+        self.assertEqual(Decimal((await self.opening()).net_value), Decimal("1"))
+        prior = calculate_day(plan(), quotes(a="10", b="20"), {"A": [], "B": []}, {})
+        opened = await self.opening(previous=prior)
+        self.assertEqual(opened.net_value, prior.net_value)
+        self.assertEqual(Decimal(opened.members[0].current_weight), Decimal("0.5"))
+        self.assertEqual(Decimal(opened.daily_return), Decimal("0"))
+
+    async def test_visible_cash_bonus_before_allocation(self):
+        prior = calculate_day(plan(), quotes(a="10", b="20"), {"A": [], "B": []}, {})
+        event = dict(ts_code="A", end_date="20251231", ex_date="20261218", div_proc="实施",
+                     cash_div_tax="1", stk_div="0.5", imp_ann_date="20261217")
+        opened = await self.opening(previous=prior, events=[event])
+        self.assertEqual(Decimal(opened.net_value), Decimal("1"))
+        self.assertEqual(Decimal(opened.cash_value), Decimal("0.35"))
+        self.assertEqual(Decimal(opened.members[0].end_value), Decimal("0.45"))
+        self.assertEqual(Decimal(opened.members[0].theoretical_units), Decimal("0.075"))
+        allocated = await self.opening(previous=prior, config="C2", events=[event])
+        self.assertEqual(Decimal(allocated.cash_value), Decimal("0.3"))
+        self.assertEqual(Decimal(allocated.members[0].end_value), Decimal("0.5"))
+
+    async def test_same_day_future_and_missing_visibility_refuse(self):
+        for announced in ("20261218", "20261219", None):
+            event = dict(ts_code="A", end_date="20251231", ex_date="20261218", div_proc="实施",
+                         cash_div_tax="1", stk_div="0", imp_ann_date=announced)
+            with self.subTest(announced=announced), self.assertRaisesRegex(ValueError, "visibility"):
+                await self.opening(events=[event])
+
+    async def test_missing_prior_close_and_current_day_read_refuse(self):
+        with self.assertRaisesRegex(ValueError, "expected one close"):
+            await self.opening(missing=True)
+        with self.assertRaisesRegex(ValueError, "unexpected/duplicate read"):
+            await self.opening(late_read=True)
+
+
 if __name__ == "__main__":
     unittest.main()

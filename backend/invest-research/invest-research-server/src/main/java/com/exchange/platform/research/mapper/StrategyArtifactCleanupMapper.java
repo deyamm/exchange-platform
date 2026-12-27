@@ -55,7 +55,12 @@ public interface StrategyArtifactCleanupMapper extends StrategyArtifactGate {
     @Select("SELECT JSON_OBJECT('id',i.id,'versionId',i.version_id,'environment',i.environment,'status',i.status,'revision',i.revision,"
         + "'irreversibleHistory',IF(i.environment='HISTORICAL_BACKTEST' AND i.status='STOPPED' AND EXISTS "
         + "(SELECT 1 FROM research_historical_binding b WHERE b.instance_id=i.id AND b.account_id=i.execution_object_id "
-        + "AND b.version_id=i.version_id AND b.attempt_id=i.environment_attempt_id AND b.active=0),TRUE,FALSE)) "
+        + "AND b.version_id=i.version_id AND b.attempt_id=i.environment_attempt_id AND b.active=0) "
+        + "OR i.environment='INDEPENDENT_PORTFOLIO' AND i.status='STOPPED' AND EXISTS "
+        + "(SELECT 1 FROM research_portfolio_strategy_binding b JOIN research_portfolio p ON p.id=b.portfolio_id "
+        + "WHERE b.instance_id=i.id AND p.id=i.execution_object_id AND p.id=i.environment_attempt_id "
+        + "AND p.strategy_version_id=i.version_id AND p.portfolio_type='STRATEGY' AND p.source='INDEPENDENT' "
+        + "AND p.status='ARCHIVED'),TRUE,FALSE)) "
         + "FROM research_strategy_instance i WHERE i.version_id IN (" + VERSION_IDS + ") ORDER BY i.id LIMIT 10001")
     List<String> instances(String digest);
 

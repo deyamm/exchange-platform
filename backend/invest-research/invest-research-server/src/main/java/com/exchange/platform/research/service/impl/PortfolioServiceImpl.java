@@ -60,6 +60,8 @@ public class PortfolioServiceImpl implements PortfolioService {
     private final StrategyRunnerService runner;
     private final StrategyIdentityService strategies;
     private final TransactionTemplate referenceTransaction;
+    private final com.exchange.platform.research.service.PortfolioStrategyService strategyRuntime;
+    private final com.exchange.platform.research.mapper.PortfolioStrategyBindingMapper strategyBindings;
 
     /** P owns identity; S owns fixed logic and byte retention. */
     public PortfolioServiceImpl(PortfolioMapper mapper, PortfolioAssetPolicy assets,
@@ -68,8 +70,12 @@ public class PortfolioServiceImpl implements PortfolioService {
             com.exchange.platform.research.service.PortfolioConfigurationService configurations,
             com.exchange.platform.research.mapper.PortfolioSnapshotMapper snapshots,
             StrategyVersionService versions, StrategyRunnerService runner, StrategyIdentityService strategies,
-            PlatformTransactionManager manager) {
+            PlatformTransactionManager manager,
+            com.exchange.platform.research.service.PortfolioStrategyService strategyRuntime,
+            com.exchange.platform.research.mapper.PortfolioStrategyBindingMapper strategyBindings) {
         this.mapper = mapper;
+        this.strategyRuntime = strategyRuntime;
+        this.strategyBindings = strategyBindings;
         this.assets = assets;
         this.benchmarks = benchmarks;
         this.members = members;
@@ -221,18 +227,22 @@ public class PortfolioServiceImpl implements PortfolioService {
 
     /** {@inheritDoc} */
     @Override
-    @Transactional
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public PortfolioView archive(String id, long version) {
-        Portfolio portfolio = lifecycleLocked(id, version);
-        editable(portfolio);
-        if ("STRATEGY".equals(portfolio.getPortfolioType())) {
-            portfolio.setArchivedAt(LocalDateTime.now(ZoneOffset.UTC));
-        } else {
-            configurations.prepareArchive(portfolio);
+        Portfolio observed = require(mapper.selectById(id));
+        if ("STRATEGY".equals(observed.getPortfolioType())) {
+            strategyRuntime.archive(id, version);
+            // NOT_SUPPORTED may retain a synchronized preflight SqlSession: read in a new transaction.
+            return referenceTransaction.execute(status -> view(require(mapper.selectById(id))));
         }
-        portfolio.setStatus("ARCHIVED");
-        replace(portfolio);
-        return view(portfolio);
+        return referenceTransaction.execute(status -> {
+            Portfolio portfolio = lifecycleLocked(id, version);
+            editable(portfolio);
+            configurations.prepareArchive(portfolio);
+            portfolio.setStatus("ARCHIVED");
+            replace(portfolio);
+            return view(portfolio);
+        });
     }
 
     /** {@inheritDoc} */
@@ -367,7 +377,8 @@ public class PortfolioServiceImpl implements PortfolioService {
         boolean retained = versions.retained(fixed.id());
         String diagnostic = !retained ? "原固定制品已清理或缺失，不能运行；原配置仍可查看"
             : !"ACTIVE".equals(status) ? "策略已停用；原配置仍可查看"
-            : "主档尚未运行；固定配置不代表运行或数据已就绪";
+            : strategyBindings.selectById(id) == null ? "主档尚未运行；固定配置不代表运行或数据已就绪"
+            : "已建立固定运行实例；运行及采用状态见理论策略运行，数据日期见原快照";
         return new PortfolioStrategyView(fixed, status, retained, diagnostic);
     }
 
@@ -499,12 +510,12 @@ public class PortfolioServiceImpl implements PortfolioService {
     /** Strategy drafts allow basic maintenance only; manual allocation has a separate server guard. */
     private PortfolioView.Operations operations(Portfolio portfolio) {
         boolean custom = "CUSTOM".equals(portfolio.getPortfolioType());
-        boolean strategy = "STRATEGY".equals(portfolio.getPortfolioType()) && "DRAFT".equals(portfolio.getStatus());
+        boolean strategy = "STRATEGY".equals(portfolio.getPortfolioType());
         boolean own = (custom || strategy) && "INDEPENDENT".equals(portfolio.getSource());
         boolean draft = own && "DRAFT".equals(portfolio.getStatus());
         boolean mutable = draft || own && "PUBLISHED".equals(portfolio.getStatus());
         return new PortfolioView.Operations(mutable, custom && "INDEPENDENT".equals(portfolio.getSource()),
-            mutable, draft && portfolio.getFixedAssetType() == null);
+            mutable, draft && portfolio.getFixedAssetType() == null && strategyBindings.selectById(portfolio.getId()) == null);
     }
 
     /** 摘要只取最近有效原快照；失败及初始1.0均不伪装成功估值。 */

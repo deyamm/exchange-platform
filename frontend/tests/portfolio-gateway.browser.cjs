@@ -224,7 +224,7 @@ test(
       const contains = (value) =>
         `(document.body?.innerText || '').includes(${JSON.stringify(value)})`;
       await call('Runtime.enable');
-      if (spec.strategy) {
+      if (spec.strategy || spec.runtime) {
         await call('Network.enable');
         await call('Fetch.enable', {
           patterns: [{ urlPattern: '*/api/v1/research/*', requestStage: 'Response' }],
@@ -233,6 +233,103 @@ test(
       await call('Page.navigate', {
         url: 'http://localhost:8888/__portfolio_gateway_test.html',
       });
+
+      if (spec.runtime) {
+        const signal = async (phase) => {
+          await fs.writeFile(`${resultFile}.${phase}`, phase);
+          for (let i = 0; i < 400; i++) {
+            try {
+              await fs.access(`${resultFile}.${phase}-ready`);
+              return;
+            } catch {
+              await pause(50);
+            }
+          }
+          throw Error('Java fixture clock/source phase timed out: ' + phase);
+        };
+        const waitAdoptions = async (total) => {
+          await waitFor(
+            `fetch('/api/v1/research/portfolios/${portfolioId}/strategy-runtime/adoptions').then(r=>r.json()).then(r=>r.data.total>=${total})`,
+          );
+          await click('刷新运行与采用');
+          await waitFor(
+            `document.querySelectorAll('.runtime-card tbody tr').length >= ${total} && !document.querySelector('.runtime-card .el-loading-mask')`,
+          );
+        };
+        await waitFor(contains('尚无运行实例'));
+        await click('建立固定运行安排');
+        await waitFor(contains('原实例：'));
+        await click('恢复策略调仓');
+        await waitFor(contains('运行中'));
+        await click('受理决策事件');
+        await waitFor(contains('事件已受理'));
+        await waitAdoptions(1);
+        const firstInstance = await evaluate(
+          `document.querySelector('.runtime-card').innerText.match(/原实例：([^；]+)/)[1].trim()`,
+        );
+        await waitFor(contains('PENDING'));
+        await signal('close');
+        await waitFor(`document.querySelector('.valuations .el-date-editor input')`);
+        await input('.valuations .el-date-editor input', '2026-12-23');
+        await evaluate(
+          `(()=>{const el=document.querySelector('.valuations .el-date-editor input');el.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',bubbles:true}));el.blur()})()`,
+        );
+        await pause(300);
+        await click('顺序补算');
+        await waitFor(contains('1.005000000000000000'));
+        await signal('next');
+        await click('受理决策事件');
+        await waitAdoptions(2);
+        await rowClick('ADOPTED', '原理论状态');
+        await waitFor(
+          `document.querySelector('.original')?.textContent.includes('0.502487562189054726')`,
+        );
+        await waitFor(`document.querySelector('.original')?.textContent.includes('holdingDays')`);
+        await evaluate(
+          `[...document.querySelectorAll('.el-dialog__headerbtn')].find(el=>el.offsetParent!==null).click()`,
+        );
+        await call('Page.reload');
+        await waitFor(contains(firstInstance));
+        await waitFor(contains('1.005000000000000000'));
+        await waitFor(contains('ADOPTED'));
+        // Hold the genuine original response, switch P, then release the old bytes.
+        holdWhen = (url) =>
+          url.pathname.endsWith('/portfolios/' + portfolioId + '/strategy-runtime');
+        await click('刷新运行与采用');
+        await waitHeld();
+        await evaluate(`window.testRouter.push('/portfolio/${spec.otherId}')`);
+        await waitFor(contains('P03-BROWSER-OTHER'));
+        await waitFor(contains('尚无运行实例'));
+        await releaseHeld();
+        assert.equal(
+          await evaluate(
+            `document.querySelector('.runtime-card').innerText.includes(${JSON.stringify(
+              firstInstance,
+            )})`,
+          ),
+          false,
+        );
+        await evaluate(`window.testRouter.push('/portfolio/${portfolioId}')`);
+        await waitFor(contains(firstInstance));
+        await signal('offline');
+        await click('刷新运行与采用');
+        await waitFor(contains('ADOPTED'));
+        await rowClick('ADOPTED', '原理论状态');
+        await waitFor(
+          `document.querySelector('.original')?.textContent.includes('0.502487562189054726')`,
+        );
+        await evaluate(
+          `[...document.querySelectorAll('.el-dialog__headerbtn')].find(el=>el.offsetParent!==null).click()`,
+        );
+        await rowClick('ADOPTED', 'S 原反馈');
+        await waitFor(`document.querySelector('.original')?.textContent.includes('AVAILABLE')`);
+        await fs.writeFile(
+          resultFile,
+          JSON.stringify({ id: portfolioId, instanceId: firstInstance }),
+        );
+        assert.deepEqual(errors, []);
+        return;
+      }
 
       if (spec.strategy) {
         await waitFor(contains('P01-BROWSER'));
@@ -326,8 +423,8 @@ test(
         );
         await rowClick('P01-UI-G1', '详情');
         await waitFor(contains(spec.versionId));
-        await waitFor(contains('主档尚未运行'));
-        assert.equal(await evaluate(`!!document.querySelector('.valuations')`), false);
+        await waitFor(contains('尚无运行实例'));
+        await waitFor(contains('尚无成功估值'));
         const id = await evaluate(`window.testRouter.currentRoute.value.params.id`);
         holdWhen = (url) => url.pathname.endsWith('/portfolios/' + spec.initialPortfolioId);
         await evaluate(`window.testRouter.push('/portfolio/${spec.initialPortfolioId}')`);
@@ -342,7 +439,7 @@ test(
         await evaluate(`sessionStorage.setItem('p01-strategy-id',${JSON.stringify(id)})`);
         await call('Page.reload');
         await waitFor(contains(spec.versionId));
-        await waitFor(contains('主档尚未运行'));
+        await waitFor(contains('尚无运行实例'));
         await evaluate(`window.testRouter.push('/portfolio')`);
         await waitFor(contains('P01-UI-G1'));
         holdWhen = (url) =>

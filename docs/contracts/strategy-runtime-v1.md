@@ -6,7 +6,7 @@
 
 `StrategyRuntimeService`为Java内部统一入口。创建固定`strategyId/version/versionId/environment/executionObjectId/environmentAttemptId`及`arrangement`，初始STOPPED；没有换版本、换对象或覆盖参数操作。运行安排恰好覆盖原发布`effective.events`，各值为上海本地`HH:mm:ss`，不改变原版本的交易日周期。实例修订随启停及成功提交递增，Runner状态单独保留自身revision。
 
-环境由服务端`StrategyEnvironmentAdapter`注册，互斥`INDEPENDENT_PORTFOLIO/DAILY_ACCOUNT/HISTORICAL_BACKTEST`；缺适配器明确拒绝，不创建替代P/H对象。G2测试SQL夹具只作隔离用例；G4已接入生产H历史适配，固定H时钟/实际状态和锁序见[h-historical-execution-v1](h-historical-execution-v1.md)，P/日常属D7。适配器职责：
+环境由服务端`StrategyEnvironmentAdapter`注册，互斥`INDEPENDENT_PORTFOLIO/DAILY_ACCOUNT/HISTORICAL_BACKTEST`；缺适配器明确拒绝，不创建替代P/H对象。G2测试SQL夹具只作隔离用例；G4已接入生产H历史适配，固定H时钟/实际状态和锁序见[h-historical-execution-v1](h-historical-execution-v1.md)，D7/G2已接生产P适配，日常属G3。适配器职责：
 
 - `logicalTime(instance)`提供受信当前时钟，历史由task/attempt提供，不能按机器日期推进。
 - `read(instance,time)`在事务外校验对象/固定绑定/attempt、可运行性、能力及必要数据就绪，返回G1只读状态。
@@ -61,3 +61,7 @@
 ## D6/G3 历史B驱动兼容
 
 历史实例不再由通用S work轮询领取，B按原交易日/事件顺序显式execute，防止通用worker提前执行或以S worker重试代替B从头新尝试。日常/独立实例轮询保持。B采用前通过`StrategyHistoricalInputs`核验留存metricPlans与原输出evidence的每个必要候选/字段及预热点完整性；缺失时B失败并保留原S输出/决策，B不采用；既有S/H历史NO_DECISION原决策与拒绝采用语义保持，不能以NO_DECISION静默完成回测。该准入不改固定Python构建或日常策略语义。B状态与原证据见[B执行契约](backtest-execution-v1.md)。
+
+## D7/G2 P适配兼容
+
+`StrategyEnvironmentAdapter.created/stopped`为default空hook，在既有S创建/停止本地事务中调用；P保存终身唯一binding/撤销待生效项，H原调用不变。生产INDEPENDENT_PORTFOLIO由P所属适配器提供真实理论状态，准备远程在gate外、最终锁只复核本地原事实；无H/B前置、无状态上传。P的唯一/生命周期/时间/批次和反馈规则见[配置](portfolio-configuration.md#d7-g2策略采用及运行控制)/[估值](portfolio-valuation.md)。固定Runner输入/SDK/构建未改变，DAILY_ACCOUNT仍待G3。

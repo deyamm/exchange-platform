@@ -149,8 +149,9 @@ public class PortfolioValuationServiceImpl implements PortfolioValuationService 
         if (portfolio == null) {
             throw new BusinessException(40401, "组合不存在");
         }
-        if (!"CUSTOM".equals(portfolio.getPortfolioType()) || !"INDEPENDENT".equals(portfolio.getSource())) {
-            throw new BusinessException(40903, "仅独立自定义组合使用理论估值");
+        if (!("CUSTOM".equals(portfolio.getPortfolioType()) || "STRATEGY".equals(portfolio.getPortfolioType()))
+                || !"INDEPENDENT".equals(portfolio.getSource())) {
+            throw new BusinessException(40903, "仅独立组合使用理论估值");
         }
         List<PortfolioConfiguration> accepted = configurations.history(id).stream()
             .filter(configuration -> "ACCEPTED".equals(configuration.getState())).toList();

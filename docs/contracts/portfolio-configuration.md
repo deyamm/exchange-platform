@@ -35,4 +35,23 @@ StateView含version、asOf（UTC Instant）、fixedAssetType、initialNetValue�
 
 V3表research_portfolio_configuration及_member只保存P的原配置，不是账户账本。G4按ACCEPTED的effective_date/sourceVersion顺序消费，PENDING只计划未来，不提前改变历史成员；validFrom/validUntilExclusive是日期半开区间，后一个有效配置或归档截止+1自然日封闭上限。REPLACED/CANCELLED的validFrom为null；撤销不截断原有效配置。配置ID是估值必须保留的依据引用；零权重成员仍属于该区间的成员集合，不从当前草稿回填过去。
 
-G4已按公司行为→当日配置→完整日收益顺序推进、复核当日数据/成员就绪，维持旧净值连续；首次以1.0进入计算，不处理首次持有前的权益。初始配置均撤销时不初始化；归档有截止时仅补齐截至该日的顺序任务。实际快照、修订链、当前权重/现金/偏离及截止日估值见[估值契约](portfolio-valuation.md)，G4任务内真实依赖验证与G5阶段验收分开。无策略/账户/回测状态、决策采用或反馈接口。
+G4已按公司行为→当日配置→完整日收益顺序推进、复核当日数据/成员就绪，维持旧净值连续；首次以1.0进入计算，不处理首次持有前的权益。初始配置均撤销时不初始化；归档有截止时仅补齐截至该日的顺序任务。实际快照、修订链、当前权重/现金/偏离及截止日估值见[估值契约](portfolio-valuation.md)，G4任务内真实依赖验证与G5阶段验收分开。以上为D1自定义契约边界；D7策略专属运行/采用及反馈见下节，账户/回测事实不归P。
+
+<a id="d7-g2策略采用及运行控制"></a>
+## D7 G2策略采用及运行控制
+
+STRATEGY仍拒绝手工草稿提交/撤销，GET配置沿上文只读协议。`PortfolioStrategyService.adopt`仅内部接收S原decisionId，后台每5秒有界20条消费（`portfolio.strategy.consumer-enabled=false`可关、`portfolio.strategy.poll-ms`改周期）；没有上传配置/状态/指定生效日的产品API。VALID原成功event/run/current attempt、五项Scope、固定版本/制品、实例修订及P原状态一致才冻结配置；缺数据/陈旧/停用/停止保留原拒绝，SQL失败整次回滚可重试。每decision最多一个原采用；采用不覆盖S原决策。HOLD为NO_ACTION，不造配置；NO_DECISION拒绝；FAILED没有原decision。VALID显式全现金允许清仓。
+
+S权重保留18位比例（V24成员列DECIMAL(19,18)），CUSTOM草稿精度保持12位百分数/14位比例。实际校验完成后的服务端submittedAt决定严格下一09:15；锁外身份准备日期与最终窗口不一致时409重试，不回填逻辑时间。同窗替换、有效/历史与原成员沿原配置协议。
+
+前缀`/api/v1/research/portfolios/{id}/strategy-runtime`：
+
+| 方法/后缀 | 精确输入 | 输出/语义 |
+| --- | --- | --- |
+| GET 空 | 无 | 原StrategyInstanceView或null，不准备状态 |
+| POST 空 | arrangement，仅原版本事件名与HH:mm:ss | 创建STOPPED终身唯一实例；P服务端固定scope/版本 |
+| POST /status | expectedRevision≥0、running:boolean | 同原实例启停；停止原子撤销尚未生效项 |
+| GET /adoptions | pageNo≥1、pageSize 1～100 | 原P adoption分页：id/portfolioId/instanceId/decisionId/versionId/attemptId/adoptionStatus/reason/configurationId/stateId/submittedAt及动态配置状态/原引用 |
+| GET /states/{stateId} | 精确P所属原ID | logicalTime及original.state/evidence，无远程副作用 |
+
+运行实例不可更换或删除。恢复沿S precise schedule_not_before，禁止补跑暂停区间；已有原事件保持身份/终态。暂停仍可对原有效配置估值。归档沿既有主档API，锁外日历后gate→S实例→P行NOWAIT，原子停止/取消待生效/截止/归档；归档后不能新采用或超过截止估值，允许补齐已冻结截止的原结果。原P时间列UTC，logicalTime为上海本地；采用JSON submittedAt为UTC LocalDateTime，effectiveAt展示上海09:15。

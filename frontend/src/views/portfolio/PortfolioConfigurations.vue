@@ -18,7 +18,11 @@
     <el-alert
       type="info"
       :closable="false"
-      title="发布使用已保存草稿。请先保存并核对全部成员；生效以服务端确认时间和北京时间09:15为准。"
+      :title="
+        strategy
+          ? '配置来自策略原决策与组合采用，生效以服务端确认时间和北京时间09:15为准。'
+          : '发布使用已保存草稿。请先保存并核对全部成员；生效以服务端确认时间和北京时间09:15为准。'
+      "
     />
     <el-alert v-if="error" type="error" :closable="false" :title="error" class="spacing" />
     <template v-if="state">
@@ -106,7 +110,9 @@
         :total="state.historyTotal"
         @current-change="changePage"
       />
-      <p v-if="latestSnapshot">当前权重与现金漂移来自 {{ latestSnapshot.tradeDate }} 原快照；权重偏离见草稿成分表。</p>
+      <p v-if="latestSnapshot">
+        当前权重与现金漂移来自 {{ latestSnapshot.tradeDate }} 原快照；权重偏离见草稿成分表。
+      </p>
       <p v-else>当前权重、现金漂移及权重偏离尚无成功估值快照。</p>
     </template>
   </el-card>
@@ -128,6 +134,7 @@ import type {
 
 /** 操作版本使用本组件所见快照，失败保留草稿，由用户刷新确认冲突。 */
 const props = defineProps<{
+  strategy?: boolean;
   portfolioId: string;
   masterVersion: number;
   editable: boolean;

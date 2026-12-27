@@ -205,13 +205,14 @@ class PortfolioValuationService:
         self.reader = reader
         self.provider = provider
 
-    async def evaluate(self, plan: ValuationPlan) -> ValuationResult:
+    async def evaluate(self, plan: ValuationPlan, *, opening: bool = False) -> ValuationResult:
         """逐个唯一键读取，双行上限检测重复，无多页同日排序歧义。"""
         prior_codes = [] if plan.previous is None else [p.asset_code for p in plan.previous.members]
         current_codes = [m.asset_code for m in plan.members]
         codes = list(dict.fromkeys([*prior_codes, *current_codes]))
         expected = {(code, plan.previous_date) for code in codes}
-        expected.update((code, plan.trade_date) for code in current_codes)
+        if not opening:
+            expected.update((code, plan.trade_date) for code in current_codes)
         rows = {}
         dataset = "DS_STOCK_DAILY_PRICE" if plan.asset_type == "STOCK" else "DS_INDEX_DAILY_PRICE"
         reported_field = "pre_close" if plan.asset_type == "STOCK" else "previousClose"
@@ -247,7 +248,7 @@ class PortfolioValuationService:
         coverage = {}
         for code in codes:
             quotes[code] = {"previousClose": str(rows[(code, plan.previous_date)]["close"])}
-            if code in current_codes:
+            if code in current_codes and not opening:
                 current = rows[(code, plan.trade_date)]
                 quotes[code].update(close=str(current["close"]), reportedPreviousClose=str(current[reported_field]))
             if plan.asset_type == "STOCK":
@@ -256,10 +257,23 @@ class PortfolioValuationService:
                 coverage[code] = {"source": "ts_provider.dividend", "rows": len(frame), "queryComplete": True}
             else:
                 events[code] = []
+            if opening:
+                # A reference projection is an explicit state preparation, never a daily return
+                # or a persisted NAV snapshot. No current-day close is requested or invented.
+                if any(source_date(event["imp_ann_date"]) >= plan.trade_date for event in events[code]):
+                    raise ValueError(f"BD-11 {code}: opening event visibility cannot be proven")
+                price = number(quotes[code]["previousClose"], "previous close", positive=True)
+                cash = sum((number(event["cash_div_tax"], "cash dividend") for event in events[code]), ZERO)
+                bonus = sum((number(event["stk_div"], "share dividend") for event in events[code]), ZERO)
+                with localcontext() as context:
+                    context.prec = 34
+                    reference = (price - cash) / (ONE + bonus)
+                quotes[code].update(close=str(reference), reportedPreviousClose=str(reference))
         raw_rows = [{
             "assetCode": code, "dataDate": date.isoformat(),
             "fields": {key: None if value is None else str(value) for key, value in row.items()},
         } for (code, date), row in rows.items()]
         return calculate_day(plan, quotes, events, {
             "dividendCoverage": coverage, "datasetCode": dataset, "datasetRows": raw_rows,
+            "phase": "OPEN_REFERENCE" if opening else "CLOSE",
         })

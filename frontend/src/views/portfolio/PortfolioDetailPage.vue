@@ -68,7 +68,15 @@
           </template>
           <el-alert v-if="strategyError" :title="strategyError" type="error" :closable="false" />
         </section>
-        <template v-else>
+        <PortfolioStrategyRuntime
+          v-if="portfolio.portfolioType === 'STRATEGY'"
+          :key="`${portfolio.id}-runtime`"
+          :portfolio-id="portfolio.id"
+          :archived="portfolio.status === 'ARCHIVED'"
+          :events="strategyEvents"
+          @changed="refreshMaster"
+        />
+        <template v-if="portfolio.portfolioType === 'CUSTOM'">
           <PortfolioDraftEditor
             :key="portfolio.id"
             :portfolio-id="portfolio.id"
@@ -88,13 +96,23 @@
             :latest-snapshot="latestSnapshot"
             @changed="refreshMaster"
           />
-          <PortfolioValuations
-            :key="`${portfolio.id}-valuations`"
-            :portfolio-id="portfolio.id"
-            @latest="latestSnapshot = $event"
-            @changed="refreshMaster"
-          />
         </template>
+        <PortfolioConfigurations
+          :strategy="true"
+          v-if="portfolio.portfolioType === 'STRATEGY'"
+          :key="`${portfolio.id}-strategy-configurations`"
+          :portfolio-id="portfolio.id"
+          :master-version="portfolio.version"
+          :editable="false"
+          :draft-dirty="false"
+          :latest-snapshot="latestSnapshot"
+        />
+        <PortfolioValuations
+          :key="`${portfolio.id}-valuations`"
+          :portfolio-id="portfolio.id"
+          @latest="latestSnapshot = $event"
+          @changed="refreshMaster"
+        />
         <el-alert
           v-if="!portfolio.capabilities.canEdit && portfolio.portfolioType === 'CUSTOM'"
           class="empty"
@@ -115,6 +133,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { getPortfolio, getPortfolioStrategy } from '/@/api/portfolio/portfolioApi';
 import type { PortfolioView, PortfolioStrategyView } from '/@/types/portfolio';
 import PortfolioDraftEditor from './PortfolioDraftEditor.vue';
+import PortfolioStrategyRuntime from './PortfolioStrategyRuntime.vue';
 import PortfolioConfigurations from './PortfolioConfigurations.vue';
 import PortfolioValuations from './PortfolioValuations.vue';
 import type { PortfolioSnapshot } from '/@/types/portfolio';
@@ -127,6 +146,12 @@ const loading = ref(false);
 const error = ref('');
 const strategy = ref<PortfolioStrategyView | null>(null);
 const strategyError = ref('');
+const strategyEvents = computed(() => {
+  const effective = strategy.value?.fixed.snapshot.effective;
+  if (!effective || typeof effective !== 'object' || !('events' in effective)) return [];
+  const events = effective.events;
+  return events && typeof events === 'object' ? Object.keys(events) : [];
+});
 const strategyMode = computed(() => {
   const raw = strategy.value?.fixed.snapshot.raw;
   return raw && typeof raw === 'object' && 'mode' in raw ? raw.mode : '未知';

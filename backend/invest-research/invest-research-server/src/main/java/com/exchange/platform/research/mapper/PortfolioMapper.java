@@ -11,7 +11,7 @@ public interface PortfolioMapper extends StrategyArtifactGate, BaseMapper<Portfo
     /** 日任务按身份游标分批，不无界加载主档或重复处理已完成归档组合。 */
     @Select("""
         SELECT p.* FROM research_portfolio p
-        WHERE p.id > #{afterId} AND p.portfolio_type='CUSTOM' AND p.source='INDEPENDENT'
+        WHERE p.id > #{afterId} AND p.portfolio_type IN ('CUSTOM','STRATEGY') AND p.source='INDEPENDENT'
           AND (p.status='PUBLISHED' OR p.status='ARCHIVED' AND p.valuation_cutoff_date IS NOT NULL
             AND NOT EXISTS (SELECT 1 FROM research_portfolio_snapshot s
               WHERE s.portfolio_id=p.id AND s.current_slot=p.valuation_cutoff_date))

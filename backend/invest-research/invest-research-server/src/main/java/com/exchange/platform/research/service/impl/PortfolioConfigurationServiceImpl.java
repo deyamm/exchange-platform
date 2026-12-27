@@ -85,42 +85,76 @@ public class PortfolioConfigurationServiceImpl implements PortfolioConfiguration
                 .map(row -> resolver.resolveAt(type, row.getAssetCode(), effective)).toList();
             Instant submitted = now();
             if (!window.next(submitted, days).equals(effective)) continue;
-            LocalDateTime at = utc(submitted);
-            String newId = IdGenerator.generate("PCFG");
-            for (PortfolioConfiguration old : configurations.history(id)) {
-                if ("ACCEPTED".equals(old.getState()) && old.getEffectiveDate().equals(effective)) {
-                    end(old, "REPLACED", at, newId);
-                }
-            }
-            PortfolioConfiguration configuration = new PortfolioConfiguration();
-            configuration.setId(newId);
-            configuration.setPortfolioId(id);
-            configuration.setSourceVersion(version);
-            configuration.setAssetType(type.name());
-            configuration.setSubmittedAt(at);
-            configuration.setEffectiveDate(effective);
-            configuration.setEffectiveAt(utc(window.cutover(effective)));
-            configuration.setState("ACCEPTED");
-            configuration.setActiveSlot(effective);
-            configurations.insert(configuration);
-            for (int index = 0; index < rows.size(); index++) {
-                PortfolioDraftMember draft = rows.get(index);
-                PortfolioConfigurationMember frozen = new PortfolioConfigurationMember();
-                frozen.setId(IdGenerator.generate("PCMEM"));
-                frozen.setConfigurationId(newId);
-                frozen.setAssetType(type.name());
-                frozen.setAssetCode(draft.getAssetCode());
-                frozen.setAssetName(targets.get(index).assetName());
-                frozen.setWeightRatio(draft.getWeightRatio());
-                frozen.setOrderIndex(index);
-                members.insert(frozen);
-            }
-            portfolio.setFixedAssetType(type.name());
-            portfolio.setStatus("PUBLISHED");
-            replace(portfolio, submitted);
+            freeze(portfolio, rows, targets, type, effective, submitted);
             return state(portfolio, submitted, 1, 20);
         }
         throw new BusinessException(50301, "提交校验跨越生效窗口，请重新确认后重试");
+    }
+
+    /** Shared immutable freezer; caller holds P and has completed operation-specific admission. */
+    private String freeze(Portfolio portfolio, List<PortfolioDraftMember> rows, List<PortfolioTargetView> targets,
+            MarketAssetType type, LocalDate effective, Instant submitted) {
+        LocalDateTime at = utc(submitted);
+        String newId = IdGenerator.generate("PCFG");
+        for (PortfolioConfiguration old : configurations.history(portfolio.getId())) {
+            if ("ACCEPTED".equals(old.getState()) && old.getEffectiveDate().equals(effective)) {
+                end(old, "REPLACED", at, newId);
+            }
+        }
+        PortfolioConfiguration configuration = new PortfolioConfiguration();
+        configuration.setId(newId);
+        configuration.setPortfolioId(portfolio.getId());
+        configuration.setSourceVersion(portfolio.getVersion());
+        configuration.setAssetType(type.name());
+        configuration.setSubmittedAt(at);
+        configuration.setEffectiveDate(effective);
+        configuration.setEffectiveAt(utc(window.cutover(effective)));
+        configuration.setState("ACCEPTED");
+        configuration.setActiveSlot(effective);
+        configurations.insert(configuration);
+        for (int index = 0; index < rows.size(); index++) {
+            PortfolioDraftMember draft = rows.get(index);
+            PortfolioConfigurationMember frozen = new PortfolioConfigurationMember();
+            frozen.setId(IdGenerator.generate("PCMEM"));
+            frozen.setConfigurationId(newId);
+            frozen.setAssetType(type.name());
+            frozen.setAssetCode(draft.getAssetCode());
+            frozen.setAssetName(targets.get(index).assetName());
+            frozen.setWeightRatio(draft.getWeightRatio());
+            frozen.setOrderIndex(index);
+            members.insert(frozen);
+        }
+        portfolio.setFixedAssetType(type.name());
+        portfolio.setStatus("PUBLISHED");
+        replace(portfolio, submitted);
+        return configuration.getId();
+    }
+
+    /** Strategy path cannot be reached by hand-written draft/submit endpoints. Ratios retain Runner's 18 places. */
+    @Override
+    public String acceptStrategy(Portfolio portfolio, com.fasterxml.jackson.databind.JsonNode configuration,
+            java.util.Map<String, PortfolioTargetView> targets, LocalDate effective, Instant submitted) {
+        if (!"STRATEGY".equals(portfolio.getPortfolioType()) || !"INDEPENDENT".equals(portfolio.getSource())
+                || "ARCHIVED".equals(portfolio.getStatus()) || !"STOCK".equals(portfolio.getAssetTypes())) {
+            throw new BusinessException(40903, "当前组合不接受策略配置");
+        }
+        java.util.TreeSet<String> codes = new java.util.TreeSet<>();
+        configuration.path("weights").fieldNames().forEachRemaining(codes::add);
+        com.exchange.platform.research.service.support.StrategyRunnerProtocol.verifyConfiguration(configuration, codes);
+        if (codes.size() > 500 || !targets.keySet().equals(codes)) {
+            throw new BusinessException(40001, "策略配置超出P有界成员能力或缺少受信身份");
+        }
+        List<PortfolioDraftMember> rows = new ArrayList<>();
+        List<PortfolioTargetView> frozen = new ArrayList<>();
+        for (String code : codes) {
+            PortfolioDraftMember row = new PortfolioDraftMember();
+            row.setAssetType("STOCK");
+            row.setAssetCode(code);
+            row.setWeightRatio(new BigDecimal(configuration.path("weights").path(code).asText()));
+            rows.add(row);
+            frozen.add(targets.get(code));
+        }
+        return freeze(portfolio, rows, frozen, MarketAssetType.STOCK, effective, submitted);
     }
 
     /** {@inheritDoc} */
@@ -235,14 +269,16 @@ public class PortfolioConfigurationServiceImpl implements PortfolioConfiguration
         }
         List<PortfolioDraftView.Member> frozen = members.members(row.getId()).stream().map(member ->
             new PortfolioDraftView.Member(MarketAssetType.valueOf(member.getAssetType()), member.getAssetCode(),
-                member.getAssetName(), member.getWeightRatio().movePointRight(2).toPlainString(), member.getOrderIndex())).toList();
+                member.getAssetName(), ("CUSTOM".equals(portfolio.getPortfolioType())
+                    ? member.getWeightRatio().movePointRight(2).setScale(12, java.math.RoundingMode.UNNECESSARY)
+                    : member.getWeightRatio().movePointRight(2)).toPlainString(), member.getOrderIndex())).toList();
         BigDecimal total = frozen.stream().map(item -> new BigDecimal(item.weightPercent())).reduce(BigDecimal.ZERO, BigDecimal::add);
         return new PortfolioConfigurationView(row.getId(), row.getSourceVersion(), MarketAssetType.valueOf(row.getAssetType()),
             row.getSubmittedAt().toInstant(ZoneOffset.UTC), row.getEffectiveDate(), row.getEffectiveAt().toInstant(ZoneOffset.UTC),
             status, row.getEndedAt() == null ? null : row.getEndedAt().toInstant(ZoneOffset.UTC), row.getReplacedBy(),
             active ? row.getEffectiveDate() : null, until, frozen,
             "STOCK".equals(row.getAssetType()) ? new BigDecimal("100").subtract(total).toPlainString() : null,
-            pending && !"ARCHIVED".equals(portfolio.getStatus()));
+            pending && "CUSTOM".equals(portfolio.getPortfolioType()) && !"ARCHIVED".equals(portfolio.getStatus()));
     }
 
     private void end(PortfolioConfiguration row, String state, LocalDateTime at, String replacement) {

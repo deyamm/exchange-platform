@@ -172,3 +172,19 @@ export interface PortfolioStrategyView {
   artifactsRetained: boolean;
   diagnostic: string;
 }
+
+/** P original processing is separate from S calculation status and daily NAVs. */
+export interface PortfolioAdoption {
+  id: string;
+  portfolioId: string;
+  instanceId: string;
+  decisionId: string;
+  adoptionStatus: 'ADOPTED' | 'REJECTED' | 'NO_ACTION';
+  executionStatus: string;
+  reason: string;
+  configurationId: string | null;
+  stateId: string | null;
+  effectiveDate?: string;
+  snapshotId?: string;
+  replacedBy?: string | null;
+}

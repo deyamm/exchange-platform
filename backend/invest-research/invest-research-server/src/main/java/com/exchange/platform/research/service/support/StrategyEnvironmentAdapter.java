@@ -23,4 +23,12 @@ public interface StrategyEnvironmentAdapter {
      * remote work, so one environment cannot freeze unrelated S references or cleanup.
      */
     JsonNode lock(StrategyInstance instance, LocalDateTime logicalTime);
+
+    /** Optional environment-owned first binding in the same S creation transaction. */
+    default void created(StrategyInstance instance) {
+    }
+
+    /** Optional environment-owned pause effects; S instance/event locks precede local environment locks. */
+    default void stopped(StrategyInstance instance) {
+    }
 }

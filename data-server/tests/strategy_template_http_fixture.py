@@ -130,3 +130,9 @@ app.include_router(returns_router, prefix="/api/v1")
 
 from app.api.v1.backtest_analysis_api import router as analysis_router
 app.include_router(analysis_router, prefix="/api/v1")
+
+# P core/reader stay production; only the external supplier is the same explicit fixture as H.
+from app.api.v1 import portfolio_valuation_api
+from app.service.portfolio_valuation import PortfolioValuationService
+portfolio_valuation_api.PortfolioValuationService = lambda: PortfolioValuationService(provider=HistoryMarketProvider())
+app.include_router(portfolio_valuation_api.router, prefix="/api/v1")

@@ -131,6 +131,7 @@ public class StrategyRuntimeServiceImpl implements StrategyRuntimeService {
             instance.setCreatedAt(instances.now());
             instance.setUpdatedAt(instance.getCreatedAt());
             instances.insert(instance);
+            adapter.created(instance);
             return view(instance);
         });
     }
@@ -172,6 +173,7 @@ public class StrategyRuntimeServiceImpl implements StrategyRuntimeService {
                     events.cancelPending(id, instances.now());
                     instance.setStatus("STOPPED");
                     instance.setActiveObjectKey(null);
+                    adapter(instance).stopped(instance);
                 }
                 instance.setRevision(instance.getRevision() + 1);
                 save(instance);

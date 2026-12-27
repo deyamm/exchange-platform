@@ -45,3 +45,11 @@ V4新增research_portfolio_snapshot及research_portfolio_valuation_attempt。快
 PortfolioValuationJob默认上海21:30运行，`portfolio.valuation.cron`可配置，`portfolio.valuation.scheduler-enabled=false`关闭；游标每批100组合，归档已完成截止日不再入选。漏跑/失败由相同顺序服务补齐，不增加任务基础设施。
 
 任务内已验证生产M/A查询切片、真实Python HTTP及隔离SQL持久化，外部Tushare使用受控fixture。完整UI→网关、完整采集发布、真实供应商覆盖和独立阶段业务验收留[TASK-INT-001](../development/tasks/integration/TASK-INT-001.md)，未执行前不得声称D1验收通过。无P-05～07分析或S/H/B接口。
+
+## D7/G2 理论运行状态
+
+独立CUSTOM/STRATEGY共用正式采用后的ACCEPTED配置和原估值链；定时游标同样包含策略组合。没有生效配置/完整原链便不产生成功日终结果；暂停继续估值，归档最多补齐冻结截止。
+
+内部`POST /api/v1/research/portfolio-valuation/open`复用同一ValuationPlan/Result及calculate_day，唯一期初状态消费者为P生产环境适配：仅T-1收盘行、T日已可见公司行为，先权益再当日生效配置；不读取/伪造T收盘。evidence.phase=OPEN_REFERENCE，quotes中的close仅显式参考投影，不是行情收盘/当日收益观测，不能持久化为P-04日终快照。公告仅日期时要求imp_ann_date<T，无法证明开盘可见便422；缺先前收盘、原链/来源更正、权益覆盖不全均拒绝。日终evaluate仍phase=CLOSE并核对真实pre_close。
+
+P准备状态保存INITIAL_REFERENCE/CLOSE_SNAPSHOT/OPEN_REFERENCE种类、配置/原链/来源/成分值、理论份额、连续持有期及批次参考收益依据，最终S短事务只核本地原ID/修订哈希。Runner状态保持既有strict schema，理论不提供availableAmount/quantity/cost。细节见[P-04](../knowledge/modules/P/P-04.md#p-runtime-state)，验证见[TASK-P-03-002](../development/tasks/P/TASK-P-03-002.md#verification)。

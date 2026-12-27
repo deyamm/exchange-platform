@@ -14,6 +14,11 @@ public interface PortfolioConfigurationService {
     /** 切换前撤销指定配置；不恢复已替换项，主档版本递增一次。 */
     PortfolioConfigurationStateView cancel(String id, String configurationId, long version);
 
+    /** Trusted P adopter only: validated S output and resolved original members, under the P lock. */
+    String acceptStrategy(Portfolio portfolio, com.fasterxml.jackson.databind.JsonNode configuration,
+        java.util.Map<String, com.exchange.platform.research.api.response.PortfolioTargetView> targets,
+        java.time.LocalDate effective, java.time.Instant submitted);
+
     /** 调用方已持锁；冻结归档截止、取消未生效项，不生成估值。 */
     void prepareArchive(Portfolio portfolio);
 }
