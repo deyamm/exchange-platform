@@ -73,7 +73,7 @@ FAILED 保留已知失败/错误，包含旧夹具失配，须结合问题归因
 | P-02 | 组合配置管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-REV-012](tasks/integration/TASK-REV-012.md#verification)（D7/G6 DONE）；实现沿G2/G4 | 原自定义草稿与策略只读配置保持；ACCOUNT仅展示H实际数量/成本及同修订原日终权重，无依据不造目标/偏离。写拒绝、来源切换/分页及D1股票/指数真实页面回归通过；完整模块另计；[知识](../knowledge/modules/P/P-02.md) |
 | P-03 | 组合发布与调仓 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-REV-012](tasks/integration/TASK-REV-012.md#verification)（D7/G6 DONE）；实现沿G2 | 无H/B持续理论闭环、严格下一09:15/休市迟到、采用幂等/同窗替换、暂停恢复/归档及异常/全现金已独立复验。R1修复原权重舍入超1导致Runner拒绝，原价值DOWN18投影且原快照不变，五成员收盘/开盘回归通过；D7明示出口PASSED，完整模块另计；[知识](../knowledge/modules/P/P-03.md) |
 | P-04 | 组合净值与快照 | IMPLEMENTED | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-REV-012](tasks/integration/TASK-REV-012.md#verification)（D7/G6 DONE）；原D1/G2/G4实现保持 | 理论CUSTOM/STRATEGY原估值链及ACCOUNT只引H原NAV保持；Runner比例从原成分价值DOWN18投影，原HALF_EVEN权重不改。真实五成员/来源缺失/修订、D1股票指数Chrome及ACCOUNT离线原读通过；全来源/live与完整模块验证不外推；[知识](../knowledge/modules/P/P-04.md) |
-| P-05 | 组合结构分析 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
+| P-05 | 组合结构分析 | PARTIAL | PARTIAL | PARTIAL | NOT_RUN | NONE | [TASK-P-05-001](tasks/P/TASK-P-05-001.md#verification)（D8/G1独立来源DONE） | 独立组合结构/集中度/共同有效日相关性已实现并完成必要验证；同日原快照、现金分母、历史未知分类与缺样本语义明确。账户来源留D8/G3，行业/板块历史覆盖仍不足；本任务不代表P-05整体或D8验收；[知识](../knowledge/modules/P/P-05.md) |
 | P-06 | 组合表现分析 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
 | P-07 | 组合贡献分析 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
 

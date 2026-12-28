@@ -28,3 +28,6 @@ router.include_router(strategy_runner_router)
 
 from .backtest_analysis_api import router as backtest_analysis_router
 router.include_router(backtest_analysis_router)
+
+from .portfolio_structure_api import router as portfolio_structure_router
+router.include_router(portfolio_structure_router)

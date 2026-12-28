@@ -99,6 +99,11 @@ public interface DataServiceClient {
     com.exchange.platform.data.client.dto.PortfolioValuationResult preparePortfolioOpen(
         @RequestBody com.exchange.platform.data.client.dto.PortfolioValuationPlan plan);
 
+    /** P-05消费P原配置/日收益；纯统计不生成估值或持仓。 */
+    @PostMapping("/research/portfolio-structure/evaluate")
+    com.fasterxml.jackson.databind.JsonNode evaluatePortfolioStructure(
+        @RequestBody com.exchange.platform.data.client.dto.PortfolioStructurePlan plan);
+
     /** 读取指定指数当前全部成分股代码，不分页。 */
     @GetMapping("/data-analytics/index-constituent-codes")
     List<String> getIndexConstituentCodes(

@@ -1,4 +1,9 @@
 import http from '/@/utils/http';
+import type {
+  PortfolioStructureRequest,
+  PortfolioStructureResult,
+} from '/@/types/portfolio/structure';
+
 import type { PageResult } from '/@/types/common';
 import type {
   PortfolioConfigurationStateView,
@@ -10,6 +15,14 @@ import type {
   PortfolioView,
   PortfolioValuationState,
 } from '/@/types/portfolio';
+
+/** P-05只读查询原P事实，日期/分母来自本次提交的条件。 */
+export function getPortfolioStructure(
+  id: string,
+  params: PortfolioStructureRequest,
+): Promise<PortfolioStructureResult> {
+  return http.get(`/api/v1/research/portfolios/${encodeURIComponent(id)}/structure`, { params });
+}
 
 /** 读取P保存的原结果，查询不会触发市场取数或重算。 */
 export function getPortfolioValuations(id: string, pageNo = 1): Promise<PortfolioValuationState> {

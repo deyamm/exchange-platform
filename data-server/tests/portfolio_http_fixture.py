@@ -45,12 +45,14 @@ from app.api.v1.portfolio_valuation_api import router  # noqa: E402
 from app.api.v1.account_cash_flow_api import router as account_router  # noqa: E402
 from app.api.v1.account_calculation_api import router as calculation_router  # noqa: E402
 from app.api.v1.account_returns_api import router as returns_router  # noqa: E402
+from app.api.v1.portfolio_structure_api import router as structure_router  # noqa: E402
 
 app = FastAPI()
 app.include_router(router, prefix="/api/v1")
 app.include_router(account_router, prefix="/api/v1")
 app.include_router(calculation_router, prefix="/api/v1")
 app.include_router(returns_router, prefix="/api/v1")
+app.include_router(structure_router, prefix="/api/v1")
 
 
 @app.middleware("http")

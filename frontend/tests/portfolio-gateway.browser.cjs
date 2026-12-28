@@ -243,6 +243,86 @@ test(
         url: 'http://localhost:8888/__portfolio_gateway_test.html',
       });
 
+      if (spec.structure) {
+        const section = '[data-testid="portfolio-structure"]';
+        const setDate = async (index, value) => {
+          await evaluate(`(() => {
+            const el=document.querySelectorAll('${section} .el-date-editor input')[${index}];
+            el.value=${JSON.stringify(value)};
+            el.dispatchEvent(new Event('input',{bubbles:true}));
+            el.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',bubbles:true}));
+            el.blur();
+          })()`);
+        };
+        const query = async () => {
+          await evaluate(`document.querySelector('[data-testid="structure-query"]').click()`);
+          await waitFor(`!document.querySelector('${section} .el-loading-mask')`);
+        };
+        const verify = async () => {
+          await waitFor(`document.querySelectorAll('${section} .el-date-editor input').length===3`);
+          await setDate(0, spec.expectedDate);
+          await setDate(1, '2026-12-17');
+          await setDate(2, spec.expectedDate);
+          await query();
+          await waitFor(
+            `document.querySelector('[data-testid="structure-basis"]')?.innerText.includes(${JSON.stringify(
+              spec.expectedSnapshotId,
+            )})`,
+          );
+          await waitFor(
+            `document.querySelector('${section}')?.innerText.includes('1.000000000000000000')`,
+          );
+          const text = await evaluate(`document.querySelector('${section}').innerText`);
+          assert.match(text, /数量分母 2 个证券成员/);
+          assert.match(text, /现金单列/);
+          assert.match(text, /UNKNOWN/);
+          assert.match(text, /共同有效日期/);
+          assert.match(text, /2026-12-17/);
+          assert.match(text, /2026-12-18/);
+          assert.match(text, /70.533635%/);
+          const cells = await evaluate(`(() => {
+            const row=[...document.querySelectorAll('${section} .el-table__row')].find(el =>
+              el.innerText.includes('600000.SH') && el.innerText.includes('000001.SZ') &&
+              el.innerText.includes('1.000000000000000000'));
+            return row ? [...row.querySelectorAll('td .cell')].map(el=>el.innerText.trim()) : [];
+          })()`);
+          assert.equal(cells[2], '2', 'actual correlation row displays two common samples');
+        };
+        await verify();
+        await setDate(0, '2026-12-16');
+        await setDate(1, '2026-12-16');
+        await setDate(2, '2026-12-16');
+        assert.equal(
+          await evaluate(
+            `document.querySelector('[data-testid="structure-basis"]').innerText.includes('2026-12-18')`,
+          ),
+          true,
+        );
+        await query();
+        await waitFor(
+          `document.querySelector('${section}')?.innerText.includes('保留上次成功结果')`,
+        );
+        assert.match(
+          await evaluate(`document.querySelector('${section}').innerText`),
+          /指定日期没有已生效的P原配置/,
+        );
+        assert.equal(
+          await evaluate(
+            `document.querySelector('[data-testid="structure-basis"]').innerText.includes(${JSON.stringify(
+              spec.expectedSnapshotId,
+            )})`,
+          ),
+          true,
+        );
+        await evaluate('window.__p05ReloadMarker=true');
+        await call('Page.reload');
+        await waitFor(`!window.__p05ReloadMarker && !!document.querySelector('${section}')`);
+        await verify();
+        await fs.writeFile(resultFile, spec.expectedSnapshotId);
+        assert.deepEqual(errors, []);
+        return;
+      }
+
       if (spec.account) {
         const derived = 'ACCOUNT:' + spec.accountId;
         const section = '[data-testid="account-portfolio"]';

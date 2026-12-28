@@ -7,6 +7,103 @@ const ts = require('typescript');
 const { parse } = require('@vue/compiler-sfc');
 const vue = require('vue');
 
+/** Execute P-05's actual setup with controlled completion of independent reads. */
+function structureHarness(getPortfolioStructure) {
+  const props = vue.reactive({ portfolioId: 'P1', latestDate: '2026-12-18' });
+  const scope = vue.effectScope();
+  const exits = [];
+  const source = parse(
+    readFileSync(`${__dirname}/../src/views/portfolio/PortfolioStructure.vue`, 'utf8'),
+  ).descriptor.scriptSetup.content;
+  const script = ts.transpileModule(source + '\nmodule.exports={form,result,loading,error,load};', {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText;
+  const module = { exports: {} };
+  scope.run(() =>
+    vm.runInNewContext(script, {
+      module,
+      exports: module.exports,
+      Intl,
+      Date,
+      Error,
+      defineProps: () => props,
+      require(name) {
+        if (name === 'vue') return { ...vue, onBeforeUnmount: (exit) => exits.push(exit) };
+        if (name.includes('portfolioApi')) return { getPortfolioStructure };
+        if (name.includes('portfolioValuation')) return { valuationPercent: (value) => value };
+        throw Error(name);
+      },
+    }),
+  );
+  return {
+    ...module.exports,
+    props,
+    close() {
+      exits.forEach((exit) => exit());
+      scope.stop();
+    },
+  };
+}
+
+test('P-05 commits query copies, rejects stale dates/identities, and preserves successful context on failure', async () => {
+  const pending = [];
+  const h = structureHarness((id, request) => {
+    const value = deferred();
+    pending.push({ id, request, ...value });
+    return value.promise;
+  });
+  try {
+    const first = h.load();
+    h.form.asOfDate = '2026-12-22';
+    const second = h.load();
+    assert.equal(pending[0].request.asOfDate, '2026-12-18');
+    pending[0].resolve({ asOfDate: '2026-12-18' });
+    await first;
+    assert.equal(h.result.value, null);
+    assert.equal(h.loading.value, true);
+    pending[1].resolve({ asOfDate: '2026-12-22' });
+    await second;
+    assert.equal(h.result.value.asOfDate, '2026-12-22');
+    h.form.asOfDate = '2026-12-23';
+    assert.equal(h.result.value.asOfDate, '2026-12-22');
+    const third = h.load();
+    h.props.portfolioId = 'P2';
+    await vue.nextTick();
+    const fourth = h.load();
+    pending[2].resolve({ asOfDate: '2026-12-23', portfolioId: 'P1' });
+    await third;
+    assert.equal(h.result.value, null);
+    assert.equal(h.loading.value, true);
+    pending[3].resolve({ asOfDate: '2026-12-23', portfolioId: 'P2' });
+    await fourth;
+    assert.equal(h.result.value.portfolioId, 'P2');
+  } finally {
+    h.close();
+  }
+});
+
+test('P-05 failed requery retains labelled original result and unmount invalidates a late completion', async () => {
+  const late = deferred();
+  let calls = 0;
+  const h = structureHarness(async () => {
+    calls++;
+    if (calls === 1) return { asOfDate: '2026-12-18' };
+    if (calls === 2) throw { code: 50303, message: 'calendar unavailable' };
+    return late.promise;
+  });
+  await h.load();
+  h.form.asOfDate = '2026-12-22';
+  await h.load();
+  assert.equal(h.result.value.asOfDate, '2026-12-18');
+  assert.match(h.error.value, /保留上次成功结果/);
+  assert.match(h.error.value, /calendar unavailable/);
+  const last = h.load();
+  h.close();
+  late.resolve({ asOfDate: '2026-12-22' });
+  await last;
+  assert.equal(h.result.value.asOfDate, '2026-12-18');
+});
+
 /** Delays an actual operation boundary independently from a later page operation. */
 function deferred() {
   let resolve;

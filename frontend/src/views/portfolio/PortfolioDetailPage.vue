@@ -141,6 +141,12 @@
           :closable="false"
           title="当前组合已归档，草稿配置只读。"
         />
+        <PortfolioStructure
+          v-if="portfolio.source === 'INDEPENDENT'"
+          :key="`${portfolio.id}-structure`"
+          :portfolio-id="portfolio.id"
+          :latest-date="latestSnapshot?.tradeDate || portfolio.latestNavDate"
+        />
         <el-alert v-if="error" type="error" :closable="false" :title="error" />
       </template>
       <el-alert v-else-if="error" type="error" :closable="false" :title="error" />
@@ -158,6 +164,7 @@ import PortfolioDraftEditor from './PortfolioDraftEditor.vue';
 import PortfolioStrategyRuntime from './PortfolioStrategyRuntime.vue';
 import PortfolioConfigurations from './PortfolioConfigurations.vue';
 import PortfolioValuations from './PortfolioValuations.vue';
+import PortfolioStructure from './PortfolioStructure.vue';
 import type { PortfolioSnapshot } from '/@/types/portfolio';
 
 /** 稳定身份详情只展示真实主档及明确缺失的后续事实。 */
