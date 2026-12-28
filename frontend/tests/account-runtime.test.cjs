@@ -16,7 +16,7 @@ function deferred() {
 }
 const flush = () => new Promise(setImmediate);
 
-function harness(overrides = {}) {
+function harness(overrides = {}, router = { push: async () => {} }) {
   const props = vue.reactive({ account: { id: 'H1', version: 1, managementMode: 'STRATEGY' } });
   const scope = vue.effectScope();
   const exits = [];
@@ -26,7 +26,7 @@ function harness(overrides = {}) {
   ).descriptor.scriptSetup.content;
   const script = ts.transpileModule(
     source +
-      '\nmodule.exports={binding,history,busy,accepted,detail,selectedExecution,trigger,readExecution,execute};',
+      '\nmodule.exports={binding,history,busy,accepted,detail,selectedExecution,trigger,readExecution,execute,openOriginals};',
     {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
     },
@@ -41,7 +41,7 @@ function harness(overrides = {}) {
       defineEmits: () => (event) => changes.push(event),
       require(name) {
         if (name === 'vue') return { ...vue, onBeforeUnmount: (exit) => exits.push(exit) };
-        if (name === 'vue-router') return { useRouter: () => ({ push: async () => {} }) };
+        if (name === 'vue-router') return { useRouter: () => router };
         if (name.includes('strategyRuntimeApi'))
           return {
             getDailyBinding: async (id) => ({
@@ -90,6 +90,29 @@ test('old H mutation receipt cannot cross accounts or release a newer write', as
     assert.equal(h.busy.value, false);
     assert.match(h.accepted.value, /事件已受理/);
     assert.deepEqual(h.changes, ['changed']);
+  } finally {
+    h.close();
+  }
+});
+
+test('H original runtime link resolves a production route and retains the instance identity', async () => {
+  const { createRouter, createMemoryHistory } = require('vue-router');
+  const routeModule = ts.transpileModule(
+    readFileSync(`${__dirname}/../src/router/route.ts`, 'utf8'),
+    { compilerOptions: { module: ts.ModuleKind.CommonJS } },
+  ).outputText;
+  const routes = { exports: {} };
+  vm.runInNewContext(routeModule, { module: routes, exports: routes.exports });
+  const router = createRouter({ history: createMemoryHistory(), routes: routes.exports.dynamicRoutes });
+  let target;
+  const h = harness({}, { push: (location) => { target = router.resolve(location); } });
+  try {
+    await flush();
+    h.binding.value = { instanceId: 'I-H1' };
+    h.openOriginals();
+    assert.ok(target.matched.length > 0);
+    assert.equal(target.name, 'strategyRuntime');
+    assert.equal(target.query.instanceId, 'I-H1');
   } finally {
     h.close();
   }

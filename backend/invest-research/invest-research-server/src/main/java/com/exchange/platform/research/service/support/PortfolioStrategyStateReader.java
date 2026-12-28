@@ -1,6 +1,7 @@
 package com.exchange.platform.research.service.support;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -167,19 +168,34 @@ public class PortfolioStrategyStateReader {
                 state.put("asOf", original.latest().getTradeDate().atTime(18, 0).toString());
             }
             state.put("netValue", value.netValue());
+            BigDecimal netValue = new BigDecimal(value.netValue());
+            if (netValue.signum() <= 0) {
+                throw conflict("P理论状态净值非法");
+            }
             BigDecimal total = BigDecimal.ZERO;
+            BigDecimal totalValue = new BigDecimal(value.cashValue());
+            if (totalValue.signum() < 0) {
+                throw conflict("P理论状态现金非法");
+            }
             ObjectNode details = evidence.putObject("holdings");
             for (PortfolioValuationResult.Position position : value.members()) {
-                BigDecimal weight = new BigDecimal(position.currentWeight());
+                BigDecimal endValue = new BigDecimal(position.endValue());
+                if (endValue.signum() < 0) {
+                    throw conflict("P理论状态成分价值非法");
+                }
+                totalValue = totalValue.add(endValue);
+                // Like H's Runner projection, round down from original values so independently
+                // HALF_EVEN-rounded snapshot weights cannot sum above one. Originals stay intact.
+                BigDecimal weight = endValue.divide(netValue, 18, RoundingMode.DOWN);
                 if (weight.signum() > 0) {
                     ObjectNode detail = holding(position, original, days, logical.toLocalDate());
-                    holdings.putObject(position.assetCode()).put("weight", position.currentWeight())
+                    holdings.putObject(position.assetCode()).put("weight", weight.toPlainString())
                         .put("holdingDays", detail.path("holdingDays").asInt());
                     details.set(position.assetCode(), detail);
                     total = total.add(weight);
                 }
             }
-            if (total.signum() < 0 || total.compareTo(BigDecimal.ONE) > 0 || new BigDecimal(value.netValue()).signum() <= 0) {
+            if (total.compareTo(BigDecimal.ONE) > 0 || totalValue.compareTo(netValue) != 0) {
                 throw conflict("P理论状态权重或净值非法");
             }
             state.put("cashWeight", BigDecimal.ONE.subtract(total).toPlainString());

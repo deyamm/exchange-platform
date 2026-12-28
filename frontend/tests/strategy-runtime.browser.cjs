@@ -31,7 +31,7 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
   let chrome;
   let ws;
   try {
-    const { createServer } = require('vite');
+    const { createServer, loadConfigFromFile } = require('vite');
     const vue = require('@vitejs/plugin-vue');
     server = await createServer({
       configFile: false,
@@ -71,6 +71,26 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
         proxy: { '/api': { target: gateway, changeOrigin: true } },
       },
     });
+    if (process.env.STRATEGY_D7_APP_SPEC) {
+      await server.close();
+      const loaded = await loadConfigFromFile(
+        { command: 'serve', mode: 'development' },
+        path.join(frontend, 'vite.config.ts'),
+        frontend,
+      );
+      // Load production main/App/router/layout/menu; only the isolated Gateway address changes.
+      server = await createServer({
+        ...loaded.config,
+        configFile: false,
+        root: frontend,
+        logLevel: 'error',
+        server: {
+          ...loaded.config.server,
+          host: '127.0.0.1', port: frontendPort, strictPort: true, open: false,
+          proxy: { '/api': { target: gateway, changeOrigin: true } },
+        },
+      });
+    }
     await server.listen();
     chrome = spawn(
       process.env.CHROME_BIN || '/opt/google/chrome/chrome',
@@ -203,6 +223,49 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
       throw Error('页面没有完成导航');
     };
     await call('Runtime.enable');
+    if (process.env.STRATEGY_D7_APP_SPEC) {
+      const spec = JSON.parse(process.env.STRATEGY_D7_APP_SPEC);
+      await call('Network.enable');
+      await call('Network.setCookie', {
+        name: 'token', value: 'isolated-d7', url: `http://127.0.0.1:${frontendPort}`,
+      });
+      await call('Page.addScriptToEvaluateOnNewDocument', {
+        source: `sessionStorage.setItem('exchange-sys-data-collection:userInfo',JSON.stringify({userName:'admin',photo:'',time:0,roles:['admin'],authBtnList:[]}))`,
+      });
+      const visit = async (route, marker) => {
+        await call('Page.navigate', { url: `http://127.0.0.1:${frontendPort}/#${route}` });
+        await waitFor(`!!document.querySelector(${JSON.stringify(marker)})`);
+      };
+      await visit(`/account?account=${spec.accountId}`, '.account-page');
+      await waitFor(`document.body.innerText.includes('查看 S 原运行')`);
+      await reload();
+      await waitFor(`document.body.innerText.includes('查看 S 原运行')`);
+      assert.ok(await evaluate(`document.body.innerText.includes('独立组合') && document.body.innerText.includes('策略运行')`), 'production menus render');
+      await click('查看 S 原运行');
+      await waitFor(`location.hash.includes('/strategy-runtime') && location.hash.includes(${JSON.stringify(spec.instanceId)}) && !!document.querySelector('.strategy-runtime')`);
+      await visit(`/portfolio/${spec.portfolioId}`, '.portfolio-detail');
+      await waitFor(`document.querySelector('.portfolio-detail .heading')?.textContent.includes(${JSON.stringify(spec.portfolioCode)})`);
+      await reload();
+      await waitFor(`document.querySelector('.portfolio-detail .heading')?.textContent.includes(${JSON.stringify(spec.portfolioCode)})`);
+      await visit(`/portfolio/ACCOUNT:${spec.accountId}`, '.portfolio-detail');
+      await waitFor(`document.querySelector('.portfolio-detail .heading')?.textContent.includes(${JSON.stringify(spec.accountCode)}) && document.querySelector('[data-testid="account-portfolio"]')?.textContent.includes(${JSON.stringify(spec.accountId)})`);
+      await reload();
+      await waitFor(`document.querySelector('.portfolio-detail .heading')?.textContent.includes(${JSON.stringify(spec.accountCode)}) && document.querySelector('[data-testid="account-portfolio"]')?.textContent.includes(${JSON.stringify(spec.accountId)})`);
+      for (const item of spec.cases) {
+        const query = new URLSearchParams({ kind: 'decisions', id: item.decision });
+        await visit('/strategy-runtime?' + query, '.strategy-runtime');
+        await waitFor(`document.querySelector('.original-identity')?.textContent.includes(${JSON.stringify(item.decision)})`);
+        await click('刷新原反馈');
+        await waitFor(`document.querySelector('.feedback')?.textContent.includes('采用') && !document.querySelector('.feedback .el-alert')`);
+        await reload();
+        await waitFor(`document.querySelector('.original-identity')?.textContent.includes(${JSON.stringify(item.decision)})`);
+      }
+      await visit(`/backtest-results?taskId=${spec.taskId}&attemptId=${spec.attemptId}`, '.result-page');
+      await waitFor(`document.querySelector('[data-testid="result-analysis-id"]')?.textContent===${JSON.stringify(spec.analysisId)}`);
+      await reload();
+      await waitFor(`document.querySelector('[data-testid="result-analysis-id"]')?.textContent===${JSON.stringify(spec.analysisId)}`);
+      return;
+    }
     /** Navigation uses a real page URL and original-id route, preserving it across browser reload. */
     const navigate = async (query) => {
       const before = (await call('Page.getFrameTree')).frameTree.frame.loaderId;

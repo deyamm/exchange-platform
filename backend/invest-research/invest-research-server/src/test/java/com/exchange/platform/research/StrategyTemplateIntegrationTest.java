@@ -5840,7 +5840,7 @@ class StrategyTemplateIntegrationTest {
         p03Time("2026-12-24T09:14:00");
         String next = p03Decision(id, "DECISION");
         JsonNode input = storedJson("SELECT investment_state_json FROM research_strategy_run WHERE id=(SELECT run_id FROM research_strategy_decision WHERE id=?)", next);
-        assertThat(input.at("/holdings/000001.SZ/weight")).isEqualTo(first.at("/members/0/currentWeight"));
+        assertThat(input.at("/holdings/000001.SZ/weight").asText()).isEqualTo("0.502487562189054726");
         assertThat(input.at("/holdings/000001.SZ/holdingDays").asInt()).isEqualTo(1);
         assertThat(input.path("netValue").asText()).isEqualTo("1.005000000000000000");
         assertThat(input.has("availableAmount")).isFalse();
@@ -5851,6 +5851,56 @@ class StrategyTemplateIntegrationTest {
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account", Integer.class)).isZero();
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_task", Integer.class)).isZero();
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio_configuration", Integer.class)).isEqualTo(1);
+    }
+
+    /** Rounded snapshot weights may exceed one; original values still yield a valid next Runner input. */
+    @Test
+    void p03FullyInvestedRoundingRetainsOriginalsAndContinuesRunner() throws Exception {
+        List<String> codes = List.of("000001.SZ", "000002.SZ", "000003.SZ", "000004.SZ", "000005.SZ");
+        JsonNode publication = hPublication("p03-rounding", "1", codes);
+        p03Prices();
+        sql.update("UPDATE type_exchange_data.p03_prices SET close=1,pre_close=1");
+        for (String code : codes.subList(1, codes.size())) {
+            sql.update("INSERT INTO type_exchange_data.p03_prices VALUES(?,'2026-12-22',1,1),(?,'2026-12-23',?,1)",
+                code, code, code.equals("000005.SZ") ? 2 : 1);
+        }
+        p03Time("2026-12-23T09:14:00");
+        String id = portfolios().create(p01Input(publication, "P03-ROUNDING")).id();
+        StrategyInstanceView instance = p03().create(id, json.valueToTree(Map.of("DECISION", "09:14:00", "EXIT_RISK", "09:15:00")));
+        sql.update("UPDATE research_strategy_instance SET created_at='2026-12-21 00:00:00' WHERE id=?", instance.id());
+        p03().control(id, instance.revision(), true);
+        JsonNode adopted = p03().adopt(id, p03Decision(id, "DECISION"));
+        sql.update("DELETE FROM research_portfolio_configuration_member WHERE configuration_id=?", adopted.path("configurationId").asText());
+        int order = 0;
+        for (String code : codes) {
+            sql.update("INSERT INTO research_portfolio_configuration_member(id,configuration_id,asset_type,asset_code,asset_name,weight_ratio,order_index) VALUES(?,?,'STOCK',?,?,'0.20000000000000',?)",
+                com.exchange.platform.common.core.util.IdGenerator.generate("PTCM"), adopted.path("configurationId").asText(), code, code, order++);
+        }
+        p03Time("2026-12-23T18:01:00");
+        research.getBean(com.exchange.platform.research.service.PortfolioValuationService.class).calculate(id,
+            new com.exchange.platform.research.api.request.PortfolioValuationRequest(java.time.LocalDate.parse("2026-12-23"), null, null));
+        JsonNode original = storedJson("SELECT result_json FROM research_portfolio_snapshot WHERE portfolio_id=?", id);
+        java.math.BigDecimal rounded = java.math.BigDecimal.ZERO;
+        for (JsonNode member : original.path("members")) {
+            rounded = rounded.add(new java.math.BigDecimal(member.path("currentWeight").asText()));
+        }
+        assertThat(rounded).isEqualByComparingTo("1.000000000000000001");
+        assertThat(original.path("cashValue").asText()).isEqualTo("0.000000000000000000");
+        assertThat(new java.math.BigDecimal(original.path("netValue").asText())).isEqualByComparingTo("1.2");
+        // Both saved-close and next-open projections pass the actual HTTP Runner's strict sum contract.
+        for (String time : List.of("2026-12-24T09:14:00", "2026-12-24T09:15:00")) {
+            p03Time(time);
+            String decision = p03Decision(id, time.endsWith("09:14:00") ? "DECISION" : "EXIT_RISK");
+            JsonNode input = storedJson("SELECT investment_state_json FROM research_strategy_run WHERE id=(SELECT run_id FROM research_strategy_decision WHERE id=?)", decision);
+            java.math.BigDecimal total = new java.math.BigDecimal(input.path("cashWeight").asText());
+            for (JsonNode holding : input.path("holdings")) {
+                assertThat(new java.math.BigDecimal(holding.path("weight").asText())).isNotNegative();
+                total = total.add(new java.math.BigDecimal(holding.path("weight").asText()));
+            }
+            assertThat(total).isEqualByComparingTo("1");
+            assertThat(input.path("holdings").size()).isEqualTo(5);
+        }
+        assertThat(storedJson("SELECT result_json FROM research_portfolio_snapshot WHERE portfolio_id=?", id)).isEqualTo(original);
     }
 
     /** Pause cancels future targets, effective allocation keeps valuing, resume never duplicates/replays old work. */
@@ -7407,6 +7457,11 @@ class StrategyTemplateIntegrationTest {
             ((ArrayNode) spec.path("cases")).addObject().put("decision", dailyDecision).put("kind", "PERFORMANCE").put("id", dailyReturn.id()).put("basis", "日常模拟账户");
             ((ArrayNode) spec.path("cases")).addObject().put("decision", historicalDecision).put("kind", "BACKTEST_ANALYSIS").put("id", analysis.path("id").asText()).put("basis", "历史模拟回测");
             runOriginalBrowser(Map.of("STRATEGY_G5_SPEC", spec.toString(), "STRATEGY_ORIGINAL_IDS", pDecision + "," + dailyDecision + "," + historicalDecision), "g5");
+            ObjectNode application = spec.deepCopy();
+            application.put("portfolioId", portfolio).put("accountId", account).put("instanceId", dailyInstance)
+                .put("portfolioCode", portfolios().get(portfolio).code()).put("accountCode", accounts().get(account).code())
+                .put("taskId", task).put("attemptId", attempt).put("analysisId", analysis.path("id").asText());
+            runOriginalBrowser(Map.of("STRATEGY_D7_APP_SPEC", application.toString(), "STRATEGY_ORIGINAL_IDS", pDecision + "," + dailyDecision + "," + historicalDecision), "d7-app");
             assertThat(g5Facts()).isEqualTo(before);
         } finally {
             pythonProcess = pythonBuilder.start();

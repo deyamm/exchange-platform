@@ -44,6 +44,8 @@ STRATEGY仍拒绝手工草稿提交/撤销，GET配置沿上文只读协议。`P
 
 S权重保留18位比例（V24成员列DECIMAL(19,18)），CUSTOM草稿精度保持12位百分数/14位比例。实际校验完成后的服务端submittedAt决定严格下一09:15；锁外身份准备日期与最终窗口不一致时409重试，不回填逻辑时间。同窗替换、有效/历史与原成员沿原配置协议。
 
+P向Runner提供实际理论状态时，先核原净值大于0、原现金及成分价值非负且价值合计精确等于净值，再按原`endValue/netValue`以18位DOWN投影成分比例，现金比例取1减成分比例合计。此约定与H状态适配一致；舍入余数只属于Runner比例投影，不代表额外现金或收益。原日终及开盘参考的`currentWeight`仍按估值契约保留，不能将分别HALF_EVEN舍入后的原权重直接相加并据微小超额拒绝合法状态；适配不改写原配置、估值或依据。修复及边界证据见[TASK-REV-012 R1](../development/tasks/integration/TASK-REV-012.md#verification)。
+
 前缀`/api/v1/research/portfolios/{id}/strategy-runtime`：
 
 | 方法/后缀 | 精确输入 | 输出/语义 |

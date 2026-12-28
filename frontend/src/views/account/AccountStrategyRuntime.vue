@@ -319,7 +319,7 @@ async function readFeedback(row: DailyExecution) {
 function openOriginals() {
   if (binding.value?.instanceId)
     void router.push({
-      path: '/strategy/runtime',
+      path: '/strategy-runtime',
       query: { instanceId: binding.value.instanceId },
     });
 }

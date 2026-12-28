@@ -1,7 +1,7 @@
 # 当前工作指针
 
-当前无活动开发任务。上一任务[TASK-S-06-002](tasks/S/TASK-S-06-002.md#handoff)已DONE，仅完成D7/G5跨环境反馈、原件/已有表现引用及必要自检/真实联验；S-06/S-07整模块、完整D7阶段出口及D8尚未完成。
+当前无活动开发任务。上一任务[TASK-REV-012](tasks/integration/TASK-REV-012.md#handoff)（D7/G6）于2026-12-28 DONE；D7明示范围独立审查、真实集成及适用业务出口PASSED，两项缺陷已修复复验。P/S/H整模块及生产/live范围仍依[STATUS](STATUS.md)，不随D7整体提升。
 
-实际基线`master@93783d3103c59f059bc32945a74b088f0ca0dc62`加G5未提交工作区；暂存区为空，未stage/commit/push。代码/测试/知识/契约及4个未跟踪交付须保护，详细验证、图限制和进程清单见上方交接；无所属遗留进程。
+实际HEAD仍为`master@1768e7eeafe41002a496c57953dbd9d7f13b3953`。G1～G5已提交；本任务P状态舍入适配、H→S路由、Java/Node/Chrome回归及相关契约/知识/状态文档均未暂存提交，须保护。本次未stage/commit/push，无所属测试常驻进程；最终证据及GitNexus异常/漂移限制见任务。
 
-下一建议[TASK-REV-012](tasks/integration/TASK-REV-012.md)（D7/G6独立审查、真实集成及阶段验收）仅PLANNED、未启动。待明确授权后新窗口串行接收，按project-start→task-review执行；不自动恢复旧TASK-P-01-001或启动D8。
+下一步仅依新授权开始任务或处理提交；先核Git与上述交接。不恢复旧TASK-P-01-001、不启动D8，本次未生成阶段8计划。
