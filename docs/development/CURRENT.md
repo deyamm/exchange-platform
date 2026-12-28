@@ -1,7 +1,7 @@
 # 当前工作指针
 
-当前无活动写入任务。唯一上一任务：[TASK-REV-013](tasks/integration/TASK-REV-013.md#handoff)，D8/G5，DONE；明示隔离范围的独立审查、真实集成及业务出口PASSED，四项发现已修复复验。完整来源/历史分类、生产及整模块验证限制见任务和STATUS。
+当前无IN_PROGRESS实施任务。唯一下一待授权任务：[TASK-KNW-012](tasks/common/TASK-KNW-012.md#handoff)，D9/G1验收基线与M/A缺口核验，PLANNED；先做开发前置核验，不能将ISSUE-014未确认的M/A草案范围直接转为编码授权。
 
-实际基线仍为master@4b37781d6162784e630445f59125a212a4332adf。本窗口23份已跟踪成果全部未提交，暂存区为空；下一窗口先核对Git并保护代码、测试、契约及知识/管理修改。无本轮活动服务或测试进程需移交。
+D9规划[TASK-KNW-011](plans/TASK-KNW-011.md#groups)已完成：G1基线/缺口→G2 M→G3 A→G4投资回归与必要修复→G5最终集成/独立审查。其余任务未建档、未启动。上一实施任务[TASK-REV-013](tasks/integration/TASK-REV-013.md#handoff) DONE，D8仅明示范围通过；旧PAUSED任务不自动恢复。
 
-本次授权已完成，等待用户指定后续事项；不生成D9计划，不自动启动下一任务或恢复其他PAUSED任务。详细验证、失败历史、索引限制及保护范围主存上一任务。
+2026-12-28实际基线为master@def590daafd708ad5402ca40c21105ec60dcc57a，起始工作区干净，前轮23份成果已提交。此次仅计划、首个任务及CURRENT/STATUS/ISSUES文档修改未提交，暂存区为空，无本轮运行进程。等待G1授权；详细边界、图限制及恢复步骤见首个任务检查点。
