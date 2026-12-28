@@ -158,6 +158,14 @@ public class PortfolioServiceImpl implements PortfolioService {
         return accountPortfolios.detail(AccountPortfolioIdentity.accountId(id), pageNo, pageSize);
     }
 
+    /** H-08只读聚合仍由H事实服务校验账户身份与原日终。 */
+    @Override
+    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public com.exchange.platform.research.api.response.DailyAccountSummaryView summarizeAccounts(
+            java.util.List<String> accountIds, java.time.LocalDate tradeDate) {
+        return accountPortfolios.summarize(accountIds, tradeDate);
+    }
+
     /** H原事实只读投影到统一P契约，不复制资产或伪造独立配置。 */
     private PortfolioView accountView(AccountPortfolioView source) {
         AccountView account = source.account();

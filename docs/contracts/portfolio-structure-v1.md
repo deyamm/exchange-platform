@@ -13,7 +13,7 @@
 | weightBasis | TOTAL（默认）或SECURITIES；影响证券配置/当前/偏离及集中度的分母 |
 | topN | 默认5，1～500；前N个证券不足时取全部 |
 
-仅支持INDEPENDENT（CUSTOM/STRATEGY），不要求绑定S或存在H/B对象。ACCOUNT身份直接拒绝，账户分析由D8/G3另行适配。主档不存在40401；条件非法/账户来源40001；基准时点无已生效原配置40903；依赖/事实/计算协议失败50303。复用ApiResponse，业务错误沿现有Java适配，不改变旧路径。
+仅支持INDEPENDENT（CUSTOM/STRATEGY），不要求绑定S或存在H/B对象。ACCOUNT身份直接拒绝，账户分析走[账户分析V1](account-analysis-v1.md)的新入口。主档不存在40401；条件非法/账户来源40001；基准时点无已生效原配置40903；依赖/事实/计算协议失败50303。复用ApiResponse，业务错误沿现有Java适配，不改变旧路径。
 
 ## 同次响应
 
@@ -41,3 +41,7 @@
 ## 内部协议和兼容性
 
 `DataServiceClient.evaluatePortfolioStructure(PortfolioStructurePlan)` → `POST /api/v1/research/portfolio-structure/evaluate`。新增独立方法，不修改任何旧方法。Java提供原配置成员、同日原快照、最多366条区间有效原快照、预期交易日及有日期依据的分类；Python模型拒绝额外字段并复核日期/身份/分母/数值，纯计算无数据库写入。Java复核响应版本、所属身份/日期/原ID/修订、成员、样本数及十进制/不可用协议。页面只发逻辑条件，不可提供计划、物理绑定或行情；编辑条件与已查询结果隔离，迟到/离开响应丢弃，失败保留明确标注的上次结果。
+
+## D8/G3账户来源入口
+
+ACCOUNT实际来源使用[账户分析V1](account-analysis-v1.md)，原结构/理论表现接口及ACCOUNT拒绝守卫保持。P原件表的ACCOUNT行引用H returnId，独立行仍引用P原终点快照；V27只扩展身份列，不改旧原件。

@@ -175,6 +175,12 @@ export const dynamicRoutes: Array<RouteRecordRaw> = [
 				meta: { title: '模拟账户', isLink: '', isHide: false, isKeepAlive: false, isAffix: false, isIframe: false, roles: ['admin', 'common'], icon: 'ele-Wallet' },
 			},
 			{
+				path: '/account-summary',
+				name: 'accountSummary',
+				component: () => import('/@/views/account/AccountSummaryPage.vue'),
+				meta: { title: '多账户汇总', isLink: '', isHide: false, isKeepAlive: false, isAffix: false, isIframe: false, roles: ['admin', 'common'], icon: 'ele-PieChart' },
+			},
+			{
 				path: '/portfolio',
 				name: 'portfolio',
 				component: () => import('/@/views/portfolio/PortfolioPage.vue'),

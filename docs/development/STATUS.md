@@ -73,9 +73,9 @@ FAILED 保留已知失败/错误，包含旧夹具失配，须结合问题归因
 | P-02 | 组合配置管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-REV-012](tasks/integration/TASK-REV-012.md#verification)（D7/G6 DONE）；实现沿G2/G4 | 原自定义草稿与策略只读配置保持；ACCOUNT仅展示H实际数量/成本及同修订原日终权重，无依据不造目标/偏离。写拒绝、来源切换/分页及D1股票/指数真实页面回归通过；完整模块另计；[知识](../knowledge/modules/P/P-02.md) |
 | P-03 | 组合发布与调仓 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-REV-012](tasks/integration/TASK-REV-012.md#verification)（D7/G6 DONE）；实现沿G2 | 无H/B持续理论闭环、严格下一09:15/休市迟到、采用幂等/同窗替换、暂停恢复/归档及异常/全现金已独立复验。R1修复原权重舍入超1导致Runner拒绝，原价值DOWN18投影且原快照不变，五成员收盘/开盘回归通过；D7明示出口PASSED，完整模块另计；[知识](../knowledge/modules/P/P-03.md) |
 | P-04 | 组合净值与快照 | IMPLEMENTED | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-REV-012](tasks/integration/TASK-REV-012.md#verification)（D7/G6 DONE）；原D1/G2/G4实现保持 | 理论CUSTOM/STRATEGY原估值链及ACCOUNT只引H原NAV保持；Runner比例从原成分价值DOWN18投影，原HALF_EVEN权重不改。真实五成员/来源缺失/修订、D1股票指数Chrome及ACCOUNT离线原读通过；全来源/live与完整模块验证不外推；[知识](../knowledge/modules/P/P-04.md) |
-| P-05 | 组合结构分析 | PARTIAL | PARTIAL | PARTIAL | NOT_RUN | NONE | [TASK-P-05-001](tasks/P/TASK-P-05-001.md#verification)（D8/G1独立来源DONE） | 独立组合结构/集中度/共同有效日相关性已实现并完成必要验证；同日原快照、现金分母、历史未知分类与缺样本语义明确。账户来源留D8/G3，行业/板块历史覆盖仍不足；本任务不代表P-05整体或D8验收；[知识](../knowledge/modules/P/P-05.md) |
-| P-06 | 组合表现分析 | PARTIAL | PARTIAL | PARTIAL | NOT_RUN | NONE | [TASK-P-06-001](tasks/P/TASK-P-06-001.md#verification)（D8/G2 DONE） | 独立原加权/等权、收益/回撤/252日风险、共同日基准及不可变原分析已交付；9项最终真实集成/页面、共享59项Python/7项Node和构建通过；基准/分类真实来源限制及账户来源G3、G5阶段验收保留；[知识](../knowledge/modules/P/P-06.md) |
-| P-07 | 组合贡献分析 | PARTIAL | PARTIAL | PARTIAL | NOT_RUN | NONE | [TASK-P-06-001](tasks/P/TASK-P-06-001.md#verification)（D8/G2 DONE） | 独立原期初价值/正常收益链接贡献及原净值对账，分红/送转/现金/退出/修订有证，舍入差异单列；行业UNKNOWN，账户实际账务贡献留G3，D8未验收；[知识](../knowledge/modules/P/P-07.md) |
+| P-05 | 组合结构分析 | PARTIAL | PARTIAL | PARTIAL | NOT_RUN | NONE | [TASK-H-08-001](tasks/H/TASK-H-08-001.md#verification)（D8/G3 DONE）；独立来源沿P-05任务 | G3补ACCOUNT实际结构/现金/集中度与H原行情共同日相关性，原目标权重/偏离不伪造，原H账不变；G1独立入口保持并真实回归。完整历史行业/板块来源覆盖、G5独立审查和模块业务验收仍后续；[知识](../knowledge/modules/P/P-05.md) |
+| P-06 | 组合表现分析 | PARTIAL | PARTIAL | PARTIAL | NOT_RUN | NONE | [TASK-H-08-001](tasks/H/TASK-H-08-001.md#verification)（D8/G3 DONE）；独立来源沿P-06任务 | G3复用H已保存原净值/基准与B/P风险，实际收益与原成分行情分列；P原件幂等/并发/失败无半份、STALE及离线GET/Chrome重载已验。独立理论表现/原件回归保持，真实基准/分类全覆盖和G5验收未完成；[知识](../knowledge/modules/P/P-06.md) |
+| P-07 | 组合贡献分析 | PARTIAL | PARTIAL | PARTIAL | NOT_RUN | NONE | [TASK-H-08-001](tasks/H/TASK-H-08-001.md#verification)（D8/G3 DONE）；理论来源沿P-06任务 | G3补实际市值变化+成交/权益净现金金额归因及扣外部流后投资盈亏核对；清仓/费用/分红送转/零净回款保留原据，费用不重复，H完整行不变。原理论贡献回归通过；完整历史行业/来源及G5业务验收仍后续；[知识](../knowledge/modules/P/P-07.md) |
 
 ### S 域
 
@@ -114,7 +114,7 @@ FAILED 保留已知失败/错误，包含旧夹具失配，须结合问题归因
 | H-05 | 持仓核算 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-H-09-002](tasks/H/TASK-H-09-002.md#verification)（D7/G3 DONE） | 日常策略复用原移动平均成本/实际数量及取得日持有期投影，下一事件读取实际成交后资产；权益与更换保留原资产历史，真实链及原H回归通过。D6长区间独立证据保持；来源/完整模块另验。[知识](../knowledge/modules/H/H-05.md) |
 | H-06 | 资产与持仓快照管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-P-01-003](tasks/P/TASK-P-01-003.md#verification)（D7/G4 DONE）；原日终沿TASK-H-09-002 | P只读复用原H日终ID/日期/金额；当前权重须同accountVersion且VALID，失效/缺失明确未知。page/get非锁定归属读、写路径仍原锁序；真实并发提交前后完整修订、权益/成本对账和断源原件回看通过。D6独立结论保持，全来源/完整模块另验；[知识](../knowledge/modules/H/H-06.md) |
 | H-07 | 账户收益分析 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-P-01-003](tasks/P/TASK-P-01-003.md#verification)（D7/G4 DONE）；原收益沿TASK-H-09-002 | P仅读已有H原收益匹配点，保留returnId/日期/有效性，不在GET重新按资产/份额计算。原读改非锁定个人/DAILY校验，原写锁及算法保持；纯现金入金后NAV=1/收益0、失效/断源及H回归通过。D6原证据保持，生产基准未知、D8和完整模块另验；[知识](../knowledge/modules/H/H-07.md) |
-| H-08 | 多账户资产汇总 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
+| H-08 | 多账户资产汇总 | IMPLEMENTED | PARTIAL | PARTIAL | NOT_RUN | NONE | [TASK-H-08-001](tasks/H/TASK-H-08-001.md#verification)（D8/G3 DONE） | 五项正式功能代码具备：DAILY/CUSTOM/STRATEGY原日终去重、同日资产/分布/原收益比较及币种/水位/缺失诊断；P账户来源适配与实际贡献核对已交付。23项真实集成（含Chrome/Gateway）、53项Python/2个Node文件及构建通过；自检不替代G5独立阶段审查，完整来源及业务验收未完成；[知识](../knowledge/modules/H/H-08.md) |
 
 P/S/B/H 共29模块的原始NOT_STARTED判定依据见TASK-KNW-001；后续仅按各实际任务范围更新，旧target/class和历史提交不作当前实现证明。独立策略P运行已由D7/G2接入，账户派生G4及D7/G6已交付，完整模块仍按对应行和有效计划判断。
 

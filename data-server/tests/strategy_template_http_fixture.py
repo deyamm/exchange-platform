@@ -128,6 +128,9 @@ app.include_router(account_router, prefix="/api/v1")
 from app.api.v1.account_returns_api import router as returns_router
 app.include_router(returns_router, prefix="/api/v1")
 
+from app.api.v1.account_analysis_api import router as account_analysis_router
+app.include_router(account_analysis_router, prefix="/api/v1")
+
 from app.api.v1.backtest_analysis_api import router as analysis_router
 app.include_router(analysis_router, prefix="/api/v1")
 

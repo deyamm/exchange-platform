@@ -17,6 +17,10 @@ public interface PortfolioService {
     /** H所属只读当前资产及持仓投影，不触发估值或账务。 */
     AccountPortfolioView.Detail account(String id, int pageNo, int pageSize);
 
+    /** 仅汇总所选日期的H日常账户原值，不触发日终或收益生成。 */
+    com.exchange.platform.research.api.response.DailyAccountSummaryView summarizeAccounts(
+        java.util.List<String> accountIds, java.time.LocalDate tradeDate);
+
     /** 返回本期组合能力。 */
     List<PortfolioAssetCapabilityView> capabilities();
 

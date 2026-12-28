@@ -409,3 +409,118 @@ test('P-06 failure preserves original identity; read-original and unmount have i
   await late;
   assert.equal(h.reportId.value, 'original');
 });
+
+/** H原收益选择/P原件回看使用生产setup，定向控制迟到HTTP完成。 */
+function accountAnalysisHarness(overrides = {}) {
+  const props = vue.reactive({ portfolioId: 'ACCOUNT:H1', accountId: 'H1' });
+  const route = vue.reactive({ query: {} });
+  const exits = [],
+    replacements = [];
+  const scope = vue.effectScope();
+  const source = parse(
+    readFileSync(`${__dirname}/../src/views/portfolio/AccountAnalysis.vue`, 'utf8'),
+  ).descriptor.scriptSetup.content;
+  const script = ts.transpileModule(
+    source + '\nmodule.exports={report,returns,history,busy,error,analyze,open};',
+    {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+    },
+  ).outputText;
+  const module = { exports: {} };
+  scope.run(() =>
+    vm.runInNewContext(script, {
+      module,
+      exports: module.exports,
+      Date,
+      Math,
+      Error,
+      defineProps: () => props,
+      require(name) {
+        if (name === 'vue') return { ...vue, onBeforeUnmount: (fn) => exits.push(fn) };
+        if (name === 'vue-router')
+          return {
+            useRoute: () => route,
+            useRouter: () => ({
+              replace: async (value) => {
+                replacements.push(value);
+                route.query = value.query;
+              },
+            }),
+          };
+        if (name.includes('portfolioValuation')) return { valuationPercent: (v) => v };
+        return {
+          getAccountReturns: async () => ({ records: [], total: 0 }),
+          pageAccountAnalyses: async () => ({ records: [], total: 0 }),
+          ...overrides,
+        };
+      },
+    }),
+  );
+  return {
+    ...module.exports,
+    props,
+    route,
+    replacements,
+    close() {
+      exits.forEach((fn) => fn());
+      scope.stop();
+    },
+  };
+}
+
+test('ACCOUNT late create/read cannot cross identity or unmount; failed create keeps labelled original', async () => {
+  const pending = [];
+  const h = accountAnalysisHarness({
+    createAccountAnalysis: (id, returnId) => {
+      const d = deferred();
+      pending.push({ id, returnId, ...d });
+      return d.promise;
+    },
+  });
+  try {
+    const first = h.analyze('R1');
+    h.props.portfolioId = 'ACCOUNT:H2';
+    h.props.accountId = 'H2';
+    await vue.nextTick();
+    const second = h.analyze('R2');
+    pending[0].resolve({ id: 'OLD', returnId: 'R1' });
+    await first;
+    assert.equal(h.report.value, null);
+    assert.equal(h.busy.value, true);
+    pending[1].resolve({ id: 'NEW', returnId: 'R2' });
+    await second;
+    assert.equal(h.report.value.id, 'NEW');
+    const failed = h.analyze('R3');
+    pending[2].resolve(Promise.reject(new Error('unavailable')));
+    await failed;
+    assert.equal(h.report.value.id, 'NEW');
+    assert.match(h.error.value, /保留上次成功原件/);
+    const late = h.analyze('R4');
+    h.close();
+    pending[3].resolve({ id: 'UNMOUNTED' });
+    await late;
+    assert.equal(h.report.value.id, 'NEW');
+    assert.equal(h.replacements.length, 1);
+  } finally {
+    h.close();
+  }
+});
+
+test('ACCOUNT query original id changes read exact saved report without create', async () => {
+  const ids = [];
+  const h = accountAnalysisHarness({
+    getAccountAnalysis: async (id, reportId) => {
+      ids.push(reportId);
+      return { id: reportId };
+    },
+  });
+  try {
+    h.route.query = { accountAnalysis: 'ORIGINAL' };
+    await vue.nextTick();
+    await new Promise(setImmediate);
+    assert.deepEqual(ids, ['ORIGINAL']);
+    assert.equal(h.report.value.id, 'ORIGINAL');
+  } finally {
+    h.close();
+  }
+});

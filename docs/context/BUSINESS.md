@@ -159,7 +159,7 @@ flowchart LR
 | H-05 | H | 持仓管理 | 持仓核算 | 数量、成本及估值 | [模块知识](../knowledge/modules/H/H-05.md) |
 | H-06 | H | 持仓管理 | 资产与持仓快照管理 | 日终事实保存、修订与核对 | [模块知识](../knowledge/modules/H/H-06.md) |
 | H-07 | H | 账户资产分析 | 账户收益分析 | 排除外部资金流的收益核算 | [模块知识](../knowledge/modules/H/H-07.md) |
-| H-08 | H | 账户资产分析 | 多账户资产汇总 | 日常账户去重汇总 | [需求 §10.4](../baseline/planned/投资研究与管理需求规格说明书_V1.0.md) |
+| H-08 | H | 账户资产分析 | 多账户资产汇总 | 日常账户去重汇总 | [H-08模块](../knowledge/modules/H/H-08.md)；[需求 §10.4](../baseline/planned/投资研究与管理需求规格说明书_V1.0.md) |
 
 <a id="objects"></a>
 ## 4. 核心业务对象及归属

@@ -7039,6 +7039,35 @@ class StrategyTemplateIntegrationTest {
         } finally { stop(gateway); }
     }
 
+    /** H-08真实固定策略绑定与自定义账户同日汇总；分析不执行Runner或复制账本。 */
+    @Test
+    void h08StrategyAndCustomAccountsUseSameOriginalFacts() throws Exception {
+        JsonNode publication = hPublication("h08-modes", "0", List.of("000001.SZ"));
+        p03Time("2026-12-23T09:14:00");
+        String custom = h09Account("H08-CUSTOM");
+        String strategy = h09Account("H08-STRATEGY");
+        h09Bind(publication, strategy, "MANUAL");
+        p03Time("2026-12-23T18:01:00");
+        com.exchange.platform.research.service.AccountSnapshotService snapshots = research.getBean(com.exchange.platform.research.service.AccountSnapshotService.class);
+        for (String id : List.of(custom, strategy)) {
+            snapshots.form(id, new com.exchange.platform.research.api.request.AccountSnapshotRequest("h08-close", java.time.LocalDate.parse("2026-12-23")));
+        }
+        com.exchange.platform.research.api.response.AccountReturnView original = research.getBean(com.exchange.platform.research.service.AccountReturnService.class).calculate(strategy,
+            new com.exchange.platform.research.api.request.AccountReturnRequest("h08-strategy-return", java.time.LocalDate.parse("2026-12-23"), java.time.LocalDate.parse("2026-12-23")));
+        java.util.Map<String, JsonNode> before = p01AccountFacts();
+        com.exchange.platform.research.api.response.DailyAccountSummaryView summary = portfolios().summarizeAccounts(List.of(custom, strategy, strategy), java.time.LocalDate.parse("2026-12-23"));
+        assertThat(summary.complete()).isTrue();
+        assertThat(summary.selectedCount()).isEqualTo(2);
+        assertThat(summary.totalAssets()).isEqualTo("2000.00");
+        assertThat(summary.accounts()).extracting(com.exchange.platform.research.api.response.DailyAccountSummaryView.Account::weight)
+            .containsOnly("0.500000000000000000");
+        JsonNode result = research.getBean(com.exchange.platform.research.service.AccountPortfolioAnalysisService.class)
+            .create("ACCOUNT:" + strategy, original.id(), "h08-strategy-analysis");
+        assertThat(result.at("/result/structure/cash").asText()).isEqualTo("1000.00");
+        assertThat(result.at("/result/contributions/reconciled").asBoolean()).isTrue();
+        assertThat(p01AccountFacts()).isEqualTo(before);
+    }
+
     /** Every daily H identity appears once; source ordering and offsets cross a real source boundary. */
     @Test
     void p01AccountProjectionPagingFiltersAndOwnership() throws Exception {

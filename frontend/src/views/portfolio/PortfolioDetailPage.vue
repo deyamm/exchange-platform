@@ -123,6 +123,12 @@
           :account-id="portfolio.accountId"
           @changed="refreshMaster"
         />
+        <AccountAnalysis
+          v-if="portfolio.source === 'ACCOUNT' && portfolio.accountId"
+          :key="`${portfolio.id}-analysis`"
+          :portfolio-id="portfolio.id"
+          :account-id="portfolio.accountId"
+        />
         <PortfolioValuations
           v-if="portfolio.source === 'INDEPENDENT'"
           :key="`${portfolio.id}-valuations`"
@@ -166,6 +172,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { getPortfolio, getPortfolioStrategy } from '/@/api/portfolio/portfolioApi';
 import type { PortfolioView, PortfolioStrategyView } from '/@/types/portfolio';
 import AccountPortfolio from './AccountPortfolio.vue';
+import AccountAnalysis from './AccountAnalysis.vue';
 import PortfolioDraftEditor from './PortfolioDraftEditor.vue';
 import PortfolioStrategyRuntime from './PortfolioStrategyRuntime.vue';
 import PortfolioConfigurations from './PortfolioConfigurations.vue';

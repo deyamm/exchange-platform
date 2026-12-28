@@ -103,9 +103,19 @@ test('H original runtime link resolves a production route and retains the instan
   ).outputText;
   const routes = { exports: {} };
   vm.runInNewContext(routeModule, { module: routes, exports: routes.exports });
-  const router = createRouter({ history: createMemoryHistory(), routes: routes.exports.dynamicRoutes });
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: routes.exports.dynamicRoutes,
+  });
   let target;
-  const h = harness({}, { push: (location) => { target = router.resolve(location); } });
+  const h = harness(
+    {},
+    {
+      push: (location) => {
+        target = router.resolve(location);
+      },
+    },
+  );
   try {
     await flush();
     h.binding.value = { instanceId: 'I-H1' };
@@ -148,6 +158,85 @@ test('late original plan cannot replace a newer detail or a different account', 
     } finally {
       other.close();
     }
+  } finally {
+    h.close();
+  }
+});
+
+/** H-08生产setup：查询参数副本、历史结果标签和迟到响应隔离。 */
+function summaryHarness(summarizeDailyAccounts) {
+  const scope = vue.effectScope(),
+    exits = [],
+    mounted = [];
+  const source = parse(
+    readFileSync(`${__dirname}/../src/views/account/AccountSummaryPage.vue`, 'utf8'),
+  ).descriptor.scriptSetup.content;
+  const script = ts.transpileModule(
+    source + '\nmodule.exports={accountIds,tradeDate,result,loading,error,load};',
+    {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+    },
+  ).outputText;
+  const module = { exports: {} };
+  scope.run(() =>
+    vm.runInNewContext(script, {
+      module,
+      exports: module.exports,
+      Intl,
+      Date,
+      Error,
+      Map,
+      Set,
+      require(name) {
+        if (name === 'vue')
+          return {
+            ...vue,
+            onMounted: (fn) => mounted.push(fn),
+            onBeforeUnmount: (fn) => exits.push(fn),
+          };
+        if (name.includes('portfolioApi')) return { summarizeDailyAccounts };
+        if (name.includes('accountApi'))
+          return { queryAccounts: async () => ({ records: [], total: 0 }) };
+        return { valuationPercent: (v) => v };
+      },
+    }),
+  );
+  return {
+    ...module.exports,
+    close() {
+      exits.forEach((fn) => fn());
+      scope.stop();
+    },
+  };
+}
+
+test('H-08 selection deduplicates exact H identities and freezes query context; unmount ignores late response', async () => {
+  const pending = [];
+  const h = summaryHarness((ids, day) => {
+    const d = deferred();
+    pending.push({ ids, day, ...d });
+    return d.promise;
+  });
+  try {
+    h.accountIds.value = ['H1', 'H1', 'H2'];
+    h.tradeDate.value = '2026-12-17';
+    const first = h.load();
+    h.accountIds.value = ['H2'];
+    h.tradeDate.value = '2026-12-18';
+    const second = h.load();
+    assert.equal(JSON.stringify(pending[0].ids), '["H1","H2"]');
+    assert.equal(pending[0].day, '2026-12-17');
+    pending[0].resolve({ tradeDate: '2026-12-17' });
+    await first;
+    assert.equal(h.result.value, null);
+    assert.equal(h.loading.value, true);
+    pending[1].resolve({ tradeDate: '2026-12-18' });
+    await second;
+    const third = h.load();
+    h.close();
+    pending[2].resolve({ tradeDate: 'late' });
+    await third;
+    assert.equal(h.result.value.tradeDate, '2026-12-18');
   } finally {
     h.close();
   }

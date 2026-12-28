@@ -9,6 +9,7 @@ import com.exchange.platform.research.api.response.AccountPortfolioView;
 import com.exchange.platform.research.api.response.AccountReturnView;
 import com.exchange.platform.research.api.response.AccountSnapshotView;
 import com.exchange.platform.research.api.response.AccountView;
+import com.exchange.platform.research.api.response.DailyAccountSummaryView;
 import com.exchange.platform.research.entity.Account;
 import com.exchange.platform.research.entity.AccountPosition;
 import com.exchange.platform.research.entity.AccountReturn;
@@ -27,6 +28,9 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -36,7 +40,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** H事实的只读适配，无同步/行情/Runner依赖；同事务继承原读和修订诊断。 */
 @Service
-@Transactional(readOnly = true)
+@Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
 public class AccountPortfolioServiceImpl implements AccountPortfolioService {
     private final AccountMapper accounts;
     private final AccountPositionMapper positions;
@@ -125,6 +129,123 @@ public class AccountPortfolioServiceImpl implements AccountPortfolioService {
         }).toList();
         return new AccountPortfolioView.Detail(source, new PageResult<>(pageNo, pageSize, page.getTotal(), rows),
             total, ratio(source.account().cash(), total), matched ? latest.tradeDate() : null, diagnostic);
+    }
+
+    /** 聚合同交易日VALID原日终；历史水位单独说明，不混入当前账务。 */
+    @Override
+    public DailyAccountSummaryView summarize(List<String> accountIds, LocalDate tradeDate) {
+        if (tradeDate == null || accountIds == null || accountIds.isEmpty() || accountIds.size() > 100
+                || accountIds.stream().anyMatch(id -> id == null || id.isBlank() || id.length() > 64)) {
+            throw new BusinessException(40001, "请选择1～100个日常账户及有效交易日");
+        }
+        List<String> unique = accountIds.stream().distinct().toList();
+        BigDecimal total = BigDecimal.ZERO;
+        BigDecimal cashTotal = BigDecimal.ZERO;
+        BigDecimal securitiesTotal = BigDecimal.ZERO;
+        boolean complete = true;
+        List<DailyAccountSummaryView.Account> accountRows = new ArrayList<>();
+        List<String> diagnostics = new ArrayList<>();
+        Map<String, PositionAggregate> positionsByCode = new LinkedHashMap<>();
+        for (String id : unique) {
+            Account source = accounts.selectOne(query(null, null, null, null).eq("id", id));
+            if (source == null) {
+                throw new BusinessException(40401, "所选账户不存在或不属于当前日常账户范围");
+            }
+            AccountView current = funds.get(id);
+            AccountSnapshotView summary = snapshots.page(id, tradeDate, 1, 1).records().stream()
+                .filter(row -> tradeDate.toString().equals(row.tradeDate())).findFirst().orElse(null);
+            AccountSnapshotView snapshot = summary == null ? null : snapshots.get(id, summary.id());
+            String reason = null;
+            if (!"CNY".equals(current.currency())) {
+                reason = "币种不一致，仅支持人民币原值汇总，不自动换汇";
+            } else if (snapshot == null) {
+                reason = "所选日期没有H原日终；不会回退其他日期";
+            } else if (!"VALID".equals(snapshot.status())) {
+                reason = "H原日终已失效";
+            } else if (snapshot.accountVersion() > current.version()) {
+                reason = "H原日终账务水位超出当前账务";
+            } else if (snapshot.totalAssets() == null || snapshot.cash() == null || snapshot.marketValue() == null) {
+                reason = "H原日终缺少完整资产金额";
+            }
+            if (reason != null) {
+                complete = false;
+                diagnostics.add(source.getCode() + "：" + reason);
+                accountRows.add(new DailyAccountSummaryView.Account(id, source.getCode(), source.getName(),
+                    snapshot == null ? "MISSING" : snapshot.status(), snapshot == null ? null : snapshot.id(),
+                    snapshot == null ? null : snapshot.revision(), snapshot == null ? null : Long.toString(snapshot.accountVersion()),
+                    snapshot == null ? null : snapshot.totalAssets(), snapshot == null ? null : snapshot.cash(),
+                    snapshot == null ? null : snapshot.marketValue(), reason, current.currency(),
+                    snapshot == null ? null : snapshot.tradeDate(), Long.toString(current.version()), null,
+                    null, null, null, null, null, "缺少有效估值，收益不并入汇总"));
+                continue;
+            }
+            BigDecimal accountTotal = new BigDecimal(snapshot.totalAssets());
+            BigDecimal accountCash = new BigDecimal(snapshot.cash());
+            BigDecimal accountSecurities = new BigDecimal(snapshot.marketValue());
+            BigDecimal detailMarket = snapshot.positions().stream().map(p -> new BigDecimal(p.marketValue()))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+            if (accountTotal.signum() < 0 || accountCash.signum() < 0 || accountSecurities.signum() < 0
+                    || accountCash.add(accountSecurities).compareTo(accountTotal) != 0
+                    || detailMarket.compareTo(accountSecurities) != 0) {
+                throw new BusinessException(50301, "H原快照主明细金额不一致");
+            }
+            total = total.add(accountTotal);
+            cashTotal = cashTotal.add(accountCash);
+            securitiesTotal = securitiesTotal.add(accountSecurities);
+            AccountReturn saved = returns.selectOne(new QueryWrapper<AccountReturn>().eq("account_id", id)
+                .eq("end_date", tradeDate).orderByDesc("created_at", "id").last("LIMIT 1"));
+            AccountReturnView originalReturn = saved == null ? null : performance.get(id, saved.getId());
+            JsonNode result = originalReturn == null ? json.nullNode() : parse(originalReturn.resultJson());
+            String nav = null;
+            if (originalReturn != null && "CURRENT".equals(originalReturn.status())) {
+                for (JsonNode point : result.path("points")) {
+                    if (snapshot.id().equals(point.path("snapshotId").asText()) && "VALID".equals(point.path("status").asText())) {
+                        nav = point.path("nav").textValue();
+                    }
+                }
+            }
+            String returnDiagnostic = nav == null ? "无匹配日终的当前H原收益；不自动生成收益" :
+                "收益起点与原基准各按原收益展示；不平均账户比率";
+            String revisionDiagnostic = snapshot.accountVersion() != current.version()
+                ? "按所选历史日终原水位展示；当前账务修订不同，不混入当前现金/持仓" : null;
+            accountRows.add(new DailyAccountSummaryView.Account(id, source.getCode(), source.getName(),
+                snapshot.status(), snapshot.id(), snapshot.revision(), Long.toString(snapshot.accountVersion()),
+                snapshot.totalAssets(), snapshot.cash(), snapshot.marketValue(), revisionDiagnostic, current.currency(),
+                snapshot.tradeDate(), Long.toString(current.version()), null,
+                originalReturn == null ? null : originalReturn.id(), originalReturn == null ? null : originalReturn.startDate(),
+                originalReturn == null ? null : originalReturn.endDate(), nav,
+                nav == null || !"AVAILABLE".equals(result.at("/summary/status").asText()) ? null : result.at("/summary/intervalReturn").textValue(),
+                returnDiagnostic));
+            for (AccountSnapshotView.Position position : snapshot.positions()) {
+                PositionAggregate aggregate = positionsByCode.computeIfAbsent(position.assetCode(),
+                    ignored -> new PositionAggregate(position.assetName()));
+                aggregate.accounts++;
+                aggregate.value = aggregate.value.add(new BigDecimal(position.marketValue()));
+            }
+        }
+        List<DailyAccountSummaryView.Position> positionRows = positionsByCode.entrySet().stream()
+            .map(entry -> new DailyAccountSummaryView.Position(entry.getKey(), entry.getValue().name,
+                entry.getValue().accounts, entry.getValue().value.toPlainString())).toList();
+        final String denominator = complete ? total.toPlainString() : null;
+        List<DailyAccountSummaryView.Account> weighted = accountRows.stream().map(row -> new DailyAccountSummaryView.Account(
+            row.accountId(), row.accountCode(), row.accountName(), row.status(), row.snapshotId(), row.revision(), row.accountVersion(),
+            row.totalAssets(), row.cash(), row.marketValue(), row.diagnostic(), row.currency(), row.valuationDate(), row.currentVersion(),
+            ratio(row.totalAssets(), denominator), row.returnId(), row.returnStartDate(), row.returnEndDate(), row.netValue(), row.intervalReturn(), row.returnDiagnostic())).toList();
+        diagnostics.add("仅合计同日人民币资产；收益按各自原区间/原份额展示，不计算汇总收益率或平均比率");
+        return new DailyAccountSummaryView(tradeDate.toString(), "CNY", complete ? total.toPlainString() : null,
+            complete ? cashTotal.toPlainString() : null, complete ? securitiesTotal.toPlainString() : null,
+            complete, unique.size(), weighted, positionRows, diagnostics);
+    }
+
+    /** 单次只读聚合的证券桶，不形成账务状态。 */
+    private static final class PositionAggregate {
+        private final String name;
+        private int accounts;
+        private BigDecimal value = BigDecimal.ZERO;
+        /** 同一原证券身份下只累计市值及覆盖户数。 */
+        private PositionAggregate(String name) {
+            this.name = name;
+        }
     }
 
     /** 固定来源与归属；未知管理方式不会被静默作为空集合吞掉。 */

@@ -79,7 +79,13 @@ async def account_failure_fixture(request, call_next):
     if request.url.path.startswith("/api/v1/research/portfolio-performance/") and (DIRECTORY / "p-performance-fail").exists():
         from fastapi.responses import JSONResponse
         return JSONResponse(status_code=503, content={"detail": "injected performance unavailable"})
+    if request.url.path.startswith("/api/v1/research/account-analysis/") and (DIRECTORY / "h-analysis-fail").exists():
+        from fastapi.responses import JSONResponse
+        return JSONResponse(status_code=503, content={"detail": "injected account analysis unavailable"})
     return await call_next(request)
 
 from app.api.v1.portfolio_performance_api import router as performance_router
 app.include_router(performance_router, prefix="/api/v1")
+
+from app.api.v1.account_analysis_api import router as account_analysis_router
+app.include_router(account_analysis_router, prefix="/api/v1")

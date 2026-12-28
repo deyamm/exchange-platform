@@ -77,6 +77,20 @@ public class PortfolioController {
         return ApiResponse.success(service.account(id, pageNo, pageSize), RequestIdHolder.getRequestId(http));
     }
 
+    /** H-08按原日期汇总用户明确选择的DAILY账户；不包含P账户组合入口。 */
+    @GetMapping("/accounts/summary")
+    public ApiResponse<com.exchange.platform.research.api.response.DailyAccountSummaryView> summarizeAccounts(
+            @RequestParam @Size(min = 1, max = 6499) String accountIds,
+            @RequestParam @org.springframework.format.annotation.DateTimeFormat(iso =
+                org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate tradeDate,
+            HttpServletRequest http) {
+        List<String> selected = java.util.Arrays.stream(accountIds.split(",", -1)).toList();
+        if (selected.size() > 100 || selected.stream().anyMatch(id -> id.isBlank() || id.length() > 64)) {
+            throw new com.exchange.platform.common.core.exception.BusinessException(40001, "所选账户身份不合法或超过100个");
+        }
+        return ApiResponse.success(service.summarizeAccounts(selected, tradeDate), RequestIdHolder.getRequestId(http));
+    }
+
     /** Original fixed logic remains readable after strategy deactivation or artifact cleanup. */
     @GetMapping("/{id}/strategy")
     public ApiResponse<com.exchange.platform.research.api.response.PortfolioStrategyView> strategy(

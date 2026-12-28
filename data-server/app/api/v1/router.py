@@ -34,3 +34,6 @@ router.include_router(portfolio_structure_router)
 
 from app.api.v1.portfolio_performance_api import router as performance_router
 router.include_router(performance_router)
+
+from .account_analysis_api import router as account_analysis_router
+router.include_router(account_analysis_router)

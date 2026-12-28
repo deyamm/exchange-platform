@@ -38,3 +38,7 @@ Java读取同一REPEATABLE_READ视图中的P-03原配置及P-04原列/JSON。逐
 资产类别读取每个原日配置；原P事实没有行业历史版本，行业明确UNKNOWN，不以当前分类填历史，不按交叉概念对账。行业/类别汇总沿同一价值链接口径。
 
 V26仅新增`research_portfolio_performance`：P分析原结果、原条件/事件身份、结果JSON及审计时间，只追加，不修改旧迁移、不回填旧结果、不写P-03/04或H账。唯一键`portfolio_id,event_id`，原件创建在主档锁内序列化并由数据库唯一键兜底；GET不加写锁。生产迁移执行、真实基准口径/全来源内容、账户来源及D8/G5独立审查另验。
+
+## D8/G3账户来源入口
+
+ACCOUNT实际来源使用[账户分析V1](account-analysis-v1.md)，原结构/理论表现接口及ACCOUNT拒绝守卫保持。P原件表的ACCOUNT行引用H returnId，独立行仍引用P原终点快照；V27只扩展身份列，不改旧原件。

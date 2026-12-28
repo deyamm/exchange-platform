@@ -35,7 +35,8 @@ test(
         import Detail from '${frontend}/src/views/portfolio/PortfolioDetailPage.vue';
         import List from '${frontend}/src/views/portfolio/PortfolioPage.vue';
         import Account from '${frontend}/src/views/account/AccountPage.vue';
-        const router=createRouter({history:createMemoryHistory(),routes:[{path:'/portfolio/:id',component:Detail},{path:'/portfolio',component:List},{path:'/account',component:Account}]});
+        import Summary from '${frontend}/src/views/account/AccountSummaryPage.vue';
+        const router=createRouter({history:createMemoryHistory(),routes:[{path:'/portfolio/:id',component:Detail},{path:'/portfolio',component:List},{path:'/account',component:Account},{path:'/account-summary',component:Summary}]});
         window.testRouter=router;
         await router.push(${JSON.stringify(
           spec.strategy,
@@ -43,6 +44,9 @@ test(
         spec.crud,
       )} && !sessionStorage.getItem('portfolio-crud-complete')?'/portfolio':'/portfolio/${portfolioId}');
         await router.isReady();
+        if (${JSON.stringify(
+          spec.accountAnalysis,
+        )} && sessionStorage.getItem('h08-report')) await router.replace({query:{accountAnalysis:sessionStorage.getItem('h08-report')}});
         createApp({template:'<router-view />'}).use(router).use(ElementPlus).mount('#app');
       `,
     );
@@ -243,6 +247,57 @@ test(
         url: 'http://localhost:8888/__portfolio_gateway_test.html',
       });
 
+      if (spec.accountAnalysis) {
+        await waitFor(`!!document.querySelector('[data-testid="account-analysis"]')`);
+        await click('读取此原收益');
+        await waitFor(
+          `document.querySelector('[data-testid="account-analysis-basis"]')?.innerText.includes(${JSON.stringify(
+            spec.returnId,
+          )})`,
+        );
+        await waitFor(
+          `document.querySelector('[data-testid="account-contribution"]')?.innerText.includes('差额 0.00')`,
+        );
+        const reportId = await evaluate(
+          'window.testRouter.currentRoute.value.query.accountAnalysis',
+        );
+        assert.ok(reportId);
+        await evaluate(`sessionStorage.setItem('h08-report',${JSON.stringify(reportId)})`);
+        await call('Page.reload', { ignoreCache: true });
+        await waitFor(
+          `document.querySelector('[data-testid="account-analysis-basis"]')?.innerText.includes(${JSON.stringify(
+            reportId,
+          )})`,
+        );
+        await evaluate(`window.testRouter.push('/account-summary')`);
+        await waitFor(`!!document.querySelector('[data-testid="account-summary"] .el-select')`);
+        await evaluate(
+          `document.querySelector('[data-testid="account-summary"] .el-select').click()`,
+        );
+        for (const code of spec.accountCodes) {
+          await waitFor(
+            `[...document.querySelectorAll('.el-select-dropdown__item')].some(el=>el.innerText.includes(${JSON.stringify(
+              code,
+            )}))`,
+          );
+          await evaluate(
+            `[...document.querySelectorAll('.el-select-dropdown__item')].find(el=>el.innerText.includes(${JSON.stringify(
+              code,
+            )})).click()`,
+          );
+        }
+        await evaluate(`document.body.click()`);
+        await input('[data-testid="account-summary"] .el-date-editor input', '2026-12-17');
+        await evaluate(
+          `document.querySelector('[data-testid="account-summary"] .el-date-editor input').blur()`,
+        );
+        await click('汇总');
+        await waitFor(contains('2026-12-17 · 完整汇总'));
+        await waitFor(contains(spec.summaryTotal));
+        await fs.writeFile(resultFile, reportId);
+        assert.deepEqual(errors, []);
+        return;
+      }
       if (spec.performance) {
         const section = '[data-testid="portfolio-performance"]';
         const setDate = async (index, value) => {

@@ -740,6 +740,55 @@ class PortfolioApiIntegrationTest {
         assertThat(restored.at("/correlation/pairs/0/sampleCount").asInt()).isEqualTo(2);
     }
 
+    /** 真实Vue→Gateway→P/H→FastAPI，原件整页重载及双账户汇总不写H。 */
+    @Test
+    void h08AnalysisAndSummaryThroughGatewayBrowserAndOriginalReload() throws Exception {
+        String accountId = snapshotPendingAccount("h08-browser");
+        String second = hCreate("h08-cash", "200.00", null).id();
+        TIME.set(java.time.Instant.parse("2026-12-17T07:00:00Z"));
+        accountSnapshots.form(accountId, snapshotRequest("h08-browser-close", "2026-12-17"));
+        accountSnapshots.form(second, snapshotRequest("h08-cash-close", "2026-12-17"));
+        AccountReturnView original = accountReturns.calculate(accountId, returnRequest("h08-browser-return", "2026-12-17", "2026-12-17"));
+        Map<String, List<Map<String, Object>>> before = h08Facts();
+        Path gatewayJar = Path.of("../../gateway-server/target/gateway-server-1.0.0-SNAPSHOT.jar").toAbsolutePath().normalize();
+        assertThat(gatewayJar).exists();
+        int gatewayPort = SERVICES.freePort();
+        Path gatewayLog = SERVICES.directory.resolve("h08-gateway.log");
+        ProcessBuilder builder = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+            "-jar", gatewayJar.toString(), "--server.address=127.0.0.1", "--server.port=" + gatewayPort,
+            "--logging.level.root=ERROR");
+        builder.environment().put("RESEARCH_SERVICE_URL", "http://127.0.0.1:" + port);
+        Process gateway = builder.redirectErrorStream(true).redirectOutput(gatewayLog.toFile()).start();
+        try {
+            boolean ready = false;
+            for (int attempt = 0; attempt < 200 && gateway.isAlive(); attempt++) {
+                try {
+                    org.springframework.http.ResponseEntity<String> response = http.getForEntity(
+                        "http://127.0.0.1:" + gatewayPort + "/actuator/health", String.class);
+                    if (response.getStatusCodeValue() == 200) {
+                        ready = true;
+                        break;
+                    }
+                } catch (org.springframework.web.client.ResourceAccessException waiting) {
+                    // 独立Gateway尚未监听回环端口，等待其健康检查就绪。
+                }
+                Thread.sleep(100);
+            }
+            assertThat(ready).as(Files.readString(gatewayLog)).isTrue();
+            Map<String, Object> spec = new java.util.HashMap<>(Map.of("id", "ACCOUNT:" + accountId,
+                "accountId", accountId, "returnId", original.id(), "accountAnalysis", true,
+                "accountCodes", List.of("H08-BROWSER", "H08-CASH"), "summaryTotal", "1201.00"));
+            verifyBrowserSnapshot(gatewayPort, spec, 0);
+            assertThat(h08Facts()).isEqualTo(before);
+            assertThat(SERVICES.portfolioJdbc().queryForObject("SELECT COUNT(*) FROM research_portfolio_performance", Integer.class)).isEqualTo(1);
+        } finally {
+            gateway.destroy();
+            if (!gateway.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)) {
+                gateway.destroyForcibly().waitFor();
+            }
+        }
+    }
+
     /** 真实详情Vue→Gateway→P→FastAPI，重载/失败保留及SQL无写入。 */
     @Test
     void p06PerformanceThroughGatewayBrowserAndOriginalReload() throws Exception {
@@ -1428,6 +1477,10 @@ class PortfolioApiIntegrationTest {
         }
         assertThat(browserResult).exists();
         String snapshotId = Files.readString(browserResult).trim();
+        if (Boolean.TRUE.equals(spec.get("accountAnalysis"))) {
+            assertThat(h08Get((String) spec.get("accountId"), snapshotId).path("returnId").asText()).isEqualTo(spec.get("returnId"));
+            return;
+        }
         PortfolioValuationStateView persisted = valuations((String) spec.get("id"));
         assertThat(persisted.history().total()).isEqualTo(historyCount);
         assertThat(persisted.latest().id()).isEqualTo(snapshotId);
@@ -1989,6 +2042,161 @@ class PortfolioApiIntegrationTest {
             .hasMessageContaining("不同请求");
     }
 
+    /** H-08仅按唯一DAILY身份汇总同日H原日终；缺失日期使总额不可用，不补零。 */
+    @Test
+    void h08AggregatesSelectedDailyOriginalsOnceAndMarksMissingIncomplete() throws Exception {
+        TIME.set(java.time.Instant.parse("2026-12-17T08:00:00Z"));
+        String first = hCreate("h08-first", "100.00", null).id();
+        String second = hCreate("h08-second", "200.00", null).id();
+        accountSnapshots.form(first, snapshotRequest("h08-first-close", "2026-12-17"));
+        accountSnapshots.form(second, snapshotRequest("h08-second-close", "2026-12-17"));
+
+        org.springframework.http.ResponseEntity<ApiResponse> response = http.getForEntity(
+            url("/accounts/summary?accountIds=" + first + "&accountIds=" + first + "&accountIds=" + second
+                + "&tradeDate=2026-12-17"), ApiResponse.class);
+        assertThat(response.getStatusCode().is2xxSuccessful()).isTrue();
+        com.fasterxml.jackson.databind.JsonNode summary = objectMapper.valueToTree(response.getBody().data());
+        assertThat(summary.path("complete").asBoolean()).isTrue();
+        assertThat(summary.path("selectedCount").asInt()).isEqualTo(2);
+        assertThat(summary.path("totalAssets").asText()).isEqualTo("300.00");
+        assertThat(summary.path("cash").asText()).isEqualTo("300.00");
+
+        org.springframework.http.ResponseEntity<ApiResponse> incomplete = http.getForEntity(
+            url("/accounts/summary?accountIds=" + first + "&accountIds=" + second
+                + "&tradeDate=2026-12-16"), ApiResponse.class);
+        com.fasterxml.jackson.databind.JsonNode unavailable = objectMapper.valueToTree(incomplete.getBody().data());
+        assertThat(unavailable.path("complete").asBoolean()).isFalse();
+        assertThat(unavailable.path("totalAssets").isNull()).isTrue();
+        assertThat(unavailable.path("diagnostics").toString()).contains("H08-FIRST", "H08-SECOND", "没有H原日终");
+        assertThat(SERVICES.portfolioJdbc().queryForObject("SELECT COUNT(*) FROM research_account_snapshot", Integer.class))
+            .isEqualTo(2);
+    }
+
+    /** 实际成交含费用→H原收益→P原件；退出标的及实际现金归因可独立核对。 */
+    @Test
+    void h08ActualAnalysisPreservesLedgerFeesAndOriginalAfterRevision() throws Exception {
+        Object target = org.springframework.test.util.AopTestUtils.getTargetObject(accountOrders);
+        org.springframework.test.util.ReflectionTestUtils.setField(target, "fee", new java.math.BigDecimal("1.00"));
+        String id;
+        AccountSnapshotView first;
+        try {
+            id = snapshotPendingAccount("h08-fees");
+            SERVICES.marketJdbc().update("UPDATE price_stock SET close=11 WHERE full_symbol='600000.SH' AND trade_date='2026-12-17'");
+            TIME.set(java.time.Instant.parse("2026-12-17T07:00:00Z"));
+            first = accountSnapshots.form(id, snapshotRequest("h08-fees-17", "2026-12-17"));
+            TIME.set(java.time.Instant.parse("2026-12-18T01:14:00Z"));
+            accountOrders.submit(id, hOrder(id, "h08-sell", "600000.SH", "SELL", "10", accountService.get(id).version()));
+            TIME.set(java.time.Instant.parse("2026-12-18T07:00:00Z"));
+            accountSnapshots.form(id, snapshotRequest("h08-fees-18", "2026-12-18"));
+        } finally {
+            org.springframework.test.util.ReflectionTestUtils.setField(target, "fee", new java.math.BigDecimal("0.00"));
+        }
+        AccountReturnView saved = accountReturns.calculate(id, returnRequest("h08-fees-return", "2026-12-17", "2026-12-18"));
+        Map<String, List<Map<String, Object>>> before = h08Facts();
+        com.fasterxml.jackson.databind.JsonNode report = h08Analyze(id, saved.id(), "h08-fees-analysis");
+        assertThat(report.at("/result/contributions/contributionSum").asText()).isEqualTo("-1.00");
+        assertThat(report.at("/result/contributions/feesIncluded").asText()).isEqualTo("1.00");
+        assertThat(report.at("/result/contributions/reconciled").asBoolean()).isTrue();
+        assertThat(report.at("/result/contributions/members/0/endValue").asText()).isEqualTo("0.00");
+        assertThat(h08Analyze(id, saved.id(), "h08-fees-analysis")).isEqualTo(report);
+        assertThat(h08Facts()).isEqualTo(before);
+        SERVICES.marketJdbc().update("UPDATE price_stock SET close=12 WHERE full_symbol='600000.SH' AND trade_date='2026-12-17'");
+        accountSnapshots.correct(id, first.id(), new AccountSnapshotCorrectionRequest("h08-fix", "原行情修订"));
+        com.fasterxml.jackson.databind.JsonNode stale = h08Analyze(id, saved.id(), "h08-stale-analysis");
+        assertThat(stale.at("/result/sourceStatus").asText()).isEqualTo("STALE");
+        assertThat(stale.at("/result/contributions")).isEqualTo(report.at("/result/contributions"));
+        Files.writeString(SERVICES.directory.resolve("h-analysis-fail"), "fail");
+        try {
+            SERVICES.marketJdbc().update("DELETE FROM price_stock");
+            assertThat(h08Get(id, report.path("id").asText())).isEqualTo(report);
+            ApiResponse<?> failed = http.postForObject(url("/ACCOUNT:" + id + "/account-analysis"),
+                Map.of("returnId", saved.id(), "eventId", "h08-fail"), ApiResponse.class);
+            assertThat(failed.code()).isEqualTo(50303);
+            assertThat(SERVICES.portfolioJdbc().queryForObject("SELECT COUNT(*) FROM research_portfolio_performance", Integer.class)).isEqualTo(2);
+        } finally {
+            Files.deleteIfExists(SERVICES.directory.resolve("h-analysis-fail"));
+        }
+    }
+
+    /** 并发同键、不同原件冲突、跨户及伪造字段拒绝；P写入不改变H任何原表。 */
+    @Test
+    void h08AnalysisConcurrencyAndScopeAreEnforced() throws Exception {
+        String id = snapshotPendingAccount("h08-race");
+        TIME.set(java.time.Instant.parse("2026-12-17T07:00:00Z"));
+        accountSnapshots.form(id, snapshotRequest("h08-race-close", "2026-12-17"));
+        AccountReturnView saved = accountReturns.calculate(id, returnRequest("h08-race-return", "2026-12-17", "2026-12-17"));
+        AccountReturnView otherReturn = accountReturns.calculate(id, returnRequest("h08-race-other", "2026-12-17", "2026-12-17"));
+        Map<String, List<Map<String, Object>>> before = h08Facts();
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+            java.util.concurrent.Future<com.fasterxml.jackson.databind.JsonNode> a = pool.submit(() -> {
+                start.await();
+                return h08Analyze(id, saved.id(), "h08-race");
+            });
+            java.util.concurrent.Future<com.fasterxml.jackson.databind.JsonNode> b = pool.submit(() -> {
+                start.await();
+                return h08Analyze(id, saved.id(), "h08-race");
+            });
+            start.countDown();
+            assertThat(a.get()).isEqualTo(b.get());
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(h08Facts()).isEqualTo(before);
+        assertThat(http.postForObject(url("/ACCOUNT:" + id + "/account-analysis"), Map.of("returnId", otherReturn.id(), "eventId", "h08-race"), ApiResponse.class).code()).isEqualTo(40901);
+        String other = hCreate("h08-other", "100", null).id();
+        assertThat(http.postForObject(url("/ACCOUNT:" + other + "/account-analysis"), Map.of("returnId", saved.id(), "eventId", "h08-cross"), ApiResponse.class).code()).isEqualTo(40401);
+        assertThat(http.postForEntity(url("/ACCOUNT:" + id + "/account-analysis"), Map.of("returnId", saved.id(), "eventId", "forged", "cash", "999"), ApiResponse.class).getStatusCodeValue()).isEqualTo(400);
+        assertThat(http.getForObject(url("/ACCOUNT:" + id + "/account-analysis/results?pageSize=101"), ApiResponse.class).code()).isEqualTo(40001);
+        assertThat(http.getForObject(url("/accounts/summary?accountIds=ACCOUNT:" + id + "&tradeDate=2026-12-17"), ApiResponse.class).code()).isEqualTo(40401);
+    }
+
+    /** 历史日终不混当前资金；部分账户/异币及失效估值不能冒充完整合计。 */
+    @Test
+    void h08HistoricalDateAndInvalidSourcesStayExplicit() throws Exception {
+        String id = snapshotPendingAccount("h08-history");
+        TIME.set(java.time.Instant.parse("2026-12-17T07:00:00Z"));
+        accountSnapshots.form(id, snapshotRequest("h08-history-17", "2026-12-17"));
+        TIME.set(java.time.Instant.parse("2026-12-18T00:00:00Z"));
+        accountService.cashFlow(id, hFlow("h08-later", "DEPOSIT", "100"));
+        ApiResponse<?> summary = http.getForObject(url("/accounts/summary?accountIds=" + id + "&tradeDate=2026-12-17"), ApiResponse.class);
+        com.fasterxml.jackson.databind.JsonNode original = objectMapper.valueToTree(summary.data());
+        assertThat(original.path("complete").asBoolean()).isTrue();
+        assertThat(original.path("totalAssets").asText()).isEqualTo("1001.00");
+        assertThat(original.at("/accounts/0/diagnostic").asText()).contains("历史日终");
+        SERVICES.portfolioJdbc().update("UPDATE research_account SET currency='USD' WHERE id=?", id);
+        ApiResponse<?> mismatch = http.getForObject(url("/accounts/summary?accountIds=" + id + "&tradeDate=2026-12-17"), ApiResponse.class);
+        assertThat(objectMapper.valueToTree(mismatch.data()).path("complete").asBoolean()).isFalse();
+        com.exchange.platform.research.service.AccountService.HistoricalContext context = new com.exchange.platform.research.service.AccountService.HistoricalContext("h08-task", "h08-attempt", java.time.OffsetDateTime.parse("2026-12-17T09:14:00+08:00"));
+        String historical = accountService.initializeHistorical(context, new com.exchange.platform.research.api.request.AccountCreateRequest("h08-hist", "H08-HIST", "历史", null, "100", null)).id();
+        assertThat(http.getForObject(url("/accounts/summary?accountIds=" + historical + "&tradeDate=2026-12-17"), ApiResponse.class).code()).isEqualTo(40401);
+    }
+
+    /** 正式HTTP生成账户原分析，断言受理成功。 */
+    private com.fasterxml.jackson.databind.JsonNode h08Analyze(String id, String returnId, String eventId) {
+        ApiResponse<?> response = http.postForObject(url("/ACCOUNT:" + id + "/account-analysis"), Map.of("returnId", returnId, "eventId", eventId), ApiResponse.class);
+        assertThat(response.code()).as(response.message()).isZero();
+        return objectMapper.valueToTree(response.data());
+    }
+
+    /** 正式HTTP按原ID回看P账户原件。 */
+    private com.fasterxml.jackson.databind.JsonNode h08Get(String id, String reportId) {
+        ApiResponse<?> response = http.getForObject(url("/ACCOUNT:" + id + "/account-analysis/results/" + reportId), ApiResponse.class);
+        assertThat(response.code()).as(response.message()).isZero();
+        return objectMapper.valueToTree(response.data());
+    }
+
+    /** 完整行内容而非行数断言；覆盖所有H所属账务、原日终及收益表。 */
+    private Map<String, List<Map<String, Object>>> h08Facts() {
+        Map<String, List<Map<String, Object>>> rows = new java.util.LinkedHashMap<>();
+        for (String table : List.of("research_account", "research_account_event", "research_account_reservation", "research_account_position", "research_account_order", "research_account_action",
+                "research_account_snapshot", "research_account_snapshot_position", "research_account_snapshot_head", "research_account_snapshot_request", "research_account_return")) {
+            rows.put(table, SERVICES.portfolioJdbc().queryForList("SELECT * FROM " + table + " ORDER BY id"));
+        }
+        return rows;
+    }
+
     /** 保留旧版、显式更正及后续失效/顺序恢复；原账务不受价格修订影响。 */
     @Test
     void accountSnapshotsRevisionsInvalidateAndRestoreFollowingDates() {
@@ -2500,6 +2708,12 @@ class PortfolioApiIntegrationTest {
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_order WHERE account_id=? AND status='FILLED'", Integer.class, id)).isEqualTo(2);
         assertThat(sql.queryForObject("SELECT quantity FROM research_account_position WHERE account_id=?", java.math.BigDecimal.class, id)).isEqualByComparingTo("0");
         assertThat(sql.queryForObject("SELECT result_json FROM research_account_return WHERE id=?", String.class, original.id())).isEqualTo(original.resultJson());
+        Map<String, List<Map<String, Object>>> hBeforeAnalysis = h08Facts();
+        com.fasterxml.jackson.databind.JsonNode accountAnalysis = h08Analyze(id, original.id(), "h08-lifecycle");
+        assertThat(accountAnalysis.at("/result/contributions/contributionSum").asText()).isEqualTo("5.00");
+        assertThat(accountAnalysis.at("/result/contributions/reconciled").asBoolean()).isTrue();
+        assertThat(accountAnalysis.at("/result/contributions/members/0/netInvestmentCash").asText()).isEqualTo("115.00");
+        assertThat(h08Facts()).isEqualTo(hBeforeAnalysis);
         writeAccountAcceptance("lifecycle", Map.of("accountId", id, "snapshotIds", List.of(first.id(), actionDay.id(), last.id()),
             "returnId", original.id(), "result", result, "sqlReconciled", true));
         long calls = SERVICES.providerCalls();

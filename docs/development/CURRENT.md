@@ -1,7 +1,7 @@
 # 当前工作指针
 
-当前无活动开发任务。上一任务[TASK-P-06-001](tasks/P/TASK-P-06-001.md#handoff)已DONE，仅完成D8/G2独立组合表现与贡献。P-06/P-07仍PARTIAL（独立/集成验证PARTIAL、业务验收NOT_RUN），D8阶段尚未完成。
+当前无活动开发任务。上一任务[TASK-H-08-001](tasks/H/TASK-H-08-001.md)（D8/G3）已DONE，完成H-08原日终汇总与P账户来源结构/表现/实际贡献适配、必要真实验证及收尾；完整证据/检查点见[任务交接](tasks/H/TASK-H-08-001.md#10-收尾与交接)。本任务不代表P/H全模块或D8阶段业务验收完成，G5独立审查尚未执行。
 
-下一建议[TASK-H-08-001](tasks/H/TASK-H-08-001.md)：D8/G3日常账户分析来源与多账户汇总，PLANNED、未启动，需单独授权。
+建议下一项为[TASK-S-07-001](tasks/S/TASK-S-07-001.md)，D8/G4，PLANNED，仅建档、未启动，等待自身明确授权。
 
-当前HEAD仍`master@36d2a8b005f3e8a7bab2b88be26dfe9062ebce58`；起始工作区干净，本次代码/V26迁移/测试/文档均未stage/commit/push，须整体保护。最终P-06真实集成9项、共享Python59项、Node7项及前端构建通过，P-05/P-04/规则扩展回归另有22项（不重复累计）。无所属测试/业务进程，索引writer已完成；最终索引源码覆盖、Markdown漂移和来源限制详见[交接](tasks/P/TASK-P-06-001.md#handoff)。
+HEAD仍为`master@0256d3ca8cb91aea57008f8926dfd0c96bcbb35f`。本任务源码、V27、测试与知识/契约/管理文档全部未stage/commit/push（含新文件），须整体保护。23项最终Java真实集成、53项Python、2个Node测试文件及构建通过；来源fixture与未验边界主存任务。测试/服务和索引writer均已结束；索引源码已覆盖，后续仅Markdown漂移。

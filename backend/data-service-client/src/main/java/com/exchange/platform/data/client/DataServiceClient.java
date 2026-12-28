@@ -30,6 +30,10 @@ import com.exchange.platform.data.client.dto.MetricValue;
 )
 public interface DataServiceClient {
 
+    /** P账户分析仅消费H所属原事实投影；无账务写入或行情读取。 */
+    @PostMapping("/research/account-analysis/evaluate")
+    com.fasterxml.jackson.databind.JsonNode evaluateAccountAnalysis(@RequestBody com.fasterxml.jackson.databind.JsonNode plan);
+
     /** B-04/05原事实纯计算，不读取当前市场或提交业务状态。 */
     @PostMapping("/research/backtest-analysis/evaluate")
     com.fasterxml.jackson.databind.JsonNode evaluateBacktestAnalysis(

@@ -1,4 +1,33 @@
 import http from '/@/utils/http';
+import type { AccountAnalysisReport } from '/@/types/portfolio/accountAnalysis';
+
+/** 只传H原收益身份；不向分析请求提交页面自造的资产数值。 */
+export function createAccountAnalysis(
+  id: string,
+  returnId: string,
+  eventId: string,
+): Promise<AccountAnalysisReport> {
+  return http.post(`/api/v1/research/portfolios/${encodeURIComponent(id)}/account-analysis`, {
+    returnId,
+    eventId,
+  });
+}
+export function getAccountAnalysis(id: string, reportId: string): Promise<AccountAnalysisReport> {
+  return http.get(
+    `/api/v1/research/portfolios/${encodeURIComponent(
+      id,
+    )}/account-analysis/results/${encodeURIComponent(reportId)}`,
+  );
+}
+export function pageAccountAnalyses(
+  id: string,
+  pageNo = 1,
+): Promise<import('/@/types/common').PageResult<AccountAnalysisReport>> {
+  return http.get(
+    `/api/v1/research/portfolios/${encodeURIComponent(id)}/account-analysis/results`,
+    { params: { pageNo, pageSize: 20 } },
+  );
+}
 import type {
   PortfolioStructureRequest,
   PortfolioStructureResult,
@@ -204,6 +233,54 @@ export function getAccountPortfolio(
 ): Promise<import('/@/types/portfolio').AccountPortfolioDetail> {
   return http.get(`/api/v1/research/portfolios/${encodeURIComponent(id)}/account`, {
     params: { pageNo, pageSize: 20 },
+  });
+}
+
+/** 汇总选中DAILY账户的H原日终；差异账户由服务端诊断并排除出完整总额。 */
+export function summarizeDailyAccounts(
+  accountIds: string[],
+  tradeDate: string,
+): Promise<{
+  tradeDate: string;
+  currency: string;
+  totalAssets: string | null;
+  cash: string | null;
+  securitiesValue: string | null;
+  complete: boolean;
+  selectedCount: number;
+  accounts: Array<{
+    accountId: string;
+    accountCode: string;
+    accountName: string;
+    status: string;
+    snapshotId: string | null;
+    revision: number | null;
+    accountVersion: string | null;
+    totalAssets: string | null;
+    cash: string | null;
+    marketValue: string | null;
+    diagnostic: string | null;
+    currency: string;
+    valuationDate: string | null;
+    currentVersion: string;
+    weight: string | null;
+    returnId: string | null;
+    returnStartDate: string | null;
+    returnEndDate: string | null;
+    netValue: string | null;
+    intervalReturn: string | null;
+    returnDiagnostic: string | null;
+  }>;
+  positions: Array<{
+    assetCode: string;
+    assetName: string;
+    accountCount: number;
+    marketValue: string;
+  }>;
+  diagnostics: string[];
+}> {
+  return http.get('/api/v1/research/portfolios/accounts/summary', {
+    params: { accountIds: accountIds.join(','), tradeDate },
   });
 }
 
