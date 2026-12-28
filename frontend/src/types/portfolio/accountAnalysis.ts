@@ -79,6 +79,8 @@ export interface AccountAnalysisReport {
       reconciled?: boolean;
       feesIncluded?: string;
       feeTreatment?: string;
+      assetTypes?: Array<{ label: string; contribution: string }>;
+      industries?: Array<{ label: string; contribution: string }>;
       members: Array<{
         assetCode: string;
         beginValue: string;

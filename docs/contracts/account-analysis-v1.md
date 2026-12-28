@@ -31,8 +31,8 @@ H的`DailyAccountAnalysisFactsService`负责原收益input/result、原快照明
 ## 实际计算口径
 
 - 实际收益沿H已保存份额法净值/区间端点，不把最初入金作为日常区间前收；points只增drawdown，不修改原点。风险复用`investment_performance.risk_metrics`（252日、样本标准差、显式无风险配置），可选基准复用原比较校验；缺区间/风险样本/配置分别不可用。
-- 结构按终点H原总资产分母，现金单列，证券按实际市值排序并给前5集中度；无P目标权重或偏离。市场由原完整代码后缀识别；原行业/板块无历史证据为UNKNOWN，不能用当前分类回填。
-- 逐标的实际贡献（元）=`期末市值－期初市值＋期间成交/权益净现金`。事件区间为`期初accountVersion < version <= 期末accountVersion`，退出标的保留。贡献合计与H原`intervalInvestmentPnl`核对，外部净入金沿原summary单列；差额公开，不强行调平。
+- 结构按终点H原总资产分母，现金单列，证券按实际市值排序并给前5集中度；无P目标权重或偏离。终点必须通过H原收益账务/份额重核；`INCONSISTENT`不能因原快照状态为VALID而提供结构或成分行情分母。合法`SEGMENT_ENDED`零资产仍保留资产结构，比例不可用。市场由原完整代码后缀识别；原行业/板块无历史证据为UNKNOWN，不能用当前分类回填。
+- 逐标的实际贡献（元）=`期末市值－期初市值＋期间成交/权益净现金`。事件区间为`期初accountVersion < version <= 期末accountVersion`，退出标的保留。贡献合计与H原`intervalInvestmentPnl`核对，外部净入金沿原summary单列；差额公开，不强行调平。新增可选`contributions.assetTypes/industries`，元素为`{label, contribution}`：日常账户证券归STOCK，CASH贡献为0；缺历史行业统一UNKNOWN，不用当前分类回填。分类从同份标的金额汇总，旧保存原件无此字段时原样返回，页面显示未提供，不在GET补算。
 - 原成交净现金已包含费用。费用披露用原终点/起点持仓累计fees差，覆盖零净回款无现金流水的卖出，不再次扣费；分红纳入标的净现金，不能再增加第二份分红收益。现金贡献为0。
 - 成分行情按H原估值evidence中的close/pre_close计算日收益，再以该日终市值/总资产加权；明确为成分行情展示，非实际账户收益。缺原证据/正分母不可用。相关性按原证据共同日期Pearson，至少2个样本且非零方差；最多50标的，超限整体相关性不可用，其他结果保留，不静默截断。
 

@@ -35,6 +35,8 @@ Java读取同一REPEATABLE_READ视图中的P-03原配置及P-04原列/JSON。逐
 
 日贡献=`beginValue * normalDailyReturn / previousNetValue`；区间链接=`sum(beginValue * normalDailyReturn / intervalBaselineNAV)`。beginValue已由P-04处理权益及配置；不重估值、不再加分红或扣费，现金贡献为0。成员合计与原区间净值变化核对，日及区间差异单列，保留原18位收益/价值舍入的解释，不改原数值抹平差额。退出成员仍在区间贡献中。
 
+成分价值及等权链复核使用18位输入的乘积舍入传播上界：`q=5×10^-19`，`q×(|left|+|right|+1)+q²`；不以固定绝对容差误拒绝高净值下P-04自身合法原件。该边界只用于原值一致性核验，实际贡献差额仍原样披露。
+
 资产类别读取每个原日配置；原P事实没有行业历史版本，行业明确UNKNOWN，不以当前分类填历史，不按交叉概念对账。行业/类别汇总沿同一价值链接口径。
 
 V26仅新增`research_portfolio_performance`：P分析原结果、原条件/事件身份、结果JSON及审计时间，只追加，不修改旧迁移、不回填旧结果、不写P-03/04或H账。唯一键`portfolio_id,event_id`，原件创建在主档锁内序列化并由数据库唯一键兜底；GET不加写锁。生产迁移执行、真实基准口径/全来源内容、账户来源及D8/G5独立审查另验。

@@ -303,10 +303,13 @@ test('interval analysis page keeps exact submitted dates, identity and failure s
   assert.equal(calls.at(-1).pageNo, 2);
   assert.equal(calls.at(-1).fromDate, '2026-12-23');
   failed = true;
-  await h.loadAnalyses('new');
+  await h.analysisPage(3);
+  await settle();
   assert.equal(h.intervalAnalyses.value[0].id, 'saved-new');
   assert.match(h.analysesError.value, /保留所示范围/);
   assert.match(h.analysesScope.value, /2026-12-23/);
+  assert.match(h.analysesScope.value, /第 2 页/);
+  assert.equal(h.analysisDates.fromDate, 'unsaved');
   const late = deferred();
   const unmounted = harness({ getRuntimeAnalyses: () => late.promise });
   const request = unmounted.loadAnalyses('gone');

@@ -42,6 +42,36 @@ def analyze(raw, benchmark=None):
 class PortfolioPerformanceTest(unittest.TestCase):
     """独立组合不构造任何账户账务对象。"""
 
+    def test_large_original_nav_accepts_propagated_rounding_but_rejects_corruption(self):
+        """原P-04的18位收益舍入随期初放大；不可误拒绝，也不可放过原值篡改。"""
+        from app.service.portfolio_valuation import calculate_day
+        from tests.test_portfolio_valuation import plan, quotes
+
+        for weight in ("1", "0"):
+            with self.subTest(weight=weight):
+                members = [dict(assetCode="A", assetName="甲", weight=weight)]
+                first = calculate_day(plan(members=members), quotes(a="3000", previous_a="0.75"), {"A": []}, {})
+                second = calculate_day(plan(members=members, previous=first, day="2026-12-18", prior="2026-12-17"),
+                                       quotes(a="4000", previous_a="3000"), {"A": []}, {})
+                raw = original_plan()
+                raw["observations"] = [dict(snapshotId=f"S{i}", previousSnapshotId=None if i == 1 else "S1",
+                    revision=1, current=True, assetType="STOCK", result=row.model_dump(mode="json", by_alias=True))
+                    for i, row in enumerate((first, second), 1)]
+                result = analyze(raw)
+                self.assertEqual(result["equal"]["status"], "AVAILABLE")
+                self.assertEqual(result["points"][-1]["equalNav"], "5333.333333333333333333")
+                damaged = copy.deepcopy(raw)
+                damaged["observations"][-1]["result"]["equalNetValue"] = "5333.333333333333343333"
+                with self.assertRaisesRegex(ValueError, "equal chain"):
+                    analyze(damaged)
+                if weight == "1":
+                    damaged = copy.deepcopy(raw)
+                    last = damaged["observations"][-1]["result"]
+                    last["members"][0]["endValue"] = "5333.333333333333343333"
+                    last["netValue"] = last["members"][0]["endValue"]
+                    with self.assertRaisesRegex(ValueError, "component values"):
+                        analyze(damaged)
+
     def test_value_linked_reconciliation_and_equal(self):
         r = analyze(original_plan())
         self.assertEqual(

@@ -549,6 +549,7 @@ const analysesLoading = ref(false);
 const analysesError = ref('');
 const analysesScope = ref('');
 let analysesToken = 0;
+let submittedAnalysisInterval = '';
 
 /** The submitted route interval owns the result; editing the draft cannot relabel a saved page. */
 async function loadAnalyses(id: string) {
@@ -620,14 +621,16 @@ function environmentLabel(environment: string): string {
   );
 }
 /** All environment reads are invalidated independently from the immutable S detail. */
-function resetEnvironment() {
+function resetEnvironment(preserveAnalyses = false) {
   ++resultsToken;
   ++originalToken;
   ++projectionToken;
   ++analysesToken;
-  intervalAnalyses.value = [];
-  analysesTotal.value = 0;
-  analysesScope.value = '';
+  if (!preserveAnalyses) {
+    intervalAnalyses.value = [];
+    analysesTotal.value = 0;
+    analysesScope.value = '';
+  }
   analysesError.value = '';
   analysesLoading.value = false;
   environmentResults.value = [];
@@ -764,8 +767,8 @@ function query(): RuntimeQuery {
   };
 }
 /** Navigation invalidates all old reads synchronously, before the next route is committed. */
-function invalidate() {
-  resetEnvironment();
+function invalidate(preserveAnalyses = false) {
+  resetEnvironment(preserveAnalyses);
   ++listToken;
   ++detailToken;
   ++feedbackToken;
@@ -777,7 +780,7 @@ function invalidate() {
 }
 /** Every route stores one explicit fact kind and original id. */
 async function navigate(values: Record<string, string>) {
-  invalidate();
+  invalidate(sameOriginal(values));
   const previous = route.fullPath;
   await router.push({ query: values });
   if (route.fullPath === previous) await loadRoute();
@@ -851,9 +854,9 @@ async function loadList() {
   }
 }
 /** Original S read does not depend on successful environment feedback. */
-async function loadDetail(value: RuntimeKind, id: string) {
+async function loadDetail(value: RuntimeKind, id: string, preserveAnalyses = false) {
   const token = ++detailToken;
-  resetEnvironment();
+  resetEnvironment(preserveAnalyses);
   ++feedbackToken;
   feedback.value = undefined;
   feedbackError.value = '';
@@ -936,8 +939,12 @@ async function control(action: 'status' | 'trigger' | 'cancel' | 'retry', eventT
   }
 }
 /** Restore submitted filters before loading; old results are never relabeled as a new original identity. */
+function sameOriginal(values: Record<string, unknown>): boolean {
+  return !!selected.value && text(values.kind) === kind.value && text(values.id) === originalId.value;
+}
 async function loadRoute() {
-  invalidate();
+  const preserveAnalyses = sameOriginal(route.query);
+  invalidate(preserveAnalyses);
   kind.value = Object.prototype.hasOwnProperty.call(kinds, text(route.query.kind))
     ? (text(route.query.kind) as RuntimeKind)
     : 'decisions';
@@ -948,10 +955,14 @@ async function loadRoute() {
   originalId.value = text(route.query.id);
   resultsPage.value = Number(text(route.query.environmentPage) || '1');
   analysesPage.value = Number(text(route.query.analysisPage) || '1');
-  analysisDates.fromDate = text(route.query.analysisFrom);
-  analysisDates.toDate = text(route.query.analysisTo);
+  const interval = JSON.stringify([route.query.analysisFrom || '', route.query.analysisTo || '']);
+  if (!preserveAnalyses || interval !== submittedAnalysisInterval) {
+    analysisDates.fromDate = text(route.query.analysisFrom);
+    analysisDates.toDate = text(route.query.analysisTo);
+  }
+  submittedAnalysisInterval = interval;
   const work: Promise<void>[] = [loadList()];
-  if (originalId.value) work.push(loadDetail(kind.value, originalId.value));
+  if (originalId.value) work.push(loadDetail(kind.value, originalId.value, preserveAnalyses));
   else {
     selected.value = undefined;
     feedback.value = undefined;

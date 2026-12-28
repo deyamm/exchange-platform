@@ -154,7 +154,7 @@ export const dynamicRoutes: Array<RouteRecordRaw> = [
 				path: '/strategy-runtime',
 				name: 'strategyRuntime',
 				component: () => import('/@/views/strategy/StrategyRuntimePage.vue'),
-				meta: { title: '策略运行与决策', isLink: '', isHide: false, isKeepAlive: false, isAffix: false, isIframe: false, roles: ['admin', 'common'], icon: 'ele-DataAnalysis' },
+				meta: { reuseOnQuery: true, title: '策略运行与决策', isLink: '', isHide: false, isKeepAlive: false, isAffix: false, isIframe: false, roles: ['admin', 'common'], icon: 'ele-DataAnalysis' },
 			},
 			{
 				path: '/strategy-templates',
@@ -190,7 +190,7 @@ export const dynamicRoutes: Array<RouteRecordRaw> = [
 				path: '/portfolio/:id',
 				name: 'portfolioDetail',
 				component: () => import('/@/views/portfolio/PortfolioDetailPage.vue'),
-				meta: { title: '组合详情', isLink: '', isHide: true, isKeepAlive: false, isAffix: false, isIframe: false, roles: ['admin', 'common'], icon: 'ele-Document' },
+				meta: { reuseOnQuery: true, title: '组合详情', isLink: '', isHide: true, isKeepAlive: false, isAffix: false, isIframe: false, roles: ['admin', 'common'], icon: 'ele-Document' },
 			},
 			{
 				path: '/datasource',

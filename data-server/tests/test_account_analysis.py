@@ -32,6 +32,15 @@ def run(value):
 
 
 class AccountAnalysisTest(unittest.TestCase):
+    def test_inconsistent_original_return_cannot_supply_structure_or_market_denominator(self):
+        original = base()
+        original["snapshots"][0]["totalAssets"] = "1000.00"
+        result = run(analysis(original))
+        self.assertEqual(result["points"][0]["status"], "INCONSISTENT")
+        self.assertEqual(result["structure"]["status"], "UNAVAILABLE")
+        self.assertIn("核对", result["structure"]["reason"])
+        self.assertEqual(result["componentMarketPerformance"]["daily"], [])
+
     def test_actual_structure_one_day_and_unknown_classification(self):
         result = run(analysis())
         self.assertEqual(result["structure"]["cash"], "900.00")
@@ -52,6 +61,8 @@ class AccountAnalysisTest(unittest.TestCase):
         contribution = result["contributions"]
         self.assertEqual((contribution["contributionSum"], contribution["investmentPnl"], contribution["externalNetFlow"]), ("10.00", "10.00", "101.00"))
         self.assertTrue(contribution["reconciled"])
+        self.assertEqual(contribution["assetTypes"], [dict(label="STOCK", contribution="10.00"), dict(label="CASH", contribution="0.00")])
+        self.assertEqual(contribution["industries"], [dict(label="UNKNOWN", contribution="10.00")])
         self.assertEqual(result["sourceStatus"], "STALE")
 
     def test_liquidation_fee_in_cash_once_and_exited_stock_retained(self):
@@ -97,10 +108,11 @@ class AccountAnalysisTest(unittest.TestCase):
         self.assertEqual(result["contributions"]["status"], "UNAVAILABLE")
         self.assertEqual(result["structure"]["status"], "UNAVAILABLE")
         original = base()
-        original["events"] = [flow(1, "INITIAL", "0.00", "0", "0.00", "0.00", "0", before_segment=0)]
+        original["events"] = [flow(1, "INITIAL", "0.00", "0", "0.00", "0.00", "0", segment=0, before_segment=0)]
         original["snapshots"] = [snapshot(DATES[0], 1, 1, cash="0.00", market="0.00", assets="0.00", shares="0", segment=0)]
         original["snapshots"][0].update(holdings=[], positions=[])
         result = run(analysis(original))
+        self.assertEqual(result["points"][0]["status"], "SEGMENT_ENDED")
         self.assertEqual(result["structure"]["cashWeight"]["status"], "UNAVAILABLE")
 
     def test_corrupt_originals_and_missing_movement_rejected(self):
@@ -125,7 +137,7 @@ class AccountAnalysisTest(unittest.TestCase):
         self.assertIsNone(result["daily"][0]["value"]["value"])
         row = dict(assetCode="X", evidenceJson=json.dumps(dict(evidence=dict(datasetRows=[dict(date=DATES[0], fields=dict(close="11", pre_close="10"))]))))
         originals = {"S": dict(positions=[dict(row, assetCode=str(i)) for i in range(51)])}
-        result = market_performance(SimpleNamespace(snapshots=[SimpleNamespace(status="VALID", snapshot_id="S", trade_date=__import__('datetime').date.fromisoformat(DATES[0]), total_assets="100", positions=[])]), originals)
+        result = market_performance(SimpleNamespace(snapshots=[SimpleNamespace(status="VALID", snapshot_id="S", trade_date=__import__('datetime').date.fromisoformat(DATES[0]), total_assets="100", positions=[])]), originals, {DATES[0]: "VALID"})
         self.assertEqual(result["correlation"]["pairs"], [])
         self.assertIn("50", result["correlation"]["reason"])
 

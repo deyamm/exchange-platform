@@ -78,12 +78,15 @@ def _calculate(plan):
         for key in ("maxDrawdown", "annualizedReturn", "annualizedVolatility", "sharpe"):
             metrics[key] = metric(reason="H原收益区间不完整")
     result["metrics"] = metrics
-    result["structure"] = structure(original.snapshots[-1] if original.snapshots and
-                                    original.snapshots[-1].trade_date == original.end_date else None,
-                                    snapshots)
+    endpoint = original.snapshots[-1] if original.snapshots and original.snapshots[-1].trade_date == original.end_date else None
+    checked = {point["tradeDate"]: point["status"] for point in saved.points}
+    if endpoint is not None and checked.get(endpoint.trade_date.isoformat()) not in {"VALID", "SEGMENT_ENDED"}:
+        result["structure"] = dict(status="UNAVAILABLE", reason="终点H原日终未通过账务/份额核对", members=[], distributions={})
+    else:
+        result["structure"] = structure(endpoint, snapshots)
     result["contributions"] = contributions(plan, valid)
     # 行情加权表现与账户实际收益分列；不把含交易/外部现金流的市值比当行情收益。
-    result["componentMarketPerformance"] = market_performance(original, snapshots)
+    result["componentMarketPerformance"] = market_performance(original, snapshots, checked)
     return result
 
 
@@ -163,14 +166,16 @@ def contributions(plan, valid):
                 investmentPnl=text(actual, 2), externalNetFlow=plan.return_result.summary["intervalNetFlow"],
                 reconciliationDifference=text(difference, 2), reconciled=difference == ZERO,
                 cashContribution="0.00", feesIncluded=text(sum(fees.values(), ZERO), 2),
+                assetTypes=[dict(label="STOCK", contribution=text(summed, 2)), dict(label="CASH", contribution="0.00")],
+                industries=[dict(label="UNKNOWN", contribution=text(summed, 2))] if rows else [],
                 feeTreatment="费用已包含于成交净现金，未再次扣除；分红为标的内部价值转移，未另加收益")
 
 
-def market_performance(plan, originals):
+def market_performance(plan, originals, checked):
     """同原行情证据的正常日收益，相关性仅按共同日期；不使用市值涨跌替代行情。"""
     series = {}
     for snapshot in plan.snapshots:
-        if snapshot.status != "VALID":
+        if snapshot.status != "VALID" or checked.get(snapshot.trade_date.isoformat()) not in {"VALID", "SEGMENT_ENDED"}:
             continue
         for row in originals[snapshot.snapshot_id]["positions"]:
             evidence = json.loads(row["evidenceJson"], parse_float=Decimal)
@@ -202,7 +207,7 @@ def market_performance(plan, originals):
     for snapshot in plan.snapshots:
         day = snapshot.trade_date.isoformat()
         total = number(snapshot.total_assets)
-        if total <= 0 or snapshot.status != "VALID":
+        if total <= 0 or snapshot.status != "VALID" or checked.get(day) != "VALID":
             continue
         values = [(p, series.get(p.asset_code, {}).get(day)) for p in snapshot.positions]
         available = bool(values) and all(r is not None for _, r in values)

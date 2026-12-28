@@ -1067,6 +1067,23 @@ class PortfolioApiIntegrationTest {
         assertThat(p05Facts()).isEqualTo(before);
     }
 
+    /** P-04合法高净值的收益舍入可传播；P分析不得把原件拒绝为50303。 */
+    @Test
+    void p06LargeOriginalNavUsesRoundingBoundAcrossRealHttp() throws Exception {
+        String id = publishedForValuation("rev013-large-nav", "50");
+        SERVICES.marketJdbc().update("UPDATE price_stock SET close=0.75 WHERE trade_date='2026-12-16'");
+        SERVICES.marketJdbc().update("UPDATE price_stock SET close=3000,pre_close=0.75 WHERE trade_date='2026-12-17'");
+        SERVICES.marketJdbc().update("UPDATE price_stock SET close=4000,pre_close=3000 WHERE trade_date='2026-12-18'");
+        TIME.set(java.time.Instant.parse("2026-12-22T12:00:00Z"));
+        assertThat(calculate(id, "2026-12-18").calculatedDays()).isEqualTo(2);
+        Map<String, List<Map<String, Object>>> before = p05Facts();
+        com.fasterxml.jackson.databind.JsonNode result = p06Performance(id, "2026-12-17", "2026-12-18", "");
+        assertThat(result.at("/weighted/status").asText()).isEqualTo("AVAILABLE");
+        assertThat(result.at("/equal/status").asText()).isEqualTo("AVAILABLE");
+        assertThat(result.at("/points/1/equalNav").asText()).isEqualTo("5333.333333333333333333");
+        assertThat(p05Facts()).isEqualTo(before);
+    }
+
     /** 所有表现查询经正式Java HTTP/Feign/FastAPI，原数值不经double。 */
     private com.fasterxml.jackson.databind.JsonNode p06Performance(String id, String from, String to, String extra) {
         ApiResponse<?> response = http.getForObject(url("/" + id + "/performance?fromDate=" + from + "&toDate=" + to + extra), ApiResponse.class);
@@ -2098,6 +2115,11 @@ class PortfolioApiIntegrationTest {
         assertThat(report.at("/result/contributions/feesIncluded").asText()).isEqualTo("1.00");
         assertThat(report.at("/result/contributions/reconciled").asBoolean()).isTrue();
         assertThat(report.at("/result/contributions/members/0/endValue").asText()).isEqualTo("0.00");
+        assertThat(report.at("/result/contributions/assetTypes/0/label").asText()).isEqualTo("STOCK");
+        assertThat(report.at("/result/contributions/assetTypes/0/contribution").asText()).isEqualTo("-1.00");
+        assertThat(report.at("/result/contributions/assetTypes/1/contribution").asText()).isEqualTo("0.00");
+        assertThat(report.at("/result/contributions/industries/0/label").asText()).isEqualTo("UNKNOWN");
+        assertThat(report.at("/result/contributions/industries/0/contribution").asText()).isEqualTo("-1.00");
         assertThat(h08Analyze(id, saved.id(), "h08-fees-analysis")).isEqualTo(report);
         assertThat(h08Facts()).isEqualTo(before);
         SERVICES.marketJdbc().update("UPDATE price_stock SET close=12 WHERE full_symbol='600000.SH' AND trade_date='2026-12-17'");

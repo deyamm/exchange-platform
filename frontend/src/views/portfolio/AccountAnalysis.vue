@@ -123,6 +123,14 @@
           label="贡献"
         />
       </el-table>
+      <h4>资产类别及行业贡献（原币种金额）</h4>
+      <p>行业缺少历史依据时单列UNKNOWN；旧原件未保存分类汇总时不补算。</p>
+      <el-table :data="report.result.contributions.assetTypes || []" row-key="label" empty-text="原件未提供资产类别汇总">
+        <el-table-column prop="label" label="资产类别" /><el-table-column prop="contribution" label="贡献" />
+      </el-table>
+      <el-table :data="report.result.contributions.industries || []" row-key="label" empty-text="原件未提供行业汇总">
+        <el-table-column prop="label" label="原行业" /><el-table-column prop="contribution" label="贡献" />
+      </el-table>
       <h4>成分行情表现与相关性</h4>
       <p>{{ report.result.componentMarketPerformance.diagnostic }}</p>
       <el-table :data="report.result.componentMarketPerformance.daily" row-key="tradeDate"

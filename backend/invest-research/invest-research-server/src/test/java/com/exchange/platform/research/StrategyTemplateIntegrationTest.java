@@ -7548,12 +7548,20 @@ class StrategyTemplateIntegrationTest {
             ((ObjectNode) d8spec.at("/cases/1")).put("kind", "ACCOUNT_ANALYSIS").put("id", hAnalysis.path("id").asText());
             runOriginalBrowser(Map.of("STRATEGY_S07_SPEC", d8spec.toString(), "STRATEGY_ORIGINAL_IDS", pDecision + "," + dailyDecision + "," + historicalDecision), "s07");
             runOriginalBrowser(Map.of("STRATEGY_G5_SPEC", spec.toString(), "STRATEGY_ORIGINAL_IDS", pDecision + "," + dailyDecision + "," + historicalDecision), "g5");
-            ObjectNode application = spec.deepCopy();
+            ObjectNode application = d8spec.deepCopy();
             application.put("portfolioId", portfolio).put("accountId", account).put("instanceId", replacement.id())
                 .put("portfolioCode", portfolios().get(portfolio).code()).put("accountCode", accounts().get(account).code())
                 .put("taskId", task).put("attemptId", attempt).put("analysisId", analysis.path("id").asText());
             runOriginalBrowser(Map.of("STRATEGY_D7_APP_SPEC", application.toString(), "STRATEGY_ORIGINAL_IDS", pDecision + "," + dailyDecision + "," + historicalDecision), "d7-app");
             assertThat(g5Facts()).isEqualTo(before);
+            application.put("sourceBoundary", "ISOLATED_SQL_AND_PROVIDER_FIXTURES_NOT_LIVE")
+                .put("pythonOffline", true).put("completeFactRowsUnchanged", true)
+                .put("portfolioAnalysisId", pAnalysis.path("id").asText())
+                .put("accountAnalysisId", hAnalysis.path("id").asText())
+                .put("accountReturnId", dailyReturn.id());
+            ObjectNode factCounts = application.putObject("factTableCounts");
+            before.forEach((table, rows) -> factCounts.put(table, rows.size()));
+            Files.writeString(directory.resolve("d8-acceptance.json"), json.writerWithDefaultPrettyPrinter().writeValueAsString(application));
         } finally {
             pythonProcess = pythonBuilder.start();
             processes.add(pythonProcess);

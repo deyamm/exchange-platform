@@ -17,6 +17,12 @@ from app.service.investment_performance import metric, risk_metrics
 ONE = Decimal(1)
 ZERO = Decimal(0)
 TOLERANCE = Decimal("0.000000000000001")
+HALF_QUANTUM = Decimal("0.0000000000000000005")
+
+
+def product_rounding_bound(left: Decimal, right: Decimal) -> Decimal:
+    """18位原字段乘积的传播误差上界；保留实际对账差，不按净值放宽固定常数。"""
+    return HALF_QUANTUM * (abs(left) + abs(right) + ONE) + HALF_QUANTUM ** 2
 
 
 def verify_day(row):
@@ -54,7 +60,7 @@ def verify_day(row):
         if (
             min(begin, end) < 0
             or rate < -ONE
-            or abs(end - begin * (ONE + rate)) > TOLERANCE
+            or abs(end - begin * (ONE + rate)) > product_rounding_bound(begin, ONE + rate)
         ):
             raise ValueError("P-07 invalid original component values")
     if (
@@ -169,7 +175,8 @@ def calculate_performance(
             )
             if (
                 linked
-                and abs(target_equal - number(result.equal_net_value)) > TOLERANCE
+                and abs(target_equal - number(result.equal_net_value))
+                > product_rounding_bound(old_equal, ONE + number(result.equal_return or "0"))
             ):
                 raise ValueError("P-06 original equal chain mismatch")
             equal_complete = equal_complete and linked and result.equal_observation
