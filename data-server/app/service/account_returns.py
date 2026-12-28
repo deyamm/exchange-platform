@@ -240,6 +240,11 @@ def compare_benchmark(plan: AccountReturnPlan, points: list[dict], benchmark: di
     if len(valid) != len(points) or len({point["block"] for point in valid}) != 1:
         result.update(status="UNAVAILABLE", diagnostic="账户区间含断点，基准不能跨断点比较")
         return result
+    return normalize_comparison(valid, benchmark, result)
+
+
+def normalize_comparison(valid: list[dict], benchmark: dict, result: dict) -> dict:
+    """已核连续净值与基准按共同日期归一；无任何账户/持仓状态依赖。"""
     common = [point for point in valid if point["tradeDate"] in benchmark["values"]]
     if len(common) < 2:
         result.update(status="UNAVAILABLE", diagnostic="共同有效日期少于两个，比较不可用")

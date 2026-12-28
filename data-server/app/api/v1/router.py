@@ -31,3 +31,6 @@ router.include_router(backtest_analysis_router)
 
 from .portfolio_structure_api import router as portfolio_structure_router
 router.include_router(portfolio_structure_router)
+
+from app.api.v1.portfolio_performance_api import router as performance_router
+router.include_router(performance_router)

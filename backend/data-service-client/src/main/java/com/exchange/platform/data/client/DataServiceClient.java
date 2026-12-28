@@ -104,6 +104,11 @@ public interface DataServiceClient {
     com.fasterxml.jackson.databind.JsonNode evaluatePortfolioStructure(
         @RequestBody com.exchange.platform.data.client.dto.PortfolioStructurePlan plan);
 
+    /** P-06/07正式表现及理论贡献，无H业务状态。 */
+    @PostMapping("/research/portfolio-performance/evaluate")
+    com.fasterxml.jackson.databind.JsonNode evaluatePortfolioPerformance(
+        @RequestBody com.exchange.platform.data.client.dto.PortfolioPerformancePlan plan);
+
     /** 读取指定指数当前全部成分股代码，不分页。 */
     @GetMapping("/data-analytics/index-constituent-codes")
     List<String> getIndexConstituentCodes(

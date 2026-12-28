@@ -206,3 +206,33 @@ export function getAccountPortfolio(
     params: { pageNo, pageSize: 20 },
   });
 }
+
+/** 分析并保存原件；相同eventId重试返回原件，不重取市场数据。 */
+export function createPortfolioPerformance(
+  id: string,
+  request: import('/@/types/portfolio/performance').PerformanceRequest & { eventId: string },
+): Promise<import('/@/types/portfolio/performance').PortfolioPerformanceReport> {
+  return http.post(`/api/v1/research/portfolios/${encodeURIComponent(id)}/performance`, request);
+}
+
+/** 原结果重载无计算/行情副作用。 */
+export function getPortfolioPerformanceReport(
+  id: string,
+  reportId: string,
+): Promise<import('/@/types/portfolio/performance').PortfolioPerformanceReport> {
+  return http.get(
+    `/api/v1/research/portfolios/${encodeURIComponent(id)}/performance/results/${encodeURIComponent(
+      reportId,
+    )}`,
+  );
+}
+
+/** 原件历史按日期/ID倒序，每页20条。 */
+export function getPortfolioPerformanceHistory(
+  id: string,
+  pageNo = 1,
+): Promise<PageResult<import('/@/types/portfolio/performance').PortfolioPerformanceReport>> {
+  return http.get(`/api/v1/research/portfolios/${encodeURIComponent(id)}/performance/results`, {
+    params: { pageNo, pageSize: 20 },
+  });
+}

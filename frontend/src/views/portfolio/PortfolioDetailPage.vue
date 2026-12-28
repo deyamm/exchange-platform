@@ -141,6 +141,12 @@
           :closable="false"
           title="当前组合已归档，草稿配置只读。"
         />
+        <PortfolioPerformance
+          v-if="portfolio.source === 'INDEPENDENT'"
+          :key="`${portfolio.id}-performance`"
+          :portfolio-id="portfolio.id"
+          :latest-date="latestSnapshot?.tradeDate || portfolio.latestNavDate"
+        />
         <PortfolioStructure
           v-if="portfolio.source === 'INDEPENDENT'"
           :key="`${portfolio.id}-structure`"
@@ -165,6 +171,7 @@ import PortfolioStrategyRuntime from './PortfolioStrategyRuntime.vue';
 import PortfolioConfigurations from './PortfolioConfigurations.vue';
 import PortfolioValuations from './PortfolioValuations.vue';
 import PortfolioStructure from './PortfolioStructure.vue';
+import PortfolioPerformance from './PortfolioPerformance.vue';
 import type { PortfolioSnapshot } from '/@/types/portfolio';
 
 /** 稳定身份详情只展示真实主档及明确缺失的后续事实。 */

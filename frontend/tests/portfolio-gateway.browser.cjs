@@ -243,6 +243,83 @@ test(
         url: 'http://localhost:8888/__portfolio_gateway_test.html',
       });
 
+      if (spec.performance) {
+        const section = '[data-testid="portfolio-performance"]';
+        const setDate = async (index, value) => {
+          await evaluate(`(() => {
+            const el=document.querySelectorAll('${section} .el-date-editor input')[${index}];
+            el.value=${JSON.stringify(value)};
+            el.dispatchEvent(new Event('input',{bubbles:true}));
+            el.dispatchEvent(new Event('change',{bubbles:true}));
+            el.blur();
+          })()`);
+        };
+        await waitFor(`document.querySelectorAll('${section} .el-date-editor input').length===2`);
+        await setDate(0, '2026-12-17');
+        await setDate(1, spec.expectedDate);
+        await evaluate(`document.querySelector('[data-testid="performance-query"]').click()`);
+        await waitFor(
+          `document.querySelector('[data-testid="performance-basis"]')?.innerText.includes('PPERF')`,
+        );
+        const basis = await evaluate(
+          `document.querySelector('[data-testid="performance-basis"]').innerText`,
+        );
+        const reportId = basis.match(/PPERF[A-Za-z0-9_-]+/)[0];
+        await waitFor(`document.querySelector('${section}')?.innerText.includes('1.811000%')`);
+        const text = await evaluate(`document.querySelector('${section}').innerText`);
+        assert.match(text, /2.261250%/);
+        assert.match(text, /UNKNOWN/);
+        assert.match(text, /NOT_CONFIGURED/);
+        assert.match(text, /区间收益/);
+        assert.match(text, /现金收益 0.000000%/);
+        assert.match(text, /差异 0.000000%/);
+        await evaluate(`(() => {
+          const title=[...document.querySelectorAll('${section} .el-collapse-item__header')].find(x=>x.innerText.includes('原净值'));
+          title.click();
+        })()`);
+        await waitFor(
+          `document.querySelector('${section}')?.innerText.includes(${JSON.stringify(
+            spec.expectedSnapshotId,
+          )})`,
+        );
+        await setDate(0, '2000-01-01');
+        assert.equal(
+          await evaluate(
+            `document.querySelector('[data-testid="performance-basis"]').innerText.includes('2026-12-17')`,
+          ),
+          true,
+        );
+        await evaluate(`document.querySelector('[data-testid="performance-query"]').click()`);
+        await waitFor(
+          `document.querySelector('${section}')?.innerText.includes('保留上次成功结果')`,
+        );
+        assert.equal(
+          await evaluate(
+            `document.querySelector('[data-testid="performance-basis"]').innerText.includes('${reportId}')`,
+          ),
+          true,
+        );
+        await evaluate('window.__p06ReloadMarker=true');
+        await call('Page.reload');
+        await waitFor(
+          `!window.__p06ReloadMarker && document.querySelector('${section}')?.innerText.includes('${reportId}')`,
+        );
+        await evaluate(`(() => {
+          const button=[...document.querySelectorAll('${section} button')].find(x=>x.innerText.includes('读取原结果'));
+          button.click();
+        })()`);
+        await waitFor(
+          `document.querySelector('[data-testid="performance-basis"]')?.innerText.includes('${reportId}')`,
+        );
+        assert.equal(
+          await evaluate(`document.querySelector('${section}').innerText.includes('1.811000%')`),
+          true,
+        );
+        await fs.writeFile(resultFile, spec.expectedSnapshotId);
+        assert.deepEqual(errors, []);
+        return;
+      }
+
       if (spec.structure) {
         const section = '[data-testid="portfolio-structure"]';
         const setDate = async (index, value) => {

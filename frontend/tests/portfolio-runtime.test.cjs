@@ -304,3 +304,108 @@ test('H original requests isolate identity and selection while current projectio
     h.close();
   }
 });
+
+/** Run P-06's production setup; transport controls prove stale-response protection. */
+function performanceHarness(api) {
+  const props = vue.reactive({ portfolioId: 'P1', latestDate: '2026-12-18' });
+  const scope = vue.effectScope();
+  const exits = [];
+  const source = parse(
+    readFileSync(`${__dirname}/../src/views/portfolio/PortfolioPerformance.vue`, 'utf8'),
+  ).descriptor.scriptSetup.content;
+  const script = ts.transpileModule(
+    source + '\nmodule.exports={form,result,reportId,loading,error,load,openReport};',
+    {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+    },
+  ).outputText;
+  const module = { exports: {} };
+  scope.run(() =>
+    vm.runInNewContext(script, {
+      module,
+      exports: module.exports,
+      Intl,
+      Date,
+      Error,
+      crypto: require('node:crypto'),
+      defineProps: () => props,
+      require(name) {
+        if (name === 'vue') return { ...vue, onBeforeUnmount: (exit) => exits.push(exit) };
+        if (name.includes('portfolioApi'))
+          return {
+            getPortfolioPerformanceHistory: async () => ({ records: [], total: 0 }),
+            ...api,
+          };
+        if (name.includes('portfolioValuation')) return { valuationPercent: (value) => value };
+        throw Error(name);
+      },
+    }),
+  );
+  return {
+    ...module.exports,
+    props,
+    close() {
+      exits.forEach((exit) => exit());
+      scope.stop();
+    },
+  };
+}
+
+/** Immutable report shape enough for the setup; numerical rendering is tested in Chrome. */
+function performanceReport(id, portfolioId = 'P1') {
+  return { id, portfolioId, result: { portfolioId, fromDate: id, toDate: id } };
+}
+
+test('P-06 freezes submitted conditions and excludes late response after requery/identity switch', async () => {
+  const pending = [];
+  const h = performanceHarness({
+    createPortfolioPerformance(id, request) {
+      const value = deferred();
+      pending.push({ id, request, ...value });
+      return value.promise;
+    },
+  });
+  try {
+    const first = h.load();
+    h.form.fromDate = '2026-12-17';
+    const second = h.load();
+    assert.equal(pending[0].request.fromDate, '2026-12-18');
+    pending[0].resolve(performanceReport('old'));
+    await first;
+    assert.equal(h.result.value, null);
+    assert.equal(h.loading.value, true);
+    pending[1].resolve(performanceReport('new'));
+    await second;
+    assert.equal(h.reportId.value, 'new');
+    const third = h.load();
+    h.props.portfolioId = 'P2';
+    await vue.nextTick();
+    pending[2].resolve(performanceReport('late'));
+    await third;
+    assert.equal(h.result.value, null);
+  } finally {
+    h.close();
+  }
+});
+
+test('P-06 failure preserves original identity; read-original and unmount have independent response protection', async () => {
+  let calls = 0;
+  const read = deferred();
+  const h = performanceHarness({
+    async createPortfolioPerformance() {
+      if (++calls === 1) return performanceReport('original');
+      throw { message: '服务暂不可用' };
+    },
+    getPortfolioPerformanceReport: () => read.promise,
+  });
+  await h.load();
+  h.form.fromDate = '2000-01-01';
+  await h.load();
+  assert.equal(h.reportId.value, 'original');
+  assert.match(h.error.value, /服务暂不可用.*保留上次成功结果/);
+  const late = h.openReport('another');
+  h.close();
+  read.resolve(performanceReport('another'));
+  await late;
+  assert.equal(h.reportId.value, 'original');
+});

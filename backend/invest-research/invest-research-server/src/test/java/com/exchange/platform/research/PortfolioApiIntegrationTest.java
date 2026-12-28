@@ -139,6 +139,7 @@ class PortfolioApiIntegrationTest {
             statement.executeUpdate("DELETE FROM research_account_position");
             statement.executeUpdate("DELETE FROM research_account_event");
             statement.executeUpdate("DELETE FROM research_account");
+            statement.executeUpdate("DELETE FROM research_portfolio_performance");
             statement.executeUpdate("DELETE FROM research_portfolio_valuation_attempt");
             statement.executeUpdate("DELETE FROM research_portfolio_snapshot");
             statement.executeUpdate("DELETE FROM research_portfolio_configuration_member");
@@ -741,6 +742,54 @@ class PortfolioApiIntegrationTest {
 
     /** 真实详情Vue→Gateway→P→FastAPI，重载/失败保留及SQL无写入。 */
     @Test
+    void p06PerformanceThroughGatewayBrowserAndOriginalReload() throws Exception {
+        String id = publishedForValuation("p06-browser", "20");
+        TIME.set(java.time.Instant.parse("2026-12-22T12:00:00Z"));
+        SERVICES.marketJdbc().update("UPDATE price_stock SET close=10.302 WHERE full_symbol='600000.SH' AND trade_date='2026-12-18'");
+        SERVICES.marketJdbc().update("UPDATE price_stock SET close=20.301 WHERE full_symbol='000001.SZ' AND trade_date='2026-12-18'");
+        calculate(id, "2026-12-18");
+        Map<String, List<Map<String, Object>>> before = p05Facts();
+        Path gatewayJar = Path.of("../../gateway-server/target/gateway-server-1.0.0-SNAPSHOT.jar").toAbsolutePath().normalize();
+        assertThat(gatewayJar).exists();
+        int gatewayPort = SERVICES.freePort();
+        Path gatewayLog = SERVICES.directory.resolve("p06-gateway.log");
+        ProcessBuilder builder = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+            "-jar", gatewayJar.toString(), "--server.address=127.0.0.1", "--server.port=" + gatewayPort,
+            "--logging.level.root=ERROR");
+        builder.environment().put("RESEARCH_SERVICE_URL", "http://127.0.0.1:" + port);
+        Process gateway = builder.redirectErrorStream(true).redirectOutput(gatewayLog.toFile()).start();
+        try {
+            boolean ready = false;
+            for (int attempt = 0; attempt < 200 && gateway.isAlive(); attempt++) {
+                try {
+                    org.springframework.http.ResponseEntity<String> response = http.getForEntity(
+                        "http://127.0.0.1:" + gatewayPort + "/actuator/health", String.class);
+                    if (response.getStatusCodeValue() == 200) {
+                        ready = true;
+                        break;
+                    }
+                } catch (org.springframework.web.client.ResourceAccessException waiting) {
+                    // 独立Gateway尚未监听回环端口，等待其健康检查就绪。
+                }
+                Thread.sleep(100);
+            }
+            assertThat(ready).as(Files.readString(gatewayLog)).isTrue();
+            Map<String, Object> spec = browserSpec(id, "2026-12-18", "1.018110000000000000", "2026-12-18", 0);
+            spec.put("performance", true);
+            spec.put("expectedSnapshotId", valuations(id).latest().id());
+            verifyBrowserSnapshot(gatewayPort, spec, 2);
+            assertThat(p05Facts()).isEqualTo(before);
+            assertThat(SERVICES.portfolioJdbc().queryForObject("SELECT COUNT(*) FROM research_portfolio_performance", Integer.class)).isEqualTo(1);
+        } finally {
+            gateway.destroy();
+            if (!gateway.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)) {
+                gateway.destroyForcibly().waitFor();
+            }
+        }
+    }
+
+    /** 真实详情Vue→Gateway→P→FastAPI，重载/失败保留及SQL无写入。 */
+    @Test
     void p05StructureThroughGatewayBrowserAndReloadHasNoWrites() throws Exception {
         String id = publishedForValuation("p05-browser", "20");
         TIME.set(java.time.Instant.parse("2026-12-22T12:00:00Z"));
@@ -784,6 +833,196 @@ class PortfolioApiIntegrationTest {
                 gateway.destroyForcibly().waitFor();
             }
         }
+    }
+
+    /** 正式P配置→估值→Python表现，原记录/重试/只读/历史不随当前数据改写。 */
+    @Test
+    void p06OriginalPerformanceAndSavedHistoryRemainImmutable() throws Exception {
+        String id = publishedForValuation("p06-original", "20");
+        TIME.set(java.time.Instant.parse("2026-12-22T12:00:00Z"));
+        SERVICES.marketJdbc().update("UPDATE price_stock SET close=10.302 WHERE full_symbol='600000.SH' AND trade_date='2026-12-18'");
+        SERVICES.marketJdbc().update("UPDATE price_stock SET close=20.301 WHERE full_symbol='000001.SZ' AND trade_date='2026-12-18'");
+        calculate(id, "2026-12-18");
+        Map<String, List<Map<String, Object>>> before = p05Facts();
+        long calls = SERVICES.providerCalls();
+        com.fasterxml.jackson.databind.JsonNode result = p06Performance(id, "2026-12-17", "2026-12-18", "");
+        assertThat(result.at("/weighted/metrics/intervalReturn/value").asText()).isEqualTo("0.018110000000000000");
+        assertThat(result.at("/equal/metrics/intervalReturn/value").asText()).isEqualTo("0.022612500000000000");
+        assertThat(result.at("/contributions/sum/value").asText()).isEqualTo("0.018110000000000000");
+        assertThat(result.at("/contributions/difference/value").asText()).isEqualTo("0.000000000000000000");
+        assertThat(result.at("/benchmark/status").asText()).isEqualTo("NOT_CONFIGURED");
+        Map<String, Object> request = Map.of("fromDate", "2026-12-17", "toDate", "2026-12-18", "eventId", "p06-save");
+        ApiResponse<?> saved = http.postForObject(url("/" + id + "/performance"), request, ApiResponse.class);
+        assertThat(saved.code()).as(saved.message()).isZero();
+        com.fasterxml.jackson.databind.JsonNode original = objectMapper.valueToTree(saved.data());
+        String report = original.path("id").asText();
+        assertThat(original.path("result")).isEqualTo(result);
+        assertThat(objectMapper.<com.fasterxml.jackson.databind.JsonNode>valueToTree(http.postForObject(url("/" + id + "/performance"), request, ApiResponse.class).data())).isEqualTo(original);
+        assertThat(p05Facts()).isEqualTo(before);
+        assertThat(SERVICES.portfolioJdbc().queryForObject("SELECT COUNT(*) FROM research_account", Integer.class)).isZero();
+        assertThat(saveDraft(id, get(id).version(), List.of(Map.of("assetType", "STOCK", "assetCode", "000001.SZ", "weightPercent", "100"))).code()).isZero();
+        SERVICES.marketJdbc().update("DELETE FROM price_stock");
+        SERVICES.analyticsJdbc().update("UPDATE md_market_asset_stock SET asset_name='当前已变化'");
+        assertThat(p06Performance(id, "2026-12-17", "2026-12-18", "")).isEqualTo(result);
+        SERVICES.analyticsJdbc().update("DELETE FROM md_market_trade_cal");
+        Files.writeString(SERVICES.directory.resolve("p-performance-fail"), "offline-original-read");
+        ApiResponse<?> reloaded;
+        try {
+            reloaded = http.getForObject(url("/" + id + "/performance/results/" + report), ApiResponse.class);
+        } finally {
+            Files.delete(SERVICES.directory.resolve("p-performance-fail"));
+        }
+        assertThat(reloaded.code()).isZero();
+        assertThat(objectMapper.<com.fasterxml.jackson.databind.JsonNode>valueToTree(reloaded.data())).isEqualTo(original);
+        assertThat(SERVICES.providerCalls()).isEqualTo(calls);
+        assertThat(http.getForObject(url("/other/performance/results/" + report), ApiResponse.class).code()).isEqualTo(40401);
+        assertThat(http.postForObject(url("/" + id + "/performance"), Map.of("fromDate", "2026-12-18", "toDate", "2026-12-18", "eventId", "p06-save"), ApiResponse.class).code()).isEqualTo(40901);
+        ApiResponse<?> history = http.getForObject(url("/" + id + "/performance/results"), ApiResponse.class);
+        assertThat(objectMapper.<com.fasterxml.jackson.databind.JsonNode>valueToTree(history.data()).path("total").asInt()).isEqualTo(1);
+    }
+
+    /** 基准可信口径、共同日期及原结果冻结，未知/缺行情不补值。 */
+    @Test
+    void p06BenchmarkBasisAndSavedEvidenceAreSeparateFromCurrentMarket() {
+        PortfolioView portfolio = create("p06-benchmark", List.of(MarketAssetType.STOCK),
+            new PortfolioSaveRequest.Benchmark(MarketAssetType.INDEX, "000300.SH"));
+        String id = portfolio.id();
+        assertThat(saveDraft(id, 1, List.of(Map.of("assetType", "STOCK", "assetCode", "600000.SH", "weightPercent", "100"))).code()).isZero();
+        assertThat(postConfiguration(id, 2).code()).isZero();
+        TIME.set(java.time.Instant.parse("2026-12-22T12:00:00Z"));
+        calculate(id, "2026-12-18");
+        SERVICES.marketJdbc().update("INSERT INTO price_index(full_symbol,trade_date,close,previous_close) VALUES ('000300.SH','2026-12-18',1050,1020)");
+        assertThat(p06Performance(id, "2026-12-17", "2026-12-18", "").at("/benchmark/status").asText()).isEqualTo("BASIS_UNKNOWN");
+        enableReturnBenchmarkBasis();
+        com.fasterxml.jackson.databind.JsonNode result = p06Performance(id, "2026-12-17", "2026-12-18", "");
+        assertThat(result.at("/benchmark/status").asText()).isEqualTo("AVAILABLE");
+        assertThat(result.at("/benchmark/commonDates").size()).isEqualTo(2);
+        assertThat(result.at("/benchmark/points/0/portfolioNav").asText()).isEqualTo("1.000000000000000000");
+        assertThat(result.at("/benchmark/points/0/benchmarkNav").asText()).isEqualTo("1.000000000000000000");
+        assertThat(result.at("/benchmark/benchmarkReturn").asText()).isEqualTo("0.029411764705882353");
+        ApiResponse<?> response = http.postForObject(url("/" + id + "/performance"),
+            Map.of("fromDate", "2026-12-17", "toDate", "2026-12-18", "eventId", "base-original"), ApiResponse.class);
+        assertThat(response.code()).as(response.message()).isZero();
+        com.fasterxml.jackson.databind.JsonNode report = objectMapper.valueToTree(response.data());
+        assertThat(report.at("/result/benchmark/evidence").size()).isEqualTo(2);
+        SERVICES.marketJdbc().update("DELETE FROM price_index WHERE trade_date='2026-12-18'");
+        assertThat(p06Performance(id, "2026-12-17", "2026-12-18", "").at("/benchmark/status").asText()).isEqualTo("UNAVAILABLE");
+        ApiResponse<?> old = http.getForObject(url("/" + id + "/performance/results/" + report.path("id").asText()), ApiResponse.class);
+        assertThat(objectMapper.<com.fasterxml.jackson.databind.JsonNode>valueToTree(old.data())).isEqualTo(report);
+    }
+
+    /** 新修订不覆盖旧链；指定旧末端原ID仍还原其全部原引用。 */
+    @Test
+    void p06RevisionAndInvalidSuccessorsUseExplicitOriginalChains() {
+        String id = publishedForValuation("p06-revision", "20");
+        TIME.set(java.time.Instant.parse("2026-12-22T12:00:00Z"));
+        calculate(id, "2026-12-18");
+        PortfolioValuationStateView old = valuations(id);
+        String oldLast = old.latest().id();
+        com.fasterxml.jackson.databind.JsonNode original = p06Performance(id, "2026-12-17", "2026-12-18", "");
+        SERVICES.marketJdbc().update("UPDATE price_stock SET close=10.2 WHERE full_symbol='600000.SH' AND trade_date='2026-12-17'");
+        SERVICES.marketJdbc().update("UPDATE price_stock SET pre_close=10.2 WHERE full_symbol='600000.SH' AND trade_date='2026-12-18'");
+        assertThat(http.postForObject(url("/" + id + "/valuations"), Map.of("throughDate", "2026-12-17",
+            "revisesSnapshotId", old.history().records().get(1).id(), "reason", "P06修订"), ApiResponse.class).code()).isZero();
+        com.fasterxml.jackson.databind.JsonNode missing = p06Performance(id, "2026-12-17", "2026-12-18", "");
+        assertThat(missing.at("/weighted/status").asText()).isEqualTo("UNAVAILABLE");
+        assertThat(missing.at("/rules/missingDates/0").asText()).isEqualTo("2026-12-18");
+        com.fasterxml.jackson.databind.JsonNode oldChain = p06Performance(id, "2026-12-17", "2026-12-18", "&endSnapshotId=" + oldLast);
+        assertThat(oldChain.at("/weighted/metrics")).isEqualTo(original.at("/weighted/metrics"));
+        assertThat(oldChain.at("/points/1/snapshotId").asText()).isEqualTo(oldLast);
+        assertThat(oldChain.at("/points/1/current").asBoolean()).isFalse();
+        calculate(id, "2026-12-18");
+        assertThat(p06Performance(id, "2026-12-17", "2026-12-18", "").at("/points/1/revision").asInt()).isEqualTo(2);
+    }
+
+    /** 分红价值转移后按正常收益贡献，旧公司行为原链仍可读。 */
+    @Test
+    void p06DividendOriginalContributionsDoNotDoubleCount() throws Exception {
+        appliesDividendsAndExplicitlyRevisesDependentHistory();
+        String id = SERVICES.portfolioJdbc().queryForObject("SELECT id FROM research_portfolio WHERE code='G4-DIVIDEND'", String.class);
+        String old = SERVICES.portfolioJdbc().queryForObject("SELECT id FROM research_portfolio_snapshot WHERE portfolio_id=? AND trade_date='2026-12-22' AND revision=1", String.class, id);
+        com.fasterxml.jackson.databind.JsonNode result = p06Performance(id, "2026-12-17", "2026-12-22", "&endSnapshotId=" + old);
+        assertThat(result.at("/contributions/sum/value").asText()).isEqualTo("0.012000000000000000");
+        assertThat(result.at("/contributions/difference/value").asText()).isEqualTo("0.000000000000000000");
+        assertThat(result.at("/contributions/cashContribution").asText()).isEqualTo("0.000000000000000000");
+    }
+
+    /** 送股/转增仅反映原归一价值，不二次引入权益收益。 */
+    @Test
+    void p06BonusAndCapitalizationOriginalValuesReconcile() throws Exception {
+        processesCombinedCashBonusAndDuplicateImplementationRows();
+        String id = SERVICES.portfolioJdbc().queryForObject("SELECT id FROM research_portfolio WHERE code='G4-BONUS'", String.class);
+        com.fasterxml.jackson.databind.JsonNode result = p06Performance(id, "2026-12-17", "2026-12-18", "");
+        assertThat(result.at("/contributions/sum/value").asText()).isEqualTo("0.150000000000000000");
+        assertThat(result.at("/contributions/difference/value").asText()).isEqualTo("0.000000000000000000");
+    }
+
+    /** 退出/恢复/全现金属于原配置链，贡献保留退出成员而等权不补零。 */
+    @Test
+    void p06MemberExitsAndCashPeriodsRemainSeparate() throws Exception {
+        valuesHistoricalMemberIntervalsIncludingCashOnlyDays();
+        String id = SERVICES.portfolioJdbc().queryForObject("SELECT id FROM research_portfolio WHERE code='G4-MEMBER-INTERVALS'", String.class);
+        com.fasterxml.jackson.databind.JsonNode result = p06Performance(id, "2026-12-17", "2026-12-22", "");
+        assertThat(result.at("/weighted/metrics/intervalReturn/value").asText()).isEqualTo("0.106600000000000000");
+        assertThat(result.at("/equal/status").asText()).isEqualTo("UNAVAILABLE");
+        assertThat(result.at("/contributions/members").size()).isEqualTo(2);
+        assertThat(result.at("/contributions/difference/value").asText()).isEqualTo("0.000000000000000000");
+    }
+
+    /** 输入限额、未发布/缺日历/错来源和异常计算均不伪造成功净值。 */
+    @Test
+    void p06BoundsMissingDependenciesAndFailureDoNotCreateReports() throws Exception {
+        PortfolioView draft = create("p06-unpublished", List.of(MarketAssetType.STOCK), null);
+        com.fasterxml.jackson.databind.JsonNode empty = p06Performance(draft.id(), "2026-12-17", "2026-12-17", "");
+        assertThat(empty.at("/weighted/status").asText()).isEqualTo("UNAVAILABLE");
+        assertThat(empty.path("points").isEmpty()).isTrue();
+        assertThat(http.getForObject(url("/" + draft.id() + "/performance?fromDate=2000-01-01&toDate=2026-12-17"), ApiResponse.class).code()).isEqualTo(40001);
+        assertThat(http.getForObject(url("/ACCOUNT:missing/performance?fromDate=2026-12-17&toDate=2026-12-17"), ApiResponse.class).code()).isEqualTo(40001);
+        String id = publishedForValuation("p06-failure", "0");
+        TIME.set(java.time.Instant.parse("2026-12-22T12:00:00Z"));
+        calculate(id, "2026-12-18");
+        Map<String, List<Map<String, Object>>> before = p05Facts();
+        Files.writeString(SERVICES.directory.resolve("p-performance-fail"), "fail");
+        try {
+            ApiResponse<?> failed = http.postForObject(url("/" + id + "/performance"),
+                Map.of("fromDate", "2026-12-17", "toDate", "2026-12-18", "eventId", "failed"), ApiResponse.class);
+            assertThat(failed.code()).isEqualTo(50303);
+            assertThat(SERVICES.portfolioJdbc().queryForObject("SELECT COUNT(*) FROM research_portfolio_performance", Integer.class)).isZero();
+            assertThat(p05Facts()).isEqualTo(before);
+        } finally {
+            Files.delete(SERVICES.directory.resolve("p-performance-fail"));
+        }
+        SERVICES.analyticsJdbc().update("DELETE FROM md_market_trade_cal WHERE cal_date='2026-12-18'");
+        assertThat(p06Performance(id, "2026-12-17", "2026-12-18", "").at("/weighted/status").asText()).isEqualTo("UNAVAILABLE");
+    }
+
+    /** 同一事件并发重试只生成一个原结果，主档锁不改变原P事实。 */
+    @Test
+    void p06ConcurrentRetriesSaveOneOriginalReport() throws Exception {
+        String id = publishedForValuation("p06-concurrent", "20");
+        TIME.set(java.time.Instant.parse("2026-12-22T12:00:00Z"));
+        calculate(id, "2026-12-18");
+        Map<String, List<Map<String, Object>>> before = p05Facts();
+        Map<String, Object> request = Map.of("fromDate", "2026-12-17", "toDate", "2026-12-18", "eventId", "concurrent-original");
+        java.util.concurrent.CompletableFuture<ApiResponse<?>> first = java.util.concurrent.CompletableFuture.supplyAsync(
+            () -> http.postForObject(url("/" + id + "/performance"), request, ApiResponse.class));
+        java.util.concurrent.CompletableFuture<ApiResponse<?>> second = java.util.concurrent.CompletableFuture.supplyAsync(
+            () -> http.postForObject(url("/" + id + "/performance"), request, ApiResponse.class));
+        ApiResponse<?> a = first.get(30, java.util.concurrent.TimeUnit.SECONDS);
+        ApiResponse<?> b = second.get(30, java.util.concurrent.TimeUnit.SECONDS);
+        assertThat(a.code()).as(a.message()).isZero();
+        assertThat(b.code()).as(b.message()).isZero();
+        assertThat(objectMapper.<com.fasterxml.jackson.databind.JsonNode>valueToTree(a.data()))
+            .isEqualTo(objectMapper.<com.fasterxml.jackson.databind.JsonNode>valueToTree(b.data()));
+        assertThat(SERVICES.portfolioJdbc().queryForObject("SELECT COUNT(*) FROM research_portfolio_performance", Integer.class)).isEqualTo(1);
+        assertThat(p05Facts()).isEqualTo(before);
+    }
+
+    /** 所有表现查询经正式Java HTTP/Feign/FastAPI，原数值不经double。 */
+    private com.fasterxml.jackson.databind.JsonNode p06Performance(String id, String from, String to, String extra) {
+        ApiResponse<?> response = http.getForObject(url("/" + id + "/performance?fromDate=" + from + "&toDate=" + to + extra), ApiResponse.class);
+        assertThat(response.code()).as(response.message()).isZero();
+        return objectMapper.valueToTree(response.data());
     }
 
     /** 原P关键表完整行用于证明GET不修改配置、估值或执行诊断。 */

@@ -76,4 +76,10 @@ async def account_failure_fixture(request, call_next):
     ):
         from fastapi.responses import JSONResponse
         return JSONResponse(status_code=503, content={"detail": "injected securities calculation unavailable"})
+    if request.url.path.startswith("/api/v1/research/portfolio-performance/") and (DIRECTORY / "p-performance-fail").exists():
+        from fastapi.responses import JSONResponse
+        return JSONResponse(status_code=503, content={"detail": "injected performance unavailable"})
     return await call_next(request)
+
+from app.api.v1.portfolio_performance_api import router as performance_router
+app.include_router(performance_router, prefix="/api/v1")

@@ -74,8 +74,8 @@ FAILED 保留已知失败/错误，包含旧夹具失配，须结合问题归因
 | P-03 | 组合发布与调仓 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-REV-012](tasks/integration/TASK-REV-012.md#verification)（D7/G6 DONE）；实现沿G2 | 无H/B持续理论闭环、严格下一09:15/休市迟到、采用幂等/同窗替换、暂停恢复/归档及异常/全现金已独立复验。R1修复原权重舍入超1导致Runner拒绝，原价值DOWN18投影且原快照不变，五成员收盘/开盘回归通过；D7明示出口PASSED，完整模块另计；[知识](../knowledge/modules/P/P-03.md) |
 | P-04 | 组合净值与快照 | IMPLEMENTED | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-REV-012](tasks/integration/TASK-REV-012.md#verification)（D7/G6 DONE）；原D1/G2/G4实现保持 | 理论CUSTOM/STRATEGY原估值链及ACCOUNT只引H原NAV保持；Runner比例从原成分价值DOWN18投影，原HALF_EVEN权重不改。真实五成员/来源缺失/修订、D1股票指数Chrome及ACCOUNT离线原读通过；全来源/live与完整模块验证不外推；[知识](../knowledge/modules/P/P-04.md) |
 | P-05 | 组合结构分析 | PARTIAL | PARTIAL | PARTIAL | NOT_RUN | NONE | [TASK-P-05-001](tasks/P/TASK-P-05-001.md#verification)（D8/G1独立来源DONE） | 独立组合结构/集中度/共同有效日相关性已实现并完成必要验证；同日原快照、现金分母、历史未知分类与缺样本语义明确。账户来源留D8/G3，行业/板块历史覆盖仍不足；本任务不代表P-05整体或D8验收；[知识](../knowledge/modules/P/P-05.md) |
-| P-06 | 组合表现分析 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
-| P-07 | 组合贡献分析 | NOT_STARTED | NOT_RUN | NOT_RUN | NOT_RUN | NONE | — | 当前仓库静态核验未发现该模块业务实现；全部正式功能待建；[现状核验](tasks/common/TASK-KNW-001.md#evidence) |
+| P-06 | 组合表现分析 | PARTIAL | PARTIAL | PARTIAL | NOT_RUN | NONE | [TASK-P-06-001](tasks/P/TASK-P-06-001.md#verification)（D8/G2 DONE） | 独立原加权/等权、收益/回撤/252日风险、共同日基准及不可变原分析已交付；9项最终真实集成/页面、共享59项Python/7项Node和构建通过；基准/分类真实来源限制及账户来源G3、G5阶段验收保留；[知识](../knowledge/modules/P/P-06.md) |
+| P-07 | 组合贡献分析 | PARTIAL | PARTIAL | PARTIAL | NOT_RUN | NONE | [TASK-P-06-001](tasks/P/TASK-P-06-001.md#verification)（D8/G2 DONE） | 独立原期初价值/正常收益链接贡献及原净值对账，分红/送转/现金/退出/修订有证，舍入差异单列；行业UNKNOWN，账户实际账务贡献留G3，D8未验收；[知识](../knowledge/modules/P/P-07.md) |
 
 ### S 域
 
@@ -162,8 +162,8 @@ P/S/B/H 共29模块的原始NOT_STARTED判定依据见TASK-KNW-001；后续仅�
 | 历史时点成员与内容可见性扩展 | PARTIAL | PARTIAL | [TASK-B-02-001](tasks/B/TASK-B-02-001.md#verification) | ISSUE-001 | G1按存续/固定覆盖/时钟、ann_date当天零点及预热/未来记录拒绝完成首用；动态历史成员/全区间修订证据与压缩复权适配未开放；G3必要预热补齐/未来披露拒绝及实际H时点链已通过，来源声明不能代替内容完整性。 |
 | 统一策略Runner、事件证据和实例隔离 | PARTIAL | PARTIAL | [TASK-H-09-002](tasks/H/TASK-H-09-002.md#verification)（D7/G3 DONE） | ISSUE-003 | D7日常H接生产适配、实际状态→原决策→H执行反馈→下一状态；两模式/三来源、迟到/忙行及选定P/H/B共享链通过。SDK/固定构建/profile未改，D5/D6独立结论保持；D7/G6已由REV-012独立复验，完整能力另计 |
 | 受限代码隔离运行 | PARTIAL | PARTIAL | [TASK-INT-003](tasks/integration/TASK-INT-003.md#verification)；G1/G3沿REV-006/008 | ISSUE-004 | 本轮独立86项OS/容量/协议/兼容及2项断连/自然120秒回收通过，G4/G5清理/真实链审查通过；D5个人Linux/profile出口PASSED，默认关闭。生产/跨平台/多租户未验，不登记通用CAP，原失败保留 |
-| 可选基准区间收益与比较 | PARTIAL | PARTIAL | [TASK-H-07-001](tasks/H/TASK-H-07-001.md#verification) | ISSUE-005 | G4固定BD-09受控读取及共同日期/同起点/超额、未配置/缺行/未知口径等降级已实现；确认口径隔离样本通过，生产口径字段缺失保持BASIS_UNKNOWN，D6/G2仅补B原基准身份继承及不可用降级，未宣称真实生产基准正式比较或P复用通过 |
-| 正式投资风险指标与归因扩展 | PARTIAL | PARTIAL | [TASK-B-04-001](tasks/B/TASK-B-04-001.md#verification) | ISSUE-005 | D6/G4 B-04首次复用H纯计算新增正式252年化/样本波动/回撤及显式配置Sharpe，原规则/样本/不可用原因固化，独立算例及真实B/H/Python/SQL/页面通过；P/H/S后续消费适配、D8归因及高级指标尚未建设，完整能力未验收 |
+| 可选基准区间收益与比较 | PARTIAL | PARTIAL | [TASK-P-06-001](tasks/P/TASK-P-06-001.md#verification)（D8/G2增量） | ISSUE-005 | P首次直接复用H BD-09受控reader/共同日归一，原分析固化当次身份/价格证据；缺口径/缺行情降级，H/B共享回归通过。已确认口径只属隔离样本，生产字段缺失仍BASIS_UNKNOWN，全来源另验 |
+| 正式投资风险指标与归因扩展 | PARTIAL | PARTIAL | [TASK-P-06-001](tasks/P/TASK-P-06-001.md#verification)（D8/G2增量）；D6沿B-04 | ISSUE-005 | B既有252日/样本风险纯公式提取为investment_performance供P/B实际共用，H/B回归通过；首用P理论价值链接/日区间差异核对，费用/现金/权益不重复。H实际贡献、S后续引用、真实来源及完整公共能力仍后续 |
 
 上述目标是共享计算/契约建设范围，不改变 S 版本、P 理论事实、H 账务和 B 结果归属；不预建独立服务。
 
