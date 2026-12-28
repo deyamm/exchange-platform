@@ -84,3 +84,35 @@ export interface RuntimeOverview {
   recentEvents: RuntimeRow[];
   recentDecisions: RuntimeRow[];
 }
+
+/** Exact environment identity is reconstructed from the original decision on the server. */
+export interface RuntimeReference {
+  kind: string;
+  id: string;
+}
+export interface RuntimeEnvironmentEvidence {
+  scope: {
+    decisionId: string;
+    instanceId: string;
+    environment: string;
+    executionObjectId: string;
+    environmentAttemptId: string;
+  };
+  basis: string;
+  temporalRole: 'ORIGINAL' | 'CURRENT_SAVED_PROJECTION';
+  kind: string;
+  referenceId: string;
+  data: Record<string, unknown> | null;
+  comparison?: {
+    status: 'UNKNOWN' | 'AVAILABLE';
+    reason: string;
+    unit: string;
+    asOf?: string;
+    rows?: Array<{
+      assetCode: string;
+      targetWeight: string;
+      actualWeight: string;
+      difference: string;
+    }>;
+  };
+}

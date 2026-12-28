@@ -16,7 +16,10 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
   const failedEvent = process.env.STRATEGY_FAILED_EVENT;
   const controlInstance = process.env.STRATEGY_CONTROL_INSTANCE;
   const historicalExecution = process.env.STRATEGY_H_EXECUTION;
-  assert.ok(gateway && frontendPort && ids.length === (historicalExecution ? 1 : 3), '由隔离Java用例提供Gateway配置');
+  assert.ok(
+    gateway && frontendPort && ids.length === (historicalExecution ? 1 : 3),
+    '由隔离Java用例提供Gateway配置',
+  );
   const frontend = path.resolve(__dirname, '..');
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 's03-browser-'));
   const entry = path.join(directory, 'entry.js');
@@ -207,7 +210,9 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
         url: `http://127.0.0.1:${frontendPort}/__strategy_test.html?${new URLSearchParams(query)}`,
       });
       await waitFor(
-        `document.readyState==='complete' && !!document.querySelector('${query.page === 'implementation' ? '.strategy-implementations' : '.strategy-runtime'}')`,
+        `document.readyState==='complete' && !!document.querySelector('${
+          query.page === 'implementation' ? '.strategy-implementations' : '.strategy-runtime'
+        }')`,
       );
       for (let i = 0; i < 200; i++) {
         if ((await call('Page.getFrameTree')).frameTree.frame.loaderId !== before) return;
@@ -215,42 +220,234 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
       }
       throw Error('original route navigation did not finish');
     };
+    if (process.env.STRATEGY_G5_SPEC) {
+      const spec = JSON.parse(process.env.STRATEGY_G5_SPEC);
+      for (const entry of spec.cases) {
+        await navigate({ kind: 'decisions', id: entry.decision });
+        await waitFor(
+          `document.querySelector('.original-identity')?.textContent.includes(${JSON.stringify(
+            entry.decision,
+          )})`,
+        );
+        await waitFor(
+          `document.querySelector('.environment-evidence')?.textContent.includes(${JSON.stringify(
+            entry.id,
+          )})`,
+        );
+        assert.ok(
+          (await evaluate(`document.querySelector('.environment-basis').textContent`)).includes(
+            entry.basis,
+          ),
+        );
+        if (entry.basis === '日常模拟账户') {
+          const original = await (
+            await fetch(
+              `${gateway}/api/v1/research/strategy-runtime/queries/decisions/${entry.decision}`,
+            )
+          ).json();
+          const href = await evaluate(
+            `[...document.querySelectorAll('.environment-evidence a')].find(el=>el.textContent==='查看原账户').href`,
+          );
+          assert.equal(
+            new URL(href).searchParams.get('account'),
+            original.data.instance.executionObjectId,
+          );
+        }
+        const button = `[...document.querySelectorAll('.environment-evidence .el-table__row')].find(el=>el.textContent.includes(${JSON.stringify(
+          entry.id,
+        )})).querySelector('button')`;
+        await evaluate(`(${button}).click()`);
+        await waitFor(
+          `document.querySelector('.environment-original h4')?.textContent.includes(${JSON.stringify(
+            entry.id,
+          )})`,
+        );
+        assert.ok((await evaluate(`location.search`)).includes(entry.id));
+        await reload();
+        await waitFor(
+          `document.querySelector('.environment-original h4')?.textContent.includes(${JSON.stringify(
+            entry.id,
+          )})`,
+        );
+        if (entry.kind === 'BACKTEST_ANALYSIS') {
+          assert.ok(
+            (
+              await evaluate(`document.querySelector('.environment-original pre').textContent`)
+            ).includes('0.050000000000000000'),
+          );
+        }
+        await click('读取当前保存投影');
+        await waitFor(
+          `!document.querySelector('.environment-evidence')?.textContent.includes('读取当前保存投影...') && document.querySelector('.environment-evidence')?.textContent.includes('偏离')`,
+        );
+        assert.ok(
+          (await evaluate(`document.querySelector('.original-identity').textContent`)).includes(
+            entry.decision,
+          ),
+        );
+      }
+      // Hold an actual old environment response while the SPA selects another original attempt.
+      const first = spec.cases[0],
+        second = spec.cases[1];
+      let held;
+      const onPaused = (event) => {
+        const message = JSON.parse(event.data);
+        if (message.method === 'Fetch.requestPaused') held = message.params;
+      };
+      ws.addEventListener('message', onPaused);
+      await call('Fetch.enable', {
+        patterns: [
+          {
+            urlPattern: `*/decisions/${first.decision}/feedback/originals/*`,
+            requestStage: 'Response',
+          },
+        ],
+      });
+      const spa = async (entry, withReference = true) =>
+        evaluate(
+          `document.querySelector('#app').__vue_app__.config.globalProperties.$router.push({query:${JSON.stringify(
+            {
+              kind: 'decisions',
+              id: entry.decision,
+              ...(withReference ? { referenceKind: entry.kind, referenceId: entry.id } : {}),
+            },
+          )}})`,
+        );
+      await spa(first);
+      for (let i = 0; i < 250 && !held; i++) await pause(40);
+      assert.ok(held, 'old original response reached the production transport');
+      await spa(second);
+      await waitFor(
+        `document.querySelector('.environment-original h4')?.textContent.includes(${JSON.stringify(
+          second.id,
+        )})`,
+      );
+      await call('Fetch.continueRequest', { requestId: held.requestId });
+      await pause(200);
+      assert.ok(
+        (await evaluate(`document.querySelector('.environment-original h4').textContent`)).includes(
+          second.id,
+        ),
+      );
+      await call('Fetch.disable');
+      ws.removeEventListener('message', onPaused);
+      // A real failed environment request leaves the independently read S decision on screen.
+      const failResults = (event) => {
+        const message = JSON.parse(event.data);
+        if (message.method === 'Fetch.requestPaused')
+          void call('Fetch.failRequest', {
+            requestId: message.params.requestId,
+            errorReason: 'Failed',
+          });
+      };
+      ws.addEventListener('message', failResults);
+      await call('Fetch.enable', {
+        patterns: [{ urlPattern: '*/feedback/results?*', requestStage: 'Request' }],
+      });
+      await spa(first, false);
+      await waitFor(
+        `document.querySelector('.environment-evidence')?.textContent.includes('已有表现引用读取失败')`,
+      );
+      assert.ok(
+        (await evaluate(`document.querySelector('.original-identity').textContent`)).includes(
+          first.decision,
+        ),
+      );
+      await call('Fetch.disable');
+      ws.removeEventListener('message', failResults);
+      return;
+    }
     if (historicalExecution) {
       await navigate({ kind: 'decisions', id: ids[0] });
-      await waitFor(`document.querySelector('.feedback')?.textContent.includes(${JSON.stringify(historicalExecution)})`);
+      await waitFor(
+        `document.querySelector('.feedback')?.textContent.includes(${JSON.stringify(
+          historicalExecution,
+        )})`,
+      );
       await waitFor(`document.querySelector('.feedback')?.textContent.includes('COMPLETED')`);
       const feedbackText = await evaluate(`document.querySelector('.feedback').textContent`);
       assert.ok(feedbackText.includes('ADOPTED'));
       assert.ok(feedbackText.includes(process.env.STRATEGY_H_ORDER));
-      for (const reference of ['CONFIGURATION', 'PLAN', 'RESULT', 'ORDER', 'TRADE', 'INVESTMENT_STATE']) {
+      for (const reference of [
+        'CONFIGURATION',
+        'PLAN',
+        'RESULT',
+        'ORDER',
+        'TRADE',
+        'INVESTMENT_STATE',
+      ]) {
         assert.ok(feedbackText.includes(reference), reference);
       }
       assert.equal(await evaluate(`document.querySelectorAll('.controls').length`), 0);
       await reload();
-      await waitFor(`document.querySelector('.feedback')?.textContent.includes(${JSON.stringify(historicalExecution)})`);
+      await waitFor(
+        `document.querySelector('.feedback')?.textContent.includes(${JSON.stringify(
+          historicalExecution,
+        )})`,
+      );
       assert.ok((await evaluate('location.search')).includes(ids[0]));
       await click('刷新原反馈');
       await waitFor(`!document.querySelector('.feedback .el-loading-mask')`);
       assert.equal(await evaluate(`document.querySelector('.feedback').textContent`), feedbackText);
       await navigate({ kind: 'runs', id: process.env.STRATEGY_H_RUN });
-      await waitFor(`document.querySelector('.original-identity')?.textContent.includes(${JSON.stringify(process.env.STRATEGY_H_RUN)})`);
+      await waitFor(
+        `document.querySelector('.original-identity')?.textContent.includes(${JSON.stringify(
+          process.env.STRATEGY_H_RUN,
+        )})`,
+      );
       await waitFor(`document.querySelector('.original')?.textContent.includes('SUCCEEDED')`);
       await navigate({ kind: 'runs', id: failedRun });
-      await waitFor(`document.querySelector('.original-identity')?.textContent.includes(${JSON.stringify(failedRun)})`);
+      await waitFor(
+        `document.querySelector('.original-identity')?.textContent.includes(${JSON.stringify(
+          failedRun,
+        )})`,
+      );
       await waitFor(`document.querySelector('.original')?.textContent.includes('FAILED')`);
-      assert.ok(await evaluate(`document.querySelector('.original')?.textContent.includes('NOT_RETAINED')`));
+      assert.ok(
+        await evaluate(`document.querySelector('.original')?.textContent.includes('NOT_RETAINED')`),
+      );
       assert.equal(await evaluate(`document.querySelectorAll('.configuration').length`), 0);
       await navigate({ kind: 'events', id: failedEvent });
-      await waitFor(`document.querySelector('.original-identity')?.textContent.includes(${JSON.stringify(failedEvent)})`);
-      assert.ok(await evaluate(`document.querySelector('.original-links')?.textContent.includes('本事件全部尝试')`));
+      await waitFor(
+        `document.querySelector('.original-identity')?.textContent.includes(${JSON.stringify(
+          failedEvent,
+        )})`,
+      );
+      assert.ok(
+        await evaluate(
+          `document.querySelector('.original-links')?.textContent.includes('本事件全部尝试')`,
+        ),
+      );
       if (process.env.STRATEGY_CLEANUP_CODE) {
-        await navigate({ page: 'implementation', code: process.env.STRATEGY_CLEANUP_CODE, version: '1.0.0' });
-        await waitFor(`document.querySelector('.detail')?.textContent.includes('已清理，历史保留')`);
-        assert.ok(await evaluate(`Array.from(document.querySelectorAll('.detail button')).find(b=>b.textContent.includes('下载原文件'))?.disabled`));
-        assert.ok(await evaluate(`Array.from(document.querySelectorAll('.detail button')).find(b=>b.textContent.includes('重新检查原字节'))?.disabled`));
-        assert.ok(await evaluate(`document.querySelector('.detail')?.textContent.includes('原代码已清理') || document.querySelector('.detail')?.textContent.includes('代码已清理，不可执行')`));
-        assert.ok(await evaluate(`document.querySelector('.detail')?.textContent.includes('固定参数定义')`));
-        const source = await evaluate(`fetch('/api/v1/research/strategy-implementations/${process.env.STRATEGY_CLEANUP_CODE}/versions/1.0.0/content').then(r=>r.json()).then(r=>r.code)`);
+        await navigate({
+          page: 'implementation',
+          code: process.env.STRATEGY_CLEANUP_CODE,
+          version: '1.0.0',
+        });
+        await waitFor(
+          `document.querySelector('.detail')?.textContent.includes('已清理，历史保留')`,
+        );
+        assert.ok(
+          await evaluate(
+            `Array.from(document.querySelectorAll('.detail button')).find(b=>b.textContent.includes('下载原文件'))?.disabled`,
+          ),
+        );
+        assert.ok(
+          await evaluate(
+            `Array.from(document.querySelectorAll('.detail button')).find(b=>b.textContent.includes('重新检查原字节'))?.disabled`,
+          ),
+        );
+        assert.ok(
+          await evaluate(
+            `document.querySelector('.detail')?.textContent.includes('原代码已清理') || document.querySelector('.detail')?.textContent.includes('代码已清理，不可执行')`,
+          ),
+        );
+        assert.ok(
+          await evaluate(`document.querySelector('.detail')?.textContent.includes('固定参数定义')`),
+        );
+        const source = await evaluate(
+          `fetch('/api/v1/research/strategy-implementations/${process.env.STRATEGY_CLEANUP_CODE}/versions/1.0.0/content').then(r=>r.json()).then(r=>r.code)`,
+        );
         assert.notEqual(source, 0);
       }
       return;

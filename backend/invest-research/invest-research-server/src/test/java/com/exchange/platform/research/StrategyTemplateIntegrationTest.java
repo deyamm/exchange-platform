@@ -6083,6 +6083,7 @@ class StrategyTemplateIntegrationTest {
         assertThat(preview.at("/impact/canClean").asBoolean()).as(preview.toString()).isTrue();
         cleanup().confirm("custom-complete", "1.0.0", preview.path("id").asText());
         assertThat(portfolios().strategy(id).artifactsRetained()).isFalse();
+        g5ReadAllOriginals(adoption.path("decisionId").asText());
         Files.writeString(directory.resolve("runner-coverage.json"), "[]");
         long count = sql.queryForObject("SELECT COUNT(*) FROM research_portfolio_strategy_state", Long.class);
         assertThat(p03().state(id, adoption.path("stateId").asText()).path("original").isObject()).isTrue();
@@ -6828,6 +6829,7 @@ class StrategyTemplateIntegrationTest {
         Files.writeString(directory.resolve("runner-coverage.json"), "[]");
         sql.update("UPDATE dataset SET dataset_status=0");
         assertThat(h09().execution(id, original.path("id").asText())).isEqualTo(original);
+        g5ReadAllOriginals(decision);
         assertThat(originalGet("/decisions/" + decision + "/feedback").path("status").asText()).isEqualTo("AVAILABLE");
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> runtime().control(i.id(), runtime().instance(i.id()).revision(), true));
     }
@@ -7311,6 +7313,154 @@ class StrategyTemplateIntegrationTest {
             release.countDown();
             workers.shutdownNow();
         }
+    }
+
+    /** Same fixed version, three production environments, saved returns and offline exact-id reads. */
+    @Test
+    void g5ThreeEnvironmentsOriginalResultsAndOfflineBrowser() throws Exception {
+        JsonNode publication = hPublication("g5-three", "0.5", List.of("000001.SZ"));
+        sql.update("UPDATE type_exchange_data.h_price SET close=11 WHERE trade_date='2026-12-23'");
+        String task = backtests().create(b01Request(publication, "g5-backtest-key").put("initialCapital", "1000.00")).id();
+        String attempt = b02Start(task, "g5-backtest-start").id();
+        b02().work();
+        assertThat(b02().get(task, attempt).status()).isEqualTo("SUCCEEDED");
+        JsonNode analysis = b04().form(task, attempt);
+        assertThat(analysis.at("/result/metrics/cumulativeReturn/value").asText()).isEqualTo("0.050000000000000000");
+        String historicalDecision = sql.queryForObject("SELECT id FROM research_strategy_decision WHERE instance_id=(SELECT instance_id FROM research_backtest_attempt WHERE id=?) ORDER BY id LIMIT 1", String.class, attempt);
+        sql.update("UPDATE type_exchange_data.h_price SET close=10 WHERE trade_date='2026-12-23'");
+        p03Time("2026-12-23T09:14:00");
+        String account = h09Account("G5-DAILY");
+        h09Bind(publication, account, "MANUAL");
+        String dailyDecision = h09Decision(account, "DECISION");
+        assertThat(originalGet("/decisions/" + dailyDecision + "/feedback").path("status").asText()).isEqualTo("AWAITING_FEEDBACK");
+        assertThat(originalGet("/decisions/" + dailyDecision + "/feedback/results").path("total").asInt()).isZero();
+        JsonNode adopted = h09().adopt(account, dailyDecision);
+        p03Time("2026-12-23T09:15:00");
+        JsonNode plan = h09().plan(account, adopted.path("id").asText());
+        h09().confirm(account, adopted.path("id").asText(), plan.path("revision").asLong());
+        assertThat(originalGet("/decisions/" + dailyDecision + "/feedback/projection").at("/comparison/status").asText()).isEqualTo("UNKNOWN");
+        com.exchange.platform.research.service.AccountSnapshotService snapshots = research.getBean(com.exchange.platform.research.service.AccountSnapshotService.class);
+        p03Time("2026-12-23T18:01:00");
+        snapshots.form(account, new com.exchange.platform.research.api.request.AccountSnapshotRequest("g5-first", java.time.LocalDate.parse("2026-12-23")));
+        p03Time("2026-12-24T18:01:00");
+        snapshots.form(account, new com.exchange.platform.research.api.request.AccountSnapshotRequest("g5-second", java.time.LocalDate.parse("2026-12-24")));
+        com.exchange.platform.research.api.response.AccountReturnView dailyReturn = research.getBean(com.exchange.platform.research.service.AccountReturnService.class).calculate(account,
+            new com.exchange.platform.research.api.request.AccountReturnRequest("g5-return", java.time.LocalDate.parse("2026-12-23"), java.time.LocalDate.parse("2026-12-24")));
+        JsonNode dailyProjection = originalGet("/decisions/" + dailyDecision + "/feedback/projection?pageSize=100");
+        assertThat(dailyProjection.at("/comparison/status").asText()).isEqualTo("AVAILABLE");
+        assertThat(dailyProjection.at("/comparison/rows/0/difference").asText()).isEqualTo("0.000000000000000000");
+        p03Prices();
+        p03Time("2026-12-23T09:14:00");
+        String portfolio = p03Instance(publication, "G5-P");
+        String pDecision = p03Decision(portfolio, "DECISION");
+        assertThat(originalGet("/decisions/" + pDecision + "/feedback/results").path("total").asInt()).isZero();
+        JsonNode pAdopted = p03().adopt(portfolio, pDecision);
+        for (String date : List.of("2026-12-23", "2026-12-24")) {
+            p03Time(date + "T18:01:00");
+            research.getBean(com.exchange.platform.research.service.PortfolioValuationService.class).calculate(portfolio,
+                new com.exchange.platform.research.api.request.PortfolioValuationRequest(java.time.LocalDate.parse(date), null, null));
+        }
+        JsonNode pResults = originalGet("/decisions/" + pDecision + "/feedback/results?pageSize=1");
+        assertThat(pResults.path("total").asInt()).isEqualTo(2);
+        String pSnapshot = pResults.at("/records/0/id").asText();
+        String olderSnapshot = originalGet("/decisions/" + pDecision + "/feedback/results?pageSize=1&pageNo=2").at("/records/0/id").asText();
+        assertThat(olderSnapshot).isNotEqualTo(pSnapshot);
+        assertThat(originalGet("/decisions/" + pDecision + "/feedback/originals/PERFORMANCE/" + olderSnapshot).at("/data/result/netValue").asText()).isEqualTo("1.005000000000000000");
+        JsonNode pProjection = originalGet("/decisions/" + pDecision + "/feedback/projection");
+        assertThat(pProjection.at("/comparison/status").asText()).isEqualTo("AVAILABLE");
+        assertThat(pProjection.at("/comparison/rows/0/actualWeight").asText()).isEqualTo("0.504975001237562497");
+        assertThat(originalGet("/decisions/" + pDecision).at("/investmentState/holdings").size()).isZero();
+        assertThat(originalGet("/decisions/" + dailyDecision + "/feedback/results").at("/records/0/id").asText()).isEqualTo(dailyReturn.id());
+        assertThat(originalGet("/decisions/" + historicalDecision + "/feedback/results").path("total").asInt()).isEqualTo(2);
+        com.exchange.platform.research.service.StrategyRuntimeQueryService query = research.getBean(com.exchange.platform.research.service.StrategyRuntimeQueryService.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> query.feedbackOriginal(dailyDecision, "RESULT", pAdopted.path("id").asText())).hasMessageContaining("Scope");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> query.feedbackOriginal(pDecision, "PERFORMANCE", dailyReturn.id())).hasMessageContaining("Scope");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> query.feedbackOriginal(historicalDecision, "BACKTEST_ATTEMPT", "foreign-attempt")).hasMessageContaining("Scope");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> query.feedbackResults(pDecision, 0, 101)).hasMessageContaining("分页");
+        p03().control(portfolio, p03().instance(portfolio).revision(), false);
+        String dailyInstance = h09().current(account).path("instanceId").asText();
+        h09().control(account, runtime().instance(dailyInstance).revision(), false);
+        Files.writeString(directory.resolve("runner-coverage.json"), "[]");
+        sql.update("DELETE FROM type_exchange_data.h_price");
+        sql.update("DELETE FROM type_exchange_data.p03_prices");
+        pythonProcess.destroy();
+        assertThat(pythonProcess.waitFor(10, TimeUnit.SECONDS)).isTrue();
+        java.util.Map<String, JsonNode> before = g5Facts();
+        try {
+            for (String decision : List.of(pDecision, dailyDecision, historicalDecision)) {
+                g5ReadAllOriginals(decision);
+            }
+            JsonNode savedReturn = query.feedbackOriginal(dailyDecision, "PERFORMANCE", dailyReturn.id());
+            assertThat(savedReturn.at("/data/result/points/1/nav").asText()).isEqualTo("1.000000000000000000");
+            assertThat(query.feedbackOriginal(historicalDecision, "BACKTEST_ANALYSIS", analysis.path("id").asText())
+                .at("/data/result/metrics/cumulativeReturn/value").asText()).isEqualTo("0.050000000000000000");
+            sql.execute("RENAME TABLE research_portfolio_snapshot TO g5_unavailable_snapshot");
+            try {
+                org.assertj.core.api.Assertions.assertThatThrownBy(() -> query.feedbackResults(pDecision, 1, 20));
+                assertThat(originalGet("/decisions/" + pDecision).path("result").isObject()).isTrue();
+            } finally {
+                sql.execute("RENAME TABLE g5_unavailable_snapshot TO research_portfolio_snapshot");
+            }
+            ObjectNode spec = json.createObjectNode();
+            spec.putArray("cases")
+                .addObject().put("decision", pDecision).put("kind", "PERFORMANCE").put("id", pSnapshot).put("basis", "理论组合");
+            ((ArrayNode) spec.path("cases")).addObject().put("decision", dailyDecision).put("kind", "PERFORMANCE").put("id", dailyReturn.id()).put("basis", "日常模拟账户");
+            ((ArrayNode) spec.path("cases")).addObject().put("decision", historicalDecision).put("kind", "BACKTEST_ANALYSIS").put("id", analysis.path("id").asText()).put("basis", "历史模拟回测");
+            runOriginalBrowser(Map.of("STRATEGY_G5_SPEC", spec.toString(), "STRATEGY_ORIGINAL_IDS", pDecision + "," + dailyDecision + "," + historicalDecision), "g5");
+            assertThat(g5Facts()).isEqualTo(before);
+        } finally {
+            pythonProcess = pythonBuilder.start();
+            processes.add(pythonProcess);
+            waitFor(() -> http.getForEntity("http://127.0.0.1:" + pythonPort + "/api/v1/research/strategy-implementations/builtins", String.class).getStatusCode().is2xxSuccessful());
+        }
+    }
+
+    /** Failed B after an earlier genuine decision keeps that attempt's diagnostics and no invented analysis. */
+    @Test
+    void g5FailedBacktestRetainsExactAttemptWithoutAnalysis() throws Exception {
+        JsonNode publication = hPublication("g5-failed", "0.5", List.of("000001.SZ"));
+        sql.update("INSERT INTO md_market_trade_cal VALUES('2026-12-25',1,'2026-12-24')");
+        sql.update("DELETE FROM type_exchange_data.h_price WHERE trade_date='2026-12-24'");
+        String task = backtests().create(b01Request(publication, "g5-failed-backtest")
+            .put("endDate", "2026-12-24").put("initialCapital", "1000.00")).id();
+        String attempt = b02Start(task, "g5-failed-backtest-start").id();
+        b02().work();
+        assertThat(b02().get(task, attempt).status()).isEqualTo("FAILED");
+        String decision = sql.queryForObject("SELECT id FROM research_strategy_decision WHERE instance_id="
+            + "(SELECT instance_id FROM research_backtest_attempt WHERE id=?) ORDER BY id LIMIT 1", String.class, attempt);
+        JsonNode refs = originalGet("/decisions/" + decision + "/feedback/results");
+        assertThat(refs.path("total").asInt()).isEqualTo(1);
+        assertThat(refs.at("/records/0/id").asText()).isEqualTo(attempt);
+        JsonNode saved = originalGet("/decisions/" + decision + "/feedback/originals/BACKTEST_ATTEMPT/" + attempt);
+        assertThat(saved.at("/data/attempt/status").asText()).isEqualTo("FAILED");
+        assertThat(saved.at("/data/analysis/status").asText()).isEqualTo("NOT_FORMED");
+        assertThat(saved.at("/data/configuration/id").asText()).isEqualTo(task);
+        assertThat(originalGet("/decisions/" + decision).path("result").isObject()).isTrue();
+    }
+
+    /** Every original ref and paged result resolves without changing either ledger. */
+    private void g5ReadAllOriginals(String decision) throws Exception {
+        JsonNode feedback = originalGet("/decisions/" + decision + "/feedback");
+        assertThat(feedback.path("status").asText()).isEqualTo("AVAILABLE");
+        for (JsonNode record : feedback.path("records")) {
+            for (JsonNode ref : record.path("references")) {
+                assertThat(originalGet("/decisions/" + decision + "/feedback/originals/" + ref.path("kind").asText() + "/" + ref.path("id").asText())
+                    .at("/scope/decisionId").asText()).isEqualTo(decision);
+            }
+        }
+        for (JsonNode ref : originalGet("/decisions/" + decision + "/feedback/results").path("records")) {
+            assertThat(originalGet("/decisions/" + decision + "/feedback/originals/" + ref.path("kind").asText() + "/" + ref.path("id").asText()).path("data").isObject()).isTrue();
+        }
+    }
+
+    /** Snapshot originals across all three owners to prove that GETs do not produce facts. */
+    private java.util.Map<String, JsonNode> g5Facts() {
+        java.util.Map<String, JsonNode> result = p01AccountFacts();
+        for (String table : List.of("research_strategy_decision", "research_portfolio_adoption", "research_account_execution",
+                "research_backtest_task", "research_backtest_attempt", "research_backtest_event", "research_backtest_analysis")) {
+            result.put(table, new ObjectMapper().findAndRegisterModules().valueToTree(sql.queryForList("SELECT * FROM " + table + " ORDER BY id")));
+        }
+        return result;
     }
 
 }

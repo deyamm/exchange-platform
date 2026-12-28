@@ -2,10 +2,11 @@ package com.exchange.platform.research.service;
 
 import com.exchange.platform.common.core.page.PageResult;
 import com.exchange.platform.research.api.request.StrategyRuntimeQuery;
+import com.exchange.platform.research.api.response.StrategyFeedbackView;
 import com.exchange.platform.research.api.response.StrategyRuntimeDetail;
 import com.exchange.platform.research.api.response.StrategyRuntimeOverview;
 import com.exchange.platform.research.api.response.StrategyRuntimeRow;
-import com.exchange.platform.research.api.response.StrategyFeedbackView;
+import com.fasterxml.jackson.databind.JsonNode;
 
 /** Original S queries are independent from Runner/current data/version executability. */
 public interface StrategyRuntimeQueryService {
@@ -20,4 +21,13 @@ public interface StrategyRuntimeQueryService {
 
     /** Environment-owned references for an exact original decision; no feedback is explicit. */
     StrategyFeedbackView feedback(String decisionId);
+
+    /** Saved environment results are independently paged; no implicit analysis. */
+    PageResult<StrategyFeedbackView.Reference> feedbackResults(String decisionId, int pageNo, int pageSize);
+
+    /** The environment verifies original provenance even when a reference has left the first page. */
+    JsonNode feedbackOriginal(String decisionId, String kind, String referenceId);
+
+    /** Explicit current saved projection, separate from the immutable decision input. */
+    JsonNode feedbackProjection(String decisionId, int pageNo, int pageSize);
 }

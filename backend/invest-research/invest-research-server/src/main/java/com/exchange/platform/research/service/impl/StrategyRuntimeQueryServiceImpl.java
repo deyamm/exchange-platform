@@ -1,19 +1,11 @@
 package com.exchange.platform.research.service.impl;
 
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.function.Function;
-import java.util.stream.Collectors;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import com.exchange.platform.common.core.exception.BusinessException;
 import com.exchange.platform.common.core.page.PageResult;
 import com.exchange.platform.research.api.request.StrategyRuntimeQuery;
-import com.exchange.platform.research.api.response.StrategyFeedbackView;
 import com.exchange.platform.research.api.response.StrategyFeedbackView.Feedback;
 import com.exchange.platform.research.api.response.StrategyFeedbackView.Reference;
+import com.exchange.platform.research.api.response.StrategyFeedbackView;
 import com.exchange.platform.research.api.response.StrategyInstanceView;
 import com.exchange.platform.research.api.response.StrategyRuntimeDetail;
 import com.exchange.platform.research.api.response.StrategyRuntimeOverview;
@@ -23,18 +15,28 @@ import com.exchange.platform.research.entity.StrategyInstance;
 import com.exchange.platform.research.entity.StrategyRun;
 import com.exchange.platform.research.entity.StrategyVersion;
 import com.exchange.platform.research.mapper.StrategyDecisionMapper;
-import com.exchange.platform.research.mapper.StrategyInstanceMapper;
 import com.exchange.platform.research.mapper.StrategyEventMapper;
+import com.exchange.platform.research.mapper.StrategyInstanceMapper;
 import com.exchange.platform.research.mapper.StrategyRunMapper;
 import com.exchange.platform.research.mapper.StrategyRuntimeQueryMapper;
 import com.exchange.platform.research.mapper.StrategyVersionMapper;
 import com.exchange.platform.research.service.StrategyRuntimeQueryService;
 import com.exchange.platform.research.service.support.StrategyEnvironmentAdapter;
 import com.exchange.platform.research.service.support.StrategyFeedbackProvider;
+import com.exchange.platform.research.service.support.StrategyWeightComparison;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.NullNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /** Reads persisted originals without Runner, environment state reads, coverage checks or mutable definitions. */
 @Service
@@ -46,7 +48,7 @@ public class StrategyRuntimeQueryServiceImpl implements StrategyRuntimeQueryServ
         "runs", Set.of("RUNNING", "SUCCEEDED", "FAILED", "CANCELLED", "EXPIRED"),
         "decisions", Set.of("VALID", "HOLD", "NO_DECISION"));
     private static final Set<String> REFERENCE_KINDS = Set.of("CONFIGURATION", "PLAN", "ORDER", "TRADE",
-        "INVESTMENT_STATE", "RESULT", "PERFORMANCE");
+        "INVESTMENT_STATE", "RESULT", "PERFORMANCE", "BACKTEST_ATTEMPT", "BACKTEST_ANALYSIS");
     private final StrategyRuntimeQueryMapper queries;
     private final StrategyInstanceMapper instances;
     private final StrategyEventMapper events;
@@ -59,8 +61,8 @@ public class StrategyRuntimeQueryServiceImpl implements StrategyRuntimeQueryServ
 
     /** Only adapter registration is inspected; creating/reading environment investment state is never a query prerequisite. */
     public StrategyRuntimeQueryServiceImpl(StrategyRuntimeQueryMapper queries, StrategyInstanceMapper instances, StrategyEventMapper events,
-            StrategyRunMapper runs, StrategyDecisionMapper decisions, StrategyVersionMapper versions,
-            ObjectMapper json, List<StrategyEnvironmentAdapter> environments, List<StrategyFeedbackProvider> feedbackProviders) {
+        StrategyRunMapper runs, StrategyDecisionMapper decisions, StrategyVersionMapper versions,
+        ObjectMapper json, List<StrategyEnvironmentAdapter> environments, List<StrategyFeedbackProvider> feedbackProviders) {
         this.queries = queries;
         this.instances = instances;
         this.events = events;
@@ -155,16 +157,108 @@ public class StrategyRuntimeQueryServiceImpl implements StrategyRuntimeQueryServ
         return new StrategyFeedbackView(unique.isEmpty() ? "AWAITING_FEEDBACK" : "AVAILABLE", List.copyOf(unique.values()));
     }
 
+    /** Result discovery is optional and independent of the original S evidence endpoint. */
+    @Override
+    public PageResult<Reference> feedbackResults(String decisionId, int pageNo, int pageSize) {
+        page(pageNo, pageSize);
+        StrategyFeedbackProvider.Scope scope = scope(decisionId);
+        PageResult<Reference> result = provider(scope).results(scope, pageNo, pageSize);
+        if (result == null || result.records() == null || result.records().size() > pageSize) {
+            throw invalidFeedback();
+        }
+        for (Reference reference : result.records()) {
+            reference(reference);
+        }
+        return result;
+    }
+
+    /** GET accepts only opaque ids; the owning provider rechecks the exact decision provenance. */
+    @Override
+    public JsonNode feedbackOriginal(String decisionId, String kind, String referenceId) {
+        StrategyFeedbackProvider.Scope scope = scope(decisionId);
+        Reference ref = new Reference(kind, referenceId);
+        reference(ref);
+        return evidence(scope, "ORIGINAL", kind, referenceId, provider(scope).original(scope, ref));
+    }
+
+    /** Current saved values must never overwrite the original run's investmentState. */
+    @Override
+    public JsonNode feedbackProjection(String decisionId, int pageNo, int pageSize) {
+        page(pageNo, pageSize);
+        StrategyFeedbackProvider.Scope scope = scope(decisionId);
+        JsonNode projection = provider(scope).projection(scope, pageNo, pageSize);
+        ObjectNode result = evidence(scope, "CURRENT_SAVED_PROJECTION", "INVESTMENT_STATE", scope.executionObjectId(), projection);
+        StrategyDecision decision = decisions.selectById(decisionId);
+        JsonNode target = parse(decision.getResultJson()).path("configuration");
+        result.set("comparison", StrategyWeightComparison.compare(json, target, projection));
+        return result;
+    }
+
+    /** Wraps owner data with explicit identity and temporal role; never merges it into the original run. */
+    private ObjectNode evidence(StrategyFeedbackProvider.Scope scope,
+        String role, String kind, String id, JsonNode data) {
+        ObjectNode node = json.createObjectNode();
+        node.set("scope", json.valueToTree(scope));
+        node.put("basis", switch (scope.environment()) {
+                case "INDEPENDENT_PORTFOLIO" -> "THEORETICAL";
+                case "DAILY_ACCOUNT" -> "SIMULATED_DAILY";
+                case "HISTORICAL_BACKTEST" -> "SIMULATED_HISTORICAL";
+                default -> "UNKNOWN";
+        });
+        node.put("temporalRole", role).put("kind", kind).put("referenceId", id);
+        node.set("data", data);
+        return node;
+    }
+
+    /** Reconstructs all scope fields from original S facts, excluding caller-supplied environment identities. */
+    private StrategyFeedbackProvider.Scope scope(String id) {
+        requireId(id);
+        StrategyDecision decision = decisions.selectById(id);
+        if (decision == null) {
+            throw new BusinessException(40401, "原决策不存在");
+        }
+        StrategyInstance instance = instances.selectById(decision.getInstanceId());
+        if (instance == null) {
+            throw invalidFeedback();
+        }
+        return new StrategyFeedbackProvider.Scope(id, instance.getId(), instance.getEnvironment(),
+            instance.getExecutionObjectId(), instance.getEnvironmentAttemptId());
+    }
+
+    /** Missing optional adapters remain explicit and do not gate the separate S detail endpoint. */
+    private StrategyFeedbackProvider provider(StrategyFeedbackProvider.Scope scope) {
+        StrategyFeedbackProvider provider = feedbackProviders.get(scope.environment());
+        if (provider == null) {
+            throw new BusinessException(40901, "执行环境尚未接通");
+        }
+        return provider;
+    }
+
+    /** Rejects unbounded or invalid environment result pages before querying owner storage. */
+    private void page(int pageNo, int pageSize) {
+        if (pageNo < 1 || pageNo > 1000000 || pageSize < 1 || pageSize > 100) {
+            throw new BusinessException(40001, "环境原件分页非法");
+        }
+    }
+
+    /** Accepts only bounded opaque original ids and registered reference kinds. */
+    private void reference(Reference reference) {
+        if (reference == null || !REFERENCE_KINDS.contains(reference.kind() == null ? "" : reference.kind())
+            || !text(reference.id(), 200)) {
+            throw invalidFeedback();
+        }
+    }
+
     /** Identity and opaque references are checked again at S's consumer boundary. */
     private void validateFeedback(StrategyFeedbackProvider.Scope scope, Feedback feedback) {
         if (feedback == null || !scope.decisionId().equals(feedback.decisionId())
-                || !scope.instanceId().equals(feedback.instanceId()) || !scope.environment().equals(feedback.environment())
-                || !scope.executionObjectId().equals(feedback.executionObjectId())
-                || !scope.environmentAttemptId().equals(feedback.environmentAttemptId())
-                || !text(feedback.source(), 100) || !text(feedback.feedbackId(), 100) || feedback.revision() < 0
-                || !Set.of("PENDING", "ADOPTED", "REJECTED").contains(feedback.adoptionStatus() == null ? "" : feedback.adoptionStatus())
-                || !text(feedback.executionStatus(), 64) || feedback.reason() != null && feedback.reason().length() > 2000
-                || feedback.references() == null || feedback.references().size() > 100) {
+            || !scope.instanceId().equals(feedback.instanceId()) || !scope.environment().equals(feedback.environment())
+            || !scope.executionObjectId().equals(feedback.executionObjectId())
+            || !scope.environmentAttemptId().equals(feedback.environmentAttemptId())
+            || !text(feedback.source(), 100) || !text(feedback.feedbackId(), 100) || feedback.revision() < 0
+            || !Set.of("PENDING", "ADOPTED", "REJECTED").contains(feedback.adoptionStatus() == null ? "" : feedback.adoptionStatus())
+            || !text(feedback.executionStatus(), 64) || feedback.reason() != null && feedback.reason().length() > 2000
+            || feedback.references() == null || feedback.references().size() > 100) {
             throw invalidFeedback();
         }
         for (Reference reference : feedback.references()) {
@@ -197,9 +291,9 @@ public class StrategyRuntimeQueryServiceImpl implements StrategyRuntimeQueryServ
         query.setEventId(clean(query.getEventId(), 40));
         query.setStatus(clean(query.getStatus(), 20));
         if (query.getPageNo() < 1 || query.getPageNo() > 1000000 || query.getPageSize() < 1 || query.getPageSize() > 100
-                || query.getFrom() != null && query.getUntil() != null && !query.getFrom().isBefore(query.getUntil())
-                || query.getStatus() != null && !STATUSES.get(kind).contains(query.getStatus())
-                || "instances".equals(kind) && query.getEventId() != null) {
+            || query.getFrom() != null && query.getUntil() != null && !query.getFrom().isBefore(query.getUntil())
+            || query.getStatus() != null && !STATUSES.get(kind).contains(query.getStatus())
+            || "instances".equals(kind) && query.getEventId() != null) {
             throw new BusinessException(40001, "分页、状态或时间筛选非法");
         }
     }

@@ -2,6 +2,8 @@ import http from '/@/utils/http';
 import type { PageResult } from '/@/types/common';
 import type {
   RuntimeDetail,
+  RuntimeReference,
+  RuntimeEnvironmentEvidence,
   RuntimeFeedback,
   RuntimeKind,
   RuntimeOverview,
@@ -49,4 +51,36 @@ export function triggerRuntime(id: string, eventType: string): Promise<unknown> 
 /** Cancellation and retry preserve original attempts. */
 export function changeRuntimeEvent(id: string, action: 'cancel' | 'retry'): Promise<unknown> {
   return http.post(`${root}/events/${encodeURIComponent(id)}/${action}`);
+}
+
+/** Only discovers saved results, never forms an analysis. */
+export function getRuntimeResults(
+  id: string,
+  pageNo = 1,
+  pageSize = 20,
+): Promise<PageResult<RuntimeReference>> {
+  return http.get(`${root}/queries/decisions/${encodeURIComponent(id)}/feedback/results`, {
+    params: { pageNo, pageSize },
+  });
+}
+/** The server validates the original's provenance independently of the discovery page. */
+export function getRuntimeOriginal(
+  id: string,
+  reference: RuntimeReference,
+): Promise<RuntimeEnvironmentEvidence> {
+  return http.get(
+    `${root}/queries/decisions/${encodeURIComponent(id)}/feedback/originals/${encodeURIComponent(
+      reference.kind,
+    )}/${encodeURIComponent(reference.id)}`,
+  );
+}
+/** Optional saved projection has its own failure/race boundary. */
+export function getRuntimeProjection(
+  id: string,
+  pageNo = 1,
+  pageSize = 20,
+): Promise<RuntimeEnvironmentEvidence> {
+  return http.get(`${root}/queries/decisions/${encodeURIComponent(id)}/feedback/projection`, {
+    params: { pageNo, pageSize },
+  });
 }

@@ -26,7 +26,7 @@ function harness(api = {}, confirm = async () => {}) {
   ).descriptor.scriptSetup.content;
   const script = ts.transpileModule(
     source +
-      '\nmodule.exports={rows,selected,feedback,loading,detailLoading,feedbackLoading,working,listError,detailError,feedbackError,loadList,loadDetail,loadFeedback,open,control,filters,weights,configuration};',
+      '\nmodule.exports={rows,selected,feedback,loading,detailLoading,feedbackLoading,working,listError,detailError,feedbackError,loadList,loadDetail,loadFeedback,open,control,filters,weights,configuration,environmentResults,environmentOriginal,projection,resultsLoading,originalLoading,projectionLoading,environmentError,resultsError,projectionError,loadResults,loadEnvironmentOriginal,loadProjection};',
     {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
     },
@@ -57,6 +57,7 @@ function harness(api = {}, confirm = async () => {}) {
             listRuntime: async () => ({ records: [], total: 0 }),
             getRuntimeOverview: async () => ({}),
             getRuntimeFeedback: async () => ({ status: 'NOT_CONNECTED', records: [] }),
+            getRuntimeResults: async () => ({ records: [], total: 0 }),
             ...api,
           };
         throw Error(name);
@@ -193,4 +194,67 @@ test('navigation invalidates a stale control confirmation and unmount invalidate
   late.resolve(original('two'));
   await settle();
   assert.equal(h.selected.value, undefined);
+});
+
+// Three environment reads own separate tokens; neither a late original nor failed projection may hide S evidence.
+test('environment originals and saved projections reject late cross-attempt responses and isolate errors', async () => {
+  const lateOriginal = deferred(),
+    lateProjection = deferred(),
+    lateResults = deferred();
+  const h = harness({
+    getRuntime: async (_kind, id) => original(id),
+    getRuntimeOriginal: async (id) =>
+      id === 'one' ? lateOriginal.promise : { referenceId: 'two-result', data: { zero: '0' } },
+    getRuntimeProjection: async (id) =>
+      id === 'one'
+        ? lateProjection.promise
+        : { data: { asOf: '2026-12-24' }, comparison: { status: 'UNKNOWN' } },
+    getRuntimeResults: async (id) =>
+      id === 'one'
+        ? lateResults.promise
+        : { records: [{ kind: 'PERFORMANCE', id: 'two-return' }], total: 1 },
+  });
+  await settle();
+  await h.loadDetail('decisions', 'one');
+  const a = h.loadEnvironmentOriginal('one', { kind: 'RESULT', id: 'one-result' });
+  const b = h.loadProjection('one');
+  await h.loadDetail('decisions', 'two');
+  const c = h.loadEnvironmentOriginal('two', { kind: 'RESULT', id: 'two-result' });
+  await c;
+  lateOriginal.resolve({ referenceId: 'one-result' });
+  lateProjection.resolve({ data: { asOf: 'foreign-date' } });
+  lateResults.resolve({ records: [{ id: 'foreign-return' }], total: 1 });
+  await Promise.all([a, b]);
+  await settle();
+  assert.equal(h.environmentOriginal.value.referenceId, 'two-result');
+  assert.equal(h.environmentOriginal.value.data.zero, '0');
+  assert.equal(h.projection.value, undefined);
+  assert.equal(h.environmentResults.value[0].id, 'two-return');
+  h.close();
+});
+test('failed environment result discovery and original reads keep the selected S evidence visible', async () => {
+  const h = harness({
+    getRuntime: async () => original('one'),
+    getRuntimeResults: async () => {
+      throw Error('B source unavailable');
+    },
+    getRuntimeOriginal: async () => {
+      throw Error('original not owned');
+    },
+    getRuntimeProjection: async () => {
+      throw Error('valuation unavailable');
+    },
+  });
+  await settle();
+  await h.loadDetail('decisions', 'one');
+  await settle();
+  await h.loadEnvironmentOriginal('one', { kind: 'PERFORMANCE', id: 'missing' });
+  await h.loadProjection('one');
+  assert.equal(h.selected.value.record.id, 'one');
+  assert.match(h.resultsError.value, /失败/);
+  assert.match(h.environmentError.value, /失败/);
+  assert.match(h.projectionError.value, /失败/);
+  assert.equal(h.environmentOriginal.value, undefined);
+  assert.equal(h.projection.value, undefined);
+  h.close();
 });

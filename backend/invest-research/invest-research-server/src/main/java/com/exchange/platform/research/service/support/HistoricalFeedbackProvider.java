@@ -2,16 +2,17 @@ package com.exchange.platform.research.service.support;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.exchange.platform.common.core.exception.BusinessException;
+import com.exchange.platform.common.core.page.PageResult;
 import com.exchange.platform.research.api.response.StrategyFeedbackView.Feedback;
 import com.exchange.platform.research.api.response.StrategyFeedbackView.Reference;
 import com.exchange.platform.research.entity.AccountExecution;
 import com.exchange.platform.research.mapper.AccountExecutionMapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 import org.springframework.stereotype.Component;
-
-import java.util.*;
 
 /**
  * First production feedback owner. Original H references only; this read cannot trade or fetch
@@ -21,10 +22,12 @@ import java.util.*;
 public class HistoricalFeedbackProvider implements StrategyFeedbackProvider {
     private final AccountExecutionMapper executions;
     private final ObjectMapper json;
+    private final AccountFeedbackReader originals;
 
-    public HistoricalFeedbackProvider(AccountExecutionMapper executions, ObjectMapper json) {
+    public HistoricalFeedbackProvider(AccountExecutionMapper executions, ObjectMapper json, AccountFeedbackReader originals) {
         this.executions = executions;
         this.json = json;
+        this.originals = originals;
     }
 
     @Override
@@ -35,15 +38,15 @@ public class HistoricalFeedbackProvider implements StrategyFeedbackProvider {
     @Override
     public List<Feedback> read(Scope s) {
         AccountExecution e =
-                executions.selectOne(
-                        new QueryWrapper<AccountExecution>().eq("decision_id", s.decisionId()));
+            executions.selectOne(
+                new QueryWrapper<AccountExecution>().eq("decision_id", s.decisionId()));
         if (e == null) {
             return List.of();
         }
         if (!environment().equals(s.environment())
-                || !e.getInstanceId().equals(s.instanceId())
-                || !e.getAccountId().equals(s.executionObjectId())
-                || !e.getAttemptId().equals(s.environmentAttemptId())) {
+            || !e.getInstanceId().equals(s.instanceId())
+            || !e.getAccountId().equals(s.executionObjectId())
+            || !e.getAttemptId().equals(s.environmentAttemptId())) {
             throw new BusinessException(40901, "H原反馈身份不匹配");
         }
         List<Reference> refs = new ArrayList<>();
@@ -71,26 +74,41 @@ public class HistoricalFeedbackProvider implements StrategyFeedbackProvider {
             refs = new ArrayList<>(refs.subList(0, 100));
         }
         return List.of(
-                new Feedback(
-                        "H",
-                        e.getId(),
-                        e.getRevision(),
-                        e.getDecisionId(),
-                        e.getInstanceId(),
-                        environment(),
-                        e.getAccountId(),
-                        e.getAttemptId(),
-                        e.getAdoptionStatus(),
-                        e.getExecutionStatus(),
-                        e.getResultJson() == null ? null : e.getEffectiveDate().atTime(9, 15),
-                        e.getReason(),
-                        List.copyOf(refs)));
+            new Feedback(
+                "H",
+                e.getId(),
+                e.getRevision(),
+                e.getDecisionId(),
+                e.getInstanceId(),
+                environment(),
+                e.getAccountId(),
+                e.getAttemptId(),
+                e.getAdoptionStatus(),
+                e.getExecutionStatus(),
+                e.getResultJson() == null ? null : e.getEffectiveDate().atTime(9, 15),
+                e.getReason(),
+                List.copyOf(refs)));
+    }
+
+    @Override
+    public PageResult<Reference> results(Scope scope, int pageNo, int pageSize) {
+        return originals.results(scope, pageNo, pageSize);
+    }
+
+    @Override
+    public JsonNode original(Scope scope, Reference reference) {
+        return originals.original(scope, reference);
+    }
+
+    @Override
+    public JsonNode projection(Scope scope, int pageNo, int pageSize) {
+        return originals.projection(scope, pageNo, pageSize);
     }
 
     private JsonNode parse(String s) {
         try {
             return s == null ? json.nullNode() : json.readTree(s);
-        } catch (java.io.IOException e) {
+        } catch (IOException e) {
             throw new IllegalStateException(e);
         }
     }

@@ -7,10 +7,12 @@ import org.springframework.stereotype.Component;
 /** Same H original result protocol, with exact daily binding attempt scope. */
 @Component
 public class DailyFeedbackProvider extends HistoricalFeedbackProvider {
-    public DailyFeedbackProvider(AccountExecutionMapper executions, ObjectMapper json) {
-        super(executions, json);
+    public DailyFeedbackProvider(AccountExecutionMapper executions, ObjectMapper json, AccountFeedbackReader originals) {
+        super(executions, json, originals);
     }
 
     @Override
-    public String environment() { return "DAILY_ACCOUNT"; }
+    public String environment() {
+        return "DAILY_ACCOUNT";
+    }
 }

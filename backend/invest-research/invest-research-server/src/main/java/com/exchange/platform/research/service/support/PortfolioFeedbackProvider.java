@@ -1,21 +1,34 @@
 package com.exchange.platform.research.service.support;
 
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.exchange.platform.common.core.exception.BusinessException;
+import com.exchange.platform.common.core.page.PageResult;
+import com.exchange.platform.research.api.response.PortfolioSnapshotView;
+import com.exchange.platform.research.api.response.PortfolioValuationStateView;
+import com.exchange.platform.research.api.response.StrategyFeedbackView.Feedback;
+import com.exchange.platform.research.api.response.StrategyFeedbackView.Reference;
+import com.exchange.platform.research.entity.PortfolioAdoption;
+import com.exchange.platform.research.entity.PortfolioConfiguration;
+import com.exchange.platform.research.entity.PortfolioConfigurationMember;
+import com.exchange.platform.research.entity.PortfolioSnapshot;
+import com.exchange.platform.research.mapper.PortfolioAdoptionMapper;
+import com.exchange.platform.research.mapper.PortfolioConfigurationMapper;
+import com.exchange.platform.research.mapper.PortfolioConfigurationMemberMapper;
+import com.exchange.platform.research.mapper.PortfolioSnapshotMapper;
+import com.exchange.platform.research.service.PortfolioStrategyService;
+import com.exchange.platform.research.service.PortfolioValuationService;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import org.springframework.stereotype.Component;
-import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
-import com.exchange.platform.common.core.exception.BusinessException;
-import com.exchange.platform.research.api.response.StrategyFeedbackView.Feedback;
-import com.exchange.platform.research.api.response.StrategyFeedbackView.Reference;
-import com.exchange.platform.research.entity.PortfolioAdoption;
-import com.exchange.platform.research.entity.PortfolioConfiguration;
-import com.exchange.platform.research.entity.PortfolioSnapshot;
-import com.exchange.platform.research.mapper.PortfolioAdoptionMapper;
-import com.exchange.platform.research.mapper.PortfolioConfigurationMapper;
-import com.exchange.platform.research.mapper.PortfolioSnapshotMapper;
 
 /** P-owned original adoption/configuration/NAV references; no source I/O or S ledger copies. */
 @Component
@@ -24,14 +37,26 @@ public class PortfolioFeedbackProvider implements StrategyFeedbackProvider {
     private final PortfolioConfigurationMapper configurations;
     private final PortfolioSnapshotMapper snapshots;
     private final Clock clock;
+    private final ObjectMapper json;
+    private final PortfolioStrategyService strategy;
+    private final PortfolioValuationService valuation;
+    private final PortfolioConfigurationMemberMapper members;
 
     /** Existing S SPI receives only bounded P references and exact scope. */
     public PortfolioFeedbackProvider(PortfolioAdoptionMapper adoptions, PortfolioConfigurationMapper configurations,
-            PortfolioSnapshotMapper snapshots, Clock clock) {
+        PortfolioSnapshotMapper snapshots, Clock clock,
+        ObjectMapper json,
+        PortfolioStrategyService strategy,
+        PortfolioValuationService valuation,
+        PortfolioConfigurationMemberMapper members) {
         this.adoptions = adoptions;
         this.configurations = configurations;
         this.snapshots = snapshots;
         this.clock = clock;
+        this.json = json;
+        this.strategy = strategy;
+        this.valuation = valuation;
+        this.members = members;
     }
 
     /** Only the independent theoretical environment is registered here. */
@@ -48,7 +73,7 @@ public class PortfolioFeedbackProvider implements StrategyFeedbackProvider {
             return List.of();
         }
         if (!environment().equals(scope.environment()) || !a.getInstanceId().equals(scope.instanceId())
-                || !a.getPortfolioId().equals(scope.executionObjectId()) || !a.getAttemptId().equals(scope.environmentAttemptId())) {
+            || !a.getPortfolioId().equals(scope.executionObjectId()) || !a.getAttemptId().equals(scope.environmentAttemptId())) {
             throw new BusinessException(40901, "P原反馈Scope不匹配");
         }
         List<Reference> refs = new ArrayList<>();
@@ -81,4 +106,108 @@ public class PortfolioFeedbackProvider implements StrategyFeedbackProvider {
             a.getPortfolioId(), a.getAttemptId(), "ADOPTED".equals(a.getAdoptionStatus()) ? "ADOPTED" : "REJECTED",
             execution, effectiveAt, a.getReason(), List.copyOf(refs)));
     }
+
+    /** Independent performance history for this adoption's exact configuration, including invalid originals. */
+    @Override
+    public PageResult<Reference> results(Scope scope, int pageNo, int pageSize) {
+        List<Feedback> feedback = read(scope);
+        PortfolioAdoption adoption = adoptions.selectOne(new QueryWrapper<PortfolioAdoption>()
+            .eq("decision_id", scope.decisionId()));
+        if (feedback.isEmpty() || adoption == null || adoption.getConfigurationId() == null) {
+            return new PageResult<>(pageNo, pageSize, 0L, List.of());
+        }
+        com.baomidou.mybatisplus.extension.plugins.pagination.Page<PortfolioSnapshot> page = snapshots.selectPage(new com.baomidou.mybatisplus.extension.plugins.pagination.Page<>(pageNo, pageSize),
+            new QueryWrapper<PortfolioSnapshot>().eq("portfolio_id", scope.executionObjectId())
+            .eq("configuration_id", adoption.getConfigurationId()).orderByDesc("trade_date", "revision", "id"));
+        return new PageResult<>(pageNo, pageSize, page.getTotal(),
+            page.getRecords().stream().map(row -> new Reference("PERFORMANCE", row.getId())).toList());
+    }
+
+    /** Every requested id is checked against the original adoption, rather than the latest reference page. */
+    @Override
+    public JsonNode original(Scope scope, Reference reference) {
+        PortfolioAdoption adoption = owned(scope);
+        String id = reference.id();
+        switch (reference.kind()) {
+            case "RESULT":
+                if (id.equals(adoption.getId())) {
+                    return json.valueToTree(adoption);
+                }
+                break;
+            case "INVESTMENT_STATE":
+                if (id.equals(adoption.getStateId())) {
+                    return strategy.state(scope.executionObjectId(), id);
+                }
+                break;
+            case "CONFIGURATION":
+                if (id.equals(adoption.getConfigurationId())) {
+                    PortfolioConfiguration configuration = configurations.selectById(id);
+                    if (configuration == null || !scope.executionObjectId().equals(configuration.getPortfolioId())) {
+                        break;
+                    }
+                    ObjectNode node = json.createObjectNode();
+                    node.set("configuration", json.valueToTree(configuration));
+                    ArrayNode rows = node.putArray("members");
+                    for (PortfolioConfigurationMember member : members.members(id)) {
+                        ObjectNode row = json.valueToTree(member);
+                        row.put("weightRatio", member.getWeightRatio().toPlainString());
+                        rows.add(row);
+                    }
+                    return node;
+                }
+                break;
+            case "PERFORMANCE":
+                PortfolioSnapshot snapshot = snapshots.selectById(id);
+                if (snapshot != null && scope.executionObjectId().equals(snapshot.getPortfolioId())
+                    && snapshot.getConfigurationId().equals(adoption.getConfigurationId())) {
+                    return json.valueToTree(valuation.get(scope.executionObjectId(), id));
+                }
+                break;
+            default:
+                break;
+        }
+        throw new BusinessException(40901, "P原件不属于原决策Scope");
+    }
+
+    /** Latest saved P NAV and weights, never a live valuation or a fabricated decision-time state. */
+    @Override
+    public JsonNode projection(Scope scope, int pageNo, int pageSize) {
+        owned(scope);
+        PortfolioValuationStateView saved = valuation.state(scope.executionObjectId(), 1, 1);
+        ObjectNode node = json.createObjectNode().put("comparable", false);
+        node.set("valuation", json.valueToTree(saved));
+        // Show the newest original revision, including invalidation; never silently substitute an older good day.
+        PortfolioSnapshotView latest = saved.history().records().isEmpty()
+            ? null : saved.history().records().get(0);
+        if (latest == null) {
+            return node.put("reason", "尚未生成P原快照");
+        }
+        node.put("asOf", latest.tradeDate().toString()).put("revision", latest.revision()).put("snapshotId", latest.id());
+        JsonNode result = json.valueToTree(latest.result());
+        ObjectNode weights = node.putObject("weights");
+        for (JsonNode member : result.path("members")) {
+            weights.set(member.path("assetCode").asText(), member.path("currentWeight"));
+        }
+        try {
+            BigDecimal nav = new BigDecimal(result.path("netValue").asText());
+            node.put("cashWeight", new BigDecimal(result.path("cashValue").asText())
+                .divide(nav, 18, RoundingMode.HALF_EVEN).toPlainString());
+            node.put("comparable", latest.valid());
+        } catch (ArithmeticException | NumberFormatException missing) {
+            node.put("reason", "原快照比例依据不足");
+        }
+        return node;
+    }
+
+    /** Checks original owner scope before resolving an opaque reference. */
+    private PortfolioAdoption owned(Scope scope) {
+        // Reuse all five scope checks even for an old reference outside the bounded discovery page.
+        read(scope);
+        PortfolioAdoption adoption = adoptions.selectOne(new QueryWrapper<PortfolioAdoption>().eq("decision_id", scope.decisionId()));
+        if (adoption == null) {
+            throw new BusinessException(40401, "尚无P原采用");
+        }
+        return adoption;
+    }
+
 }

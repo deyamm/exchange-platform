@@ -1,13 +1,5 @@
 package com.exchange.platform.research.controller;
 
-import java.time.LocalDateTime;
-import java.time.format.DateTimeParseException;
-import javax.servlet.http.HttpServletRequest;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.ModelAttribute;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
 import com.exchange.platform.common.core.exception.BusinessException;
 import com.exchange.platform.common.core.page.PageResult;
 import com.exchange.platform.common.core.result.ApiResponse;
@@ -18,6 +10,17 @@ import com.exchange.platform.research.api.response.StrategyRuntimeDetail;
 import com.exchange.platform.research.api.response.StrategyRuntimeOverview;
 import com.exchange.platform.research.api.response.StrategyRuntimeRow;
 import com.exchange.platform.research.service.StrategyRuntimeQueryService;
+import com.fasterxml.jackson.databind.JsonNode;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeParseException;
+import java.util.List;
+import javax.servlet.http.HttpServletRequest;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
 
 /** Read-only original facts; existing G2 control routes keep their exact behavior. */
 @RestController
@@ -40,7 +43,7 @@ public class StrategyRuntimeQueryController {
     /** Lists instances/events/runs/decisions with bounded pagination. */
     @GetMapping("/{kind}")
     public ApiResponse<PageResult<StrategyRuntimeRow>> list(@PathVariable String kind,
-            @ModelAttribute StrategyRuntimeQuery query, HttpServletRequest http) {
+        @ModelAttribute StrategyRuntimeQuery query, HttpServletRequest http) {
         localTimes(http);
         return ApiResponse.success(service.list(kind, query), RequestIdHolder.getRequestId(http));
     }
@@ -57,9 +60,32 @@ public class StrategyRuntimeQueryController {
         return ApiResponse.success(service.feedback(id), RequestIdHolder.getRequestId(http));
     }
 
+    /** Independent discovery of already formed environment results, with bounded stable pages. */
+    @GetMapping("/decisions/{id}/feedback/results")
+    public ApiResponse<PageResult<StrategyFeedbackView.Reference>> feedbackResults(@PathVariable String id,
+        @RequestParam(defaultValue = "1") int pageNo, @RequestParam(defaultValue = "20") int pageSize,
+        HttpServletRequest http) {
+        return ApiResponse.success(service.feedbackResults(id, pageNo, pageSize), RequestIdHolder.getRequestId(http));
+    }
+
+    /** Resolves exact original references; no environment identity is accepted from the caller. */
+    @GetMapping("/decisions/{id}/feedback/originals/{referenceKind}/{referenceId}")
+    public ApiResponse<JsonNode> feedbackOriginal(@PathVariable String id,
+        @PathVariable String referenceKind, @PathVariable String referenceId, HttpServletRequest http) {
+        return ApiResponse.success(service.feedbackOriginal(id, referenceKind, referenceId), RequestIdHolder.getRequestId(http));
+    }
+
+    /** Current saved projection is a separate, optional read from the original decision input. */
+    @GetMapping("/decisions/{id}/feedback/projection")
+    public ApiResponse<JsonNode> feedbackProjection(@PathVariable String id,
+        @RequestParam(defaultValue = "1") int pageNo, @RequestParam(defaultValue = "20") int pageSize,
+        HttpServletRequest http) {
+        return ApiResponse.success(service.feedbackProjection(id, pageNo, pageSize), RequestIdHolder.getRequestId(http));
+    }
+
     /** ISO_DATE_TIME binding can discard an offset; raw input must explicitly remain Shanghai local time. */
     private void localTimes(HttpServletRequest http) {
-        for (String field : java.util.List.of("from", "until")) {
+        for (String field : List.of("from", "until")) {
             String value = http.getParameter(field);
             if (value != null && !value.isBlank()) {
                 try {

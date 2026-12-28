@@ -164,4 +164,32 @@ class StrategyRuntimeQueryServiceTest {
         return new Feedback("H_TEST_ONLY", "feedback", revision, scope.decisionId(), scope.instanceId(), scope.environment(),
             scope.executionObjectId(), scope.environmentAttemptId(), "ADOPTED", "PENDING", null, null, List.of(new Reference("PLAN", "original-plan")));
     }
+    /** Exact Decimal differences are display-only; zero is distinct from a missing original or valuation. */
+    @Test
+    void weightComparisonRequiresCompleteDatedProjectionAndPreservesDecimal() throws Exception {
+        ObjectMapper json = new ObjectMapper();
+        com.fasterxml.jackson.databind.JsonNode target = json.readTree("{\"weights\":{\"A\":\"0.123456789123456789\",\"ZERO\":\"0\"},\"cashWeight\":\"0.876543210876543211\"}");
+        com.fasterxml.jackson.databind.node.ObjectNode projection = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree("{\"weights\":{\"A\":\"0.123456789123456788\"},\"cashWeight\":\"0.876543210876543212\",\"asOf\":\"2026-12-24\",\"comparable\":true}");
+        com.fasterxml.jackson.databind.JsonNode result = com.exchange.platform.research.service.support.StrategyWeightComparison.compare(json, target, projection);
+        assertThat(result.path("status").asText()).isEqualTo("AVAILABLE");
+        assertThat(result.at("/rows/0/difference").asText()).isEqualTo("-0.000000000000000001");
+        assertThat(result.at("/rows/1/difference").asText()).isEqualTo("0");
+        projection.put("comparable", false);
+        assertThat(com.exchange.platform.research.service.support.StrategyWeightComparison.compare(json, target, projection).path("status").asText()).isEqualTo("UNKNOWN");
+        projection.put("comparable", true).putNull("asOf");
+        assertThat(com.exchange.platform.research.service.support.StrategyWeightComparison.compare(json, target, projection).path("status").asText()).isEqualTo("UNKNOWN");
+        projection.put("asOf", "2026-12-24").putNull("cashWeight");
+        assertThat(com.exchange.platform.research.service.support.StrategyWeightComparison.compare(json, target, projection).path("status").asText()).isEqualTo("UNKNOWN");
+    }
+
+    /** Optional providers cannot gate S originals, and new original reads never accept arbitrary reference kinds/pages. */
+    @Test
+    void originalLookupAndResultsKeepOptionalProviderBoundary() {
+        StrategyRuntimeQueryServiceImpl service = service(List.of());
+        assertThatThrownBy(() -> service.feedbackResults("decision", 1, 20)).hasMessageContaining("尚未接通");
+        assertThatThrownBy(() -> service.feedbackProjection("decision", 1, 20)).hasMessageContaining("尚未接通");
+        assertThatThrownBy(() -> service.feedbackOriginal("decision", "URL", "http://foreign")).hasMessageContaining("不一致");
+        assertThatThrownBy(() -> service.feedbackResults("decision", 1000001, 20)).hasMessageContaining("分页");
+    }
+
 }

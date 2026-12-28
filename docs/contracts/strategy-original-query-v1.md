@@ -54,3 +54,21 @@ INDEPENDENT_PORTFOLIO已注册PortfolioFeedbackProvider；无P采用返回AWAITI
 ## D7/G3 日常H原反馈引用
 
 DAILY_ACCOUNT已接生产`DailyFeedbackProvider`，复用H历史反馈的原件投影及五项Scope校验；RESULT为H execution，INVESTMENT_STATE为H准备状态或execution的RESULT实际状态。原准备/方案/成交保留各自时点与修订，GET不创建状态、不处理到期账务或重取当前来源。结束绑定和真清理不删除原件；未采用/未生成与失败明确区分。H路由、绑定及执行规则见[日常执行契约](h-daily-execution-v1.md)，G5完整跨环境汇聚另计。
+
+## D7/G5 跨环境原件、表现引用与保存投影
+
+在既有`/strategy-runtime/queries/decisions/{decisionId}/feedback`旁兼容增加三个只读GET，原反馈结构、采用及交易规则不变；五项Scope始终由服务端原decision→instance恢复，不接受HTTP上传对象、环境或attempt。S只编排查询；P/H/B所属adapter校验原件归属，不新增S资产副本。
+
+| 路径（相对上述feedback根） | 行为 |
+| --- | --- |
+| `/results?pageNo=1&pageSize=20` | `PageResult<Reference>`，页号1～1000000、页长1～100；独立发现已有表现，不创建分析。P仅原采用的配置关联快照，含失效修订，trade_date/revision/id倒序；日常H为本账户原收益区间，沿H既有排序；B精确原attempt及已有原分析，最多2项，不选择最新attempt。未形成分析无分析引用，失败分析仍带原失败状态 |
+| `/originals/{referenceKind}/{referenceId}` | 读取指定环境原件，不能仅凭ID存在或出现在别的决策引用中通过；旧原件即使不在当前发现页仍可按ID读取。允许既有七类及`BACKTEST_ATTEMPT`、`BACKTEST_ANALYSIS`；拒绝任意URL/未知类型/异对象或attempt。不允许借此放宽普通H历史HTTP权限 |
+| `/projection?pageNo=1&pageSize=20` | 可选当前保存投影，与原run.investmentState分开。P为最新日期原修订及有效性；H日常复用H所属账户派生只读接口，含数量/成本、原日终修订和缺值原因，持仓有界；历史仅保存绑定状态，不取当前市场或伪装当前估值 |
+
+原件及投影响应为`{scope,basis,temporalRole,kind,referenceId,data}`；`basis`分别为THEORETICAL、SIMULATED_DAILY、SIMULATED_HISTORICAL，时序角色分别为ORIGINAL和CURRENT_SAVED_PROJECTION。`data`保留环境原ID/日期/修订/状态/失效依据；日常收益补充ACCOUNT_INTERVAL_NOT_SINGLE_DECISION，不能据账户区间绩效归因单次决策。B原尝试保留task/attempt及固定配置，原分析由三重身份核验。
+
+P的RESULT、INVESTMENT_STATE、CONFIGURATION、PERFORMANCE沿原adoption/state/configuration/snapshot读取；配置成员权重为绝对比例十进制文本。H的RESULT/CONFIGURATION/PLAN读取精确原execution，ORDER/TRADE还须存在于该execution原result.orders，TRADE须实际FILLED；原成交金额、数量、费用保持十进制文本。INVESTMENT_STATE只读execution所保存的actualState，不创建准备状态。日常收益从H原读返回CURRENT/STALE及原输入/结果，归整个账户区间；停止/结束旧绑定仍按原绑定身份查询。
+
+projection附`comparison`：仅当原配置存在完整权重/现金比例、投影有明确日期、有效同修订估值及完整持仓集合时，返回AVAILABLE与`rows[{assetCode,targetWeight,actualWeight,difference}]`；difference为实际减目标，单位ABSOLUTE_WEIGHT（1=100%），保持BigDecimal十进制文本。完整集合中不存在的成员为0；不完整页、null权重/现金、失效估值、无原目标、历史绑定均UNKNOWN及原因。比较明确是“原目标与所示日期当前保存投影”，不是原决策时点偏离、收益归因或交易建议。原时点依据仍为原run.investmentState，不用当前数据回填。
+
+页面沿既有`/strategy-runtime`提供原件按钮、表现分页和原ID刷新；URL保存`referenceKind/referenceId/environmentPage`，原件、表现列表、当前投影分别隔离迟到响应。原S详情、原反馈、表现引用、原件及当前投影失败分别显示；源失败不返回伪空，不遮蔽原S证据。GET不调用Runner、行情、同步、采用、成交或分析形成；已有读接口可能回显当前生命周期/失效状态，不能将其当作不可变原计算字段。实现与实际验证主存[TASK-S-06-002](../development/tasks/S/TASK-S-06-002.md#verification)，完整D7出口和D8不随此兼容接口完成。

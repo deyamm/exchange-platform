@@ -220,11 +220,142 @@
               {{ item.effectiveAt || '未生效' }}
             </p>
             <p>{{ item.reason }}</p>
-            <pre>{{ pretty(item.references) }}</pre>
+            <div class="reference-links">
+              <el-button
+                v-for="reference in item.references"
+                :key="`${reference.kind}:${reference.id}`"
+                link
+                @click="openEnvironment(reference)"
+                >{{ referenceLabel(reference.kind) }} ({{ reference.kind }}) ·
+                {{ reference.id }}</el-button
+              >
+            </div>
           </div>
           <el-button :disabled="feedbackLoading" @click="loadFeedback(selected.record.decisionId)"
             >刷新原反馈</el-button
           >
+        </section>
+        <section v-if="selected.record.decisionId" class="environment-evidence">
+          <h3>环境原件与已有表现</h3>
+          <p class="environment-basis">
+            {{ environmentLabel(selected.instance.environment) }} · 原对象
+            {{ selected.instance.executionObjectId }} · 原尝试
+            {{ selected.instance.environmentAttemptId }}
+          </p>
+          <p>
+            表现按原组合、账户区间或回测尝试保存；不表示单次决策贡献。未生成时保持未生成，读取不补算。
+          </p>
+          <router-link
+            v-if="selected.instance.environment === 'INDEPENDENT_PORTFOLIO'"
+            :to="`/portfolio/${encodeURIComponent(selected.instance.executionObjectId)}`"
+            >查看原组合</router-link
+          >
+          <router-link
+            v-else-if="selected.instance.environment === 'DAILY_ACCOUNT'"
+            :to="{ path: '/account', query: { account: selected.instance.executionObjectId } }"
+            >查看原账户</router-link
+          >
+          <el-alert v-if="resultsError" :title="resultsError" type="error" :closable="false" />
+          <el-table
+            :data="environmentResults"
+            v-loading="resultsLoading"
+            empty-text="尚无已生成的环境表现或B结果引用"
+          >
+            <el-table-column label="原件类型"
+              ><template #default="{ row }">{{
+                referenceLabel(row.kind)
+              }}</template></el-table-column
+            >
+            <el-table-column prop="id" label="原ID" />
+            <el-table-column label="查看"
+              ><template #default="{ row }"
+                ><el-button link @click="openEnvironment(row)">读取原件</el-button></template
+              ></el-table-column
+            >
+          </el-table>
+          <el-pagination
+            :current-page="resultsPage"
+            :page-size="20"
+            :total="resultsTotal"
+            layout="total, prev, pager, next"
+            @current-change="environmentPage"
+          />
+          <el-button :loading="resultsLoading" @click="loadResults(selected.record.decisionId)"
+            >刷新已有表现引用</el-button
+          >
+          <div class="environment-original" v-loading="originalLoading">
+            <el-alert
+              v-if="environmentError"
+              :title="environmentError"
+              type="error"
+              :closable="false"
+            />
+            <template v-if="environmentOriginal">
+              <h4>
+                环境原件 · {{ referenceLabel(environmentOriginal.kind) }} ·
+                {{ environmentOriginal.referenceId }}
+              </h4>
+              <p>{{ environmentOriginal.basis }} · 原件内保留原日期、修订、状态及失效原因。</p>
+              <router-link
+                v-if="
+                  environmentOriginal.kind === 'BACKTEST_ATTEMPT' &&
+                  environmentOriginal.data?.taskId
+                "
+                :to="{
+                  path: '/backtest-results',
+                  query: {
+                    taskId: String(environmentOriginal.data.taskId),
+                    attemptId: environmentOriginal.referenceId,
+                  },
+                }"
+                >查看B原结果</router-link
+              >
+              <pre>{{ pretty(environmentOriginal.data) }}</pre>
+            </template>
+          </div>
+          <h4>原决策时点状态与当前保存投影</h4>
+          <p>
+            原决策逻辑时点
+            {{
+              selected.record.logicalTime || '未留存'
+            }}；原输入保持在下方原只读状态中。当前投影按自己的日期与修订展示。
+          </p>
+          <el-button
+            :loading="projectionLoading"
+            @click="loadProjection(selected.record.decisionId)"
+            >读取当前保存投影</el-button
+          >
+          <el-alert
+            v-if="projectionError"
+            :title="projectionError"
+            type="error"
+            :closable="false"
+          />
+          <template v-if="projection">
+            <p>
+              {{ projection.comparison?.reason }}；投影日期
+              {{ projection.comparison?.asOf || projection.data?.asOf || '未知' }}
+            </p>
+            <el-table
+              v-if="projection.comparison?.status === 'AVAILABLE'"
+              :data="projection.comparison.rows"
+            >
+              <el-table-column prop="assetCode" label="标的" /><el-table-column
+                prop="targetWeight"
+                label="原目标绝对权重"
+              />
+              <el-table-column prop="actualWeight" label="所示日期实际绝对权重" /><el-table-column
+                prop="difference"
+                label="实际减目标"
+              />
+            </el-table>
+            <p v-else>偏离未知；原目标或同修订完整估值不足。</p>
+            <el-collapse
+              ><el-collapse-item title="当前保存投影及完整日期/修订依据">
+                <pre>{{ pretty(projection.data) }}</pre>
+              </el-collapse-item></el-collapse
+            >
+          </template>
         </section>
         <el-collapse>
           <el-collapse-item title="固定原版本、参数及事件" name="publication">
@@ -260,12 +391,17 @@ import {
   controlRuntime,
   getRuntime,
   getRuntimeFeedback,
+  getRuntimeResults,
+  getRuntimeOriginal,
+  getRuntimeProjection,
   getRuntimeOverview,
   listRuntime,
   triggerRuntime,
 } from '/@/api/strategy/runtimeApi';
 import type {
   RuntimeDetail,
+  RuntimeReference,
+  RuntimeEnvironmentEvidence,
   RuntimeFeedback,
   RuntimeKind,
   RuntimeOverview,
@@ -319,6 +455,131 @@ let listToken = 0;
 let detailToken = 0;
 let feedbackToken = 0;
 let controlToken = 0;
+const environmentResults = ref<RuntimeReference[]>([]);
+const resultsPage = ref(1);
+const resultsTotal = ref(0);
+const resultsLoading = ref(false);
+const resultsError = ref('');
+const environmentOriginal = ref<RuntimeEnvironmentEvidence>();
+const originalLoading = ref(false);
+const environmentError = ref('');
+const projection = ref<RuntimeEnvironmentEvidence>();
+const projectionLoading = ref(false);
+const projectionError = ref('');
+let resultsToken = 0;
+let originalToken = 0;
+let projectionToken = 0;
+
+function referenceLabel(kind: string): string {
+  return (
+    (
+      {
+        RESULT: '原采用/执行',
+        CONFIGURATION: '原配置',
+        PLAN: '原方案',
+        ORDER: '原委托',
+        TRADE: '实际成交',
+        INVESTMENT_STATE: '原投资状态',
+        PERFORMANCE: '已有原表现',
+        BACKTEST_ATTEMPT: 'B原尝试',
+        BACKTEST_ANALYSIS: 'B原分析',
+      } as Record<string, string>
+    )[kind] || kind
+  );
+}
+function environmentLabel(environment: string): string {
+  return (
+    (
+      {
+        INDEPENDENT_PORTFOLIO: '理论组合',
+        DAILY_ACCOUNT: '日常模拟账户',
+        HISTORICAL_BACKTEST: '历史模拟回测',
+      } as Record<string, string>
+    )[environment] || environment
+  );
+}
+/** All environment reads are invalidated independently from the immutable S detail. */
+function resetEnvironment() {
+  ++resultsToken;
+  ++originalToken;
+  ++projectionToken;
+  environmentResults.value = [];
+  environmentOriginal.value = undefined;
+  projection.value = undefined;
+  resultsError.value = '';
+  environmentError.value = '';
+  projectionError.value = '';
+  resultsLoading.value = false;
+  originalLoading.value = false;
+  projectionLoading.value = false;
+}
+async function loadResults(id: string) {
+  const token = ++resultsToken;
+  resultsLoading.value = true;
+  resultsError.value = '';
+  environmentResults.value = [];
+  try {
+    const page = await getRuntimeResults(id, resultsPage.value, 20);
+    if (token !== resultsToken) return;
+    environmentResults.value = page.records;
+    resultsTotal.value = page.total;
+  } catch (error) {
+    if (token === resultsToken)
+      resultsError.value = `已有表现引用读取失败：${
+        error instanceof Error ? error.message : String(error)
+      }`;
+  } finally {
+    if (token === resultsToken) resultsLoading.value = false;
+  }
+}
+async function environmentPage(value: number) {
+  await navigate({ ...(route.query as Record<string, string>), environmentPage: String(value) });
+}
+/** Exact reference is a refreshable URL checkpoint; no uploaded object/attempt is trusted. */
+async function openEnvironment(reference: RuntimeReference) {
+  if (!selected.value?.record.decisionId) return;
+  await navigate({
+    ...(route.query as Record<string, string>),
+    kind: 'decisions',
+    id: selected.value.record.decisionId,
+    referenceKind: reference.kind,
+    referenceId: reference.id,
+  });
+}
+async function loadEnvironmentOriginal(id: string, reference: RuntimeReference) {
+  const token = ++originalToken;
+  originalLoading.value = true;
+  environmentError.value = '';
+  environmentOriginal.value = undefined;
+  try {
+    const result = await getRuntimeOriginal(id, reference);
+    if (token === originalToken) environmentOriginal.value = result;
+  } catch (error) {
+    if (token === originalToken)
+      environmentError.value = `环境原件读取失败：${
+        error instanceof Error ? error.message : String(error)
+      }`;
+  } finally {
+    if (token === originalToken) originalLoading.value = false;
+  }
+}
+async function loadProjection(id: string) {
+  const token = ++projectionToken;
+  projectionLoading.value = true;
+  projectionError.value = '';
+  projection.value = undefined;
+  try {
+    const result = await getRuntimeProjection(id, 1, 100);
+    if (token === projectionToken) projection.value = result;
+  } catch (error) {
+    if (token === projectionToken)
+      projectionError.value = `当前保存投影读取失败：${
+        error instanceof Error ? error.message : String(error)
+      }`;
+  } finally {
+    if (token === projectionToken) projectionLoading.value = false;
+  }
+}
 
 /** Guard unknown original JSON without coercing Decimal strings through JavaScript Number. */
 function object(value: unknown): Record<string, unknown> | undefined {
@@ -377,6 +638,7 @@ function query(): RuntimeQuery {
 }
 /** Navigation invalidates all old reads synchronously, before the next route is committed. */
 function invalidate() {
+  resetEnvironment();
   ++listToken;
   ++detailToken;
   ++feedbackToken;
@@ -419,6 +681,9 @@ async function open(value: RuntimeKind, id: string) {
     kind: value,
     id: id.trim(),
     status: value === kind.value ? text(route.query.status) : '',
+    referenceKind: '',
+    referenceId: '',
+    environmentPage: '1',
   });
 }
 /** Related records query the saved event/instance rather than the current editable form. */
@@ -458,6 +723,7 @@ async function loadList() {
 /** Original S read does not depend on successful environment feedback. */
 async function loadDetail(value: RuntimeKind, id: string) {
   const token = ++detailToken;
+  resetEnvironment();
   ++feedbackToken;
   feedback.value = undefined;
   feedbackError.value = '';
@@ -469,7 +735,16 @@ async function loadDetail(value: RuntimeKind, id: string) {
     const result = await getRuntime(value, id);
     if (token !== detailToken) return;
     selected.value = result;
-    if (result.record.decisionId) void loadFeedback(result.record.decisionId);
+    if (result.record.decisionId) {
+      void loadFeedback(result.record.decisionId);
+      void loadResults(result.record.decisionId);
+      if (text(route.query.referenceKind) && text(route.query.referenceId)) {
+        void loadEnvironmentOriginal(result.record.decisionId, {
+          kind: text(route.query.referenceKind),
+          id: text(route.query.referenceId),
+        });
+      }
+    }
   } catch (error) {
     if (token === detailToken)
       detailError.value = `原记录读取失败${selected.value ? '，保留上次原记录' : ''}：${
@@ -540,6 +815,7 @@ async function loadRoute() {
   pageNo.value = Number(text(route.query.pageNo) || '1');
   pageSize.value = Number(text(route.query.pageSize) || '20');
   originalId.value = text(route.query.id);
+  resultsPage.value = Number(text(route.query.environmentPage) || '1');
   const work: Promise<void>[] = [loadList()];
   if (originalId.value) work.push(loadDetail(kind.value, originalId.value));
   else {
