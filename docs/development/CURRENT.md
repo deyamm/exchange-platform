@@ -1,7 +1,7 @@
 # 当前工作指针
 
-当前无活动开发任务。上一任务[TASK-REV-012](tasks/integration/TASK-REV-012.md#handoff)（D7/G6）于2026-12-28 DONE；D7明示范围独立审查、真实集成及适用业务出口PASSED，两项缺陷已修复复验。P/S/H整模块及生产/live范围仍依[STATUS](STATUS.md)，不随D7整体提升。
+当前唯一任务指针：[TASK-P-05-001](tasks/P/TASK-P-05-001.md)（D8/G1独立组合结构分析），状态PLANNED，等待该任务单独开发授权；本次已完成D8开发任务规划[TASK-KNW-010](plans/TASK-KNW-010.md)。计划建议G1 P-05独立结构→G2 P-06/P-07独立表现与贡献→G3 H-08及P账户来源→G4 S-07表现跟踪收口→G5阶段真实集成与独立审查。P/S/H模块及公共能力状态不因规划改变，D8未启动/未验收。
 
-实际HEAD仍为`master@1768e7eeafe41002a496c57953dbd9d7f13b3953`。G1～G5已提交；本任务P状态舍入适配、H→S路由、Java/Node/Chrome回归及相关契约/知识/状态文档均未暂存提交，须保护。本次未stage/commit/push，无所属测试常驻进程；最终证据及GitNexus异常/漂移限制见任务。
+基线为`master@9717edff1e75ccdea6e758a527e6142c2375d51a`，`master`与`origin/master`一致；起始工作区干净。本窗口新建两份未提交规划文件，无业务代码修改、未stage/commit/push，无业务测试/服务或所属常驻进程。上一任务[TASK-REV-012](tasks/integration/TASK-REV-012.md#handoff)（D7/G6）已在该HEAD提交并DONE；旧未提交说明已据Git纠正。GitNexus当前索引停留在`1768e7e`且stale，未刷新；首个开发任务需按当前源码和必要图核验补足。
 
-下一步仅依新授权开始任务或处理提交；先核Git与上述交接。不恢复旧TASK-P-01-001、不启动D8，本次未生成阶段8计划。
+下一步：先审阅本规划与TASK-P-05-001并授权/暂不授权该任务；未授权前不开发、不启动D8其他组、不恢复旧TASK-P-01-001或启动阶段9。
