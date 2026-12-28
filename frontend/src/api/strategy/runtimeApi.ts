@@ -1,6 +1,7 @@
 import http from '/@/utils/http';
 import type { PageResult } from '/@/types/common';
 import type {
+  RuntimeAnalysisReference,
   RuntimeDetail,
   RuntimeReference,
   RuntimeEnvironmentEvidence,
@@ -82,5 +83,15 @@ export function getRuntimeProjection(
 ): Promise<RuntimeEnvironmentEvidence> {
   return http.get(`${root}/queries/decisions/${encodeURIComponent(id)}/feedback/projection`, {
     params: { pageNo, pageSize },
+  });
+}
+
+/** Exact saved intervals; absent date pair discovers all existing analyses, without computing. */
+export function getRuntimeAnalyses(
+  id: string,
+  params: { fromDate?: string; toDate?: string; pageNo: number; pageSize: number },
+): Promise<PageResult<RuntimeAnalysisReference>> {
+  return http.get(`${root}/queries/decisions/${encodeURIComponent(id)}/feedback/analyses`, {
+    params,
   });
 }

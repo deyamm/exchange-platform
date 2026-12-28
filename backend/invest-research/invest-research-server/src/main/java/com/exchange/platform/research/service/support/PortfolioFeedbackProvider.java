@@ -1,20 +1,25 @@
 package com.exchange.platform.research.service.support;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.exchange.platform.common.core.exception.BusinessException;
 import com.exchange.platform.common.core.page.PageResult;
 import com.exchange.platform.research.api.response.PortfolioSnapshotView;
 import com.exchange.platform.research.api.response.PortfolioValuationStateView;
+import com.exchange.platform.research.api.response.StrategyAnalysisReference;
 import com.exchange.platform.research.api.response.StrategyFeedbackView.Feedback;
 import com.exchange.platform.research.api.response.StrategyFeedbackView.Reference;
 import com.exchange.platform.research.entity.PortfolioAdoption;
 import com.exchange.platform.research.entity.PortfolioConfiguration;
 import com.exchange.platform.research.entity.PortfolioConfigurationMember;
+import com.exchange.platform.research.entity.PortfolioPerformanceReport;
 import com.exchange.platform.research.entity.PortfolioSnapshot;
 import com.exchange.platform.research.mapper.PortfolioAdoptionMapper;
 import com.exchange.platform.research.mapper.PortfolioConfigurationMapper;
 import com.exchange.platform.research.mapper.PortfolioConfigurationMemberMapper;
+import com.exchange.platform.research.mapper.PortfolioPerformanceReportMapper;
 import com.exchange.platform.research.mapper.PortfolioSnapshotMapper;
+import com.exchange.platform.research.service.PortfolioPerformanceReportService;
 import com.exchange.platform.research.service.PortfolioStrategyService;
 import com.exchange.platform.research.service.PortfolioValuationService;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -24,10 +29,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Clock;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 /** P-owned original adoption/configuration/NAV references; no source I/O or S ledger copies. */
@@ -36,6 +43,8 @@ public class PortfolioFeedbackProvider implements StrategyFeedbackProvider {
     private final PortfolioAdoptionMapper adoptions;
     private final PortfolioConfigurationMapper configurations;
     private final PortfolioSnapshotMapper snapshots;
+    private final PortfolioPerformanceReportMapper reports;
+    private final ObjectProvider<PortfolioPerformanceReportService> analyses;
     private final Clock clock;
     private final ObjectMapper json;
     private final PortfolioStrategyService strategy;
@@ -48,7 +57,9 @@ public class PortfolioFeedbackProvider implements StrategyFeedbackProvider {
         ObjectMapper json,
         PortfolioStrategyService strategy,
         PortfolioValuationService valuation,
-        PortfolioConfigurationMemberMapper members) {
+        PortfolioConfigurationMemberMapper members,
+        PortfolioPerformanceReportMapper reports,
+        ObjectProvider<PortfolioPerformanceReportService> analyses) {
         this.adoptions = adoptions;
         this.configurations = configurations;
         this.snapshots = snapshots;
@@ -57,6 +68,8 @@ public class PortfolioFeedbackProvider implements StrategyFeedbackProvider {
         this.strategy = strategy;
         this.valuation = valuation;
         this.members = members;
+        this.reports = reports;
+        this.analyses = analyses;
     }
 
     /** Only the independent theoretical environment is registered here. */
@@ -116,11 +129,27 @@ public class PortfolioFeedbackProvider implements StrategyFeedbackProvider {
         if (feedback.isEmpty() || adoption == null || adoption.getConfigurationId() == null) {
             return new PageResult<>(pageNo, pageSize, 0L, List.of());
         }
-        com.baomidou.mybatisplus.extension.plugins.pagination.Page<PortfolioSnapshot> page = snapshots.selectPage(new com.baomidou.mybatisplus.extension.plugins.pagination.Page<>(pageNo, pageSize),
+        Page<PortfolioSnapshot> page = snapshots.selectPage(new Page<>(pageNo, pageSize),
             new QueryWrapper<PortfolioSnapshot>().eq("portfolio_id", scope.executionObjectId())
             .eq("configuration_id", adoption.getConfigurationId()).orderByDesc("trade_date", "revision", "id"));
         return new PageResult<>(pageNo, pageSize, page.getTotal(),
             page.getRecords().stream().map(row -> new Reference("PERFORMANCE", row.getId())).toList());
+    }
+
+    /** Portfolio-wide saved interval analyses, not causal attribution to the selected adoption/configuration. */
+    @Override
+    public PageResult<StrategyAnalysisReference> analyses(
+        Scope scope, LocalDate fromDate, LocalDate toDate, int pageNo, int pageSize) {
+        owned(scope);
+        Page<PortfolioPerformanceReport> page =
+            reports.selectPage(new Page<>(pageNo, pageSize),
+                new QueryWrapper<PortfolioPerformanceReport>()
+                    .select("id", "from_date", "to_date").eq("portfolio_id", scope.executionObjectId())
+                    .eq(fromDate != null, "from_date", fromDate).eq(toDate != null, "to_date", toDate)
+                    .orderByDesc("created_at", "id"));
+        return new PageResult<>(pageNo, pageSize, page.getTotal(), page.getRecords().stream().map(row ->
+            new StrategyAnalysisReference("PORTFOLIO_ANALYSIS", row.getId(),
+                row.getFromDate(), row.getToDate(), "PORTFOLIO_INTERVAL_NOT_SINGLE_DECISION")).toList());
     }
 
     /** Every requested id is checked against the original adoption, rather than the latest reference page. */
@@ -129,6 +158,10 @@ public class PortfolioFeedbackProvider implements StrategyFeedbackProvider {
         PortfolioAdoption adoption = owned(scope);
         String id = reference.id();
         switch (reference.kind()) {
+            case "PORTFOLIO_ANALYSIS":
+                ObjectNode saved = (ObjectNode) analyses.getObject().get(scope.executionObjectId(), id);
+                saved.put("attribution", "PORTFOLIO_INTERVAL_NOT_SINGLE_DECISION");
+                return saved;
             case "RESULT":
                 if (id.equals(adoption.getId())) {
                     return json.valueToTree(adoption);
@@ -201,11 +234,15 @@ public class PortfolioFeedbackProvider implements StrategyFeedbackProvider {
 
     /** Checks original owner scope before resolving an opaque reference. */
     private PortfolioAdoption owned(Scope scope) {
-        // Reuse all five scope checks even for an old reference outside the bounded discovery page.
-        read(scope);
+        // Validate ownership without loading unrelated snapshot/reference discovery pages.
         PortfolioAdoption adoption = adoptions.selectOne(new QueryWrapper<PortfolioAdoption>().eq("decision_id", scope.decisionId()));
         if (adoption == null) {
             throw new BusinessException(40401, "尚无P原采用");
+        }
+        if (!environment().equals(scope.environment()) || !scope.instanceId().equals(adoption.getInstanceId())
+            || !scope.executionObjectId().equals(adoption.getPortfolioId())
+            || !scope.environmentAttemptId().equals(adoption.getAttemptId())) {
+            throw new BusinessException(40901, "P原反馈Scope不匹配");
         }
         return adoption;
     }

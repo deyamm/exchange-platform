@@ -72,3 +72,21 @@ P的RESULT、INVESTMENT_STATE、CONFIGURATION、PERFORMANCE沿原adoption/state/
 projection附`comparison`：仅当原配置存在完整权重/现金比例、投影有明确日期、有效同修订估值及完整持仓集合时，返回AVAILABLE与`rows[{assetCode,targetWeight,actualWeight,difference}]`；difference为实际减目标，单位ABSOLUTE_WEIGHT（1=100%），保持BigDecimal十进制文本。完整集合中不存在的成员为0；不完整页、null权重/现金、失效估值、无原目标、历史绑定均UNKNOWN及原因。比较明确是“原目标与所示日期当前保存投影”，不是原决策时点偏离、收益归因或交易建议。原时点依据仍为原run.investmentState，不用当前数据回填。
 
 页面沿既有`/strategy-runtime`提供原件按钮、表现分页和原ID刷新；URL保存`referenceKind/referenceId/environmentPage`，原件、表现列表、当前投影分别隔离迟到响应。原S详情、原反馈、表现引用、原件及当前投影失败分别显示；源失败不返回伪空，不遮蔽原S证据。GET不调用Runner、行情、同步、采用、成交或分析形成；已有读接口可能回显当前生命周期/失效状态，不能将其当作不可变原计算字段。实现与实际验证主存[TASK-S-06-002](../development/tasks/S/TASK-S-06-002.md#verification)，完整D7出口和D8不随此兼容接口完成。
+
+## D8/G4 区间表现与贡献原件
+
+相对`/decisions/{id}/feedback`兼容新增GET `/analyses`：可选`fromDate/toDate`须同时提供，ISO上海业务日期，按原分析闭区间**精确匹配**（允许同日）；同时省略则分页发现全部已保存区间。与S列表`from/until`记录时间筛选互不替代。pageNo=1～1000000、pageSize=1～100，默认1/20。缺单侧日期/倒序/分页非法40001；原decision缺失40401；环境未连接/归属冲突40901；源失败明确错误，不伪装成无数据。
+
+返回`PageResult<{kind,id,fromDate,toDate,attribution}>`，只查已有分析，不计算/估值/形成原件。P/H摘要SQL只选原ID与日期、created_at/id倒序，同一分页count/records共享RR视图；不加载全历史JSON。B保持精确原task/attempt，原日期取固定task.plan.environment，已有原分析才列出，失败/取消未形成分析则空列表，仍可沿原`results`回看attempt诊断。
+
+| 新原件kind / 环境 | 归属及范围 | attribution |
+| --- | --- | --- |
+| PORTFOLIO_ANALYSIS / INDEPENDENT_PORTFOLIO | 原采用所属portfolioId的P-06/07保存报告，可能跨多个配置；不将区间贡献称为某次采用因果收益 | PORTFOLIO_INTERVAL_NOT_SINGLE_DECISION |
+| ACCOUNT_ANALYSIS / DAILY_ACCOUNT | 精确原日常绑定的accountId→`ACCOUNT:<id>` P账户来源报告；原H收益、实际贡献/费用/外部资金流仍归所属原分析/H事实 | ACCOUNT_INTERVAL_NOT_SINGLE_DECISION |
+| BACKTEST_ANALYSIS / HISTORICAL_BACKTEST | 沿既有B读取，限定原instance/account/attempt/task，不能改用当前或最近attempt | BACKTEST_ATTEMPT_INTERVAL |
+
+既有`/originals/{kind}/{id}`兼容接受前两种新kind，沿原decision/instance构造五项Scope，不信任HTTP输入环境或对象。P适配器验证原采用Scope及报告portfolioId；H适配器验证原绑定（含ENDED）和`ACCOUNT:<accountId>`报告归属；B原三重身份守卫不变。原ID不必出现在本次发现页或日期筛选中，不能以新筛选重算旧报告。原报告完整`result`不改写，P/H附上述attribution；没有S收益/归因副本或新表。P原件读取不再依赖无关快照发现页的可用性。
+
+前端`StrategyRuntimePage`将原目标、采用/处理/实际成交反馈、当前保存投影及原区间分析分列。分析日期/分页写入`analysisFrom/analysisTo/analysisPage`，原ID沿既有`referenceKind/referenceId`整页恢复。区间发现独立代次、loading/错误/上次成功范围，切身份/路由/卸载使迟到响应失效；编辑日期不改写已提交查询口径。`StrategyPerformanceOriginal`只展示所属原结果：P加权/等权、H实际、B历史分列，零值保留精确文本，不可用原因及失败诊断保留。P首日前收与H/B原起点、基准共同日期、原风险配置、贡献单位/核对和费用依据明确；B缺贡献时不从目标权重推算。
+
+原分析中的sourceStatus/current等均是**保存时**状态，不在GET重验或回写；当前H原收益GET仍可返回STALE。跨区间/环境不作无口径排名。新查询与原件支持停止/换绑定/制品清理后的离线原读，实际验证及边界见[TASK-S-07-001](../development/tasks/S/TASK-S-07-001.md#verification)。G5最终集成和独立审查另计。

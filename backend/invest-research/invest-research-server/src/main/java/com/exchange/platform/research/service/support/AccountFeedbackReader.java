@@ -1,19 +1,24 @@
 package com.exchange.platform.research.service.support;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.exchange.platform.common.core.exception.BusinessException;
 import com.exchange.platform.common.core.page.PageResult;
 import com.exchange.platform.research.api.response.AccountPortfolioView.Detail;
 import com.exchange.platform.research.api.response.AccountPortfolioView.Position;
 import com.exchange.platform.research.api.response.AccountReturnView;
+import com.exchange.platform.research.api.response.StrategyAnalysisReference;
 import com.exchange.platform.research.api.response.StrategyFeedbackView.Reference;
 import com.exchange.platform.research.entity.AccountExecution;
 import com.exchange.platform.research.entity.AccountOrder;
 import com.exchange.platform.research.entity.DailyStrategyBinding;
 import com.exchange.platform.research.entity.HistoricalBinding;
+import com.exchange.platform.research.entity.PortfolioPerformanceReport;
 import com.exchange.platform.research.mapper.AccountExecutionMapper;
 import com.exchange.platform.research.mapper.AccountOrderMapper;
 import com.exchange.platform.research.mapper.DailyStrategyBindingMapper;
+import com.exchange.platform.research.mapper.PortfolioPerformanceReportMapper;
+import com.exchange.platform.research.service.AccountPortfolioAnalysisService;
 import com.exchange.platform.research.service.AccountPortfolioService;
 import com.exchange.platform.research.service.AccountReturnService;
 import com.exchange.platform.research.service.AccountService;
@@ -23,7 +28,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 /** H-owned read adapter: saved executions, orders, returns and current saved daily projection only. */
@@ -40,12 +47,16 @@ public class AccountFeedbackReader {
     private final AccountPortfolioService portfolios;
     private final BacktestFeedbackReader backtests;
     private final ObjectMapper json;
+    private final PortfolioPerformanceReportMapper reports;
+    private final ObjectProvider<AccountPortfolioAnalysisService> analyses;
 
     /** Reuses H-owned original services and B read adapter, without a second asset ledger. */
     public AccountFeedbackReader(AccountExecutionMapper executions, AccountOrderMapper orders,
         DailyStrategyBindingMapper dailyBindings, HistoricalAccountState history, DailyAccountStateReader daily,
         DailyInvestmentService dailyInvestments, HistoricalInvestmentService historicalInvestments,
-        AccountReturnService returns, AccountPortfolioService portfolios, BacktestFeedbackReader backtests, ObjectMapper json) {
+        AccountReturnService returns, AccountPortfolioService portfolios, BacktestFeedbackReader backtests, ObjectMapper json,
+        PortfolioPerformanceReportMapper reports,
+        ObjectProvider<AccountPortfolioAnalysisService> analyses) {
         this.executions = executions;
         this.orders = orders;
         this.dailyBindings = dailyBindings;
@@ -57,6 +68,8 @@ public class AccountFeedbackReader {
         this.portfolios = portfolios;
         this.backtests = backtests;
         this.json = json;
+        this.reports = reports;
+        this.analyses = analyses;
     }
 
     /** Performance belongs to the entire account/attempt interval, never solely to one decision. */
@@ -70,11 +83,35 @@ public class AccountFeedbackReader {
             page.records().stream().map(row -> new Reference("PERFORMANCE", row.id())).toList());
     }
 
+    /** Account analyses cover the entire original H interval, including other bindings and external flows. */
+    public PageResult<StrategyAnalysisReference> analyses(
+        StrategyFeedbackProvider.Scope scope, LocalDate fromDate, LocalDate toDate,
+        int pageNo, int pageSize) {
+        guard(scope);
+        if (!daily(scope)) {
+            return backtests.analyses(scope, fromDate, toDate, pageNo, pageSize);
+        }
+        Page<PortfolioPerformanceReport> page =
+            reports.selectPage(new Page<>(pageNo, pageSize),
+                new QueryWrapper<PortfolioPerformanceReport>()
+                    .select("id", "from_date", "to_date").eq("portfolio_id", "ACCOUNT:" + scope.executionObjectId())
+                    .eq(fromDate != null, "from_date", fromDate).eq(toDate != null, "to_date", toDate)
+                    .orderByDesc("created_at", "id"));
+        return new PageResult<>(pageNo, pageSize, page.getTotal(), page.getRecords().stream().map(row ->
+            new StrategyAnalysisReference("ACCOUNT_ANALYSIS", row.getId(),
+                row.getFromDate(), row.getToDate(), "ACCOUNT_INTERVAL_NOT_SINGLE_DECISION")).toList());
+    }
+
     /** Binding and original execution must match all five scope fields, including an ended daily binding. */
     public JsonNode original(StrategyFeedbackProvider.Scope scope, Reference reference) {
         guard(scope);
         if (!daily(scope) && reference.kind().startsWith("BACKTEST_")) {
             return backtests.original(scope, reference);
+        }
+        if (daily(scope) && "ACCOUNT_ANALYSIS".equals(reference.kind())) {
+            ObjectNode saved = (ObjectNode) analyses.getObject().get("ACCOUNT:" + scope.executionObjectId(), reference.id());
+            saved.put("attribution", "ACCOUNT_INTERVAL_NOT_SINGLE_DECISION");
+            return saved;
         }
         if (daily(scope) && "PERFORMANCE".equals(reference.kind())) {
             AccountReturnView saved = returns.get(scope.executionObjectId(), reference.id());

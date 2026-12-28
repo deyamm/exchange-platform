@@ -192,4 +192,37 @@ class StrategyRuntimeQueryServiceTest {
         assertThatThrownBy(() -> service.feedbackResults("decision", 1000001, 20)).hasMessageContaining("分页");
     }
 
+    /** Old providers retain the optional empty capability, while invalid ranges/pages and no connection fail explicitly. */
+    @Test
+    void intervalDiscoveryValidatesDatesAndOptionalBoundary() {
+        java.time.LocalDate date = java.time.LocalDate.parse("2026-12-23");
+        StrategyRuntimeQueryServiceImpl missing = service(List.of());
+        assertThatThrownBy(() -> missing.feedbackAnalyses("decision", null, null, 1, 20)).hasMessageContaining("尚未接通");
+        assertThatThrownBy(() -> missing.feedbackAnalyses("decision", date, null, 1, 20)).hasMessageContaining("日期");
+        assertThatThrownBy(() -> missing.feedbackAnalyses("decision", date.plusDays(1), date, 1, 20)).hasMessageContaining("日期");
+        assertThatThrownBy(() -> missing.feedbackAnalyses("decision", date, date, 1, 101)).hasMessageContaining("分页");
+        assertThat(service(List.of(provider(scope -> List.of()))).feedbackAnalyses("decision", date, date, 1, 20).total()).isZero();
+    }
+
+    /** Reject contradictory interval/page metadata instead of letting a malformed owner page relabel saved results. */
+    @Test
+    void intervalDiscoveryRejectsMalformedOwnerMetadata() {
+        java.time.LocalDate date = java.time.LocalDate.parse("2026-12-23");
+        StrategyFeedbackProvider invalid = new StrategyFeedbackProvider() {
+            /** Isolated trusted adapter fixture. */
+            public String environment() { return "HISTORICAL_BACKTEST"; }
+            /** No trading or feedback facts in this fixture. */
+            public List<Feedback> read(Scope scope) { return List.of(); }
+            /** Contradicts the requested original interval without touching storage. */
+            public com.exchange.platform.common.core.page.PageResult<com.exchange.platform.research.api.response.StrategyAnalysisReference> analyses(
+                Scope scope, java.time.LocalDate from, java.time.LocalDate to, int pageNo, int pageSize) {
+                assertThat(scope.environmentAttemptId()).isEqualTo("attempt");
+                return new com.exchange.platform.common.core.page.PageResult<>(pageNo, pageSize, 1,
+                    List.of(new com.exchange.platform.research.api.response.StrategyAnalysisReference(
+                        "BACKTEST_ANALYSIS", "analysis", date.minusDays(1), date, "BACKTEST_ATTEMPT_INTERVAL")));
+            }
+        };
+        assertThatThrownBy(() -> service(List.of(invalid)).feedbackAnalyses("decision", date, date, 1, 20)).hasMessageContaining("不一致");
+    }
+
 }

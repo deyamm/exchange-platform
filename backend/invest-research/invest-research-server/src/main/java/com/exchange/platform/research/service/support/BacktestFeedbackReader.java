@@ -2,6 +2,7 @@ package com.exchange.platform.research.service.support;
 
 import com.exchange.platform.common.core.exception.BusinessException;
 import com.exchange.platform.common.core.page.PageResult;
+import com.exchange.platform.research.api.response.StrategyAnalysisReference;
 import com.exchange.platform.research.api.response.StrategyFeedbackView.Reference;
 import com.exchange.platform.research.entity.BacktestAttempt;
 import com.exchange.platform.research.mapper.BacktestAttemptMapper;
@@ -11,6 +12,7 @@ import com.exchange.platform.research.service.BacktestTaskService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import org.springframework.beans.factory.ObjectProvider;
@@ -48,6 +50,27 @@ public class BacktestFeedbackReader {
         }
         int from = (int) Math.min((long) (pageNo - 1) * pageSize, refs.size());
         return new PageResult<>(pageNo, pageSize, refs.size(), List.copyOf(refs.subList(from, Math.min(from + pageSize, refs.size()))));
+    }
+
+    /** B intervals use the fixed task environment and exact saved analysis, including failure diagnostics. */
+    public PageResult<StrategyAnalysisReference> analyses(
+        StrategyFeedbackProvider.Scope scope, LocalDate fromDate, LocalDate toDate,
+        int pageNo, int pageSize) {
+        BacktestAttempt attempt = owned(scope);
+        List<StrategyAnalysisReference> refs = new ArrayList<>();
+        if (attempt != null) {
+            JsonNode saved = analyses.getObject().latest(attempt.getTaskId(), attempt.getId());
+            if (saved.path("id").isTextual()) {
+                JsonNode environment = tasks.getObject().get(attempt.getTaskId()).plan().path("environment");
+                LocalDate start = LocalDate.parse(environment.path("startDate").asText());
+                LocalDate end = LocalDate.parse(environment.path("endDate").asText());
+                if (fromDate == null || fromDate.equals(start) && toDate.equals(end)) {
+                    refs.add(new StrategyAnalysisReference("BACKTEST_ANALYSIS",
+                        saved.path("id").asText(), start, end, "BACKTEST_ATTEMPT_INTERVAL"));
+                }
+            }
+        }
+        return new PageResult<>(pageNo, pageSize, refs.size(), pageNo == 1 ? refs : List.of());
     }
 
     /** Analysis read checks the requested original id, with no latest-attempt substitution. */

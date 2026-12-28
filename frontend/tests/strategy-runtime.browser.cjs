@@ -86,7 +86,10 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
         logLevel: 'error',
         server: {
           ...loaded.config.server,
-          host: '127.0.0.1', port: frontendPort, strictPort: true, open: false,
+          host: '127.0.0.1',
+          port: frontendPort,
+          strictPort: true,
+          open: false,
           proxy: { '/api': { target: gateway, changeOrigin: true } },
         },
       });
@@ -227,7 +230,9 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
       const spec = JSON.parse(process.env.STRATEGY_D7_APP_SPEC);
       await call('Network.enable');
       await call('Network.setCookie', {
-        name: 'token', value: 'isolated-d7', url: `http://127.0.0.1:${frontendPort}`,
+        name: 'token',
+        value: 'isolated-d7',
+        url: `http://127.0.0.1:${frontendPort}`,
       });
       await call('Page.addScriptToEvaluateOnNewDocument', {
         source: `sessionStorage.setItem('exchange-sys-data-collection:userInfo',JSON.stringify({userName:'admin',photo:'',time:0,roles:['admin'],authBtnList:[]}))`,
@@ -240,30 +245,80 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
       await waitFor(`document.body.innerText.includes('查看 S 原运行')`);
       await reload();
       await waitFor(`document.body.innerText.includes('查看 S 原运行')`);
-      assert.ok(await evaluate(`document.body.innerText.includes('独立组合') && document.body.innerText.includes('策略运行')`), 'production menus render');
+      assert.ok(
+        await evaluate(
+          `document.body.innerText.includes('独立组合') && document.body.innerText.includes('策略运行')`,
+        ),
+        'production menus render',
+      );
       await click('查看 S 原运行');
-      await waitFor(`location.hash.includes('/strategy-runtime') && location.hash.includes(${JSON.stringify(spec.instanceId)}) && !!document.querySelector('.strategy-runtime')`);
+      await waitFor(
+        `location.hash.includes('/strategy-runtime') && location.hash.includes(${JSON.stringify(
+          spec.instanceId,
+        )}) && !!document.querySelector('.strategy-runtime')`,
+      );
       await visit(`/portfolio/${spec.portfolioId}`, '.portfolio-detail');
-      await waitFor(`document.querySelector('.portfolio-detail .heading')?.textContent.includes(${JSON.stringify(spec.portfolioCode)})`);
+      await waitFor(
+        `document.querySelector('.portfolio-detail .heading')?.textContent.includes(${JSON.stringify(
+          spec.portfolioCode,
+        )})`,
+      );
       await reload();
-      await waitFor(`document.querySelector('.portfolio-detail .heading')?.textContent.includes(${JSON.stringify(spec.portfolioCode)})`);
+      await waitFor(
+        `document.querySelector('.portfolio-detail .heading')?.textContent.includes(${JSON.stringify(
+          spec.portfolioCode,
+        )})`,
+      );
       await visit(`/portfolio/ACCOUNT:${spec.accountId}`, '.portfolio-detail');
-      await waitFor(`document.querySelector('.portfolio-detail .heading')?.textContent.includes(${JSON.stringify(spec.accountCode)}) && document.querySelector('[data-testid="account-portfolio"]')?.textContent.includes(${JSON.stringify(spec.accountId)})`);
+      await waitFor(
+        `document.querySelector('.portfolio-detail .heading')?.textContent.includes(${JSON.stringify(
+          spec.accountCode,
+        )}) && document.querySelector('[data-testid="account-portfolio"]')?.textContent.includes(${JSON.stringify(
+          spec.accountId,
+        )})`,
+      );
       await reload();
-      await waitFor(`document.querySelector('.portfolio-detail .heading')?.textContent.includes(${JSON.stringify(spec.accountCode)}) && document.querySelector('[data-testid="account-portfolio"]')?.textContent.includes(${JSON.stringify(spec.accountId)})`);
+      await waitFor(
+        `document.querySelector('.portfolio-detail .heading')?.textContent.includes(${JSON.stringify(
+          spec.accountCode,
+        )}) && document.querySelector('[data-testid="account-portfolio"]')?.textContent.includes(${JSON.stringify(
+          spec.accountId,
+        )})`,
+      );
       for (const item of spec.cases) {
         const query = new URLSearchParams({ kind: 'decisions', id: item.decision });
         await visit('/strategy-runtime?' + query, '.strategy-runtime');
-        await waitFor(`document.querySelector('.original-identity')?.textContent.includes(${JSON.stringify(item.decision)})`);
+        await waitFor(
+          `document.querySelector('.original-identity')?.textContent.includes(${JSON.stringify(
+            item.decision,
+          )})`,
+        );
         await click('刷新原反馈');
-        await waitFor(`document.querySelector('.feedback')?.textContent.includes('采用') && !document.querySelector('.feedback .el-alert')`);
+        await waitFor(
+          `document.querySelector('.feedback')?.textContent.includes('采用') && !document.querySelector('.feedback .el-alert')`,
+        );
         await reload();
-        await waitFor(`document.querySelector('.original-identity')?.textContent.includes(${JSON.stringify(item.decision)})`);
+        await waitFor(
+          `document.querySelector('.original-identity')?.textContent.includes(${JSON.stringify(
+            item.decision,
+          )})`,
+        );
       }
-      await visit(`/backtest-results?taskId=${spec.taskId}&attemptId=${spec.attemptId}`, '.result-page');
-      await waitFor(`document.querySelector('[data-testid="result-analysis-id"]')?.textContent===${JSON.stringify(spec.analysisId)}`);
+      await visit(
+        `/backtest-results?taskId=${spec.taskId}&attemptId=${spec.attemptId}`,
+        '.result-page',
+      );
+      await waitFor(
+        `document.querySelector('[data-testid="result-analysis-id"]')?.textContent===${JSON.stringify(
+          spec.analysisId,
+        )}`,
+      );
       await reload();
-      await waitFor(`document.querySelector('[data-testid="result-analysis-id"]')?.textContent===${JSON.stringify(spec.analysisId)}`);
+      await waitFor(
+        `document.querySelector('[data-testid="result-analysis-id"]')?.textContent===${JSON.stringify(
+          spec.analysisId,
+        )}`,
+      );
       return;
     }
     /** Navigation uses a real page URL and original-id route, preserving it across browser reload. */
@@ -283,6 +338,48 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
       }
       throw Error('original route navigation did not finish');
     };
+    if (process.env.STRATEGY_S07_SPEC) {
+      const spec = JSON.parse(process.env.STRATEGY_S07_SPEC);
+      for (const entry of spec.cases) {
+        await navigate({
+          kind: 'decisions',
+          id: entry.decision,
+          referenceKind: entry.kind,
+          referenceId: entry.id,
+        });
+        await waitFor(
+          `document.querySelector('.original-identity')?.textContent.includes(${JSON.stringify(
+            entry.decision,
+          )})`,
+        );
+        await waitFor(
+          `document.querySelector('.environment-original h4')?.textContent.includes(${JSON.stringify(
+            entry.id,
+          )})`,
+        );
+        await waitFor(
+          `document.querySelector('.interval-tracking')?.textContent.includes(${JSON.stringify(
+            entry.id,
+          )})`,
+        );
+        const text = await evaluate(`document.querySelector('.performance-original').textContent`);
+        assert.ok(text.includes('原区间表现及适用贡献'));
+        assert.ok(text.includes('不代表单决策') || text.includes('精确B任务'));
+        assert.ok(text.includes('原基准'));
+        if (entry.kind === 'ACCOUNT_ANALYSIS') assert.ok(text.includes('0.000000000000000000'));
+        if (entry.kind === 'PORTFOLIO_ANALYSIS') assert.ok(text.includes('理论收益比率'));
+        if (entry.kind === 'BACKTEST_ANALYSIS') assert.ok(text.includes('0.050000000000000000'));
+        await reload();
+        await waitFor(
+          `document.querySelector('.environment-original h4')?.textContent.includes(${JSON.stringify(
+            entry.id,
+          )})`,
+        );
+        assert.ok((await evaluate(`location.search`)).includes(entry.id));
+      }
+      // Successful assertions and test exit are consumed by the owning Java fixture.
+      return;
+    }
     if (process.env.STRATEGY_G5_SPEC) {
       const spec = JSON.parse(process.env.STRATEGY_G5_SPEC);
       for (const entry of spec.cases) {
@@ -335,7 +432,7 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
         if (entry.kind === 'BACKTEST_ANALYSIS') {
           assert.ok(
             (
-              await evaluate(`document.querySelector('.environment-original pre').textContent`)
+              await evaluate(`document.querySelector('.environment-original-json').textContent`)
             ).includes('0.050000000000000000'),
           );
         }
@@ -627,6 +724,7 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
       await once(chrome, 'exit').catch(() => {});
     }
     if (server) await server.close();
-    await fs.rm(directory, { recursive: true, force: true });
+    // Chrome helper processes may finish profile writes just after the parent exits.
+    await fs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

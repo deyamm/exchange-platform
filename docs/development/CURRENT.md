@@ -1,7 +1,7 @@
 # 当前工作指针
 
-当前无活动开发任务。上一任务[TASK-H-08-001](tasks/H/TASK-H-08-001.md)（D8/G3）已DONE，完成H-08原日终汇总与P账户来源结构/表现/实际贡献适配、必要真实验证及收尾；完整证据/检查点见[任务交接](tasks/H/TASK-H-08-001.md#10-收尾与交接)。本任务不代表P/H全模块或D8阶段业务验收完成，G5独立审查尚未执行。
+当前无活动任务。上一任务[TASK-S-07-001](tasks/S/TASK-S-07-001.md#handoff)，D8/G4，DONE；实现/必要验证、自检及收尾完成，S-07完整验收和D8/G5尚未完成。
 
-建议下一项为[TASK-S-07-001](tasks/S/TASK-S-07-001.md)，D8/G4，PLANNED，仅建档、未启动，等待自身明确授权。
+Git仍`master@63c9b34c4313b2b71859125e760852195b74bc75`，S-07代码/测试/文档及新增文件全部未提交，保护清单及验证/索引限制见[交接](tasks/S/TASK-S-07-001.md#handoff)。未stage/commit/push。
 
-HEAD仍为`master@0256d3ca8cb91aea57008f8926dfd0c96bcbb35f`。本任务源码、V27、测试与知识/契约/管理文档全部未stage/commit/push（含新文件），须整体保护。23项最终Java真实集成、53项Python、2个Node测试文件及构建通过；来源fixture与未验边界主存任务。测试/服务和索引writer均已结束；索引源码已覆盖，后续仅Markdown漂移。
+建议下一项[TASK-REV-013](tasks/integration/TASK-REV-013.md)，D8/G5独立审查/真实验收，已建档PLANNED、未启动，须另获授权后在独立串行窗口执行。不要自动恢复其他PAUSED任务或启动D9。

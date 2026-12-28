@@ -283,6 +283,62 @@
           <el-button :loading="resultsLoading" @click="loadResults(selected.record.decisionId)"
             >刷新已有表现引用</el-button
           >
+          <section class="interval-tracking">
+            <h4>区间表现与贡献原件</h4>
+            <p>
+              只查已保存分析，日期精确匹配原起止日（含首尾）。组合/账户区间可能包含多次决策或更换绑定；贡献不等于单决策因果归因。
+            </p>
+            <el-form inline @submit.prevent="searchAnalyses">
+              <el-form-item label="原起日">
+                <el-date-picker
+                  v-model="analysisDates.fromDate"
+                  value-format="YYYY-MM-DD"
+                  type="date"
+                />
+              </el-form-item>
+              <el-form-item label="原止日">
+                <el-date-picker
+                  v-model="analysisDates.toDate"
+                  value-format="YYYY-MM-DD"
+                  type="date"
+                />
+              </el-form-item>
+              <el-button data-action="analyses" :loading="analysesLoading" @click="searchAnalyses"
+                >查询已有区间分析</el-button
+              >
+            </el-form>
+            <el-alert v-if="analysesError" :title="analysesError" type="error" :closable="false" />
+            <p v-if="analysesScope" class="analysis-scope">当前结果：{{ analysesScope }}</p>
+            <el-table
+              :data="intervalAnalyses"
+              v-loading="analysesLoading"
+              row-key="id"
+              empty-text="此范围尚无已保存分析；可在所属P/H/B页面形成后回看"
+            >
+              <el-table-column label="来源"
+                ><template #default="{ row }">{{
+                  referenceLabel(row.kind)
+                }}</template></el-table-column
+              >
+              <el-table-column prop="id" label="原分析ID" />
+              <el-table-column prop="fromDate" label="原起日" />
+              <el-table-column prop="toDate" label="原止日" />
+              <el-table-column label="回看"
+                ><template #default="{ row }"
+                  ><el-button link @click="openEnvironment(row)"
+                    >读取表现与贡献</el-button
+                  ></template
+                ></el-table-column
+              >
+            </el-table>
+            <el-pagination
+              :current-page="analysesPage"
+              :page-size="20"
+              :total="analysesTotal"
+              layout="total, prev, pager, next"
+              @current-change="analysisPage"
+            />
+          </section>
           <div class="environment-original" v-loading="originalLoading">
             <el-alert
               v-if="environmentError"
@@ -298,19 +354,32 @@
               <p>{{ environmentOriginal.basis }} · 原件内保留原日期、修订、状态及失效原因。</p>
               <router-link
                 v-if="
-                  environmentOriginal.kind === 'BACKTEST_ATTEMPT' &&
+                  ['BACKTEST_ATTEMPT', 'BACKTEST_ANALYSIS'].includes(environmentOriginal.kind) &&
                   environmentOriginal.data?.taskId
                 "
                 :to="{
                   path: '/backtest-results',
                   query: {
                     taskId: String(environmentOriginal.data.taskId),
-                    attemptId: environmentOriginal.referenceId,
+                    attemptId: String(
+                      environmentOriginal.data.attemptId || environmentOriginal.referenceId,
+                    ),
+                    analysisId:
+                      environmentOriginal.kind === 'BACKTEST_ANALYSIS'
+                        ? environmentOriginal.referenceId
+                        : undefined,
                   },
                 }"
                 >查看B原结果</router-link
               >
-              <pre>{{ pretty(environmentOriginal.data) }}</pre>
+              <StrategyPerformanceOriginal :evidence="environmentOriginal" />
+              <el-collapse
+                ><el-collapse-item title="完整原件及原依据">
+                  <pre class="environment-original-json">{{
+                    pretty(environmentOriginal.data)
+                  }}</pre>
+                </el-collapse-item></el-collapse
+              >
             </template>
           </div>
           <h4>原决策时点状态与当前保存投影</h4>
@@ -386,12 +455,14 @@
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessageBox } from 'element-plus';
+import StrategyPerformanceOriginal from './StrategyPerformanceOriginal.vue';
 import {
   changeRuntimeEvent,
   controlRuntime,
   getRuntime,
   getRuntimeFeedback,
   getRuntimeResults,
+  getRuntimeAnalyses,
   getRuntimeOriginal,
   getRuntimeProjection,
   getRuntimeOverview,
@@ -399,6 +470,7 @@ import {
   triggerRuntime,
 } from '/@/api/strategy/runtimeApi';
 import type {
+  RuntimeAnalysisReference,
   RuntimeDetail,
   RuntimeReference,
   RuntimeEnvironmentEvidence,
@@ -469,6 +541,53 @@ const projectionError = ref('');
 let resultsToken = 0;
 let originalToken = 0;
 let projectionToken = 0;
+const analysisDates = reactive({ fromDate: '', toDate: '' });
+const intervalAnalyses = ref<RuntimeAnalysisReference[]>([]);
+const analysesPage = ref(1);
+const analysesTotal = ref(0);
+const analysesLoading = ref(false);
+const analysesError = ref('');
+const analysesScope = ref('');
+let analysesToken = 0;
+
+/** The submitted route interval owns the result; editing the draft cannot relabel a saved page. */
+async function loadAnalyses(id: string) {
+  const token = ++analysesToken;
+  const fromDate = text(route.query.analysisFrom) || undefined;
+  const toDate = text(route.query.analysisTo) || undefined;
+  const pageNo = analysesPage.value;
+  analysesLoading.value = true;
+  analysesError.value = '';
+  try {
+    const result = await getRuntimeAnalyses(id, { fromDate, toDate, pageNo, pageSize: 20 });
+    if (token !== analysesToken) return;
+    intervalAnalyses.value = result.records;
+    analysesTotal.value = result.total;
+    analysesScope.value = `${id} · ${fromDate || '全部原区间'}${
+      toDate ? ' 至 ' + toDate : ''
+    } · 第 ${pageNo} 页`;
+  } catch (error) {
+    if (token === analysesToken)
+      analysesError.value = `区间分析读取失败${
+        analysesScope.value ? '，保留所示范围上次结果' : ''
+      }：${error instanceof Error ? error.message : String(error)}`;
+  } finally {
+    if (token === analysesToken) analysesLoading.value = false;
+  }
+}
+/** Commit both date fields together and reset pagination. */
+async function searchAnalyses() {
+  await navigate({
+    ...(route.query as Record<string, string>),
+    analysisFrom: analysisDates.fromDate || '',
+    analysisTo: analysisDates.toDate || '',
+    analysisPage: '1',
+  });
+}
+/** Paging reuses submitted dates, never the currently edited form. */
+async function analysisPage(value: number) {
+  await navigate({ ...(route.query as Record<string, string>), analysisPage: String(value) });
+}
 
 function referenceLabel(kind: string): string {
   return (
@@ -483,6 +602,8 @@ function referenceLabel(kind: string): string {
         PERFORMANCE: '已有原表现',
         BACKTEST_ATTEMPT: 'B原尝试',
         BACKTEST_ANALYSIS: 'B原分析',
+        PORTFOLIO_ANALYSIS: 'P理论区间表现/贡献',
+        ACCOUNT_ANALYSIS: 'H账户实际区间表现/贡献',
       } as Record<string, string>
     )[kind] || kind
   );
@@ -503,6 +624,12 @@ function resetEnvironment() {
   ++resultsToken;
   ++originalToken;
   ++projectionToken;
+  ++analysesToken;
+  intervalAnalyses.value = [];
+  analysesTotal.value = 0;
+  analysesScope.value = '';
+  analysesError.value = '';
+  analysesLoading.value = false;
   environmentResults.value = [];
   environmentOriginal.value = undefined;
   projection.value = undefined;
@@ -684,6 +811,9 @@ async function open(value: RuntimeKind, id: string) {
     referenceKind: '',
     referenceId: '',
     environmentPage: '1',
+    analysisPage: '1',
+    analysisFrom: '',
+    analysisTo: '',
   });
 }
 /** Related records query the saved event/instance rather than the current editable form. */
@@ -738,6 +868,7 @@ async function loadDetail(value: RuntimeKind, id: string) {
     if (result.record.decisionId) {
       void loadFeedback(result.record.decisionId);
       void loadResults(result.record.decisionId);
+      void loadAnalyses(result.record.decisionId);
       if (text(route.query.referenceKind) && text(route.query.referenceId)) {
         void loadEnvironmentOriginal(result.record.decisionId, {
           kind: text(route.query.referenceKind),
@@ -816,6 +947,9 @@ async function loadRoute() {
   pageSize.value = Number(text(route.query.pageSize) || '20');
   originalId.value = text(route.query.id);
   resultsPage.value = Number(text(route.query.environmentPage) || '1');
+  analysesPage.value = Number(text(route.query.analysisPage) || '1');
+  analysisDates.fromDate = text(route.query.analysisFrom);
+  analysisDates.toDate = text(route.query.analysisTo);
   const work: Promise<void>[] = [loadList()];
   if (originalId.value) work.push(loadDetail(kind.value, originalId.value));
   else {

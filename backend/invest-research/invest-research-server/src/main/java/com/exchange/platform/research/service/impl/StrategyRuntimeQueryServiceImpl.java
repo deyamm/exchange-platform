@@ -3,6 +3,7 @@ package com.exchange.platform.research.service.impl;
 import com.exchange.platform.common.core.exception.BusinessException;
 import com.exchange.platform.common.core.page.PageResult;
 import com.exchange.platform.research.api.request.StrategyRuntimeQuery;
+import com.exchange.platform.research.api.response.StrategyAnalysisReference;
 import com.exchange.platform.research.api.response.StrategyFeedbackView.Feedback;
 import com.exchange.platform.research.api.response.StrategyFeedbackView.Reference;
 import com.exchange.platform.research.api.response.StrategyFeedbackView;
@@ -29,6 +30,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.NullNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -48,7 +50,7 @@ public class StrategyRuntimeQueryServiceImpl implements StrategyRuntimeQueryServ
         "runs", Set.of("RUNNING", "SUCCEEDED", "FAILED", "CANCELLED", "EXPIRED"),
         "decisions", Set.of("VALID", "HOLD", "NO_DECISION"));
     private static final Set<String> REFERENCE_KINDS = Set.of("CONFIGURATION", "PLAN", "ORDER", "TRADE",
-        "INVESTMENT_STATE", "RESULT", "PERFORMANCE", "BACKTEST_ATTEMPT", "BACKTEST_ANALYSIS");
+        "INVESTMENT_STATE", "RESULT", "PERFORMANCE", "BACKTEST_ATTEMPT", "BACKTEST_ANALYSIS", "PORTFOLIO_ANALYSIS", "ACCOUNT_ANALYSIS");
     private final StrategyRuntimeQueryMapper queries;
     private final StrategyInstanceMapper instances;
     private final StrategyEventMapper events;
@@ -168,6 +170,33 @@ public class StrategyRuntimeQueryServiceImpl implements StrategyRuntimeQueryServ
         }
         for (Reference reference : result.records()) {
             reference(reference);
+        }
+        return result;
+    }
+
+    /** Keeps the saved interval distinct from recorded-time filters and current projection dates. */
+    @Override
+    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public PageResult<StrategyAnalysisReference> feedbackAnalyses(
+        String decisionId, LocalDate fromDate, LocalDate toDate, int pageNo, int pageSize) {
+        page(pageNo, pageSize);
+        if ((fromDate == null) != (toDate == null) || fromDate != null && fromDate.isAfter(toDate)) {
+            throw new BusinessException(40001, "原分析起止日期须同时提供且有序");
+        }
+        StrategyFeedbackProvider.Scope scope = scope(decisionId);
+        PageResult<StrategyAnalysisReference> result =
+            provider(scope).analyses(scope, fromDate, toDate, pageNo, pageSize);
+        if (result == null || result.records() == null || result.pageNo() != pageNo || result.pageSize() != pageSize
+            || result.total() < result.records().size() || result.records().size() > pageSize) {
+            throw invalidFeedback();
+        }
+        for (StrategyAnalysisReference row : result.records()) {
+            if (row == null || row.kind() == null || !Set.of("PORTFOLIO_ANALYSIS", "ACCOUNT_ANALYSIS", "BACKTEST_ANALYSIS").contains(row.kind())
+                || !text(row.id(), 200) || row.fromDate() == null || row.toDate() == null
+                || row.fromDate().isAfter(row.toDate()) || !text(row.attribution(), 100)
+                || fromDate != null && (!fromDate.equals(row.fromDate()) || !toDate.equals(row.toDate()))) {
+                throw invalidFeedback();
+            }
         }
         return result;
     }

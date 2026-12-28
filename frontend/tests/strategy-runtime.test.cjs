@@ -26,7 +26,7 @@ function harness(api = {}, confirm = async () => {}) {
   ).descriptor.scriptSetup.content;
   const script = ts.transpileModule(
     source +
-      '\nmodule.exports={rows,selected,feedback,loading,detailLoading,feedbackLoading,working,listError,detailError,feedbackError,loadList,loadDetail,loadFeedback,open,control,filters,weights,configuration,environmentResults,environmentOriginal,projection,resultsLoading,originalLoading,projectionLoading,environmentError,resultsError,projectionError,loadResults,loadEnvironmentOriginal,loadProjection};',
+      '\nmodule.exports={rows,selected,feedback,loading,detailLoading,feedbackLoading,working,listError,detailError,feedbackError,loadList,loadDetail,loadFeedback,open,control,filters,weights,configuration,environmentResults,environmentOriginal,projection,resultsLoading,originalLoading,projectionLoading,environmentError,resultsError,projectionError,loadResults,loadEnvironmentOriginal,loadProjection,intervalAnalyses,analysesPage,analysesLoading,analysesError,analysesScope,analysisDates,loadAnalyses,searchAnalyses,analysisPage};',
     {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
     },
@@ -58,6 +58,7 @@ function harness(api = {}, confirm = async () => {}) {
             getRuntimeOverview: async () => ({}),
             getRuntimeFeedback: async () => ({ status: 'NOT_CONNECTED', records: [] }),
             getRuntimeResults: async () => ({ records: [], total: 0 }),
+            getRuntimeAnalyses: async () => ({ records: [], total: 0 }),
             ...api,
           };
         throw Error(name);
@@ -256,5 +257,62 @@ test('failed environment result discovery and original reads keep the selected S
   assert.match(h.projectionError.value, /失败/);
   assert.equal(h.environmentOriginal.value, undefined);
   assert.equal(h.projection.value, undefined);
+  h.close();
+});
+
+/** Saved interval queries use committed dates, keep failures visible and reject stale cross-attempt responses. */
+test('interval analysis page keeps exact submitted dates, identity and failure scope', async () => {
+  const old = deferred();
+  let failed = false;
+  const calls = [];
+  const h = harness({
+    getRuntime: async (_kind, id) => original(id),
+    getRuntimeAnalyses: async (id, params) => {
+      calls.push({ id, ...params });
+      if (id === 'old') return old.promise;
+      if (failed) throw Error('analysis offline');
+      return {
+        total: 1,
+        records: [
+          {
+            kind: 'ACCOUNT_ANALYSIS',
+            id: 'saved-' + id,
+            fromDate: params.fromDate,
+            toDate: params.toDate,
+          },
+        ],
+      };
+    },
+  });
+  await settle();
+  const slow = h.loadAnalyses('old');
+  await h.open('decisions', 'new');
+  await settle();
+  old.resolve({ total: 1, records: [{ id: 'wrong-attempt' }] });
+  await slow;
+  assert.equal(h.intervalAnalyses.value[0].id, 'saved-new');
+  h.analysisDates.fromDate = '2026-12-23';
+  h.analysisDates.toDate = '2026-12-24';
+  await h.searchAnalyses();
+  await settle();
+  assert.equal(calls.at(-1).fromDate, '2026-12-23');
+  assert.equal(calls.at(-1).toDate, '2026-12-24');
+  h.analysisDates.fromDate = 'unsaved';
+  await h.analysisPage(2);
+  await settle();
+  assert.equal(calls.at(-1).pageNo, 2);
+  assert.equal(calls.at(-1).fromDate, '2026-12-23');
+  failed = true;
+  await h.loadAnalyses('new');
+  assert.equal(h.intervalAnalyses.value[0].id, 'saved-new');
+  assert.match(h.analysesError.value, /保留所示范围/);
+  assert.match(h.analysesScope.value, /2026-12-23/);
+  const late = deferred();
+  const unmounted = harness({ getRuntimeAnalyses: () => late.promise });
+  const request = unmounted.loadAnalyses('gone');
+  unmounted.close();
+  late.resolve({ total: 1, records: [{ id: 'gone' }] });
+  await request;
+  assert.deepEqual([...unmounted.intervalAnalyses.value], []);
   h.close();
 });

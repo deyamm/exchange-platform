@@ -3,6 +3,7 @@ package com.exchange.platform.research.service.support;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.exchange.platform.common.core.exception.BusinessException;
 import com.exchange.platform.common.core.page.PageResult;
+import com.exchange.platform.research.api.response.StrategyAnalysisReference;
 import com.exchange.platform.research.api.response.StrategyFeedbackView.Feedback;
 import com.exchange.platform.research.api.response.StrategyFeedbackView.Reference;
 import com.exchange.platform.research.entity.AccountExecution;
@@ -10,6 +11,7 @@ import com.exchange.platform.research.mapper.AccountExecutionMapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import org.springframework.stereotype.Component;
@@ -93,6 +95,13 @@ public class HistoricalFeedbackProvider implements StrategyFeedbackProvider {
     @Override
     public PageResult<Reference> results(Scope scope, int pageNo, int pageSize) {
         return originals.results(scope, pageNo, pageSize);
+    }
+
+    /** Existing H/B owner enforces binding and exact attempt on saved interval discovery. */
+    @Override
+    public PageResult<StrategyAnalysisReference> analyses(
+        Scope scope, LocalDate fromDate, LocalDate toDate, int pageNo, int pageSize) {
+        return originals.analyses(scope, fromDate, toDate, pageNo, pageSize);
     }
 
     @Override

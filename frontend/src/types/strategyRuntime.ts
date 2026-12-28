@@ -116,3 +116,10 @@ export interface RuntimeEnvironmentEvidence {
     }>;
   };
 }
+
+/** Original inclusive interval; ownership is broader than one selected decision. */
+export interface RuntimeAnalysisReference extends RuntimeReference {
+  fromDate: string;
+  toDate: string;
+  attribution: string;
+}

@@ -2,9 +2,11 @@ package com.exchange.platform.research.service.support;
 
 import com.exchange.platform.common.core.exception.BusinessException;
 import com.exchange.platform.common.core.page.PageResult;
+import com.exchange.platform.research.api.response.StrategyAnalysisReference;
 import com.exchange.platform.research.api.response.StrategyFeedbackView.Feedback;
 import com.exchange.platform.research.api.response.StrategyFeedbackView.Reference;
 import com.fasterxml.jackson.databind.JsonNode;
+import java.time.LocalDate;
 import java.util.List;
 
 /** Trusted environment read adapter; no product endpoint accepts uploaded execution feedback. */
@@ -17,6 +19,12 @@ public interface StrategyFeedbackProvider {
 
     /** Environment-owned saved results, bounded independently from execution order references. */
     default PageResult<Reference> results(Scope scope, int pageNo, int pageSize) {
+        return new PageResult<>(pageNo, pageSize, 0L, List.of());
+    }
+
+    /** Optional saved interval analyses; exact inclusive dates, both absent means all saved intervals. */
+    default PageResult<StrategyAnalysisReference> analyses(Scope scope, LocalDate fromDate, LocalDate toDate,
+        int pageNo, int pageSize) {
         return new PageResult<>(pageNo, pageSize, 0L, List.of());
     }
 

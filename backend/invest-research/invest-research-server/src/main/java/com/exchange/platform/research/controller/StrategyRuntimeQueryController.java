@@ -5,12 +5,14 @@ import com.exchange.platform.common.core.page.PageResult;
 import com.exchange.platform.common.core.result.ApiResponse;
 import com.exchange.platform.common.server.support.RequestIdHolder;
 import com.exchange.platform.research.api.request.StrategyRuntimeQuery;
+import com.exchange.platform.research.api.response.StrategyAnalysisReference;
 import com.exchange.platform.research.api.response.StrategyFeedbackView;
 import com.exchange.platform.research.api.response.StrategyRuntimeDetail;
 import com.exchange.platform.research.api.response.StrategyRuntimeOverview;
 import com.exchange.platform.research.api.response.StrategyRuntimeRow;
 import com.exchange.platform.research.service.StrategyRuntimeQueryService;
 import com.fasterxml.jackson.databind.JsonNode;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.List;
@@ -68,6 +70,17 @@ public class StrategyRuntimeQueryController {
         return ApiResponse.success(service.feedbackResults(id, pageNo, pageSize), RequestIdHolder.getRequestId(http));
     }
 
+    /** Saved interval discovery is read-only; the original decision supplies the entire environment scope. */
+    @GetMapping("/decisions/{id}/feedback/analyses")
+    public ApiResponse<PageResult<StrategyAnalysisReference>> feedbackAnalyses(
+        @PathVariable String id,
+        @RequestParam(required = false) String fromDate,
+        @RequestParam(required = false) String toDate,
+        @RequestParam(defaultValue = "1") int pageNo, @RequestParam(defaultValue = "20") int pageSize,
+        HttpServletRequest http) {
+        return ApiResponse.success(service.feedbackAnalyses(id, businessDate(fromDate), businessDate(toDate), pageNo, pageSize), RequestIdHolder.getRequestId(http));
+    }
+
     /** Resolves exact original references; no environment identity is accepted from the caller. */
     @GetMapping("/decisions/{id}/feedback/originals/{referenceKind}/{referenceId}")
     public ApiResponse<JsonNode> feedbackOriginal(@PathVariable String id,
@@ -81,6 +94,18 @@ public class StrategyRuntimeQueryController {
         @RequestParam(defaultValue = "1") int pageNo, @RequestParam(defaultValue = "20") int pageSize,
         HttpServletRequest http) {
         return ApiResponse.success(service.feedbackProjection(id, pageNo, pageSize), RequestIdHolder.getRequestId(http));
+    }
+
+    /** ISO_DATE binding may discard an offset; original interval dates must be strict local dates. */
+    private LocalDate businessDate(String value) {
+        if (value == null) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(value);
+        } catch (DateTimeParseException invalid) {
+            throw new BusinessException(40001, "原分析日期必须为YYYY-MM-DD，不含时区或时间");
+        }
     }
 
     /** ISO_DATE_TIME binding can discard an offset; raw input must explicitly remain Shanghai local time. */

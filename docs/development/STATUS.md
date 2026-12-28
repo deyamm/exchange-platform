@@ -87,7 +87,7 @@ FAILED 保留已知失败/错误，包含旧夹具失配，须结合问题归因
 | S-04 | 策略实现与接入管理 | IMPLEMENTED | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-H-09-002](tasks/H/TASK-H-09-002.md#verification)（D7/G3 DONE） | 正式七项功能实现及D5个人Linux/profile出口证据保持；D7/G3补有效/暂停/未准入日常绑定与待执行方案的固定/传递保护，精确结束scope才释放，实际真清理及离线原读通过。P/H历史/B/pin/租约回归保持；生产/跨平台/多租户及全来源另验。[知识](../knowledge/modules/S/S-04.md) |
 | S-05 | 策略运行管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-REV-012](tasks/integration/TASK-REV-012.md#verification)（D7/G6 DONE）；实现沿G2/G3 | P/DAILY_ACCOUNT生产适配复用统一Runner/事件/lease及lifecycle；下一真实漂移/持仓、两模式三来源、忙行/迟到/SQL回滚及选定历史H/B回归通过。SDK/固定构建/profile未改，D5/D6结论保持；D7明示出口PASSED，完整模块另计。[知识](../knowledge/modules/S/S-05.md) |
 | S-06 | 投资决策管理 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-REV-012](tasks/integration/TASK-REV-012.md#verification)（D7/G6 DONE）；实现沿G5 | 五项Scope及精确attempt原件/表现、计算/采用/生效/成交分列和UNKNOWN/STALE边界已独立复验；R2修复H→S原实例导航，生产路由单测与完整应用点击/重载通过。清理/离线GET前后26表原事实不变；D7明示出口PASSED，完整模块/D8另计。[知识](../knowledge/modules/S/S-06.md) |
-| S-07 | 策略运行分析 | PARTIAL | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-REV-012](tasks/integration/TASK-REV-012.md#verification)（D7/G6 DONE）；D6沿REV-011 | P/H/B原表现引用、精确attempt、原决策与当前保存投影分列，不重算绩效或伪造缺失。三环境原ID/原反馈、完整应用离线整页重载、迟到/失败隔离及清理回归通过；D7明示出口PASSED，区间跟踪/归因/高级分析D8和完整模块另计。[知识](../knowledge/modules/S/S-07.md) |
+| S-07 | 策略运行分析 | IMPLEMENTED | PARTIAL | PARTIAL | PARTIAL | NONE | [TASK-S-07-001](tasks/S/TASK-S-07-001.md#verification)（D8/G4 DONE）；D7独立证据沿REV-012 | 六项正式功能已有映射及代码入口；新增P/H原区间表现/贡献与B精确原分析的分页发现、原ID展示，不重复计算。16项Java（含真实Gateway/Chrome）、28项Python、4个Node文件及构建通过；停用/换绑定/实际清理后离线原读及完整事实不变有证。实现具备不等于整模块验收，G5独立审查、完整来源与验证仍后续。[知识](../knowledge/modules/S/S-07.md) |
 
 ### B 域
 
@@ -163,7 +163,7 @@ P/S/B/H 共29模块的原始NOT_STARTED判定依据见TASK-KNW-001；后续仅�
 | 统一策略Runner、事件证据和实例隔离 | PARTIAL | PARTIAL | [TASK-H-09-002](tasks/H/TASK-H-09-002.md#verification)（D7/G3 DONE） | ISSUE-003 | D7日常H接生产适配、实际状态→原决策→H执行反馈→下一状态；两模式/三来源、迟到/忙行及选定P/H/B共享链通过。SDK/固定构建/profile未改，D5/D6独立结论保持；D7/G6已由REV-012独立复验，完整能力另计 |
 | 受限代码隔离运行 | PARTIAL | PARTIAL | [TASK-INT-003](tasks/integration/TASK-INT-003.md#verification)；G1/G3沿REV-006/008 | ISSUE-004 | 本轮独立86项OS/容量/协议/兼容及2项断连/自然120秒回收通过，G4/G5清理/真实链审查通过；D5个人Linux/profile出口PASSED，默认关闭。生产/跨平台/多租户未验，不登记通用CAP，原失败保留 |
 | 可选基准区间收益与比较 | PARTIAL | PARTIAL | [TASK-P-06-001](tasks/P/TASK-P-06-001.md#verification)（D8/G2增量） | ISSUE-005 | P首次直接复用H BD-09受控reader/共同日归一，原分析固化当次身份/价格证据；缺口径/缺行情降级，H/B共享回归通过。已确认口径只属隔离样本，生产字段缺失仍BASIS_UNKNOWN，全来源另验 |
-| 正式投资风险指标与归因扩展 | PARTIAL | PARTIAL | [TASK-P-06-001](tasks/P/TASK-P-06-001.md#verification)（D8/G2增量）；D6沿B-04 | ISSUE-005 | B既有252日/样本风险纯公式提取为investment_performance供P/B实际共用，H/B回归通过；首用P理论价值链接/日区间差异核对，费用/现金/权益不重复。H实际贡献、S后续引用、真实来源及完整公共能力仍后续 |
+| 正式投资风险指标与归因扩展 | PARTIAL | PARTIAL | [TASK-S-07-001](tasks/S/TASK-S-07-001.md#verification)（D8/G4消费）；计算沿P-06/H-08任务 | ISSUE-005 | B/P复用investment_performance风险公式，G3已补H实际贡献及净投资盈亏核对；G4 S直接引用P/H/B原表现及适用贡献，精确区间/原ID、零/STALE/离线读与既有算法回归通过，无新公式或CAP。真实来源全覆盖、G5独立验收和完整公共能力仍后续 |
 
 上述目标是共享计算/契约建设范围，不改变 S 版本、P 理论事实、H 账务和 B 结果归属；不预建独立服务。
 
@@ -183,5 +183,6 @@ P/S/B/H 共29模块的原始NOT_STARTED判定依据见TASK-KNW-001；后续仅�
 | D6规划及G1～G6 | [TASK-KNW-008](plans/TASK-KNW-008.md#groups)明示范围已交付；G1～G5原任务DONE，G6 [TASK-REV-011](tasks/integration/TASK-REV-011.md#verification)（D6/G6 DONE） 独立审查及个人Linux受限profile真实隔离集成/业务出口PASSED。B六模块全部正式功能映射完整并IMPLEMENTED，三维验证PASSED限G6 §6.2来源/配置范围；最终Java88项、修复定向5项、Python50项、Node4文件/31注册场景及完整应用Chrome/构建通过，分轮用例不相加。单股观测行情正常/缺行回放与人工控制分列；S/H整模块、全来源、极限压力、生产/IAM及D7/D8未验收。D7有效计划另见下行。GitNexus全量重建恢复，MCP/图限制仍见ISSUE-018。 |
 
 | D7规划及G1～G6 | [TASK-KNW-009](plans/TASK-KNW-009.md#groups)明示范围已交付；G1～G5原任务DONE，G6 [TASK-REV-012](tasks/integration/TASK-REV-012.md#verification)独立审查、真实集成及D7适用业务出口PASSED。R1舍入权重阻断Runner、R2 H→S路由已修复并独立复核关闭；基线Java68项、修复后25项及重载加固/D1/D2回归4项分轮通过，另Python15项、Node6文件及构建通过，重叠轮次不累加。完整应用离线H/P/ACCOUNT/S/B原ID重载与26表GET无写有证，历史失败/来源fixture及观测回放边界主存任务。P/S/H整模块仍PARTIAL（P-04实现保持IMPLEMENTED），全来源/live、生产/IAM和D8未验收；不生成D8计划。 |
+| D8规划及G1～G5 | [TASK-KNW-010](plans/TASK-KNW-010.md#3-建议功能组与顺序)有效；G1 P-05、G2 P-06/07、G3 H-08及账户来源、G4 [S-07](tasks/S/TASK-S-07-001.md#handoff)明示实施范围已交付，各任务DONE。G4补原区间表现/贡献跟踪及六项正式功能映射，组内自检与真实切片通过；不替代G5独立审查或D8阶段出口。建议[TASK-REV-013](tasks/integration/TASK-REV-013.md)已建档PLANNED、未启动；完整来源、模块三维验证、生产及D9仍按实际边界另验。 |
 
 不另维护阶段百分比。阶段是否完成按 ROADMAP 门槛及本表证据推导；当前唯一任务及下一步只读 CURRENT。发现验证失效时保留历史任务证据，将对应当前维度调整为 NOT_RUN（明确待复验）或已知 FAILED；不得删除既有失败以获取通过状态。

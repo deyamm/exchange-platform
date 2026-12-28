@@ -139,3 +139,7 @@ from app.api.v1 import portfolio_valuation_api
 from app.service.portfolio_valuation import PortfolioValuationService
 portfolio_valuation_api.PortfolioValuationService = lambda: PortfolioValuationService(provider=HistoryMarketProvider())
 app.include_router(portfolio_valuation_api.router, prefix="/api/v1")
+
+# D8 S tracking creates original P reports through the real production calculation route.
+from app.api.v1.portfolio_performance_api import router as performance_router
+app.include_router(performance_router, prefix="/api/v1")
