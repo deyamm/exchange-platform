@@ -365,6 +365,18 @@ public class PortfolioServiceImpl implements PortfolioService {
         if (total.compareTo(new BigDecimal("100")) > 0) {
             throw new BusinessException(40001, "标的权重合计不能超过100%");
         }
+        // 同一行锁内按业务内容比较；名称与生成ID不属于草稿变化，数值尾零不产生新修订。
+        boolean unchanged = previous.size() == inputs.size();
+        for (int index = 0; unchanged && index < inputs.size(); index++) {
+            PortfolioDraftMember stored = previous.get(index);
+            PortfolioDraftRequest.Member input = inputs.get(index);
+            unchanged = stored.getAssetType().equals(input.assetType().name())
+                && stored.getAssetCode().equals(input.assetCode())
+                && stored.getWeightRatio().compareTo(input.weightPercent().movePointLeft(2)) == 0;
+        }
+        if (unchanged) {
+            return evaluate(portfolio);
+        }
         List<PortfolioTargetView> resolved = inputs.stream()
             .map(item -> memberResolver.resolve(item.assetType(), item.assetCode())).toList();
         List<PortfolioDraftMember> replacement = new java.util.ArrayList<>(inputs.size());
@@ -590,7 +602,7 @@ public class PortfolioServiceImpl implements PortfolioService {
                 : List.of(MarketAssetType.valueOf(portfolio.getFixedAssetType()))),
             benchmark, portfolio.getStatus(), portfolio.getVersion(), portfolio.getFixedAssetType(), rows.size(),
             latest == null ? null : latest.getTradeDate(), latest == null ? null : latest.getNetValue(),
-            latest == null ? null : latest.getDailyReturn(), latest == null ? "尚无成功估值记录" : null, operations(portfolio),
+            latest == null ? null : latest.getDailyReturn(), latest == null ? "净值尚未生成" : null, operations(portfolio),
             portfolio.getStrategyId(), portfolio.getStrategyVersion(), portfolio.getStrategyVersionId(),
             portfolio.getCreatedAt().toInstant(ZoneOffset.UTC), portfolio.getUpdatedAt().toInstant(ZoneOffset.UTC), null);
     }

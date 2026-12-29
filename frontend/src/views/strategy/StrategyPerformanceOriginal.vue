@@ -14,9 +14,9 @@
     <p>收益起点：{{ origin }}；无风险配置 {{ rules.riskFreeConfigId || '未配置/见完整原依据' }}</p>
     <el-table :data="metrics" row-key="key" empty-text="原分析没有可用指标，见原失败/取消诊断">
       <el-table-column prop="group" label="口径" />
-      <el-table-column prop="label" label="指标（比率1=100%）" />
+      <el-table-column prop="label" label="指标" />
       <el-table-column prop="status" label="原状态" />
-      <el-table-column prop="value" label="原精确值" />
+      <el-table-column prop="value" label="数值" />
       <el-table-column prop="reason" label="不可用原因" />
     </el-table>
     <p>
@@ -52,22 +52,30 @@
     </p>
     <el-table :data="memberPage" row-key="assetCode" empty-text="原结果未提供成分贡献">
       <el-table-column prop="assetCode" label="成分（含区间退出）" />
-      <el-table-column prop="contribution" label="原贡献" />
+      <el-table-column label="贡献"
+        ><template #default="{ row }">{{
+          evidence.kind === 'ACCOUNT_ANALYSIS'
+            ? formatMoney(row.contribution)
+            : formatRatio(row.contribution)
+        }}</template></el-table-column
+      >
       <el-table-column
         v-if="evidence.kind === 'ACCOUNT_ANALYSIS'"
         prop="beginValue"
         label="期初市值"
-      />
-      <el-table-column
-        v-if="evidence.kind === 'ACCOUNT_ANALYSIS'"
-        prop="endValue"
-        label="期末市值"
-      />
+        ><template #default="{ row }">{{ formatMoney(row.beginValue) }}</template></el-table-column
+      >
+      <el-table-column v-if="evidence.kind === 'ACCOUNT_ANALYSIS'" prop="endValue" label="期末市值"
+        ><template #default="{ row }">{{ formatMoney(row.endValue) }}</template></el-table-column
+      >
       <el-table-column
         v-if="evidence.kind === 'ACCOUNT_ANALYSIS'"
         prop="netInvestmentCash"
         label="投资净现金"
-      />
+        ><template #default="{ row }">{{
+          formatMoney(row.netInvestmentCash)
+        }}</template></el-table-column
+      >
     </el-table>
     <el-pagination
       :current-page="page"
@@ -85,6 +93,7 @@
 </template>
 
 <script setup lang="ts">
+import { formatMoney, formatDecimal, formatRatio, formatNav } from '/@/utils/investmentDisplay';
 import { computed, ref, watch } from 'vue';
 import type { RuntimeEnvironmentEvidence } from '/@/types/strategyRuntime';
 
@@ -115,7 +124,9 @@ const ownership = computed(() =>
 const origin = computed(() =>
   props.evidence.kind === 'PORTFOLIO_ANALYSIS'
     ? `首日前收至止日日终 · ${rules.value.baselineDate ?? '原初始1.0'} · 原净值 ${
-        rules.value.baselineNetValue ?? '见完整原依据'
+        rules.value.baselineNetValue == null
+          ? '见完整原依据'
+          : formatNav(String(rules.value.baselineNetValue))
       }`
     : '起止日终/原INITIAL起点按所属H/B原规则，不与P前收收益直接排名',
 );
@@ -144,7 +155,12 @@ const metrics = computed(() => {
         group,
         label: labels[key] || key,
         status: metric.status || 'UNKNOWN',
-        value: metric.value ?? '未知',
+        value:
+          metric.value == null
+            ? '未知'
+            : key === 'sharpe'
+            ? formatDecimal(String(metric.value))
+            : formatRatio(String(metric.value)),
         reason: metric.reason ?? '',
       };
     }),

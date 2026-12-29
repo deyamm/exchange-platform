@@ -1,8 +1,8 @@
 <template>
   <section class="portfolio-structure" data-testid="portfolio-structure" v-loading="loading">
-    <h3>独立组合结构分析</h3>
+    <h3>组合结构分析</h3>
     <el-form inline @submit.prevent="load">
-      <el-form-item label="结构基准日">
+      <el-form-item label="结构日期">
         <el-date-picker
           v-model="form.asOfDate"
           type="date"
@@ -42,18 +42,23 @@
     <p v-if="!result && !loading && !error">请选择日期查询；查询不产生估值或配置。</p>
     <template v-if="result">
       <p data-testid="structure-basis">
-        以下为已查询结果：{{ result.asOfDate }} · 独立理论来源；原配置
-        {{ result.configurationId }} （{{ result.effectiveDate }}生效）；原快照
-        {{ result.snapshotId || '该日无有效原快照' }} / 修订
+        以下为已查询结果：{{ result.asOfDate }} · 组合估值；配置 {{ result.configurationId }} （{{
+          result.effectiveDate
+        }}生效）；估值记录 {{ result.snapshotId || '该日无有效估值记录' }} / 修订
         {{ result.snapshotRevision ?? '未知' }}。
       </p>
-      <p>
-        数量分母 {{ result.rules.countDenominator }} 个证券成员（含零权重，不含现金）；证券权重分母
-        {{ result.weightBasis === 'TOTAL' ? '总资产' : '非现金资产' }}；配置分母
-        {{ result.rules.configuredDenominator }}，当前分母
-        {{ result.rules.currentDenominator ?? '不可用' }}。
-        偏离为同分母下当前减配置的百分点；不设置投资限制。
-      </p>
+      <details class="basis">
+        <summary>权重口径与数据依据</summary>
+        <p>
+          数量包含零权重成员，不含现金；证券权重按{{
+            result.weightBasis === 'TOTAL' ? '总资产' : '非现金资产'
+          }}计算。权重偏离为当前权重减配置权重，单位为百分点。
+        </p>
+        <p>
+          配置分母 {{ result.rules.configuredDenominator }}；当前分母
+          {{ result.rules.currentDenominator ?? '不可用' }}。
+        </p>
+      </details>
       <p data-testid="structure-cash">
         现金单列（始终以总资产为分母）：配置 {{ valuationPercent(result.cash.configuredWeight) }}%，
         当前 {{ percent(result.cash.currentWeight) }}。
@@ -67,106 +72,121 @@
       />
       <h4>结构分布</h4>
       <p>板块允许交叉归属，合计可超过100%；UNKNOWN为历史依据未覆盖，不代表没有归属。</p>
-      <div v-for="dimension in dimensions" :key="dimension.key" class="distribution">
-        <h4>{{ dimension.label }}</h4>
-        <el-table :data="result.distributions[dimension.key]" row-key="label" border>
-          <el-table-column prop="label" label="分类" />
-          <el-table-column label="数量 / 占比"
-            ><template #default="{ row }"
-              >{{ row.count }} / {{ percent(row.countRatio) }}</template
-            ></el-table-column
-          >
-          <el-table-column label="配置权重"
-            ><template #default="{ row }">{{
-              percent(row.configuredWeight)
-            }}</template></el-table-column
-          >
-          <el-table-column label="当前权重"
-            ><template #default="{ row }">{{
-              percent(row.currentWeight)
-            }}</template></el-table-column
-          >
-        </el-table>
-        <div v-if="dimension.key === 'board'" class="board-bars">
-          <div v-for="bucket in result.distributions.board" :key="bucket.label">
-            <span>{{ bucket.label }} · {{ percent(bucket.currentWeight) }}</span>
-            <el-progress
-              v-if="bucket.currentWeight.value !== null"
-              :percentage="barPercent(bucket.currentWeight.value)"
-              :show-text="false"
-            />
+      <div class="distribution-grid">
+        <div v-for="dimension in dimensions" :key="dimension.key" class="distribution">
+          <h4>{{ dimension.label }}</h4>
+          <el-table :data="result.distributions[dimension.key]" row-key="label" border>
+            <el-table-column prop="label" label="分类" />
+            <el-table-column label="数量 / 占比"
+              ><template #default="{ row }"
+                >{{ row.count }} / {{ percent(row.countRatio) }}</template
+              ></el-table-column
+            >
+            <el-table-column label="配置权重"
+              ><template #default="{ row }">{{
+                percent(row.configuredWeight)
+              }}</template></el-table-column
+            >
+            <el-table-column label="当前权重"
+              ><template #default="{ row }">{{
+                percent(row.currentWeight)
+              }}</template></el-table-column
+            >
+          </el-table>
+          <div v-if="dimension.key === 'board'" class="board-bars">
+            <div v-for="bucket in result.distributions.board" :key="bucket.label">
+              <span>{{ bucket.label }} · {{ percent(bucket.currentWeight) }}</span>
+              <el-progress
+                v-if="bucket.currentWeight.value !== null"
+                :percentage="barPercent(bucket.currentWeight.value)"
+                :show-text="false"
+              />
+            </div>
           </div>
         </div>
       </div>
-      <h4>集中度与权重偏离</h4>
-      <p data-testid="structure-top">
-        前 {{ result.concentration.topN }} 大成分：{{ percent(result.concentration.topWeight) }}；{{
-          result.concentration.reason
-        }}
-      </p>
-      <el-table
-        :data="
-          result.concentration.rankedMembers.length
-            ? result.concentration.rankedMembers
-            : result.members
-        "
-        row-key="assetCode"
-        border
-      >
-        <el-table-column prop="assetCode" label="标的编码" />
-        <el-table-column prop="assetName" label="原名称" />
-        <el-table-column label="配置权重"
-          ><template #default="{ row }">{{
-            percent(row.configuredWeight)
-          }}</template></el-table-column
-        >
-        <el-table-column label="当前权重"
-          ><template #default="{ row }">{{ percent(row.currentWeight) }}</template></el-table-column
-        >
-        <el-table-column label="偏离（百分点）"
-          ><template #default="{ row }">{{ percent(row.deviation) }}</template></el-table-column
-        >
-      </el-table>
-      <h4>行业集中度</h4>
-      <p v-for="bucket in result.concentration.industries" :key="bucket.label">
-        {{ bucket.label }}：{{ percent(bucket.currentWeight) }} · {{ bucket.coverage }}
-      </p>
-      <h4>标的收益相关性</h4>
-      <p data-testid="structure-correlation-basis">
-        {{ result.fromDate }} 至
-        {{ result.toDate }}；P-04权益处理后的正常日收益；至少2个共同有效样本，零方差不可用。
-      </p>
-      <p v-if="result.correlation.reason">{{ result.correlation.reason }}</p>
-      <p>
-        日历预期 {{ result.correlation.expectedDates.length }} 日；缺少原快照日期：{{
-          result.correlation.missingSnapshotDates.join('、') || '无'
-        }}。
-      </p>
-      <el-table :data="result.correlation.pairs" :row-key="pairKey" border>
-        <el-table-column label="标的对"
-          ><template #default="{ row }">{{ row.left }} / {{ row.right }}</template></el-table-column
-        >
-        <el-table-column label="相关系数"
-          ><template #default="{ row }">{{
-            row.coefficient.value ?? row.coefficient.reason
-          }}</template></el-table-column
-        >
-        <el-table-column prop="sampleCount" label="共同样本数" />
-        <el-table-column label="共同有效日期"
-          ><template #default="{ row }">{{
-            row.commonDates.join('、') || '无'
-          }}</template></el-table-column
-        >
-        <el-table-column label="排除日期 / 覆盖"
-          ><template #default="{ row }"
-            >{{ row.excludedDates.join('、') || '无' }} / {{ row.coverage }}</template
-          ></el-table-column
-        >
-      </el-table>
-      <el-collapse
-        ><el-collapse-item title="本次引用的原快照" name="originals">
-          <pre>{{ JSON.stringify(result.correlation.snapshots, null, 2) }}</pre>
-        </el-collapse-item></el-collapse
+      <el-tabs>
+        <el-tab-pane label="集中度与权重偏离">
+          <p data-testid="structure-top">
+            前 {{ result.concentration.topN }} 大成分：{{
+              percent(result.concentration.topWeight)
+            }}；{{ result.concentration.reason }}
+          </p>
+          <el-table
+            :data="
+              result.concentration.rankedMembers.length
+                ? result.concentration.rankedMembers
+                : result.members
+            "
+            row-key="assetCode"
+            border
+          >
+            <el-table-column prop="assetCode" label="标的编码" />
+            <el-table-column prop="assetName" label="提交时名称" />
+            <el-table-column label="配置权重"
+              ><template #default="{ row }">{{
+                percent(row.configuredWeight)
+              }}</template></el-table-column
+            >
+            <el-table-column label="当前权重"
+              ><template #default="{ row }">{{
+                percent(row.currentWeight)
+              }}</template></el-table-column
+            >
+            <el-table-column label="偏离（百分点）"
+              ><template #default="{ row }">{{
+                row.deviation.value === null
+                  ? row.deviation.reason
+                  : valuationPercent(row.deviation.value)
+              }}</template></el-table-column
+            >
+          </el-table> </el-tab-pane
+        ><el-tab-pane label="行业集中度">
+          <p v-for="bucket in result.concentration.industries" :key="bucket.label">
+            {{ bucket.label }}：{{ percent(bucket.currentWeight) }} · {{ bucket.coverage }}
+          </p> </el-tab-pane
+        ><el-tab-pane label="标的收益相关性">
+          <p data-testid="structure-correlation-basis">
+            {{ result.fromDate }} 至
+            {{ result.toDate }}；按权益处理后的成分日收益；至少2个共同有效样本，零方差不可用。
+          </p>
+          <p v-if="result.correlation.reason">{{ result.correlation.reason }}</p>
+          <p>
+            日历预期 {{ result.correlation.expectedDates.length }} 日；缺少估值记录日期：{{
+              result.correlation.missingSnapshotDates.join('、') || '无'
+            }}。
+          </p>
+          <el-table :data="result.correlation.pairs" :row-key="pairKey" border>
+            <el-table-column label="标的对"
+              ><template #default="{ row }"
+                >{{ row.left }} / {{ row.right }}</template
+              ></el-table-column
+            >
+            <el-table-column label="相关系数"
+              ><template #default="{ row }">{{
+                row.coefficient.value === null
+                  ? row.coefficient.reason
+                  : formatDecimal(row.coefficient.value)
+              }}</template></el-table-column
+            >
+            <el-table-column prop="sampleCount" label="共同样本数" />
+            <el-table-column label="共同有效日期"
+              ><template #default="{ row }">{{
+                row.commonDates.join('、') || '无'
+              }}</template></el-table-column
+            >
+            <el-table-column label="排除日期 / 覆盖"
+              ><template #default="{ row }"
+                >{{ row.excludedDates.join('、') || '无' }} / {{ row.coverage }}</template
+              ></el-table-column
+            >
+          </el-table>
+          <el-collapse
+            ><el-collapse-item title="本次引用的估值记录" name="originals">
+              <pre>{{ JSON.stringify(result.correlation.snapshots, null, 2) }}</pre>
+            </el-collapse-item></el-collapse
+          >
+        </el-tab-pane></el-tabs
       >
     </template>
   </section>
@@ -180,6 +200,7 @@ import type {
   PortfolioStructureResult,
   StructureMetric,
 } from '/@/types/portfolio/structure';
+import { formatDecimal } from '/@/utils/investmentDisplay';
 import { valuationPercent } from '/@/utils/portfolioValuation';
 
 const props = defineProps<{ portfolioId: string; latestDate?: string | null }>();
@@ -207,7 +228,7 @@ function percent(metric: StructureMetric): string {
   return metric.value === null ? `不可用：${metric.reason}` : `${valuationPercent(metric.value)}%`;
 }
 
-/** 图形允许近似数，表格保留精确文本；每个交叉板块单独画条形。 */
+/** 图形允许近似数，表格按统一精度展示且不回写原值；每个交叉板块单独画条形。 */
 function barPercent(value: string): number {
   return Math.max(0, Math.min(100, Number(value) * 100));
 }
@@ -264,6 +285,20 @@ onBeforeUnmount(() => {
 <style scoped>
 .portfolio-structure {
   margin-top: 24px;
+}
+.distribution-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+@media (max-width: 1000px) {
+  .distribution-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.basis {
+  color: var(--el-text-color-secondary);
+  margin: 12px 0;
 }
 .distribution {
   margin: 16px 0;

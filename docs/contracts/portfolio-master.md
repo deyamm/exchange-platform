@@ -2,7 +2,7 @@
 
 首次使用：TASK-P-01-001；TASK-P-02-001接通草稿成员。资源前缀 `/api/v1/research/portfolios`，沿用 ApiResponse 与 PageResult（records）。成员细节见[草稿契约](portfolio-draft.md)，发布及完整配置见[配置契约](portfolio-configuration.md)，G4原快照见[估值契约](portfolio-valuation.md)。
 
-- `GET /capabilities`：MarketAssetType 全量能力，组合本期仅支持 STOCK/INDEX；计算属性 TRADABLE/INDICATOR，空集合属性为 null。先拒绝可交易/指标混类，再拒绝本期不支持类别。
+- `GET /capabilities`：MarketAssetType 全量能力，组合本期仅支持 STOCK/INDEX；计算属性 TRADABLE/INDEX，空集合属性为 null。先拒绝可交易/指数混类，再拒绝本期不支持类别。
 - `GET /`：keyword（名称/编码）、portfolioType、source、assetType、status，pageNo≥1、pageSize 1～100。来源为首排序键（INDEPENDENT在先），各来源按 createdAt DESC、id DESC 稳定排序；同一只读事务 COUNT + 本页 LIMIT/OFFSET，不全量合并，total为所选来源总数。支持 CUSTOM/STRATEGY、INDEPENDENT/ACCOUNT；独立状态DRAFT/PUBLISHED/ARCHIVED，账户状态ENABLED/DISABLED。不匹配的来源/状态组合返回0条。
 - `GET /{id}`：稳定字符串身份；编码不作为路径身份。详情及列表含服务端 capabilities；独立来源提供当前草稿真实memberCount、最近有效成功快照的latestNavDate/netValue/returnRate（当日收益），没有成功快照时为null及缺失原因；账户来源见下节。兼容新增accountId，独立来源为null。
 - `POST /`：code（1～64，字母数字下划线连字符，转大写）、name（去首尾空白后1～100）、description（≤1000，可null）、assetTypes（MarketAssetType数组，可空，不重复）、benchmark（可null，否则 targetType=INDEX + 完整 targetCode）。source/portfolioType省略时仍为 INDEPENDENT/CUSTOM；STRATEGY另见下节。服务端生成id，DRAFT，version=1。

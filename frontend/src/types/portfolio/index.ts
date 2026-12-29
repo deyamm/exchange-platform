@@ -94,7 +94,7 @@ export interface PortfolioView {
   source: 'INDEPENDENT' | 'ACCOUNT';
   accountId: string | null;
   assetTypes: MarketAssetType[];
-  calculationProperty: 'TRADABLE' | 'INDICATOR' | null;
+  calculationProperty: 'TRADABLE' | 'INDEX' | null;
   benchmark: PortfolioBenchmark | null;
   status: PortfolioStatus;
   fixedAssetType: PortfolioMemberAssetType | null;
@@ -112,7 +112,7 @@ export interface PortfolioView {
 export interface PortfolioAssetCapability {
   assetType: MarketAssetType;
   displayName: string;
-  calculationProperty: 'TRADABLE' | 'INDICATOR';
+  calculationProperty: 'TRADABLE' | 'INDEX';
   portfolioSupported: boolean;
   reason: string | null;
 }

@@ -41,10 +41,10 @@
       </p>
       <el-table :data="metricRows" row-key="key">
         <el-table-column prop="label" label="指标" />
-        <el-table-column label="精确小数比率"
+        <el-table-column label="数值"
           ><template #default="s"
             ><span :data-testid="`metric-${s.row.key}`">{{
-              s.row.value ?? '不可用'
+              metricText(s.row, s.row.key)
             }}</span></template
           ></el-table-column
         >
@@ -60,9 +60,9 @@
       </p>
       <p v-if="analysis.result.benchmark.status === 'AVAILABLE'">
         共同日期 {{ analysis.result.benchmark.commonDates.join('、') }}；账户
-        {{ analysis.result.benchmark.accountReturn }}；基准
-        {{ analysis.result.benchmark.benchmarkReturn }}；超额
-        {{ analysis.result.benchmark.excessReturn }}
+        {{ formatRatio(analysis.result.benchmark.accountReturn) }}；基准
+        {{ formatRatio(analysis.result.benchmark.benchmarkReturn) }}；超额
+        {{ formatRatio(analysis.result.benchmark.excessReturn) }}
       </p>
       <div
         v-if="analysis.result.benchmark.status === 'AVAILABLE'"
@@ -72,19 +72,19 @@
       <h4>实际成交及盈亏</h4>
       <p data-testid="analysis-statistics">
         成交 {{ analysis.result.statistics.fillCount }} 次，成交额
-        {{ analysis.result.statistics.grossAmount }}，费用
-        {{ analysis.result.statistics.fees }}；已实现
-        {{ analysis.result.statistics.realizedPnl }}，未实现
-        {{ analysis.result.statistics.unrealizedPnl }}，分红
-        {{ analysis.result.statistics.dividends }}；投资盈亏
-        {{ analysis.result.statistics.investmentPnl }}，构成核对差额
-        {{ analysis.result.statistics.reconciliationDifference }}。
+        {{ formatMoney(analysis.result.statistics.grossAmount) }}，费用
+        {{ formatMoney(analysis.result.statistics.fees) }}；已实现
+        {{ formatMoney(analysis.result.statistics.realizedPnl) }}，未实现
+        {{ formatMoney(analysis.result.statistics.unrealizedPnl) }}，分红
+        {{ formatMoney(analysis.result.statistics.dividends) }}；投资盈亏
+        {{ formatMoney(analysis.result.statistics.investmentPnl) }}，构成核对差额
+        {{ formatMoney(analysis.result.statistics.reconciliationDifference) }}。
       </p>
       <p>
         卖出样本 {{ analysis.result.statistics.sellSampleCount }}；胜率
         {{ metricText(analysis.result.statistics.winRate) }}；盈亏比
         {{
-          metricText(analysis.result.statistics.profitLossRatio)
+          metricText(analysis.result.statistics.profitLossRatio, 'profitLossRatio')
         }}。每笔实际卖出按H移动平均成本确认，未售数量不进入已实现样本，费用不重复扣减。
       </p>
       <el-form inline @submit.prevent="filter">
@@ -117,6 +117,7 @@
           v-for="column in columns"
           :key="column.key"
           :prop="column.key"
+          :formatter="(_row, _column, value) => factText(column.key, value)"
           :label="column.label"
           min-width="140"
         />
@@ -145,6 +146,14 @@
 </template>
 
 <script setup lang="ts">
+import {
+  formatMoney,
+  formatNav,
+  formatRatio,
+  formatDecimal,
+  formatPrice,
+  formatQuantity,
+} from '/@/utils/investmentDisplay';
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import * as echarts from 'echarts';
 import type {
@@ -187,7 +196,12 @@ let factsEpoch = 0;
 const pretty = (value: unknown) => JSON.stringify(value, null, 2);
 const message = (failure: unknown) =>
   failure instanceof Error ? failure.message : '原分析请求失败';
-const metricText = (metric: BacktestMetric) => metric.value ?? `不可用：${metric.reason}`;
+const metricText = (metric: BacktestMetric, key = '') =>
+  metric.value == null
+    ? `不可用：${metric.reason}`
+    : ['sharpe', 'profitLossRatio'].includes(key)
+    ? formatDecimal(metric.value)
+    : formatRatio(metric.value);
 const resultPoints = computed(() => analysis.value?.result?.points || []);
 const metricLabels: Record<string, string> = {
   cumulativeReturn: '累计收益',
@@ -288,16 +302,43 @@ const columns = computed(() => {
     frozenDelta: '冻结变化',
     averageCost: '平均成本',
     marketValue: '市值',
-    weight: '权重小数',
+    weight: '权重',
     unrealizedPnl: '未实现盈亏',
     cash: '现金',
     frozen: '冻结',
     totalAssets: '总资产',
     nav: '净值',
-    dailyReturn: '日收益小数',
+    dailyReturn: '日收益',
   };
   return fields[committed.value.kind].map((key) => ({ key, label: labels[key] }));
 });
+
+/** 按事实字段的单位格式化，不更改保存的证据。 */
+function factText(key: string, value: string | null): string {
+  if (['referencePrice', 'price', 'averageCost'].includes(key)) return formatPrice(value);
+  if (['quantity', 'availableQuantity', 'shares'].includes(key)) return formatQuantity(value);
+  if (['nav', 'netValue'].includes(key)) return formatNav(value);
+  if (['weight', 'dailyReturn'].includes(key)) return formatRatio(value);
+  if (
+    [
+      'grossAmount',
+      'fee',
+      'fees',
+      'realizedPnl',
+      'unrealizedPnl',
+      'cashBefore',
+      'cashDelta',
+      'cashAfter',
+      'frozenDelta',
+      'cash',
+      'frozen',
+      'marketValue',
+      'totalAssets',
+    ].includes(key)
+  )
+    return formatMoney(value);
+  return value ?? '—';
+}
 
 /** Only chart coordinates use Number. Exact metric and fact text is never converted. */
 async function renderCharts(current: number): Promise<void> {
@@ -311,18 +352,36 @@ async function renderCharts(current: number): Promise<void> {
   const points = resultPoints.value;
   chart = echarts.init(curve.value);
   chart.setOption({
-    tooltip: { trigger: 'axis' },
+    tooltip: { trigger: 'axis', valueFormatter: (value: unknown) => formatNav(String(value)) },
     legend: { data: ['净值', '区间收益', '回撤'] },
     xAxis: { type: 'category', data: ['INITIAL', ...points.map((point) => point.tradeDate)] },
-    yAxis: { type: 'value', scale: true },
+    yAxis: [
+      {
+        type: 'value',
+        name: '净值',
+        scale: true,
+        axisLabel: { formatter: (value: number) => formatNav(value) },
+      },
+      {
+        type: 'value',
+        name: '收益 / 回撤',
+        scale: true,
+        axisLabel: { formatter: (value: number) => formatRatio(value) },
+      },
+    ],
     series: [
       ['净值', 'nav', 1],
       ['区间收益', 'intervalReturn', 0],
       ['回撤', 'drawdown', 0],
     ].map(([name, key, initial]) => ({
       name,
+      yAxisIndex: key === 'nav' ? 0 : 1,
       type: 'line',
       showSymbol: false,
+      tooltip: {
+        valueFormatter: (value: unknown) =>
+          key === 'nav' ? formatNav(String(value)) : formatRatio(String(value)),
+      },
       data: [initial, ...points.map((point) => Number(point[String(key)]))],
     })),
   });
@@ -330,10 +389,14 @@ async function renderCharts(current: number): Promise<void> {
     const comparison = analysis.value.result.benchmark.points;
     benchmarkChart = echarts.init(benchmarkCurve.value);
     benchmarkChart.setOption({
-      tooltip: { trigger: 'axis' },
+      tooltip: { trigger: 'axis', valueFormatter: (value: unknown) => formatNav(String(value)) },
       legend: { data: ['共同日期账户', '共同日期基准'] },
       xAxis: { type: 'category', data: comparison.map((point) => point.tradeDate) },
-      yAxis: { type: 'value', scale: true },
+      yAxis: {
+        type: 'value',
+        scale: true,
+        axisLabel: { formatter: (value: number) => formatNav(value) },
+      },
       series: ['accountNav', 'benchmarkNav'].map((key, index) => ({
         name: index ? '共同日期基准' : '共同日期账户',
         type: 'line',

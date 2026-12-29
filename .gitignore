@@ -128,6 +128,9 @@ frontend/tests/*
 !frontend/tests/portfolio-valuation.browser.cjs
 !frontend/tests/portfolio-gateway.browser.cjs
 !frontend/tests/portfolio-runtime.test.cjs
+!frontend/tests/portfolio-layout.browser.cjs
+!frontend/tests/investment-display.test.cjs
+!frontend/tests/investment-display-loader.cjs
 !frontend/tests/account-gateway.browser.cjs
 !frontend/tests/account-runtime.test.cjs
 !frontend/tests/strategy-implementation.browser.cjs

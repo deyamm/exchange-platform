@@ -9,7 +9,7 @@ const { test } = require('node:test');
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 test(
-  'portfolio configurations: publish, replace, cancel, failure, dirty guard and stale response',
+  'portfolio configurations: editor publication, pending guard, cancellation, identical resubmission and stale response',
   { timeout: 60000 },
   async () => {
     const { createServer } = require('vite');
@@ -23,6 +23,10 @@ test(
       `
         const empty=id=>({version:2,asOf:'2026-12-17T01:14:00Z',fixedAssetType:null,initialNetValue:null,firstEffectiveDate:null,archivedAt:null,valuationCutoffDate:null,effective:null,pending:[],history:[],historyTotal:0,pageNo:1,pageSize:20});
         const get=id=>window.fixture.states[id] ||= empty(id);
+        export async function searchMarketTargets(){return [];}
+        export async function getPortfolioDraft(id){return {version:get(id).version,members:[{assetType:'STOCK',assetCode:'600000.SH',assetName:'浦发银行',weightPercent:'50.123456789012',orderIndex:0}],totalWeightPercent:'50.123456789012',cashWeightPercent:'49.876543210988',validForSubmission:true,validationErrors:[]};}
+        export async function equalWeightPortfolioDraft(){return ['100'];}
+        export async function savePortfolioDraft(){throw Error('本用例不应保存草稿');}
         export async function getPortfolioConfigurations(id,pageNo){
           const value=structuredClone(get(id));
           if(id==='slow') {value.fixedAssetType='INDEX'; await new Promise(resolve=>setTimeout(resolve,600));}
@@ -32,9 +36,8 @@ test(
           window.fixture.calls.push({action:'submit',id,version});
           if(window.fixture.fail)throw {code:40902,message:'版本冲突，草稿保留'};
           const state=get(id);
-          const old=state.pending[0];
+          if(state.pending.length)throw Error('存在未生效配置');
           const record={id:'cfg-'+version,sourceVersion:version,assetType:'STOCK',submittedAt:'2026-12-17T01:14:00Z',effectiveDate:'2026-12-17',effectiveAt:'2026-12-17T01:15:00Z',status:'PENDING',endedAt:null,replacedBy:null,validFrom:'2026-12-17',validUntilExclusive:null,members:[{assetType:'STOCK',assetCode:'600000.SH',assetName:'浦发银行',weightPercent:'50.123456789012',orderIndex:0}],cashWeightPercent:'49.876543210988',canCancel:true};
-          if(old) {old.status='REPLACED';old.replacedBy=record.id;old.canCancel=false;}
           state.version++;state.fixedAssetType='STOCK';state.initialNetValue='1.0';state.firstEffectiveDate='2026-12-17';state.pending=[record];state.history.unshift(record);state.historyTotal=state.history.length;
           return structuredClone(state);
         }
@@ -51,11 +54,15 @@ test(
         import {createApp, ref} from 'vue';
         import ElementPlus from 'element-plus';
         import 'element-plus/dist/index.css';
+        import {createRouter,createMemoryHistory} from 'vue-router';
+        import Editor from '/home/deyam/Stock/exchange-platform/frontend/src/views/portfolio/PortfolioDraftEditor.vue';
         import Configurations from '${frontend}/src/views/portfolio/PortfolioConfigurations.vue';
         const id=ref('stock'),version=ref(2),editable=ref(true),dirty=ref(false);
         window.fixture={id,version,editable,dirty,calls:[],states:{},fail:false};
-        createApp({components:{Configurations},setup(){return {id,version,editable,dirty}},template:'<Configurations :portfolio-id="id" :master-version="version" :editable="editable" :draft-dirty="dirty" />'})
-          .use(ElementPlus).mount('#app');
+        const router=createRouter({history:createMemoryHistory(),routes:[{path:'/',component:{template:'<div />'}}]});
+        const changed=()=>{version.value=window.fixture.states[id.value].version;};
+        createApp({components:{Editor,Configurations},setup(){return {id,version,editable,dirty,changed}},template:'<Editor :portfolio-id="id" :initial-asset-types="[]" :editable="editable" :master-version="version" @dirty-change="dirty=$event" @saved="changed" /><Configurations :portfolio-id="id" :master-version="version" :editable="editable" @changed="changed" />'})
+          .use(router).use(ElementPlus).mount('#app');
     `,
     );
     let server, chrome, ws;
@@ -85,6 +92,7 @@ test(
           alias: [
             { find: '/@/api/commonSelectorApi', replacement: mock },
             { find: '/@/api/portfolio/portfolioApi', replacement: mock },
+            { find: 'vue-router', replacement: path.join(frontend, 'node_modules/vue-router') },
             { find: 'vue-router', replacement: path.join(frontend, 'node_modules/vue-router') },
             { find: '/@', replacement: path.join(frontend, 'src') },
             {
@@ -188,28 +196,29 @@ test(
         url: `http://127.0.0.1:${server.httpServer.address().port}/__scope_test.html`,
       });
       await waitFor(`document.body.innerText.includes('暂无配置历史')`);
-      await evaluate(`window.fixture.dirty.value=true`);
+      await setInput('.weight-input input', '51');
       await waitFor(
         `[...document.querySelectorAll('button')].some(el=>el.textContent.trim()==='发布已保存草稿'&&el.disabled)`,
       );
-      await evaluate(`window.fixture.dirty.value=false`);
+      await setInput('.weight-input input', '50.123456789012');
       await click('发布已保存草稿');
       await waitFor(`document.querySelector('.el-message-box')`);
       await pause(350); // 等待Element Plus确认框过渡完成后操作
       await click('确定');
       await pause(350);
       await waitFor(
-        `document.body.innerText.includes('49.876543210988')&&document.body.innerText.includes('提交完整调仓')`,
+        `document.body.innerText.includes('49.88')&&document.body.innerText.includes('提交完整调仓')`,
       );
       assert.equal(await evaluate('window.fixture.calls[0].version'), 2);
-      assert.equal(await evaluate(`document.body.innerText.includes('初始基准：1.0')`), true);
-      await click('提交完整调仓');
-      await waitFor(`document.querySelector('.el-message-box')`);
-      await pause(350); // 等待Element Plus确认框过渡完成后操作
-      await click('确定');
-      await pause(350);
-      await waitFor(`document.body.innerText.includes('已替换')`);
-      assert.equal(await evaluate('window.fixture.calls[1].version'), 3);
+      assert.equal(await evaluate(`document.body.innerText.includes('初始基准：1.0000')`), true);
+      assert.equal(
+        await evaluate(
+          `[...document.querySelectorAll('button')].find(el=>el.textContent.trim()==='提交完整调仓').disabled`,
+        ),
+        true,
+      );
+      assert.equal(await evaluate(`document.body.innerText.includes('存在未生效配置')`), true);
+      assert.equal(await evaluate('window.fixture.calls.length'), 1);
       await click('撤销');
       await waitFor(`document.querySelector('.el-message-box')`);
       await pause(350); // 等待Element Plus确认框过渡完成后操作
@@ -218,8 +227,26 @@ test(
       await waitFor(
         `document.body.innerText.includes('已撤销')&&document.body.innerText.includes('暂无待生效配置')`,
       );
-      assert.equal(await evaluate('window.fixture.calls[2].configurationId'), 'cfg-3');
+      assert.equal(await evaluate('window.fixture.calls[1].configurationId'), 'cfg-2');
+      assert.equal(await evaluate('window.fixture.calls[1].version'), 3);
+      await waitFor(
+        `[...document.querySelectorAll('button')].some(el=>el.textContent.trim()==='提交完整调仓'&&!el.disabled)`,
+      );
+      await click('提交完整调仓');
+      await waitFor(`document.querySelector('.el-message-box')`);
+      await pause(350);
+      await click('确定');
+      await pause(350);
+      await waitFor(`window.fixture.calls.length===3`);
       assert.equal(await evaluate('window.fixture.calls[2].version'), 4);
+      await click('撤销');
+      await waitFor(`document.querySelector('.el-message-box')`);
+      await pause(350);
+      await click('确定');
+      await pause(350);
+      await waitFor(
+        `[...document.querySelectorAll('button')].some(el=>el.textContent.trim()==='提交完整调仓'&&!el.disabled)`,
+      );
       await evaluate('window.fixture.fail=true');
       await click('提交完整调仓');
       await waitFor(`document.querySelector('.el-message-box')`);
@@ -227,8 +254,20 @@ test(
       await click('确定');
       await pause(350);
       await waitFor(`document.body.innerText.includes('版本冲突，草稿保留')`);
-      assert.equal(await evaluate('window.fixture.calls.length'), 4);
+      assert.equal(await evaluate('window.fixture.calls.length'), 5);
       assert.equal(await evaluate(`document.body.innerText.includes('已撤销')`), true);
+      // 从未生效的旧替换记录没有有效区间，不能显示为“延续”。
+      await evaluate(
+        `(()=>{const state=window.fixture.states.stock;state.history.unshift({...state.history[0],id:'legacy-replaced',status:'REPLACED',validFrom:null,validUntilExclusive:null,replacedBy:'cfg-2',endedAt:'2026-12-17T01:14:30Z'});state.historyTotal=state.history.length})()`,
+      );
+      await click('刷新配置');
+      await waitFor(`document.body.innerText.includes('已失效')`);
+      await evaluate(
+        `document.querySelector('.configuration-card .el-table__expand-icon').click()`,
+      );
+      await waitFor(`document.querySelector('.record-detail')?.innerText.includes('来源版本')`);
+      const legacyDetail = await evaluate(`document.querySelector('.record-detail').innerText`);
+      assert.doesNotMatch(legacyDetail, /配置身份|替换为|生效日期|失效日期|延续/);
       await evaluate(`window.fixture.id.value='slow'`);
       await pause(50);
       await evaluate(`window.fixture.id.value='fresh';window.fixture.editable.value=false`);

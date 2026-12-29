@@ -39,6 +39,7 @@ function harness(api = {}, confirm = async () => {}) {
       Error,
       console,
       require(name) {
+        if (name.includes('investmentDisplay')) return require('./investment-display-loader.cjs')();
         if (name === 'vue') return { ...vue, onBeforeUnmount: (exit) => exits.push(exit) };
         if (name === 'vue-router')
           return {

@@ -1,7 +1,6 @@
 <template>
   <div class="portfolio-detail">
     <el-card v-loading="loading">
-      <el-button link @click="router.back()">返回列表</el-button>
       <template v-if="portfolio">
         <div class="heading">
           <div>
@@ -21,11 +20,16 @@
               }}
             </span>
           </div>
-          <el-button v-if="portfolio.capabilities.canEdit" type="primary" @click="edit"
-            >编辑基础信息</el-button
-          >
+          <div class="heading-actions">
+            <el-button v-if="portfolio.capabilities.canEdit" @click="edit">编辑基础信息</el-button>
+            <el-button type="primary" @click="router.push('/portfolio')">返回列表</el-button>
+            <el-button v-if="manualPortfolio" @click="draftOpen = true">编辑草稿</el-button>
+            <el-button v-if="portfolio.source === 'INDEPENDENT'" @click="configurationsOpen = true"
+              >配置历史</el-button
+            >
+          </div>
         </div>
-        <el-descriptions :column="2" border>
+        <el-descriptions :column="3" border>
           <el-descriptions-item label="组合类型">{{
             portfolio.portfolioType === 'STRATEGY' ? '策略' : '自定义'
           }}</el-descriptions-item>
@@ -33,10 +37,16 @@
             portfolio.source === 'ACCOUNT' ? 'H账户 · 只读' : '独立'
           }}</el-descriptions-item>
           <el-descriptions-item label="资产类别">
-            {{ portfolio.assetTypes.join('、') || '不限定' }}
+            {{ portfolio.assetTypes.map(targetTypeText).join('、') || '不限定' }}
           </el-descriptions-item>
-          <el-descriptions-item label="计算属性">
-            {{ portfolio.calculationProperty || '未知' }}
+          <el-descriptions-item label="组合模式">
+            {{
+              portfolio.calculationProperty === 'TRADABLE'
+                ? '可交易组合（含现金）'
+                : portfolio.calculationProperty === 'INDEX'
+                ? '指数组合（不含现金）'
+                : '尚未确定'
+            }}
           </el-descriptions-item>
           <el-descriptions-item label="基准">
             {{
@@ -49,10 +59,14 @@
           <el-descriptions-item label="最新净值日期">
             {{ portfolio.latestNavDate || '暂无' }}
           </el-descriptions-item>
-          <el-descriptions-item :label="portfolio.source === 'ACCOUNT' ? 'H原净值' : '理论净值'">
-            {{ portfolio.netValue ?? portfolio.valuationUnavailableReason }}
+          <el-descriptions-item :label="portfolio.source === 'ACCOUNT' ? '账户净值' : '组合净值'">
+            {{
+              portfolio.netValue == null
+                ? portfolio.valuationUnavailableReason
+                : formatNav(portfolio.netValue)
+            }}
           </el-descriptions-item>
-          <el-descriptions-item label="说明" :span="2">
+          <el-descriptions-item label="说明" :span="3">
             {{ portfolio.description || '暂无说明' }}
           </el-descriptions-item>
         </el-descriptions>
@@ -61,16 +75,20 @@
           class="fixed-strategy"
         >
           <h3>固定策略 {{ portfolio.strategyVersion }}（只读）</h3>
-          <p>原版本身份：{{ portfolio.strategyVersionId }}</p>
+          <p>策略版本ID：{{ portfolio.strategyVersionId }}</p>
           <el-alert
-            :title="strategy?.diagnostic || '正在读取固定原配置'"
+            :title="strategy?.diagnostic || '正在读取策略配置'"
             type="info"
             :closable="false"
           />
           <template v-if="strategy">
-            <p>构建模式：{{ strategyMode }}；继承类别：{{ portfolio.assetTypes.join('、') }}</p>
+            <p>
+              构建模式：{{ strategyMode }}；继承类别：{{
+                portfolio.assetTypes.map(targetTypeText).join('、')
+              }}
+            </p>
             <el-collapse
-              ><el-collapse-item title="固定策略原配置（只读）" name="fixed">
+              ><el-collapse-item title="固定策略配置（只读）" name="fixed">
                 <pre>{{ JSON.stringify(strategy.fixed.snapshot, null, 2) }}</pre>
               </el-collapse-item></el-collapse
             >
@@ -85,7 +103,13 @@
           :events="strategyEvents"
           @changed="refreshMaster"
         />
-        <template v-if="portfolio.source === 'INDEPENDENT' && portfolio.portfolioType === 'CUSTOM'">
+        <el-dialog
+          v-if="manualPortfolio"
+          v-model="draftOpen"
+          title="编辑组合草稿"
+          width="min(1180px, 95vw)"
+          :close-on-click-modal="false"
+        >
           <PortfolioDraftEditor
             :key="portfolio.id"
             :portfolio-id="portfolio.id"
@@ -93,29 +117,25 @@
             :editable="portfolio.capabilities.canEdit"
             :master-version="portfolio.version"
             :latest-snapshot="latestSnapshot"
+            :active="draftOpen"
             @dirty-change="draftDirty = $event"
             @saved="refreshMaster"
           />
+        </el-dialog>
+        <el-drawer v-model="configurationsOpen" title="配置历史" size="min(960px, 95vw)">
           <PortfolioConfigurations
+            v-if="portfolio.source === 'INDEPENDENT'"
+            :strategy="portfolio.portfolioType === 'STRATEGY'"
             :key="`${portfolio.id}-configurations`"
             :portfolio-id="portfolio.id"
             :master-version="portfolio.version"
-            :editable="portfolio.capabilities.canEdit"
+            :editable="manualPortfolio && portfolio.capabilities.canEdit"
             :draft-dirty="draftDirty"
+            :active="configurationsOpen"
             :latest-snapshot="latestSnapshot"
             @changed="refreshMaster"
           />
-        </template>
-        <PortfolioConfigurations
-          :strategy="true"
-          v-if="portfolio.source === 'INDEPENDENT' && portfolio.portfolioType === 'STRATEGY'"
-          :key="`${portfolio.id}-strategy-configurations`"
-          :portfolio-id="portfolio.id"
-          :master-version="portfolio.version"
-          :editable="false"
-          :draft-dirty="false"
-          :latest-snapshot="latestSnapshot"
-        />
+        </el-drawer>
         <AccountPortfolio
           v-if="portfolio.source === 'ACCOUNT' && portfolio.accountId"
           :key="portfolio.id"
@@ -168,6 +188,8 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { targetTypeText } from '/@/utils/marketUtils';
+import { formatNav } from '/@/utils/investmentDisplay';
 import { useRoute, useRouter } from 'vue-router';
 import { getPortfolio, getPortfolioStrategy } from '/@/api/portfolio/portfolioApi';
 import type { PortfolioView, PortfolioStrategyView } from '/@/types/portfolio';
@@ -200,6 +222,11 @@ const strategyMode = computed(() => {
   return raw && typeof raw === 'object' && 'mode' in raw ? raw.mode : '未知';
 });
 const draftDirty = ref(false);
+const draftOpen = ref(false);
+const configurationsOpen = ref(false);
+const manualPortfolio = computed(
+  () => portfolio.value?.source === 'INDEPENDENT' && portfolio.value.portfolioType === 'CUSTOM',
+);
 const latestSnapshot = ref<PortfolioSnapshot | null>(null);
 const memberAssetTypes = computed(() =>
   (portfolio.value?.fixedAssetType
@@ -217,6 +244,9 @@ async function load() {
   strategy.value = null;
   strategyError.value = '';
   latestSnapshot.value = null;
+  draftOpen.value = false;
+  configurationsOpen.value = false;
+  draftDirty.value = false;
   error.value = '';
   try {
     const result = await getPortfolio(String(route.params.id));
@@ -228,7 +258,7 @@ async function load() {
         if (current === serial) strategy.value = fixed;
       } catch (failure) {
         if (current === serial)
-          strategyError.value = failure instanceof Error ? failure.message : '原版本读取失败';
+          strategyError.value = failure instanceof Error ? failure.message : '策略版本读取失败';
       }
     }
   } catch (failure) {
@@ -281,6 +311,16 @@ onBeforeUnmount(() => {
 
 .heading h2 {
   margin: 0 0 6px;
+}
+
+.heading-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.heading-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 
 .heading span {

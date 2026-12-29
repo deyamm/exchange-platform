@@ -78,6 +78,12 @@ public class PortfolioConfigurationServiceImpl implements PortfolioConfiguration
         AccountPortfolioIdentity.requireIndependent(id);
         Portfolio portfolio = locked(id, version);
         writable(portfolio);
+        // 手工提交不再替换待生效项；共用主档行锁使并发提交仍至多接受一个待生效配置。
+        LocalDateTime submittedAfter = utc(now());
+        if (configurations.history(id).stream().anyMatch(configuration ->
+                "ACCEPTED".equals(configuration.getState()) && configuration.getEffectiveAt().isAfter(submittedAfter))) {
+            throw new BusinessException(40903, "存在未生效配置，请待其生效或撤销后再提交");
+        }
         List<PortfolioDraftMember> rows = drafts.selectByPortfolio(id);
         MarketAssetType type = validate(portfolio, rows);
         // 校验或日历HTTP跨越切换点时，必须按实际完成校验后的窗口重新复核身份。

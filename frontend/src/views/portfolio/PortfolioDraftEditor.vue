@@ -10,10 +10,16 @@
           <el-button :disabled="!ready || members.length === 0 || saving" @click="equalWeight"
             >等权分配</el-button
           >
-          <el-button type="primary" :disabled="!ready" :loading="saving" @click="save"
+          <el-button
+            type="primary"
+            :disabled="!ready || saving || !dirty"
+            :loading="saving"
+            @click="save"
             >保存草稿</el-button
           >
-          <el-button :disabled="!ready || saving || dirty" @click="validate">提交前校验</el-button>
+          <el-button type="success" :disabled="!canSubmit" :loading="saving" @click="submit">
+            {{ configurationState?.fixedAssetType ? '提交完整调仓' : '发布已保存草稿' }}
+          </el-button>
         </div>
       </div>
     </template>
@@ -37,33 +43,19 @@
           @select="add"
         />
       </div>
-      <el-input
-        v-model="filter"
-        class="member-filter"
-        clearable
-        placeholder="筛选草稿成员代码或名称"
-      />
-      <el-table :data="visibleMembers" :row-key="memberKey" empty-text="暂无匹配的草稿成员">
-        <el-table-column v-if="editable" label="顺序" width="130">
+      <p v-if="configurationState?.pending.length" class="pending-notice">
+        存在未生效配置，请待其生效或撤销后再提交。
+      </p>
+      <el-button v-if="editable" link :disabled="saving" @click="loadConfigurations()"
+        >刷新提交状态</el-button
+      >
+      <el-table :data="members" :row-key="memberKey" height="380" empty-text="暂无草稿成员">
+        <el-table-column label="代码" min-width="145">
           <template #default="{ row }">
-            <el-button link :disabled="row.orderIndex === 0 || saving" @click="move(row, -1)"
-              >上移</el-button
-            >
-            <el-button
-              link
-              :disabled="row.orderIndex === members.length - 1 || saving"
-              @click="move(row, 1)"
-              >下移</el-button
-            >
+            <el-button link type="primary" @click="navigate(row)">{{ row.assetCode }}</el-button>
           </template>
         </el-table-column>
-        <el-table-column label="标的" min-width="190">
-          <template #default="{ row }">
-            <el-button link type="primary" @click="navigate(row)"
-              >{{ row.assetCode }} {{ row.assetName }}</el-button
-            >
-          </template>
-        </el-table-column>
+        <el-table-column prop="assetName" label="名称" min-width="130" />
         <el-table-column label="草稿配置权重（%）" width="205">
           <template #default="{ row }">
             <el-input
@@ -74,21 +66,43 @@
               inputmode="decimal"
               aria-label="配置权重百分比"
             />
-            <span v-else>{{ row.weightPercent }}</span>
+            <span v-else>{{ formatPercent(row.weightPercent) }}</span>
           </template>
         </el-table-column>
         <el-table-column label="当前权重 / 生效配置偏离" min-width="210">
           <template #default="{ row }">{{ currentWeight(row.assetCode) }}</template>
         </el-table-column>
-        <el-table-column v-if="editable" label="操作" width="90">
+        <el-table-column v-if="editable" label="操作" width="150" fixed="right">
           <template #default="{ row }">
+            <el-button
+              link
+              :icon="ArrowUp"
+              aria-label="上移"
+              :disabled="row.orderIndex === 0 || saving"
+              @click="move(row, -1)"
+            />
+            <el-button
+              link
+              :icon="ArrowDown"
+              aria-label="下移"
+              :disabled="row.orderIndex === members.length - 1 || saving"
+              @click="move(row, 1)"
+            />
             <el-button link type="danger" :disabled="saving" @click="remove(row)">移除</el-button>
           </template>
         </el-table-column>
       </el-table>
       <div class="totals">
-        <span>草稿标的合计：{{ totals.total }}%</span>
-        <span v-if="assetClass === 'STOCK'">未分配现金：{{ totals.cash }}%</span>
+        <span
+          >草稿标的合计：{{
+            totals.total === '输入无效' ? totals.total : formatPercent(totals.total)
+          }}%</span
+        >
+        <span v-if="assetClass === 'STOCK'"
+          >未分配现金：{{
+            totals.cash === '输入无效' ? totals.cash : formatPercent(totals.cash)
+          }}%</span
+        >
         <span v-else-if="assetClass === 'INDEX'">指数组合不含现金；提交前须满100%</span>
         <span v-else>无成员，计算属性未知</span>
         <span v-if="dirty">有未保存编辑</span>
@@ -97,7 +111,7 @@
         class="facts"
         type="info"
         :closable="false"
-        title="草稿与生效配置分离；发布及配置原记录见下方，草稿不代表当前权重。"
+        title="先保存草稿，再发布或提交调仓。生效配置与历史记录请查看“配置历史”。"
       />
     </template>
   </el-card>
@@ -105,19 +119,24 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
-import { ElMessage } from 'element-plus';
+import { ElMessage, ElMessageBox } from 'element-plus';
+import { ArrowUp, ArrowDown } from '@element-plus/icons-vue';
+import { draftContentKey } from '/@/utils/portfolioDraft';
+import { formatPercent } from '/@/utils/investmentDisplay';
 import TargetSearchBox from '/@/components/common/TargetSearchBox.vue';
 import { useTargetNavigation } from '/@/utils/useTargetNavigation';
 import {
   equalWeightPortfolioDraft,
   getPortfolioDraft,
   savePortfolioDraft,
-  validatePortfolioDraft,
+  getPortfolioConfigurations,
+  submitPortfolioConfiguration,
 } from '/@/api/portfolio/portfolioApi';
 import type {
   PortfolioDraftMember,
   PortfolioDraftView,
   PortfolioMemberAssetType,
+  PortfolioConfigurationStateView,
 } from '/@/types/portfolio';
 import type { TargetRef } from '/@/types/targetScope';
 import type { PortfolioSnapshot } from '/@/types/portfolio';
@@ -130,6 +149,7 @@ const props = defineProps<{
   editable: boolean;
   masterVersion?: number;
   latestSnapshot?: PortfolioSnapshot | null;
+  active?: boolean;
 }>();
 const emit = defineEmits<{
   (event: 'saved'): void;
@@ -139,7 +159,7 @@ const emit = defineEmits<{
 /** 按最近成功原快照配置比较，不用可变草稿作为偏离基准。 */
 function currentWeight(code: string): string {
   const snapshot = props.latestSnapshot;
-  if (!snapshot) return '尚无成功估值';
+  if (!snapshot) return '尚未生成';
   const member = snapshot.result.members.find((row) => row.assetCode === code);
   return member
     ? `${valuationPercent(member.currentWeight)}% / ${valuationPercent(
@@ -155,23 +175,27 @@ const saving = ref(false);
 const error = ref('');
 const version = ref(0);
 const assetType = ref<PortfolioMemberAssetType>('STOCK');
-const filter = ref('');
 const searchKey = ref(0);
 const members = ref<PortfolioDraftMember[]>([]);
 const committed = ref('[]');
+const configurationState = ref<PortfolioConfigurationStateView | null>(null);
 let generation = 0;
+let configurationSerial = 0;
 const lockedType = computed(
   () => props.initialAssetTypes[0] || members.value[0]?.assetType || null,
 );
 const assetClass = computed(() => lockedType.value);
-const dirty = computed(() => JSON.stringify(members.value) !== committed.value);
-const visibleMembers = computed(() =>
-  members.value.filter((member) =>
-    `${member.assetCode} ${member.assetName}`
-      .toLowerCase()
-      .includes(filter.value.toLowerCase().trim()),
-  ),
+const dirty = computed(() => draftContentKey(members.value) !== committed.value);
+const canSubmit = computed(
+  () =>
+    ready.value &&
+    props.editable &&
+    !saving.value &&
+    !dirty.value &&
+    configurationState.value !== null &&
+    configurationState.value.pending.length === 0,
 );
+
 const totals = computed(() => {
   // 用整数刻度精确显示合计；原输入字符串始终独立，不将展示值写回权重。
   const scale = 1000000000000n;
@@ -193,18 +217,20 @@ const totals = computed(() => {
 /** 只接受当前目标的响应，失败时禁用写入并允许重新加载。 */
 async function load() {
   const current = ++generation;
+  configurationSerial++;
+  configurationState.value = null;
   loading.value = true;
   ready.value = false;
   saving.value = false;
   error.value = '';
   members.value = [];
-  filter.value = '';
   searchKey.value++;
   try {
     const result = await getPortfolioDraft(props.portfolioId);
     if (current !== generation) return;
     apply(result);
     ready.value = true;
+    await loadConfigurations(current);
   } catch (failure) {
     if (current === generation) error.value = message(failure, '草稿加载失败');
   } finally {
@@ -216,7 +242,7 @@ async function load() {
 function apply(draft: PortfolioDraftView) {
   version.value = draft.version;
   members.value = draft.members.map((member) => ({ ...member }));
-  committed.value = JSON.stringify(members.value);
+  committed.value = draftContentKey(members.value);
 }
 
 function memberKey(member: PortfolioDraftMember) {
@@ -249,7 +275,7 @@ function add(target: TargetRef) {
   searchKey.value++;
 }
 
-/** 筛选只改变视图，成员排序始终按完整集合操作。 */
+/** 成员始终按完整集合操作，删除后重排连续顺序。 */
 function remove(member: PortfolioDraftMember) {
   members.value.splice(members.value.indexOf(member), 1);
   reorder();
@@ -290,7 +316,7 @@ function message(failure: unknown, fallback: string) {
 
 /** 保存是唯一成员写入动作；失败保留当前副本。 */
 async function save() {
-  if (saving.value || !ready.value) return;
+  if (saving.value || !ready.value || !dirty.value || !props.editable) return;
   const current = generation;
   const id = props.portfolioId;
   const copy = members.value.map((member) => ({ ...member }));
@@ -332,17 +358,50 @@ async function equalWeight() {
   }
 }
 
-/** 只校验已保存版本，既不隐式保存也不执行发布。 */
-async function validate() {
-  if (saving.value || dirty.value) return;
+/** 配置状态只控制提交可用性，最终规则仍由后端在事务内重新检查。 */
+async function loadConfigurations(current = generation) {
+  const serial = ++configurationSerial;
+  configurationState.value = null;
+  try {
+    const state = await getPortfolioConfigurations(props.portfolioId);
+    if (current === generation && serial === configurationSerial) configurationState.value = state;
+  } catch (failure) {
+    if (current === generation && serial === configurationSerial)
+      error.value = message(failure, '配置状态读取失败，暂不能提交');
+  }
+}
+
+/** 仅发布已保存副本；后端在实际冻结前执行完整校验，不自动重放失败写入。 */
+async function submit() {
+  if (!canSubmit.value) return;
   const current = generation;
+  const id = props.portfolioId;
+  const expectedVersion = version.value;
   saving.value = true;
   error.value = '';
   try {
-    await validatePortfolioDraft(props.portfolioId, version.value);
-    if (current === generation) ElMessage.success('草稿通过提交前校验；尚未发布或生效');
+    await ElMessageBox.confirm(
+      '确认以已保存草稿提交完整配置？配置按交易日北京时间09:15生效。',
+      '确认配置',
+      {
+        type: 'warning',
+        confirmButtonText: '确定',
+        cancelButtonText: '取消',
+      },
+    );
+    if (current !== generation || id !== props.portfolioId || !props.editable || dirty.value)
+      return;
+    const state = await submitPortfolioConfiguration(id, expectedVersion);
+    if (current !== generation) return;
+    configurationSerial++;
+    configurationState.value = state;
+    version.value = state.version;
+    emit('saved');
+    ElMessage.success('配置已提交，等待生效');
   } catch (failure) {
-    if (current === generation) error.value = message(failure, '提交前校验未通过');
+    if (current === generation && failure !== 'cancel' && failure !== 'close') {
+      error.value = message(failure, '配置提交失败');
+    }
   } finally {
     if (current === generation) saving.value = false;
   }
@@ -350,9 +409,21 @@ async function validate() {
 
 watch(dirty, (value) => emit('dirty-change', value), { immediate: true });
 watch(
+  () => props.active,
+  (active) => {
+    if (active && !saving.value) {
+      if (dirty.value) void loadConfigurations();
+      else void load();
+    }
+  },
+);
+watch(
   () => props.masterVersion,
   (value) => {
-    if (value && value > version.value && !dirty.value && !saving.value) void load();
+    if (value && value > version.value && !saving.value) {
+      if (!dirty.value) void load();
+      else void loadConfigurations();
+    }
   },
 );
 watch(
@@ -383,6 +454,8 @@ onBeforeUnmount(() => {
 }
 .actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 8px;
 }
 .target-search {
@@ -393,10 +466,7 @@ onBeforeUnmount(() => {
 .target-search .stock-search-box {
   max-width: 520px;
 }
-.member-filter {
-  max-width: 320px;
-  margin-bottom: 12px;
-}
+
 .totals {
   display: flex;
   justify-content: flex-end;

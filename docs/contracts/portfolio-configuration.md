@@ -12,15 +12,16 @@
 
 StateView含version、asOf（UTC Instant）、fixedAssetType、initialNetValue、firstEffectiveDate、archivedAt、valuationCutoffDate、effective、pending、history、historyTotal/pageNo/pageSize。effective是服务端asOf时刻的原配置；归档后为null。pending为所有未到冻结切换点的有效项；history按生效日、sourceVersion倒序分页，页面提供完整成员展开。firstEffectiveDate为未撤销/未替换配置中最早生效日；只有仍存在有效配置时initialNetValue为精确字符串 `1.0`，它是G4初始计算基准，绝非成功净值快照。
 
-每条ConfigurationView含id、sourceVersion（提交冻结的主档/草稿版本）、assetType、submittedAt/effectiveDate/effectiveAt、status、endedAt/replacedBy、validFrom/validUntilExclusive、完整有序members、cashWeightPercent、canCancel。members沿用草稿Member字段，零权重身份亦冻结；名称为提交时由A解析的原名称，权重返回百分数字符串。股票现金为100%减标的合计，指数为null；不存现金标的或估值当前权重。
+每条ConfigurationView含id、sourceVersion（提交冻结前的组合通用修订号，不是独立草稿版本）、assetType、submittedAt/effectiveDate/effectiveAt、status、endedAt/replacedBy、validFrom/validUntilExclusive、完整有序members、cashWeightPercent、canCancel。members沿用草稿Member字段，零权重身份亦冻结；名称为提交时由A解析的原名称，权重返回百分数字符串。股票现金为100%减标的合计，指数为null；不存现金标的或估值当前权重。
 
 ## 时间、状态及并发
 
 - 生产Clock只读取服务器时刻，以毫秒UTC固化；业务日期与切换点固定Asia/Shanghai。定义C(T)=交易日T的09:15，取严格大于提交时刻的首个C(T)。09:14当日、09:15及之后下一交易日，休市顺延，迟到不能回填。
 - 锁内重新校验主档来源/类型/生命周期、version、最多500成员、类别/重复/精度/合计及生效日存续身份。类别已声明或永久固定为STOCK时允许空成员全现金完整配置；未知类别/INDEX空配置拒绝。经MasterDataClient只读已发布MARKET_TRADE_CAL，按有界370自然日集合分页，每页≤200；检查总量稳定、分页完整、唯一日期、字段、实际消费区间的自然日连续及pretrade_date链。缺日/越界/不可用50301，禁止按星期推算。发布前身份/日历读取跨过切换点时重新计算并复核，最多3次，仍不稳定明确拒绝。
-- 同主档所有写操作共用MySQL行锁及version/CAS。按服务端锁内确认顺序，同生效日的旧ACCEPTED改为REPLACED、写endedAt/replacedBy并释放active_slot；新完整配置及成员、固定类别、主档版本一起提交。唯一(portfolio_id,active_slot)为同日占用最终保护。
+- 同主档所有写操作共用MySQL行锁及version/CAS。TASK-OPT-001按用户明确调整手工提交规则：锁内检查存在未来ACCEPTED项即返回40903“存在未生效配置”，等待其生效或撤销，不覆盖待生效项。没有基于草稿内容/保存次数的提交限制；无待生效项时允许相同内容再次提交。新完整配置及成员、固定类别、主档版本一起提交。策略自动采用仍按服务端确认顺序同窗替换旧ACCEPTED、写REPLACED及endedAt/replacedBy并释放active_slot，复用freeze未改变。唯一(portfolio_id,active_slot)为同日占用最终保护。
 - 物理状态ACCEPTED/REPLACED/CANCELLED，后两者不再恢复。ACCEPTED由冻结effectiveAt与asOf派生PENDING/EFFECTIVE/HISTORICAL；09:15无需定时器写状态。已生效不可撤销/覆盖；后续调仓只建立未来配置，原内容不改。撤销最后一个仍有效的首次发布项恢复主档DRAFT，但永久类别锁和全部发布历史保留，删除仍拒绝。
 - active_slot为effective_date，仅ACCEPTED持有；即使日期已过也不释放旧占位，不允许重写已生效日。原成员/权重/提交时间/生效时间没有更新或删除业务入口；状态变化有时间和替换引用。
+- UI中发布/调仓位于草稿弹窗，配置抽屉展示生效/待生效和可展开历史并保留撤销。历史来源版本解释为组合修订号；有效期分生效日期、失效日期（当日起不再生效），有效区间无上限显示“持续有效”，REPLACED显示“已失效”，REPLACED/CANCELLED不显示生效区间。
 - 不自动重放写操作：相同version重试成功后的请求返回40902；超时后先GET主档与原历史核对，再由用户决定是否提交新版本。requestId仅追踪。前端失败保留草稿，未保存编辑时禁发；配置操作成功只对干净草稿刷新版本，脏副本不被覆盖。
 
 错误沿主档：40001规则或身份、40401组合/配置不存在、40902陈旧版本、40903归档/已生效/已结束拒绝、50301已发布依赖或覆盖不可用；Bean Validation沿公共4001/4002。数据库异常整组回滚，不能将异常解释为发布成功。

@@ -116,11 +116,9 @@
           }))
         "
       >
-        <el-table-column prop="name" label="原指标（小数）" />
-        <el-table-column label="精确原值 / 不可用原因">
-          <template #default="{ row }">{{
-            row.status === 'AVAILABLE' ? row.value : `不可用：${row.reason}`
-          }}</template>
+        <el-table-column prop="name" label="指标" />
+        <el-table-column label="数值 / 不可用原因">
+          <template #default="{ row }">{{ metricText(row, row.name) }}</template>
         </el-table-column>
       </el-table>
       <el-collapse>
@@ -174,7 +172,9 @@
             :label="column.identity.taskId"
             min-width="220"
           >
-            <template #default="{ row }">{{ metricText(column.metrics[row.name]) }}</template>
+            <template #default="{ row }">{{
+              metricText(column.metrics[row.name], row.name)
+            }}</template>
           </el-table-column>
         </el-table>
         <el-table :data="comparison.differences">
@@ -200,6 +200,7 @@
 </template>
 
 <script setup lang="ts">
+import { formatDecimal, formatRatio } from '/@/utils/investmentDisplay';
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
@@ -259,9 +260,13 @@ let comparisonEpoch = 0;
 let eventEpoch = 0;
 
 /** Exact server values stay text, including null/unavailable reasons. */
-function metricText(metric?: BacktestMetric): string {
+function metricText(metric?: BacktestMetric, key = ''): string {
   return metric?.status === 'AVAILABLE'
-    ? metric.value ?? '不可用'
+    ? metric.value == null
+      ? '不可用'
+      : key === 'sharpe'
+      ? formatDecimal(metric.value)
+      : formatRatio(metric.value)
     : `不可用：${metric?.reason || '无原指标'}`;
 }
 /** Friendly dimension names; the original basis itself remains unmodified. */

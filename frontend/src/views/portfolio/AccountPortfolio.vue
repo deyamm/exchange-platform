@@ -20,12 +20,16 @@
           {{ detail.source.account.version }}</el-descriptions-item
         >
         <el-descriptions-item label="现金 / 冻结（元）"
-          >{{ detail.source.account.cash }} /
-          {{ detail.source.account.frozen }}</el-descriptions-item
+          >{{ formatMoney(detail.source.account.cash) }} /
+          {{ formatMoney(detail.source.account.frozen) }}</el-descriptions-item
         >
-        <el-descriptions-item label="份额">{{ detail.source.account.shares }}</el-descriptions-item>
+        <el-descriptions-item label="份额">{{
+          formatQuantity(detail.source.account.shares)
+        }}</el-descriptions-item>
         <el-descriptions-item label="当前总资产（元）">{{
-          detail.currentTotalAssets ?? '未知：无同修订有效估值'
+          detail.currentTotalAssets === null
+            ? '未知：无同修订有效估值'
+            : formatMoney(detail.currentTotalAssets)
         }}</el-descriptions-item>
         <el-descriptions-item label="当前权重价格日期">{{
           detail.valuationDate || '无日终价格依据'
@@ -46,12 +50,24 @@
       </el-descriptions>
       <el-table :data="detail.positions.records" row-key="assetCode" v-loading="loading">
         <el-table-column prop="assetCode" label="股票" min-width="120" />
-        <el-table-column prop="quantity" label="实际数量" min-width="120" />
-        <el-table-column prop="frozenQuantity" label="冻结数量" min-width="110" />
-        <el-table-column prop="averageCost" label="平均成本" min-width="130" />
+        <el-table-column prop="quantity" label="实际数量" min-width="120"
+          ><template #default="{ row }">{{
+            formatQuantity(row.quantity)
+          }}</template></el-table-column
+        >
+        <el-table-column prop="frozenQuantity" label="冻结数量" min-width="110"
+          ><template #default="{ row }">{{
+            formatQuantity(row.frozenQuantity)
+          }}</template></el-table-column
+        >
+        <el-table-column prop="averageCost" label="平均成本" min-width="130"
+          ><template #default="{ row }">{{
+            formatPrice(row.averageCost)
+          }}</template></el-table-column
+        >
         <el-table-column prop="remainingCost" label="剩余成本（元）" min-width="130" />
         <el-table-column label="当前市值（元）" min-width="140"
-          ><template #default="s">{{ s.row.marketValue ?? '未知' }}</template></el-table-column
+          ><template #default="s">{{ formatMoney(s.row.marketValue) }}</template></el-table-column
         >
         <el-table-column label="当前权重" min-width="125"
           ><template #default="s">{{ weight(s.row.weight) }}</template></el-table-column
@@ -68,7 +84,7 @@
         {{ detail.source.valuationUnavailableReason }}
       </p>
       <p v-else>
-        H原净值：{{ detail.source.netValue }} · 原日终：{{
+        H原净值：{{ formatNav(detail.source.netValue) }} · 原日终：{{
           detail.source.latestSnapshot?.tradeDate
         }}
         · 原收益ID：{{ detail.source.returnId }}
@@ -80,7 +96,9 @@
       <el-table-column prop="tradeDate" label="交易日" width="120" />
       <el-table-column prop="revision" label="原修订" width="80" />
       <el-table-column prop="status" label="有效性" min-width="120" />
-      <el-table-column prop="totalAssets" label="原总资产（元）" min-width="140" />
+      <el-table-column prop="totalAssets" label="原总资产（元）" min-width="140"
+        ><template #default="{ row }">{{ formatMoney(row.totalAssets) }}</template></el-table-column
+      >
       <el-table-column label="原ID详情" min-width="150"
         ><template #default="s"
           ><el-button link @click="openSnapshot(s.row.id)">查看原快照</el-button></template
@@ -102,15 +120,25 @@
         {{ original.formedAt }}
       </p>
       <p>
-        现金 {{ original.cash }} / 市值 {{ original.marketValue }} / 总资产
-        {{ original.totalAssets }} 元
+        现金 {{ formatMoney(original.cash) }} / 市值 {{ formatMoney(original.marketValue) }} /
+        总资产 {{ formatMoney(original.totalAssets) }} 元
       </p>
       <el-table :data="original.positions" row-key="assetCode">
         <el-table-column prop="assetCode" label="股票" />
-        <el-table-column prop="quantity" label="原数量" />
-        <el-table-column prop="price" label="原价格" />
+        <el-table-column prop="quantity" label="原数量"
+          ><template #default="{ row }">{{
+            formatQuantity(row.quantity)
+          }}</template></el-table-column
+        >
+        <el-table-column prop="price" label="原价格"
+          ><template #default="{ row }">{{ formatPrice(row.price) }}</template></el-table-column
+        >
         <el-table-column prop="sourceDate" label="原价格日期" />
-        <el-table-column prop="marketValue" label="原市值（元）" />
+        <el-table-column prop="marketValue" label="原市值（元）"
+          ><template #default="{ row }">{{
+            formatMoney(row.marketValue)
+          }}</template></el-table-column
+        >
       </el-table>
       <details>
         <summary>H原输入与依据</summary>
@@ -121,6 +149,7 @@
 </template>
 
 <script setup lang="ts">
+import { formatMoney, formatNav, formatPrice, formatQuantity } from '/@/utils/investmentDisplay';
 import { onBeforeUnmount, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { getAccountPortfolio } from '/@/api/portfolio/portfolioApi';

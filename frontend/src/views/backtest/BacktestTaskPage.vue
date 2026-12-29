@@ -113,7 +113,11 @@
         <el-table-column prop="request.version" label="固定版本" />
         <el-table-column prop="request.startDate" label="开始日期" />
         <el-table-column prop="request.endDate" label="结束日期" />
-        <el-table-column prop="request.initialCapital" label="初始资金（元）" />
+        <el-table-column label="初始资金（元）"
+          ><template #default="{ row }">{{
+            formatMoney(row.request.initialCapital)
+          }}</template></el-table-column
+        >
         <el-table-column prop="status" label="状态" />
         <el-table-column label="操作"
           ><template #default="scope"
@@ -135,7 +139,9 @@
         >；保存于 {{ detail.createdAt }}（Asia/Shanghai）
       </p>
       <p>
-        初始资金：{{ detail.request.initialCapital }} 元；固定版本：{{ detail.request.version }}
+        初始资金：{{ formatMoney(detail.request.initialCapital) }} 元；固定版本：{{
+          detail.request.version
+        }}
       </p>
       <p>创建时历史执行就绪状态：未验证。实际执行逐事件核验必要数据。</p>
       <BacktestExecutionPanel
@@ -167,6 +173,7 @@
 </template>
 
 <script setup lang="ts" name="backtestTasks">
+import { formatMoney } from '/@/utils/investmentDisplay';
 import { onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import BacktestExecutionPanel from './BacktestExecutionPanel.vue';

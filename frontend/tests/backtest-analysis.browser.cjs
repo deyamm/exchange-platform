@@ -191,7 +191,7 @@ test('正式分析精确文本、原曲线与停Python后的Chrome重载', { tim
     const metric = await evaluate(
       `document.querySelector('[data-testid="metric-cumulativeReturn"]').textContent`,
     );
-    assert.equal(metric.trim(), '0.050000000000000000');
+    assert.equal(metric.trim(), '5.00%');
     assert.match(
       await evaluate(`document.querySelector('[data-testid="analysis-statistics"]').textContent`),
       /500.00/,

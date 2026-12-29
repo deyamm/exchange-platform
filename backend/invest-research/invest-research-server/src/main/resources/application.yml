@@ -1,5 +1,5 @@
 server:
-  port: ${INVEST_RESEARCH_PORT:8083}
+  port: 8083
 
 spring:
   application:
@@ -14,16 +14,16 @@ spring:
       grace-destroy: true
       datasource:
         sys_invest_research:
-          url: ${INVEST_RESEARCH_DB_URL:jdbc:mysql://localhost:3306/sys_invest_research?serverTimezone=GMT%2B8}
-          username: ${INVEST_RESEARCH_DB_USERNAME:root}
-          password: ${INVEST_RESEARCH_DB_PASSWORD:}
+          url: jdbc:mysql://localhost:3306/sys_invest_research?serverTimezone=GMT%2B8
+          username: root
+          password: qq16281091
           driver-class-name: com.mysql.cj.jdbc.Driver
 
   redis:
-    host: ${INVEST_RESEARCH_REDIS_HOST:127.0.0.1}
-    port: ${INVEST_RESEARCH_REDIS_PORT:6379}
-    password: ${INVEST_RESEARCH_REDIS_PASSWORD:}
-    database: ${INVEST_RESEARCH_REDIS_DATABASE:1}
+    host: 127.0.0.1
+    port: 6379
+    password: qq16281091
+    database: 1
     timeout: 3000ms
     lettuce:
       pool:
@@ -40,9 +40,9 @@ spring:
 
   flyway:
     enabled: true
-    url: ${spring.datasource.dynamic.datasource.sys_invest_research.url}
-    user: ${spring.datasource.dynamic.datasource.sys_invest_research.username}
-    password: ${spring.datasource.dynamic.datasource.sys_invest_research.password}
+    url: jdbc:mysql://localhost:3306/sys_invest_research?serverTimezone=GMT%2B8
+    user: root
+    password: qq16281091
     driver-class-name: com.mysql.cj.jdbc.Driver
     locations: classpath:db/migration
     baseline-on-migrate: true

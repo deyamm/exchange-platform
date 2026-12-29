@@ -66,6 +66,8 @@ function harness(api = {}, query = { taskId: 'task', attemptId: 'one' }) {
         exports: module.exports,
         Error,
         require(name) {
+          if (name.includes('investmentDisplay'))
+            return require('./investment-display-loader.cjs')();
           if (name === 'vue') return { ...vue, onBeforeUnmount: (fn) => exits.push(fn) };
           if (name === 'vue-router') return { useRoute: () => route, useRouter: () => router };
           return mocks;

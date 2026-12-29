@@ -166,9 +166,9 @@ test(
           await pause(50);
         }
         throw Error(
-          `Timed out: ${expression}\n${await evaluate('(document.body?.innerText || "")')}\n${errors.join(
-            '\n',
-          )}`,
+          `Timed out: ${expression}\n${await evaluate(
+            '(document.body?.innerText || "")',
+          )}\n${errors.join('\n')}`,
         );
       };
       const click = async (text) => {
@@ -192,11 +192,14 @@ test(
         url: `http://127.0.0.1:${server.httpServer.address().port}/__scope_test.html`,
       });
 
-      await waitFor(`(document.body?.innerText || "").includes('1.006000000000000000')`);
-      assert.equal(await evaluate(`(document.body?.innerText || "").includes('截止日原快照净值 1.006000000000000000')`), true);
-      await click('原依据');
-      await waitFor(`(document.body?.innerText || "").includes('0.198807')`);
-      assert.equal(await evaluate(`(document.body?.innerText || "").includes('50.198807')`), true);
+      await waitFor(`(document.body?.innerText || "").includes('1.0060')`);
+      assert.equal(
+        await evaluate(`(document.body?.innerText || "").includes('截止日组合净值 1.0060')`),
+        true,
+      );
+      await click('查看计算依据');
+      await waitFor(`(document.body?.innerText || "").includes('0.20')`);
+      assert.equal(await evaluate(`(document.body?.innerText || "").includes('50.20')`), true);
       await evaluate(`document.querySelector('.el-dialog__headerbtn').click()`);
       await pause(400);
       // 日期选择器的真实输入/确认流程。
@@ -204,19 +207,16 @@ test(
         `(()=>{const input=document.querySelector('.el-date-editor input');input.value='2026-12-18';input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',bubbles:true}));input.blur()})()`,
       );
       await pause(300);
-      await click('顺序补算');
+      await click('计算至所选日期');
       await waitFor(`window.fixture.calls.length===1`);
       assert.equal(await evaluate(`window.fixture.calls[0].throughDate`), '2026-12-18');
       await waitFor(`(document.body?.innerText || "").includes('本次完成1个交易日')`);
       await evaluate(`window.fixture.fail=true`);
-      await click('顺序补算');
+      await click('计算至所选日期');
       await waitFor(`(document.body?.innerText || "").includes('缺少收盘价')`);
-      assert.equal(
-        await evaluate(`(document.body?.innerText || "").includes('1.006000000000000000')`),
-        true,
-      );
+      assert.equal(await evaluate(`(document.body?.innerText || "").includes('1.0060')`), true);
       await evaluate(`window.fixture.fail=false`);
-      await click('显式修订');
+      await click('修正当日估值');
       await waitFor(`document.querySelector('.el-message-box')`);
       await pause(350);
       await setInput('.el-message-box input', '分红数据更正');
@@ -225,21 +225,17 @@ test(
       assert.equal(await evaluate(`window.fixture.calls.at(-1).reason`), '分红数据更正');
       await waitFor(`(document.body?.innerText || "").includes('后续日期需重新补算')`);
       await evaluate(`window.fixture.readFail=true`);
-      await click('刷新原记录');
+      await click('刷新记录');
       await waitFor(`(document.body?.innerText || "").includes('原记录暂不可读')`);
-      assert.equal(
-        await evaluate(`(document.body?.innerText || "").includes('1.006000000000000000')`),
-        true,
-      );
+      assert.equal(await evaluate(`(document.body?.innerText || "").includes('1.0060')`), true);
       await evaluate(`window.fixture.readFail=false;window.fixture.id.value='slow'`);
       await pause(60);
       await evaluate(`window.fixture.id.value='empty'`);
       await pause(800);
-      await waitFor(`(document.body?.innerText || "").includes('尚无成功估值；发布初始1.0不属于日终结果')`);
-      assert.equal(
-        await evaluate(`(document.body?.innerText || "").includes('1.006000000000000000')`),
-        false,
+      await waitFor(
+        `(document.body?.innerText || "").includes('净值尚未生成；发布后需计算交易日净值')`,
       );
+      assert.equal(await evaluate(`(document.body?.innerText || "").includes('1.0060')`), false);
       assert.deepEqual(errors, []);
     } finally {
       if (ws) ws.close();

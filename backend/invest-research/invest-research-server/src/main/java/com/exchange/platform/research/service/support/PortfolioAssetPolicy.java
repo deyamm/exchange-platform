@@ -47,9 +47,9 @@ public class PortfolioAssetPolicy {
         return types.isEmpty() ? null : property(types.get(0));
     }
 
-    /** 指数为指标属性，其余已有枚举为可交易属性。 */
+    /** 指数使用INDEX模式，其余已有枚举为可交易模式。 */
     private String property(MarketAssetType type) {
-        return type == MarketAssetType.INDEX ? "INDICATOR" : "TRADABLE";
+        return type == MarketAssetType.INDEX ? "INDEX" : "TRADABLE";
     }
 
     /** 当前组合能力与公共枚举本身的存在性分开。 */

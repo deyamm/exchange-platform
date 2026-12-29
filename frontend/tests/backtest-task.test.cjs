@@ -47,6 +47,8 @@ function harness(api = {}) {
         crypto: { randomUUID },
         Error,
         require(name) {
+          if (name.includes('investmentDisplay'))
+            return require('./investment-display-loader.cjs')();
           if (name === 'vue')
             return { ...vue, onMounted: () => {}, onBeforeUnmount: (fn) => exits.push(fn) };
           if (name === 'vue-router')

@@ -164,13 +164,20 @@
           </p>
           <section v-if="configuration" class="configuration">
             <h3>{{ configuration.allCash ? '显式全现金配置' : '原投资配置' }}</h3>
-            <p>绝对比例（1 = 100%），按原十进制文本展示。</p>
-            <p>总仓位 {{ configuration.exposure }}；现金比例 {{ configuration.cashWeight }}</p>
+            <p>仓位与权重以百分比展示。</p>
+            <p>
+              总仓位 {{ formatRatio(configuration.exposure) }}；现金比例
+              {{ formatRatio(configuration.cashWeight) }}
+            </p>
             <el-table :data="weights" row-key="targetCode"
               ><el-table-column prop="targetCode" label="标的" /><el-table-column
                 prop="weight"
                 label="绝对权重"
-            /></el-table>
+                ><template #default="{ row }">{{
+                  formatRatio(row.weight)
+                }}</template></el-table-column
+              ></el-table
+            >
           </section>
           <el-alert
             v-else
@@ -412,11 +419,19 @@
               <el-table-column prop="assetCode" label="标的" /><el-table-column
                 prop="targetWeight"
                 label="原目标绝对权重"
-              />
-              <el-table-column prop="actualWeight" label="所示日期实际绝对权重" /><el-table-column
-                prop="difference"
-                label="实际减目标"
-              />
+                ><template #default="{ row }">{{
+                  formatRatio(row.targetWeight)
+                }}</template></el-table-column
+              >
+              <el-table-column prop="actualWeight" label="所示日期实际绝对权重"
+                ><template #default="{ row }">{{
+                  formatRatio(row.actualWeight)
+                }}</template></el-table-column
+              ><el-table-column label="实际减目标（百分点）"
+                ><template #default="{ row }">{{
+                  ratioNumber(row.difference)
+                }}</template></el-table-column
+              >
             </el-table>
             <p v-else>偏离未知；原目标或同修订完整估值不足。</p>
             <el-collapse
@@ -452,6 +467,7 @@
 </template>
 
 <script setup lang="ts">
+import { formatRatio, ratioNumber } from '/@/utils/investmentDisplay';
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessageBox } from 'element-plus';
@@ -940,7 +956,9 @@ async function control(action: 'status' | 'trigger' | 'cancel' | 'retry', eventT
 }
 /** Restore submitted filters before loading; old results are never relabeled as a new original identity. */
 function sameOriginal(values: Record<string, unknown>): boolean {
-  return !!selected.value && text(values.kind) === kind.value && text(values.id) === originalId.value;
+  return (
+    !!selected.value && text(values.kind) === kind.value && text(values.id) === originalId.value
+  );
 }
 async function loadRoute() {
   const preserveAnalyses = sameOriginal(route.query);

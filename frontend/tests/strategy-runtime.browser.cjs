@@ -384,7 +384,7 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
         assert.ok(text.includes('原基准'));
         if (entry.kind === 'ACCOUNT_ANALYSIS') assert.ok(text.includes('0.000000000000000000'));
         if (entry.kind === 'PORTFOLIO_ANALYSIS') assert.ok(text.includes('理论收益比率'));
-        if (entry.kind === 'BACKTEST_ANALYSIS') assert.ok(text.includes('0.050000000000000000'));
+        if (entry.kind === 'BACKTEST_ANALYSIS') assert.ok(text.includes('5.00%'));
         await reload();
         await waitFor(
           `document.querySelector('.environment-original h4')?.textContent.includes(${JSON.stringify(
@@ -637,7 +637,7 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
     await waitFor(`document.querySelector('.feedback')?.textContent.includes('尚无执行反馈')`);
     assert.equal(await evaluate(`document.querySelectorAll('.controls').length`), 0);
     assert.ok(
-      await evaluate(`document.querySelector('.configuration')?.textContent.includes('0.5')`),
+      await evaluate(`document.querySelector('.configuration')?.textContent.includes('50.00%')`),
     );
     assert.ok(
       await evaluate(

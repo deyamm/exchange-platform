@@ -58,27 +58,24 @@
         :closable="false"
       />
       <el-descriptions :column="3" border>
-        <el-descriptions-item label="区间收益（小数）">{{
-          display(result.summary.intervalReturn)
+        <el-descriptions-item label="区间收益">{{
+          formatRatio(result.summary.intervalReturn)
         }}</el-descriptions-item>
         <el-descriptions-item label="期间净入金（元）">{{
-          display(result.summary.intervalNetFlow)
+          formatMoney(result.summary.intervalNetFlow)
         }}</el-descriptions-item>
         <el-descriptions-item label="期间投资盈亏（元）">{{
-          display(result.summary.intervalInvestmentPnl)
+          formatMoney(result.summary.intervalInvestmentPnl)
         }}</el-descriptions-item>
-        <el-descriptions-item label="终点当前段累计收益（小数）">{{
-          display(result.summary.currentSegmentReturn)
+        <el-descriptions-item label="终点当前段累计收益">{{
+          formatRatio(result.summary.currentSegmentReturn)
         }}</el-descriptions-item>
         <el-descriptions-item label="有效净值样本">{{
           result.summary.validSamples
         }}</el-descriptions-item>
         <el-descriptions-item label="估值口径">日终原快照 / 份额法 / CNY</el-descriptions-item>
       </el-descriptions>
-      <p>
-        收益以小数表示，0.01 为 1%。累计收益从当前净值段初值 1
-        计算；费用已包含在成本及已实现盈亏中。
-      </p>
+      <p>累计收益从当前净值段初值 1 计算；费用已包含在成本及已实现盈亏中。</p>
       <div ref="navChart" class="chart" data-testid="return-chart" />
       <el-table :data="result.points" row-key="tradeDate" size="small">
         <el-table-column prop="tradeDate" label="交易日" width="110" fixed />
@@ -86,25 +83,69 @@
           ><template #default="s">{{ pointStatus(s.row) }}</template></el-table-column
         >
         <el-table-column prop="segment" label="净值段" width="75" />
-        <el-table-column prop="cash" label="现金（元）" min-width="110" />
-        <el-table-column prop="frozen" label="其中冻结（元）" min-width="120" />
-        <el-table-column prop="marketValue" label="市值（元）" min-width="110" />
-        <el-table-column prop="totalAssets" label="总资产（元）" min-width="120" />
-        <el-table-column prop="netContributions" label="累计净投入（含初始）" min-width="165" />
-        <el-table-column prop="investmentPnl" label="累计投资盈亏（元）" min-width="155" />
-        <el-table-column prop="realizedPnl" label="已实现盈亏（元）" min-width="140" />
-        <el-table-column prop="unrealizedPnl" label="未实现盈亏（元）" min-width="140" />
-        <el-table-column prop="dividends" label="累计分红（元）" min-width="125" />
-        <el-table-column prop="fees" label="累计费用（元）" min-width="125" />
-        <el-table-column
-          prop="reconciliationDifference"
-          label="构成核对差额（元）"
-          min-width="150"
-        />
-        <el-table-column prop="shares" label="原资金份额" min-width="220" />
-        <el-table-column prop="nav" label="净值" min-width="215" />
-        <el-table-column prop="dailyReturn" label="日收益（小数）" min-width="215" />
-        <el-table-column prop="segmentReturn" label="当前段累计收益（小数）" min-width="215" />
+        <el-table-column prop="cash" label="现金（元）" min-width="110"
+          ><template #default="{ row }">{{ formatMoney(row.cash) }}</template></el-table-column
+        >
+        <el-table-column prop="frozen" label="其中冻结（元）" min-width="120"
+          ><template #default="{ row }">{{ formatMoney(row.frozen) }}</template></el-table-column
+        >
+        <el-table-column prop="marketValue" label="市值（元）" min-width="110"
+          ><template #default="{ row }">{{
+            formatMoney(row.marketValue)
+          }}</template></el-table-column
+        >
+        <el-table-column prop="totalAssets" label="总资产（元）" min-width="120"
+          ><template #default="{ row }">{{
+            formatMoney(row.totalAssets)
+          }}</template></el-table-column
+        >
+        <el-table-column prop="netContributions" label="累计净投入（含初始）" min-width="165"
+          ><template #default="{ row }">{{
+            formatMoney(row.netContributions)
+          }}</template></el-table-column
+        >
+        <el-table-column prop="investmentPnl" label="累计投资盈亏（元）" min-width="155"
+          ><template #default="{ row }">{{
+            formatMoney(row.investmentPnl)
+          }}</template></el-table-column
+        >
+        <el-table-column prop="realizedPnl" label="已实现盈亏（元）" min-width="140"
+          ><template #default="{ row }">{{
+            formatMoney(row.realizedPnl)
+          }}</template></el-table-column
+        >
+        <el-table-column prop="unrealizedPnl" label="未实现盈亏（元）" min-width="140"
+          ><template #default="{ row }">{{
+            formatMoney(row.unrealizedPnl)
+          }}</template></el-table-column
+        >
+        <el-table-column prop="dividends" label="累计分红（元）" min-width="125"
+          ><template #default="{ row }">{{ formatMoney(row.dividends) }}</template></el-table-column
+        >
+        <el-table-column prop="fees" label="累计费用（元）" min-width="125"
+          ><template #default="{ row }">{{ formatMoney(row.fees) }}</template></el-table-column
+        >
+        <el-table-column prop="reconciliationDifference" label="构成核对差额（元）" min-width="150"
+          ><template #default="{ row }">{{
+            formatMoney(row.reconciliationDifference)
+          }}</template></el-table-column
+        >
+        <el-table-column prop="shares" label="原资金份额" min-width="220"
+          ><template #default="{ row }">{{ formatQuantity(row.shares) }}</template></el-table-column
+        >
+        <el-table-column prop="nav" label="净值" min-width="215"
+          ><template #default="{ row }">{{ formatNav(row.nav) }}</template></el-table-column
+        >
+        <el-table-column prop="dailyReturn" label="日收益" min-width="215"
+          ><template #default="{ row }">{{
+            formatRatio(row.dailyReturn)
+          }}</template></el-table-column
+        >
+        <el-table-column prop="segmentReturn" label="当前段累计收益" min-width="215"
+          ><template #default="{ row }">{{
+            formatRatio(row.segmentReturn)
+          }}</template></el-table-column
+        >
       </el-table>
       <h4>可选基准</h4>
       <p v-if="result.benchmark.status !== 'AVAILABLE'" data-testid="return-benchmark-diagnostic">
@@ -121,9 +162,9 @@
           {{ result.benchmark.commonDates.length }} 日，同起点归一为 1。
         </p>
         <p>
-          共同区间账户收益：{{ result.benchmark.accountReturn }}；基准收益：{{
-            result.benchmark.benchmarkReturn
-          }}；超额收益：{{ result.benchmark.excessReturn }}（均为小数）。
+          共同区间账户收益：{{ formatRatio(result.benchmark.accountReturn) }}；基准收益：{{
+            formatRatio(result.benchmark.benchmarkReturn)
+          }}；超额收益：{{ formatRatio(result.benchmark.excessReturn) }}。
         </p>
         <div ref="benchmarkChart" class="chart" />
       </template>
@@ -137,6 +178,7 @@
 </template>
 
 <script setup lang="ts">
+import { formatMoney, formatNav, formatQuantity, formatRatio } from '/@/utils/investmentDisplay';
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import * as echarts from 'echarts';
 import {
@@ -180,11 +222,6 @@ let generation = 0;
 let listSerial = 0;
 let detailSerial = 0;
 
-/** 金额/收益展示保留服务端文本，null不能伪装为0。 */
-function display(value: string | null) {
-  return value ?? '不可用';
-}
-
 /** 业务异常解释优先于技术状态。 */
 function pointStatus(point: AccountReturnPoint) {
   return (
@@ -220,10 +257,14 @@ async function draw() {
     ),
   ];
   chart.setOption({
-    tooltip: { trigger: 'axis' },
+    tooltip: { trigger: 'axis', valueFormatter: (value: unknown) => formatNav(String(value)) },
     legend: {},
     xAxis: { type: 'category', data: value.points.map((point) => point.tradeDate) },
-    yAxis: { type: 'value', scale: true },
+    yAxis: {
+      type: 'value',
+      scale: true,
+      axisLabel: { formatter: (value: number) => formatNav(value) },
+    },
     series: blocks.map((block) => ({
       name: `有效区间 ${block}`,
       type: 'line',
@@ -236,10 +277,14 @@ async function draw() {
   if (value.benchmark.status === 'AVAILABLE' && benchmarkChart.value) {
     comparison = echarts.init(benchmarkChart.value);
     comparison.setOption({
-      tooltip: { trigger: 'axis' },
+      tooltip: { trigger: 'axis', valueFormatter: (value: unknown) => formatNav(String(value)) },
       legend: {},
       xAxis: { type: 'category', data: value.benchmark.points.map((point) => point.tradeDate) },
-      yAxis: { type: 'value', scale: true },
+      yAxis: {
+        type: 'value',
+        scale: true,
+        axisLabel: { formatter: (value: number) => formatNav(value) },
+      },
       series: [
         {
           name: '账户（共同区间）',

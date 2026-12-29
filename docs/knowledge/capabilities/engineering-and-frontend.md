@@ -70,3 +70,5 @@
 - **关键约束**：前端 Number/后端 float 适合既有展示；build_meta 的 dataVersion 是展示日期，不是不可变 Dataset 版本或完整血缘。performance_utils 同时存在总体标准差与样本标准差等不同函数；指数区间年化按价格行数 len(window)/252 换算，波动率使用总体标准差，简化 Sharpe 为年化收益除以波动率，未按 planned 固化无风险配置和日超额收益口径。风险等级 placeholder、空的 Alpha/Beta 等不算已实现算法。不能因为使用252就推定满足投资净值、有效收益样本、现金流和归因要求。
 - **对应测试**：未定位到图表生命周期和行情绩效内核的专用既有测试；[market-target.test.cjs](../../../frontend/tests/market-target.test.cjs) 只提供邻接导航证据，不能证明财务/绩效正确。
 - **后续场景与建议**：P-06/B-04/H-07 图表容器**直接复用**，业务 option 由新模块提供；技术指标可在相同输入/口径下**兼容扩展**使用；投资绩效、资金收益和账务估值**仅参考设计**。**不应复用**行情简化 Sharpe 或 dataVersion 字段作为投资绩效验收/历史版本保证。
+
+投资页面展示增量（TASK-OPT-001）：`frontend/src/utils/investmentDisplay.ts`提供十进制字符串/BigInt的金额2位、价格/净值4位、比例百分比2位、系数4位和数量原精度展示；`portfolioValuation.ts`兼容导出比例/偏离转换，P/S/B/H页面直接复用。已是百分数的字段用formatPercent，归一比例用formatRatio/ratioNumber，仅换算一次；不回写业务输入或历史证据，不构成新的绩效内核。

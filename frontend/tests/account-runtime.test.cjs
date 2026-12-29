@@ -40,6 +40,7 @@ function harness(overrides = {}, router = { push: async () => {} }) {
       defineProps: () => props,
       defineEmits: () => (event) => changes.push(event),
       require(name) {
+        if (name.includes('investmentDisplay')) return require('./investment-display-loader.cjs')();
         if (name === 'vue') return { ...vue, onBeforeUnmount: (exit) => exits.push(exit) };
         if (name === 'vue-router') return { useRouter: () => router };
         if (name.includes('strategyRuntimeApi'))
@@ -188,6 +189,7 @@ function summaryHarness(summarizeDailyAccounts) {
       Map,
       Set,
       require(name) {
+        if (name.includes('investmentDisplay')) return require('./investment-display-loader.cjs')();
         if (name === 'vue')
           return {
             ...vue,

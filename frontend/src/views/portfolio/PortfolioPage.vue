@@ -8,7 +8,7 @@
         </div>
         <el-button type="primary" @click="openCreate">新建组合</el-button>
       </div>
-      <el-form inline @submit.prevent="search">
+      <el-form inline class="search-form" @submit.prevent="search">
         <el-form-item label="名称或编码">
           <el-input v-model="filters.keyword" clearable @keyup.enter="search" />
         </el-form-item>
@@ -65,11 +65,14 @@
         </el-table-column>
         <el-table-column label="最新净值" min-width="170">
           <template #default="{ row }">
-            {{ row.latestNavDate || '暂无' }} · {{ row.netValue ?? row.valuationUnavailableReason }}
+            {{ row.latestNavDate || '暂无' }} ·
+            {{ row.netValue == null ? row.valuationUnavailableReason : formatNav(row.netValue) }}
           </template>
         </el-table-column>
         <el-table-column label="状态" width="100">
-          <template #default="{ row }">{{ statusText(row.status) }}</template>
+          <template #default="{ row }"
+            ><el-tag :type="statusColor(row.status)">{{ statusText(row.status) }}</el-tag></template
+          >
         </el-table-column>
         <el-table-column label="操作" width="310" fixed="right">
           <template #default="{ row }">
@@ -197,6 +200,8 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { targetTypeText } from '/@/utils/marketUtils';
+import { formatNav } from '/@/utils/investmentDisplay';
 import PortfolioStrategyPicker from './PortfolioStrategyPicker.vue';
 import type { StrategyVersionView } from '/@/api/strategy/versionApi';
 import { useRouter } from 'vue-router';
@@ -333,7 +338,14 @@ function statusText(status: string) {
 
 /** 类别为空明示未限定。 */
 function categoryText(types: string[]) {
-  return types.length ? types.join('、') : '不限定';
+  return types.length ? types.map(targetTypeText).join('、') : '不限定';
+}
+
+function statusColor(status: string): 'success' | 'warning' | 'info' | 'danger' {
+  if (status === 'PUBLISHED' || status === 'ENABLED') return 'success';
+  if (status === 'DRAFT') return 'warning';
+  if (status === 'DISABLED') return 'danger';
+  return 'info';
 }
 
 /** 展开主档详情。 */
@@ -505,6 +517,28 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+.search-form {
+  display: grid;
+  grid-template-columns: minmax(160px, 1.5fr) repeat(4, minmax(110px, 1fr)) auto;
+  gap: 10px;
+}
+.search-form :deep(.el-form-item) {
+  margin-right: 0;
+  min-width: 0;
+}
+.search-form :deep(.el-form-item__content) {
+  min-width: 0;
+}
+.search-form :deep(.el-input),
+.search-form :deep(.el-select) {
+  width: 100%;
+  min-width: 0;
+}
+@media (max-width: 1150px) {
+  .search-form {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
 .portfolio-page {
   padding: 18px;
 }

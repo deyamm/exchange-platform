@@ -50,11 +50,11 @@
         <el-descriptions :column="3" border>
           <el-descriptions-item label="币种">{{ result.currency }}</el-descriptions-item>
           <el-descriptions-item label="资产总额">{{
-            result.totalAssets ?? '不可用'
+            formatMoney(result.totalAssets)
           }}</el-descriptions-item>
           <el-descriptions-item label="现金 / 证券"
-            >{{ result.cash ?? '不可用' }} /
-            {{ result.securitiesValue ?? '不可用' }}</el-descriptions-item
+            >{{ formatMoney(result.cash) }} /
+            {{ formatMoney(result.securitiesValue) }}</el-descriptions-item
           >
         </el-descriptions>
         <h3>账户原事实</h3>
@@ -65,7 +65,11 @@
           <el-table-column prop="currency" label="原币种" />
           <el-table-column prop="valuationDate" label="原估值日" />
           <el-table-column prop="revision" label="日终修订" />
-          <el-table-column prop="totalAssets" label="原总资产" />
+          <el-table-column prop="totalAssets" label="原总资产"
+            ><template #default="{ row }">{{
+              formatMoney(row.totalAssets)
+            }}</template></el-table-column
+          >
           <el-table-column label="账户占比"
             ><template #default="s">{{ percent(s.row.weight) }}</template></el-table-column
           >
@@ -79,7 +83,9 @@
           <el-table-column prop="accountName" label="账户" />
           <el-table-column prop="returnStartDate" label="收益起点" />
           <el-table-column prop="returnEndDate" label="收益终点" />
-          <el-table-column prop="netValue" label="H原净值" />
+          <el-table-column prop="netValue" label="H原净值"
+            ><template #default="{ row }">{{ formatNav(row.netValue) }}</template></el-table-column
+          >
           <el-table-column label="原区间收益"
             ><template #default="s">{{ percent(s.row.intervalReturn) }}</template></el-table-column
           >
@@ -97,7 +103,11 @@
           <el-table-column prop="assetCode" label="标的" />
           <el-table-column prop="assetName" label="名称" />
           <el-table-column prop="accountCount" label="账户数" />
-          <el-table-column prop="marketValue" label="原市值" />
+          <el-table-column prop="marketValue" label="原市值"
+            ><template #default="{ row }">{{
+              formatMoney(row.marketValue)
+            }}</template></el-table-column
+          >
         </el-table>
       </template>
     </el-card>
@@ -105,6 +115,7 @@
 </template>
 
 <script setup lang="ts">
+import { formatMoney, formatNav } from '/@/utils/investmentDisplay';
 import { onMounted, onBeforeUnmount, ref } from 'vue';
 import { queryAccounts } from '/@/api/account/accountApi';
 import { summarizeDailyAccounts } from '/@/api/portfolio/portfolioApi';

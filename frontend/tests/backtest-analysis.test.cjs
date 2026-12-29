@@ -48,6 +48,8 @@ function harness(api = {}) {
         defineProps: () => props,
         window: { addEventListener() {}, removeEventListener() {} },
         require(name) {
+          if (name.includes('investmentDisplay'))
+            return require('./investment-display-loader.cjs')();
           return name === 'vue'
             ? { ...vue, onBeforeUnmount: (fn) => exits.push(fn) }
             : name === 'echarts'

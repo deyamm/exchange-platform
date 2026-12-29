@@ -20,9 +20,15 @@
       <el-table-column label="状态" min-width="110"
         ><template #default="s">{{ statusLabel(s.row.status) }}</template></el-table-column
       >
-      <el-table-column prop="cash" label="现金（元）" min-width="120" />
-      <el-table-column prop="marketValue" label="证券市值（元）" min-width="130" />
-      <el-table-column prop="totalAssets" label="总资产（元）" min-width="130" />
+      <el-table-column prop="cash" label="现金（元）" min-width="120"
+        ><template #default="{ row }">{{ formatMoney(row.cash) }}</template></el-table-column
+      >
+      <el-table-column prop="marketValue" label="证券市值（元）" min-width="130"
+        ><template #default="{ row }">{{ formatMoney(row.marketValue) }}</template></el-table-column
+      >
+      <el-table-column prop="totalAssets" label="总资产（元）" min-width="130"
+        ><template #default="{ row }">{{ formatMoney(row.totalAssets) }}</template></el-table-column
+      >
       <el-table-column prop="formedAt" label="形成时间" min-width="210" />
       <el-table-column label="操作" width="90"
         ><template #default="s"
@@ -50,8 +56,12 @@
         title="此快照待复核，请按交易日顺序显式更正后再使用。"
       />
       <el-descriptions :column="3" border>
-        <el-descriptions-item label="现金（元）">{{ detail.cash }}</el-descriptions-item>
-        <el-descriptions-item label="市值（元）">{{ detail.marketValue }}</el-descriptions-item>
+        <el-descriptions-item label="现金（元）">{{
+          formatMoney(detail.cash)
+        }}</el-descriptions-item>
+        <el-descriptions-item label="市值（元）">{{
+          formatMoney(detail.marketValue)
+        }}</el-descriptions-item>
         <el-descriptions-item label="总资产（元）">{{ detail.totalAssets }}</el-descriptions-item>
         <el-descriptions-item label="形成时间">{{ detail.formedAt }}</el-descriptions-item>
         <el-descriptions-item label="修订原因">{{ detail.reason }}</el-descriptions-item>
@@ -61,9 +71,19 @@
       </el-descriptions>
       <el-table :data="detail.positions" row-key="assetCode" size="small">
         <el-table-column prop="assetCode" label="股票" width="120" />
-        <el-table-column prop="quantity" label="原持仓数量" min-width="150" />
-        <el-table-column prop="price" label="估值价格" min-width="130" />
-        <el-table-column prop="marketValue" label="市值（元）" min-width="120" />
+        <el-table-column prop="quantity" label="原持仓数量" min-width="150"
+          ><template #default="{ row }">{{
+            formatQuantity(row.quantity)
+          }}</template></el-table-column
+        >
+        <el-table-column prop="price" label="估值价格" min-width="130"
+          ><template #default="{ row }">{{ formatPrice(row.price) }}</template></el-table-column
+        >
+        <el-table-column prop="marketValue" label="市值（元）" min-width="120"
+          ><template #default="{ row }">{{
+            formatMoney(row.marketValue)
+          }}</template></el-table-column
+        >
         <el-table-column prop="sourceDate" label="实际价格日期" width="130" />
         <el-table-column label="估值说明" min-width="160"
           ><template #default="s">{{
@@ -93,6 +113,7 @@
 </template>
 
 <script setup lang="ts">
+import { formatMoney, formatPrice, formatQuantity } from '/@/utils/investmentDisplay';
 import { ref, watch } from 'vue';
 import {
   getAccountSnapshots,

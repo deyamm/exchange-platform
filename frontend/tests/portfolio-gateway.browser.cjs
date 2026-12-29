@@ -86,12 +86,17 @@ test(
           ],
         },
         server: {
-          // 与Gateway正式application.yml允许的本地开发Origin一致；端口占用时明确失败。
+          // 临时端口不占用用户开发服务；代理按正式允许的开发Origin发送，测试不覆盖CORS策略。
           host: 'localhost',
-          port: 8888,
-          strictPort: true,
+          port: 0,
           fs: { allow: [frontend, directory] },
-          proxy: { '/api': { target: gateway, changeOrigin: true } },
+          proxy: {
+            '/api': {
+              target: gateway,
+              changeOrigin: true,
+              headers: { origin: 'http://localhost:8888' },
+            },
+          },
         },
       });
       await server.listen();
@@ -142,7 +147,10 @@ test(
           else item.resolve(message.result);
         }
         if (message.method === 'Runtime.exceptionThrown')
-          errors.push(message.params.exceptionDetails.text);
+          errors.push(
+            message.params.exceptionDetails.exception?.description ||
+              message.params.exceptionDetails.text,
+          );
       });
       const call = (method, params = {}) =>
         new Promise((resolve, reject) => {
@@ -170,6 +178,8 @@ test(
         throw Error(
           `Timed out: ${expression}\n${await evaluate(
             '(document.body?.innerText || "")',
+          )}\n${await evaluate(
+            'JSON.stringify({url:location.href,readyState:document.readyState,html:document.documentElement.outerHTML.slice(0,4000)})',
           )}\n${errors.join('\n')}`,
         );
       };
@@ -244,7 +254,7 @@ test(
         });
       }
       await call('Page.navigate', {
-        url: 'http://localhost:8888/__portfolio_gateway_test.html',
+        url: `http://localhost:${server.httpServer.address().port}/__portfolio_gateway_test.html`,
       });
 
       if (spec.accountAnalysis) {
@@ -320,16 +330,16 @@ test(
           `document.querySelector('[data-testid="performance-basis"]').innerText`,
         );
         const reportId = basis.match(/PPERF[A-Za-z0-9_-]+/)[0];
-        await waitFor(`document.querySelector('${section}')?.innerText.includes('1.811000%')`);
+        await waitFor(`document.querySelector('${section}')?.innerText.includes('1.81%')`);
         const text = await evaluate(`document.querySelector('${section}').innerText`);
-        assert.match(text, /2.261250%/);
+        assert.match(text, /2.26%/);
         assert.match(text, /UNKNOWN/);
         assert.match(text, /NOT_CONFIGURED/);
         assert.match(text, /区间收益/);
-        assert.match(text, /现金收益 0.000000%/);
-        assert.match(text, /差异 0.000000%/);
+        assert.match(text, /现金收益 0.00%/);
+        assert.match(text, /差异 0.00%/);
         await evaluate(`(() => {
-          const title=[...document.querySelectorAll('${section} .el-collapse-item__header')].find(x=>x.innerText.includes('原净值'));
+          const title=[...document.querySelectorAll('${section} .el-collapse-item__header')].find(x=>x.innerText.includes('每日净值'));
           title.click();
         })()`);
         await waitFor(
@@ -360,14 +370,14 @@ test(
           `!window.__p06ReloadMarker && document.querySelector('${section}')?.innerText.includes('${reportId}')`,
         );
         await evaluate(`(() => {
-          const button=[...document.querySelectorAll('${section} button')].find(x=>x.innerText.includes('读取原结果'));
+          const button=[...document.querySelectorAll('${section} button')].find(x=>x.innerText.includes('查看结果'));
           button.click();
         })()`);
         await waitFor(
           `document.querySelector('[data-testid="performance-basis"]')?.innerText.includes('${reportId}')`,
         );
         assert.equal(
-          await evaluate(`document.querySelector('${section}').innerText.includes('1.811000%')`),
+          await evaluate(`document.querySelector('${section}').innerText.includes('1.81%')`),
           true,
         );
         await fs.writeFile(resultFile, spec.expectedSnapshotId);
@@ -401,21 +411,24 @@ test(
               spec.expectedSnapshotId,
             )})`,
           );
-          await waitFor(
-            `document.querySelector('${section}')?.innerText.includes('1.000000000000000000')`,
+          await waitFor(`document.querySelector('${section}')?.innerText.includes('70.53%')`);
+          await evaluate(`document.querySelector('${section} details.basis summary').click()`);
+          await evaluate(
+            `[...document.querySelectorAll('${section} .el-tabs__item')].find(el=>el.innerText.includes('标的收益相关性')).click()`,
           );
+          await waitFor(`document.querySelector('${section}')?.innerText.includes('1.0000')`);
           const text = await evaluate(`document.querySelector('${section}').innerText`);
-          assert.match(text, /数量分母 2 个证券成员/);
+          assert.match(text, /数量包含零权重成员/);
           assert.match(text, /现金单列/);
           assert.match(text, /UNKNOWN/);
           assert.match(text, /共同有效日期/);
           assert.match(text, /2026-12-17/);
           assert.match(text, /2026-12-18/);
-          assert.match(text, /70.533635%/);
+
           const cells = await evaluate(`(() => {
             const row=[...document.querySelectorAll('${section} .el-table__row')].find(el =>
               el.innerText.includes('600000.SH') && el.innerText.includes('000001.SZ') &&
-              el.innerText.includes('1.000000000000000000'));
+              el.innerText.includes('1.0000'));
             return row ? [...row.querySelectorAll('td .cell')].map(el=>el.innerText.trim()) : [];
           })()`);
           assert.equal(cells[2], '2', 'actual correlation row displays two common samples');
@@ -505,7 +518,7 @@ test(
             '500.00',
           )}`,
         );
-        await waitFor(contains('50.000000%'));
+        await waitFor(contains('50.00%'));
         assert.equal(
           await evaluate(`!!document.querySelector('.valuations,.draft-editor,.runtime-card')`),
           false,
@@ -664,8 +677,8 @@ test(
           `(()=>{const el=document.querySelector('.valuations .el-date-editor input');el.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',bubbles:true}));el.blur()})()`,
         );
         await pause(300);
-        await click('顺序补算');
-        await waitFor(contains('1.005000000000000000'));
+        await click('计算至所选日期');
+        await waitFor(contains('1.0050'));
         await signal('next');
         await click('受理决策事件');
         await waitAdoptions(2);
@@ -679,7 +692,7 @@ test(
         );
         await call('Page.reload');
         await waitFor(contains(firstInstance));
-        await waitFor(contains('1.005000000000000000'));
+        await waitFor(contains('1.0050'));
         await waitFor(contains('ADOPTED'));
         // Hold the genuine original response, switch P, then release the old bytes.
         holdWhen = (url) =>
@@ -786,7 +799,7 @@ test(
 
         await choose(0, spec.strategyCode);
         await choose(1, '1.0.0');
-        await waitFor(contains('固定策略原配置（只读）'));
+        await waitFor(contains('固定策略配置（只读）'));
         await input('.el-dialog input[maxlength="64"]', 'P01-BROWSER');
         await input('.el-dialog input[maxlength="100"]', '浏览器策略组合');
         await click('保存');
@@ -813,7 +826,7 @@ test(
         await rowClick('P01-UI-G1', '详情');
         await waitFor(contains(spec.versionId));
         await waitFor(contains('尚无运行实例'));
-        await waitFor(contains('尚无成功估值'));
+        await waitFor(contains('净值尚未生成'));
         const id = await evaluate(`window.testRouter.currentRoute.value.params.id`);
         holdWhen = (url) => url.pathname.endsWith('/portfolios/' + spec.initialPortfolioId);
         await evaluate(`window.testRouter.push('/portfolio/${spec.initialPortfolioId}')`);
@@ -913,9 +926,9 @@ test(
       await waitFor(
         `document.querySelector('.el-date-editor input') && !document.querySelector('.valuations .el-loading-mask')`,
       );
-      if (spec.startEmpty) await waitFor(contains('尚无成功估值；发布初始1.0不属于日终结果'));
+      if (spec.startEmpty) await waitFor(contains('净值尚未生成；发布后需计算交易日净值'));
       if (spec.revisionDate) {
-        await rowClick(spec.revisionDate, '显式修订');
+        await rowClick(spec.revisionDate, '修正当日估值');
         await waitFor(`document.querySelector('.el-message-box input')`);
         await pause(350);
         await input('.el-message-box input', '隔离来源现金分红更正');
@@ -927,25 +940,32 @@ test(
           )};input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',bubbles:true}));input.blur()})()`,
         );
         await pause(300);
-        await click('顺序补算');
+        await click('计算至所选日期');
       }
-      await waitFor(contains(spec.expectedNav));
+      await waitFor(contains(Number(spec.expectedNav).toFixed(4)));
       if (spec.expectedDays !== undefined)
         await waitFor(contains(`本次完成${spec.expectedDays}个交易日`));
+      await click('配置历史');
+      await waitFor(`document.querySelector('.el-drawer')?.getBoundingClientRect().width>0`);
       for (const text of spec.expectedText || []) await waitFor(contains(text));
-      await waitFor(contains(`当前权重与现金漂移来自 ${spec.expectedDate} 原快照`));
+      await waitFor(contains(`当前权重与现金漂移来自 ${spec.expectedDate} 的估值记录`));
+      await evaluate(`document.querySelector('.el-drawer__close-btn').click()`);
+      await pause(350);
       // 整页重载后必须仍能读到原事实；每个场景再对照SQL，而非只检查计算响应。
       await call('Page.reload');
-      await waitFor(contains(spec.expectedNav));
-      await waitFor(contains(`当前权重与现金漂移来自 ${spec.expectedDate} 原快照`));
+      await waitFor(contains(Number(spec.expectedNav).toFixed(4)));
+      await click('配置历史');
+      await waitFor(contains(`当前权重与现金漂移来自 ${spec.expectedDate} 的估值记录`));
+      await evaluate(`document.querySelector('.el-drawer__close-btn').click()`);
+      await pause(350);
       await evaluate(
         `(()=>{const row=[...document.querySelectorAll('.valuations tr')].find(el=>el.innerText.includes(${JSON.stringify(
           spec.expectedDate,
-        )})&&el.innerText.includes('有效原记录'));if(!row)throw Error('Missing valid snapshot');[...row.querySelectorAll('button')].find(el=>el.textContent.trim()==='原依据').click()})()`,
+        )})&&el.innerText.includes('有效记录'));if(!row)throw Error('Missing valid snapshot');[...row.querySelectorAll('button')].find(el=>el.textContent.trim()==='查看计算依据').click()})()`,
       );
-      await waitFor(`document.querySelector('.el-dialog__body')?.innerText.includes('原快照')`);
+      await waitFor(`document.querySelector('.el-dialog__body')?.innerText.includes('估值记录')`);
       const snapshotId = await evaluate(
-        `(()=>{const text=document.querySelector('.el-dialog__body').innerText;return text.match(/原快照\\s+([^\\s·]+)/)?.[1]||null})()`,
+        `(()=>{const text=document.querySelector('.el-dialog__body').innerText;return text.match(/估值记录\\s+([^\\s·]+)/)?.[1]||null})()`,
       );
       assert.ok(snapshotId, 'the original snapshot id must be shown by the page');
       await fs.writeFile(resultFile, snapshotId);

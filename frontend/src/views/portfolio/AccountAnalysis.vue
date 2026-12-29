@@ -38,10 +38,10 @@
           percent(report.result.metrics.intervalReturn)
         }}</el-descriptions-item>
         <el-descriptions-item label="投资盈亏（元）">{{
-          report.result.summary.intervalInvestmentPnl ?? '不可用'
+          formatMoney(report.result.summary.intervalInvestmentPnl)
         }}</el-descriptions-item>
         <el-descriptions-item label="外部净入金（元）">{{
-          report.result.summary.intervalNetFlow ?? '不可用'
+          formatMoney(report.result.summary.intervalNetFlow)
         }}</el-descriptions-item>
         <el-descriptions-item label="最大回撤">{{
           percent(report.result.metrics.maxDrawdown)
@@ -50,7 +50,9 @@
           percent(report.result.metrics.annualizedVolatility)
         }}</el-descriptions-item>
         <el-descriptions-item label="夏普">{{
-          report.result.metrics.sharpe?.value ?? report.result.metrics.sharpe?.reason
+          report.result.metrics.sharpe?.value == null
+            ? report.result.metrics.sharpe?.reason
+            : formatDecimal(report.result.metrics.sharpe.value)
         }}</el-descriptions-item>
       </el-descriptions>
       <p>
@@ -67,7 +69,9 @@
         <el-table-column prop="tradeDate" label="原日期" />
         <el-table-column prop="snapshotId" label="H原日终ID" />
         <el-table-column prop="status" label="原状态" />
-        <el-table-column prop="nav" label="原净值" />
+        <el-table-column prop="nav" label="原净值"
+          ><template #default="{ row }">{{ formatNav(row.nav) }}</template></el-table-column
+        >
         <el-table-column label="实际日收益"
           ><template #default="s">{{ ratio(s.row.dailyReturn) }}</template></el-table-column
         >
@@ -80,14 +84,22 @@
         {{ report.result.structure.revision }} / 账务 {{ report.result.structure.accountVersion }}
       </p>
       <p>
-        现金 {{ report.result.structure.cash ?? '未知' }}；现金占比
+        现金 {{ formatMoney(report.result.structure.cash) }}；现金占比
         {{ percent(report.result.structure.cashWeight) }}；前5大证券占比
         {{ percent(report.result.structure.topWeight) }}
       </p>
       <el-table :data="report.result.structure.members" row-key="assetCode">
         <el-table-column prop="assetCode" label="标的" />
-        <el-table-column prop="quantity" label="实际数量" />
-        <el-table-column prop="marketValue" label="原市值" />
+        <el-table-column prop="quantity" label="实际数量"
+          ><template #default="{ row }">{{
+            formatQuantity(row.quantity)
+          }}</template></el-table-column
+        >
+        <el-table-column prop="marketValue" label="原市值"
+          ><template #default="{ row }">{{
+            formatMoney(row.marketValue)
+          }}</template></el-table-column
+        >
         <el-table-column label="资产占比"
           ><template #default="s">{{ percent(s.row.weight) }}</template></el-table-column
         >
@@ -98,7 +110,10 @@
           ><el-table-column prop="label" label="原分类" /><el-table-column
             prop="marketValue"
             label="原市值"
-          /><el-table-column label="占比"
+            ><template #default="{ row }">{{
+              formatMoney(row.marketValue)
+            }}</template></el-table-column
+          ><el-table-column label="占比"
             ><template #default="s">{{ percent(s.row.weight) }}</template></el-table-column
           ></el-table
         >
@@ -107,29 +122,60 @@
       <p data-testid="account-contribution">
         {{
           report.result.contributions.reason || report.result.contributions.feeTreatment
-        }}；贡献合计 {{ report.result.contributions.contributionSum ?? '不可用' }} / 投资盈亏
-        {{ report.result.contributions.investmentPnl ?? '不可用' }} / 差额
-        {{ report.result.contributions.reconciliationDifference ?? '不可用' }}
+        }}；贡献合计 {{ formatMoney(report.result.contributions.contributionSum) }} / 投资盈亏
+        {{ formatMoney(report.result.contributions.investmentPnl) }} / 差额
+        {{ formatMoney(report.result.contributions.reconciliationDifference) }}
       </p>
       <el-table :data="report.result.contributions.members" row-key="assetCode">
         <el-table-column prop="assetCode" label="标的" /><el-table-column
           prop="beginValue"
           label="期初估值"
-        /><el-table-column prop="endValue" label="期末估值" /><el-table-column
-          prop="netInvestmentCash"
-          label="实际净现金"
-        /><el-table-column prop="feesIncluded" label="已含费用" /><el-table-column
-          prop="contribution"
-          label="贡献"
-        />
+          ><template #default="{ row }">{{
+            formatMoney(row.beginValue)
+          }}</template></el-table-column
+        ><el-table-column prop="endValue" label="期末估值"
+          ><template #default="{ row }">{{ formatMoney(row.endValue) }}</template></el-table-column
+        ><el-table-column prop="netInvestmentCash" label="实际净现金"
+          ><template #default="{ row }">{{
+            formatMoney(row.netInvestmentCash)
+          }}</template></el-table-column
+        ><el-table-column prop="feesIncluded" label="已含费用"
+          ><template #default="{ row }">{{
+            formatMoney(row.feesIncluded)
+          }}</template></el-table-column
+        ><el-table-column prop="contribution" label="贡献"
+          ><template #default="{ row }">{{
+            formatMoney(row.contribution)
+          }}</template></el-table-column
+        >
       </el-table>
       <h4>资产类别及行业贡献（原币种金额）</h4>
       <p>行业缺少历史依据时单列UNKNOWN；旧原件未保存分类汇总时不补算。</p>
-      <el-table :data="report.result.contributions.assetTypes || []" row-key="label" empty-text="原件未提供资产类别汇总">
-        <el-table-column prop="label" label="资产类别" /><el-table-column prop="contribution" label="贡献" />
+      <el-table
+        :data="report.result.contributions.assetTypes || []"
+        row-key="label"
+        empty-text="原件未提供资产类别汇总"
+      >
+        <el-table-column prop="label" label="资产类别" /><el-table-column
+          prop="contribution"
+          label="贡献"
+          ><template #default="{ row }">{{
+            formatMoney(row.contribution)
+          }}</template></el-table-column
+        >
       </el-table>
-      <el-table :data="report.result.contributions.industries || []" row-key="label" empty-text="原件未提供行业汇总">
-        <el-table-column prop="label" label="原行业" /><el-table-column prop="contribution" label="贡献" />
+      <el-table
+        :data="report.result.contributions.industries || []"
+        row-key="label"
+        empty-text="原件未提供行业汇总"
+      >
+        <el-table-column prop="label" label="原行业" /><el-table-column
+          prop="contribution"
+          label="贡献"
+          ><template #default="{ row }">{{
+            formatMoney(row.contribution)
+          }}</template></el-table-column
+        >
       </el-table>
       <h4>成分行情表现与相关性</h4>
       <p>{{ report.result.componentMarketPerformance.diagnostic }}</p>
@@ -146,7 +192,9 @@
           label="标的2"
         /><el-table-column prop="sampleCount" label="共同样本" /><el-table-column label="相关系数"
           ><template #default="s">{{
-            s.row.coefficient.value ?? s.row.coefficient.reason
+            s.row.coefficient.value == null
+              ? s.row.coefficient.reason
+              : formatDecimal(s.row.coefficient.value)
           }}</template></el-table-column
         ></el-table
       >
@@ -170,6 +218,7 @@
 </template>
 
 <script setup lang="ts">
+import { formatDecimal, formatMoney, formatNav, formatQuantity } from '/@/utils/investmentDisplay';
 import { onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { getAccountReturns } from '/@/api/account/accountApi';

@@ -69,7 +69,7 @@
           money(selected.available)
         }}</el-descriptions-item
         ><el-descriptions-item label="冻结资金">{{ money(selected.frozen) }}</el-descriptions-item
-        ><el-descriptions-item label="资金份额">{{ selected.shares }}</el-descriptions-item
+        ><el-descriptions-item label="资金份额">{{ formatQuantity(selected.shares) }}</el-descriptions-item
         ><el-descriptions-item label="净值段">{{
           selected.segment || '未建立'
         }}</el-descriptions-item
@@ -113,8 +113,8 @@
       <el-table :data="orderRows" row-key="id" size="small">
         <el-table-column prop="effectiveDate" label="生效日" width="110" />
         <el-table-column prop="assetCode" label="股票" width="120" />
-        <el-table-column label="方向 / 数量" width="130"><template #default="s">{{ s.row.side === 'BUY' ? '买入' : '卖出' }} {{ s.row.quantity }}</template></el-table-column>
-        <el-table-column prop="referencePrice" label="参考价" width="110" />
+        <el-table-column label="方向 / 数量" width="130"><template #default="s">{{ s.row.side === 'BUY' ? '买入' : '卖出' }} {{ formatQuantity(s.row.quantity) }}</template></el-table-column>
+        <el-table-column prop="referencePrice" label="参考价" width="110" ><template #default="{ row }">{{ formatPrice(row.referencePrice) }}</template></el-table-column>
         <el-table-column label="状态" width="100"><template #default="s">{{ orderStatus(s.row.status) }}</template></el-table-column>
         <el-table-column prop="diagnostic" label="说明" min-width="160" />
         <el-table-column label="操作" width="90"><template #default="s"><el-button v-if="s.row.status === 'PENDING' && selected.managementMode === 'CUSTOM'" link type="danger" @click="cancelOrder(s.row.eventId)">取消</el-button></template></el-table-column>
@@ -122,11 +122,11 @@
       <div class="pager"><el-pagination v-model:current-page="orderPage" :page-size="20" :total="orderTotal" layout="total, prev, pager, next" @current-change="refreshSelected" /></div>
       <el-table :data="positionRows" row-key="assetCode" size="small" class="ledger">
         <el-table-column prop="assetCode" label="股票" width="120" />
-        <el-table-column prop="quantity" label="持仓数量" width="150" />
-        <el-table-column prop="availableQuantity" label="可卖数量" width="150" />
-        <el-table-column prop="averageCost" label="移动成本" width="120" />
-        <el-table-column prop="marketValue" label="市值" width="120" />
-        <el-table-column prop="unrealizedPnl" label="浮动盈亏" width="120" />
+        <el-table-column prop="quantity" label="持仓数量" width="150" ><template #default="{ row }">{{ formatQuantity(row.quantity) }}</template></el-table-column>
+        <el-table-column prop="availableQuantity" label="可卖数量" width="150" ><template #default="{ row }">{{ formatQuantity(row.availableQuantity) }}</template></el-table-column>
+        <el-table-column prop="averageCost" label="移动成本" width="120" ><template #default="{ row }">{{ formatPrice(row.averageCost) }}</template></el-table-column>
+        <el-table-column prop="marketValue" label="市值" width="120" ><template #default="{ row }">{{ formatMoney(row.marketValue) }}</template></el-table-column>
+        <el-table-column prop="unrealizedPnl" label="浮动盈亏" width="120" ><template #default="{ row }">{{ formatMoney(row.unrealizedPnl) }}</template></el-table-column>
         <el-table-column prop="valuationDate" label="价格日期" width="120" />
         <el-table-column prop="valuationStatus" label="估值状态" min-width="150" />
       </el-table>
@@ -204,8 +204,8 @@
       </el-form>
       <el-descriptions v-if="orderPreview" :column="1" border>
         <el-descriptions-item label="股票">{{ orderPreview.assetName }} · {{ orderPreview.assetCode }}</el-descriptions-item>
-        <el-descriptions-item label="生效日 / 参考价">{{ orderPreview.effectiveDate }} / {{ orderPreview.referencePrice }}</el-descriptions-item>
-        <el-descriptions-item label="费用 / 需占资金">{{ orderPreview.fee }} / {{ orderPreview.requiredCash }}</el-descriptions-item>
+        <el-descriptions-item label="生效日 / 参考价">{{ orderPreview.effectiveDate }} / {{ formatPrice(orderPreview.referencePrice) }}</el-descriptions-item>
+        <el-descriptions-item label="费用 / 需占资金">{{ formatMoney(orderPreview.fee) }} / {{ formatMoney(orderPreview.requiredCash) }}</el-descriptions-item>
       </el-descriptions>
       <template #footer>
         <el-button :disabled="saving" @click="closeOrder">关闭</el-button>
@@ -216,6 +216,7 @@
   </div>
 </template>
 <script setup lang="ts">
+import { formatMoney, formatPrice, formatQuantity } from '/@/utils/investmentDisplay';
 import { onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import AccountStrategyRuntime from './AccountStrategyRuntime.vue';
@@ -536,11 +537,11 @@ function canonicalMoney(value: string) {
   const [whole, fraction = ''] = value.split('.');
   return `${whole.replace(/^0+(?=\d)/, '')}.${fraction.padEnd(2, '0')}`;
 }
-/** 以原始十进制字符串展示人民币金额。 */ function money(value: string) {
-  return `${value} 元`;
+/** 按金额展示精度格式化人民币。 */ function money(value: string) {
+  return `${formatMoney(value)} 元`;
 }
 /** 保留服务端现金流水正负号。 */ function signed(value: string) {
-  return `${value.startsWith('-') ? '' : '+'}${value} 元`;
+  return `${value.startsWith('-') ? '' : '+'}${formatMoney(value)} 元`;
 }
 /** 为每次新操作产生独立业务身份。 */ function eventId() {
   return `WEB-${Date.now()}-${crypto.randomUUID()}`;

@@ -28,6 +28,7 @@ function structureHarness(getPortfolioStructure) {
       Error,
       defineProps: () => props,
       require(name) {
+        if (name.includes('investmentDisplay')) return require('./investment-display-loader.cjs')();
         if (name === 'vue') return { ...vue, onBeforeUnmount: (exit) => exits.push(exit) };
         if (name.includes('portfolioApi')) return { getPortfolioStructure };
         if (name.includes('portfolioValuation')) return { valuationPercent: (value) => value };
@@ -138,6 +139,7 @@ function harness(triggerRuntime) {
       defineProps: () => props,
       defineEmits: () => (event) => changes.push(event),
       require(name) {
+        if (name.includes('investmentDisplay')) return require('./investment-display-loader.cjs')();
         if (name === 'vue') return { ...vue, onBeforeUnmount: (exit) => exits.push(exit) };
         if (name === 'vue-router') return { useRouter: () => ({ push: async () => {} }) };
         if (name.includes('strategyRuntimeApi'))
@@ -220,6 +222,7 @@ function accountProjectionHarness(overrides = {}) {
       defineProps: () => props,
       defineEmits: () => (event) => changes.push(event),
       require(name) {
+        if (name.includes('investmentDisplay')) return require('./investment-display-loader.cjs')();
         if (name === 'vue') return { ...vue, onBeforeUnmount: (exit) => exits.push(exit) };
         if (name === 'vue-router') return { useRouter: () => ({ push: async () => {} }) };
         if (name.includes('portfolioApi'))
@@ -330,6 +333,7 @@ function performanceHarness(api) {
       crypto: require('node:crypto'),
       defineProps: () => props,
       require(name) {
+        if (name.includes('investmentDisplay')) return require('./investment-display-loader.cjs')();
         if (name === 'vue') return { ...vue, onBeforeUnmount: (exit) => exits.push(exit) };
         if (name.includes('portfolioApi'))
           return {
@@ -436,6 +440,7 @@ function accountAnalysisHarness(overrides = {}) {
       Error,
       defineProps: () => props,
       require(name) {
+        if (name.includes('investmentDisplay')) return require('./investment-display-loader.cjs')();
         if (name === 'vue') return { ...vue, onBeforeUnmount: (fn) => exits.push(fn) };
         if (name === 'vue-router')
           return {

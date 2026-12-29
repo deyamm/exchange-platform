@@ -121,6 +121,7 @@ class PortfolioApiIntegrationTest {
         properties.add("spring.redis.host", () -> "127.0.0.1");
         properties.add("spring.redis.port", SERVICES::redisPort);
         properties.add("spring.redis.database", () -> "0");
+        properties.add("spring.redis.password", () -> "");
     }
 
     /** 每个测试只清理隔离组合表。 */
@@ -258,6 +259,27 @@ class PortfolioApiIntegrationTest {
         assertThat(SERVICES.portfolioJdbc().queryForObject(
             "SELECT COUNT(*) FROM research_portfolio_draft_member WHERE portfolio_id=?", Integer.class, created.id())).isZero();
         assertThat(get(copiedView.id()).memberCount()).isEqualTo(2);
+    }
+
+    /** 相同内容无副作用，十进制尾零等价；并发编辑仍由原组合版本保护。 */
+    @Test
+    void avoidsDuplicateDraftWritesAndSerializesEdits() throws Exception {
+        PortfolioView portfolio = create("opt-draft", List.of(), null);
+        List<Map<String, String>> members = List.of(Map.of("assetType", "STOCK", "assetCode", "600000.SH", "weightPercent", "50"));
+        assertThat(saveDraft(portfolio.id(), 1, members).code()).isZero();
+        List<String> ids = SERVICES.portfolioJdbc().queryForList("SELECT id FROM research_portfolio_draft_member WHERE portfolio_id=?", String.class, portfolio.id());
+        assertThat(saveDraft(portfolio.id(), 2, List.of(Map.of("assetType", "STOCK", "assetCode", "600000.SH", "weightPercent", "50.000000000000"))).code()).isZero();
+        assertThat(get(portfolio.id()).version()).isEqualTo(2);
+        assertThat(SERVICES.portfolioJdbc().queryForList("SELECT id FROM research_portfolio_draft_member WHERE portfolio_id=?", String.class, portfolio.id())).isEqualTo(ids);
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            List<Map<String, String>> changed = List.of(Map.of("assetType", "STOCK", "assetCode", "600000.SH", "weightPercent", "60"));
+            List<java.util.concurrent.Future<Integer>> responses = pool.invokeAll(List.of(() -> saveDraft(portfolio.id(), 2, changed).code(), () -> saveDraft(portfolio.id(), 2, changed).code()));
+            assertThat(List.of(responses.get(0).get(), responses.get(1).get())).containsExactlyInAnyOrder(0, 40902);
+        } finally { pool.shutdownNow(); }
+        assertThat(get(portfolio.id()).version()).isEqualTo(3);
+        assertThat(saveDraft(portfolio.id(), 3, List.of(Map.of("assetType", "STOCK", "assetCode", "600000.SH", "weightPercent", "60.0"))).code()).isZero();
+        assertThat(get(portfolio.id()).version()).isEqualTo(3);
     }
 
     /** 指数可保存不完整草稿，但提交前校验不能把缺口当作现金。 */
@@ -436,44 +458,47 @@ class PortfolioApiIntegrationTest {
         assertThat(postConfiguration(portfolio.id(), 2).code()).isEqualTo(40902); // 重复请求没有第二份历史
         assertThat(get(portfolio.id()).status()).isEqualTo("PUBLISHED");
         assertThat(get(portfolio.id()).capabilities().canDelete()).isFalse();
-        var second = configuration(postConfiguration(portfolio.id(), 3));
+        assertThat(postConfiguration(portfolio.id(), 3).code()).isEqualTo(40903);
+        assertThat(state(portfolio.id()).historyTotal()).isEqualTo(1);
+        assertThat(cancelConfiguration(portfolio.id(), old, 3).code()).isZero();
+        // 无需保存新草稿，撤销后允许相同内容再次提交；来源版本仍是组合修订号。
+        var second = configuration(postConfiguration(portfolio.id(), 4));
         assertThat(second.history()).hasSize(2);
-        assertThat(second.history().get(1).status()).isEqualTo("REPLACED");
-        assertThat(second.history().get(1).replacedBy()).isEqualTo(second.pending().get(0).id());
-        var cancelled = configuration(cancelConfiguration(portfolio.id(), second.pending().get(0).id(), 4));
+        assertThat(second.history().get(1).status()).isEqualTo("CANCELLED");
+        var cancelled = configuration(cancelConfiguration(portfolio.id(), second.pending().get(0).id(), 5));
         assertThat(cancelled.pending()).isEmpty();
         assertThat(cancelled.effective()).isNull();
         assertThat(cancelled.initialNetValue()).isNull();
         assertThat(get(portfolio.id()).status()).isEqualTo("DRAFT");
-        assertThat(cancelConfiguration(portfolio.id(), old, 5).code()).isEqualTo(40903);
-        assertThat(saveDraft(portfolio.id(), 5, List.of()).code()).isZero();
+        assertThat(cancelConfiguration(portfolio.id(), old, 6).code()).isEqualTo(40903);
+        assertThat(saveDraft(portfolio.id(), 6, List.of()).code()).isZero();
         assertThat(get(portfolio.id()).calculationProperty()).isEqualTo("TRADABLE");
         assertThat(get(portfolio.id()).fixedAssetType()).isEqualTo("STOCK");
         ApiResponse<?> filtered = http.getForObject(url("?assetType=STOCK&pageNo=1&pageSize=10"), ApiResponse.class);
         assertThat(((Map<?, ?>) filtered.data()).get("total").toString()).isEqualTo("1");
         var categoryChange = http.exchange(url("/" + portfolio.id()), org.springframework.http.HttpMethod.PUT,
             new org.springframework.http.HttpEntity<>(new PortfolioSaveRequest(portfolio.code(), "changed", null,
-                List.of(MarketAssetType.INDEX), null, 6L, "CUSTOM", "INDEPENDENT")), ApiResponse.class);
+                List.of(MarketAssetType.INDEX), null, 7L, "CUSTOM", "INDEPENDENT")), ApiResponse.class);
         assertThat(categoryChange.getBody().code()).isEqualTo(40001);
         var copied = http.postForObject(url("/" + portfolio.id() + "/copy"),
-            Map.of("code", "G3-NEW-DRAFT", "name", "复制为新草稿", "version", 6), ApiResponse.class);
+            Map.of("code", "G3-NEW-DRAFT", "name", "复制为新草稿", "version", 7), ApiResponse.class);
         assertThat(copied.code()).isZero();
         PortfolioView copy = objectMapper.convertValue(copied.data(), PortfolioView.class);
         assertThat(copy.fixedAssetType()).isNull();
         assertThat(copy.status()).isEqualTo("DRAFT");
         assertThat(state(copy.id()).historyTotal()).isZero();
-        assertThat(saveDraft(portfolio.id(), 6, List.of(Map.of("assetType", "INDEX", "assetCode", "000300.SH", "weightPercent", "100"))).code()).isEqualTo(40001);
-        var delete = http.exchange(url("/" + portfolio.id() + "?version=6"), org.springframework.http.HttpMethod.DELETE,
+        assertThat(saveDraft(portfolio.id(), 7, List.of(Map.of("assetType", "INDEX", "assetCode", "000300.SH", "weightPercent", "100"))).code()).isEqualTo(40001);
+        var delete = http.exchange(url("/" + portfolio.id() + "?version=7"), org.springframework.http.HttpMethod.DELETE,
             new org.springframework.http.HttpEntity<>(null), ApiResponse.class);
         assertThat(delete.getBody().code()).isEqualTo(40903);
-        assertThat(saveDraft(portfolio.id(), 6, List.of(Map.of("assetType", "STOCK", "assetCode", "600000.SH", "weightPercent", "80"))).code()).isZero();
-        var effective = configuration(postConfiguration(portfolio.id(), 7));
+        assertThat(saveDraft(portfolio.id(), 7, List.of(Map.of("assetType", "STOCK", "assetCode", "600000.SH", "weightPercent", "80"))).code()).isZero();
+        var effective = configuration(postConfiguration(portfolio.id(), 8));
         TIME.set(java.time.Instant.parse("2026-12-17T01:15:00Z"));
         var state = state(portfolio.id());
         assertThat(state.effective().id()).isEqualTo(effective.pending().get(0).id());
-        assertThat(cancelConfiguration(portfolio.id(), state.effective().id(), 8).code()).isEqualTo(40903);
-        assertThat(saveDraft(portfolio.id(), 8, List.of(Map.of("assetType", "STOCK", "assetCode", "000001.SZ", "weightPercent", "30"))).code()).isZero();
-        var next = configuration(postConfiguration(portfolio.id(), 9));
+        assertThat(cancelConfiguration(portfolio.id(), state.effective().id(), 9).code()).isEqualTo(40903);
+        assertThat(saveDraft(portfolio.id(), 9, List.of(Map.of("assetType", "STOCK", "assetCode", "000001.SZ", "weightPercent", "30"))).code()).isZero();
+        var next = configuration(postConfiguration(portfolio.id(), 10));
         assertThat(next.pending().get(0).effectiveDate()).isEqualTo(java.time.LocalDate.of(2026, 12, 18));
         assertThat(next.effective().members().get(0).assetCode()).isEqualTo("600000.SH");
         assertThat(next.effective().members().get(0).weightPercent()).isEqualTo("80.000000000000");
@@ -481,14 +506,31 @@ class PortfolioApiIntegrationTest {
         // 原历史查询不读取最新主数据；归档仅消费日历，不伪造净值。
         SERVICES.analyticsJdbc().update("DELETE FROM md_market_asset_stock");
         assertThat(state(portfolio.id()).history()).hasSize(4);
-        assertThat(http.postForObject(url("/" + portfolio.id() + "/archive"), Map.of("version", 10), ApiResponse.class).code()).isZero();
+        assertThat(http.postForObject(url("/" + portfolio.id() + "/archive"), Map.of("version", 11), ApiResponse.class).code()).isZero();
         var archived = state(portfolio.id());
         assertThat(archived.pending()).isEmpty();
         assertThat(archived.effective()).isNull();
         assertThat(archived.valuationCutoffDate()).isEqualTo(java.time.LocalDate.of(2026, 12, 17));
         assertThat(archived.archivedAt()).isEqualTo(TIME.get());
-        assertThat(postConfiguration(portfolio.id(), 11).code()).isEqualTo(40903);
+        assertThat(postConfiguration(portfolio.id(), 12).code()).isEqualTo(40903);
         assertThat(get(portfolio.id()).netValue()).isNull();
+    }
+
+    /** 已生效配置不阻止再次使用相同草稿；待生效守卫不依赖内容或保存次数。 */
+    @Test
+    void allowsIdenticalRebalanceAfterEffectiveWithoutDraftSave() {
+        PortfolioView portfolio = create("opt-identical", List.of(MarketAssetType.STOCK), null);
+        assertThat(saveDraft(portfolio.id(), 1, List.of(Map.of("assetType", "STOCK", "assetCode", "600000.SH", "weightPercent", "50"))).code()).isZero();
+        com.exchange.platform.research.api.response.PortfolioConfigurationStateView first = configuration(postConfiguration(portfolio.id(), 2));
+        TIME.set(java.time.Instant.parse("2026-12-17T01:15:00Z"));
+        com.exchange.platform.research.api.response.PortfolioConfigurationStateView second = configuration(postConfiguration(portfolio.id(), 3));
+        assertThat(second.version()).isEqualTo(4);
+        assertThat(second.effective().id()).isEqualTo(first.pending().get(0).id());
+        assertThat(second.pending()).hasSize(1);
+        assertThat(second.pending().get(0).sourceVersion()).isEqualTo(3);
+        assertThat(second.pending().get(0).members()).isEqualTo(first.pending().get(0).members());
+        assertThat(postConfiguration(portfolio.id(), 4).code()).isEqualTo(40903);
+        assertThat(state(portfolio.id()).historyTotal()).isEqualTo(2);
     }
 
     /** 真实日历非交易日/覆盖不足/未发布、指数总量与生效日存续拒绝。 */
@@ -516,7 +558,7 @@ class PortfolioApiIntegrationTest {
         assertThat(postConfiguration(portfolio.id(), 4).code()).isEqualTo(50301);
     }
 
-    /** 行锁+version保护真实并发；替换/成员写故障全部回滚。 */
+    /** 行锁+version保护真实并发；待生效拦截及成员写故障全部回滚。 */
     @Test
     void serializesConcurrentSubmissionsAndRollsBackReplacements() throws Exception {
         PortfolioView portfolio = create("g3-race", List.of(MarketAssetType.STOCK), null);
@@ -530,21 +572,23 @@ class PortfolioApiIntegrationTest {
         var first = state(portfolio.id());
         JdbcTemplate database = SERVICES.portfolioJdbc();
         assertThat(database.queryForObject("SELECT COUNT(*) FROM research_portfolio_configuration WHERE active_slot IS NOT NULL", Integer.class)).isEqualTo(1);
+        assertThat(postConfiguration(portfolio.id(), 3).code()).isEqualTo(40903);
+        assertThat(cancelConfiguration(portfolio.id(), first.pending().get(0).id(), 3).code()).isZero();
         database.execute("CREATE TRIGGER p03_fail_insert BEFORE INSERT ON research_portfolio_configuration_member FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='P03 controlled failure'");
         try {
-            assertThat(postConfiguration(portfolio.id(), 3).code()).isNotZero();
+            assertThat(postConfiguration(portfolio.id(), 4).code()).isNotZero();
             assertThat(state(portfolio.id()).historyTotal()).isEqualTo(1);
-            assertThat(state(portfolio.id()).pending().get(0).id()).isEqualTo(first.pending().get(0).id());
-            assertThat(get(portfolio.id()).version()).isEqualTo(3);
+            assertThat(state(portfolio.id()).pending()).isEmpty();
+            assertThat(get(portfolio.id()).version()).isEqualTo(4);
         } finally { database.execute("DROP TRIGGER p03_fail_insert"); }
-        var replacement = configuration(postConfiguration(portfolio.id(), 3));
+        var replacement = configuration(postConfiguration(portfolio.id(), 4));
         assertThat(replacement.historyTotal()).isEqualTo(2);
-        assertThat(cancelConfiguration(portfolio.id(), first.pending().get(0).id(), 4).code()).isEqualTo(40903);
+        assertThat(cancelConfiguration(portfolio.id(), first.pending().get(0).id(), 5).code()).isEqualTo(40903);
         // 数据库唯一键独立于应用守卫，拒绝另一个同日占位。
         assertThat(org.assertj.core.api.Assertions.catchThrowable(() -> database.update("INSERT INTO research_portfolio_configuration(id,portfolio_id,source_version,asset_type,submitted_at,effective_date,effective_at,state,active_slot) SELECT 'duplicate-slot',portfolio_id,source_version,asset_type,submitted_at,effective_date,effective_at,state,active_slot FROM research_portfolio_configuration WHERE id=?", replacement.pending().get(0).id()))).isNotNull();
     }
 
-    /** 并发撤销/替换仍只承认一次版本；归档写入失败不会留下已取消的配置。 */
+    /** 并发撤销/提交仍只承认一次版本；归档写入失败不会留下已取消的配置。 */
     @Test
     void protectsCancelSubmitRaceAndArchiveAtomicity() throws Exception {
         PortfolioView portfolio = create("g3-cancel-race", List.of(MarketAssetType.STOCK), null);
@@ -555,13 +599,14 @@ class PortfolioApiIntegrationTest {
         try {
             var responses = pool.invokeAll(List.of(() -> cancelConfiguration(portfolio.id(), originalId, 3).code(),
                 () -> postConfiguration(portfolio.id(), 3).code()));
-            assertThat(List.of(responses.get(0).get(), responses.get(1).get())).containsExactlyInAnyOrder(0, 40902);
+            assertThat(responses.get(0).get()).isEqualTo(0);
+            assertThat(responses.get(1).get()).isIn(40902, 40903);
         } finally { pool.shutdownNow(); }
         var after = state(portfolio.id());
         assertThat(after.version()).isEqualTo(4);
         assertThat(after.pending()).hasSizeLessThanOrEqualTo(1);
         assertThat(after.history().stream().filter(item -> item.id().equals(originalId)).findFirst().orElseThrow().status())
-            .isIn("REPLACED", "CANCELLED");
+            .isEqualTo("CANCELLED");
         if (after.pending().isEmpty()) after = configuration(postConfiguration(portfolio.id(), 4));
         long version = after.version();
         String pendingId = after.pending().get(0).id();
@@ -1414,7 +1459,7 @@ class PortfolioApiIntegrationTest {
             assertThat(http.postForObject(url("/" + archivedId + "/archive"), Map.of("version", get(archivedId).version()), ApiResponse.class).code()).isZero();
             TIME.set(java.time.Instant.parse("2026-12-22T12:00:00Z"));
             Map<String, Object> archive = browserSpec(archivedId, "2026-12-22", "1.012055000000000000", "2026-12-18", 2);
-            archive.put("expectedText", List.of("截止日原快照净值 1.012055000000000000"));
+            archive.put("expectedText", List.of("截止日组合净值 1.0121"));
             verifyBrowserSnapshot(gatewayPort, archive, 2);
             archive.put("expectedDays", 0);
             verifyBrowserSnapshot(gatewayPort, archive, 2);
@@ -1554,7 +1599,7 @@ class PortfolioApiIntegrationTest {
         PortfolioView index = create("index", List.of(MarketAssetType.INDEX),
             new PortfolioSaveRequest.Benchmark(MarketAssetType.INDEX, "000300.SH"));
         assertThat(index.benchmark().targetName()).isEqualTo("沪深300");
-        assertThat(index.calculationProperty()).isEqualTo("INDICATOR");
+        assertThat(index.calculationProperty()).isEqualTo("INDEX");
     }
 
     /** H账户资金测试通过实际生产Service及真实Feign，初始和流水均在隔离MySQL提交。 */

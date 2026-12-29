@@ -22,6 +22,11 @@ test(
       mock,
       `
         const draft = id => window.fixture.drafts[id] ||= {version:1,members:[],totalWeightPercent:'0',cashWeightPercent:'100',validForSubmission:false,validationErrors:[]};
+        export async function getPortfolioConfigurations(id){return {version:draft(id).version,fixedAssetType:null,pending:[]};}
+        export async function submitPortfolioConfiguration(id,version){
+          if(draft(id).members[0]?.assetType==='INDEX') throw Error('指数组合提交前标的权重合计必须为100%');
+          return {version:version+1,fixedAssetType:'STOCK',pending:[{id:'C1'}]};
+        }
         export async function getPortfolioDraft(id){
             const value=structuredClone(draft(id));
             if(id==='slow') await new Promise(resolve=>setTimeout(resolve,600));
@@ -204,7 +209,7 @@ test(
       await call('Page.navigate', {
         url: `http://127.0.0.1:${server.httpServer.address().port}/__scope_test.html`,
       });
-      await waitFor(`document.body.innerText.includes('暂无匹配的草稿成员')`);
+      await waitFor(`document.body.innerText.includes('暂无草稿成员')`);
       await searchAndAdd(0);
       await searchAndAdd(1);
       await waitFor(`document.querySelectorAll('.weight-input input').length===2`);
@@ -213,12 +218,8 @@ test(
       await evaluate(
         `(()=>{const input=document.querySelectorAll('.weight-input input')[1];input.value='20';input.dispatchEvent(new Event('input',{bubbles:true}))})()`,
       );
-      await waitFor(`document.body.innerText.includes('29.876543210988')`);
+      await waitFor(`document.body.innerText.includes('29.88')`);
       assert.equal(await evaluate('window.fixture.calls.length'), 0);
-      await setInput('.member-filter input', '平安');
-      await waitFor(`document.querySelectorAll('.el-table__body-wrapper tbody tr').length===1`);
-      await setInput('.member-filter input', '');
-      await waitFor(`document.querySelectorAll('.el-table__body-wrapper tbody tr').length===2`);
       await evaluate(
         `(()=>{const button=[...document.querySelectorAll('.el-table__body-wrapper tbody tr button')].find(el=>el.textContent.includes('600000.SH'));button.click()})()`,
       );
@@ -241,10 +242,26 @@ test(
         await evaluate('window.fixture.calls[0].members[0].weightPercent'),
         '50.123456789012',
       );
+      assert.equal(
+        await evaluate(
+          `[...document.querySelectorAll('button')].find(el=>el.textContent.trim()==='保存草稿').disabled`,
+        ),
+        true,
+      );
+      await setInput('.weight-input input', '50.123456789013');
+      await waitFor(`window.fixture.lastDirty.value`);
+      await setInput('.weight-input input', '50.123456789012');
+      await waitFor(`!window.fixture.lastDirty.value`);
+      assert.equal(
+        await evaluate(
+          `[...document.querySelectorAll('button')].find(el=>el.textContent.trim()==='保存草稿').disabled`,
+        ),
+        true,
+      );
       await click('等权分配');
       await waitFor(`document.querySelector('.weight-input input').value==='50.000000000000'`);
       assert.equal(await evaluate('window.fixture.calls.length'), 1);
-      await click('下移');
+      await evaluate(`document.querySelector('button[aria-label="下移"]').click()`);
       await click('保存草稿');
       await waitFor(`window.fixture.calls.length===2`);
       assert.equal(await evaluate('window.fixture.calls[1].members[0].assetCode'), '000001.SZ');
@@ -269,7 +286,10 @@ test(
       await setInput('.weight-input input', '70');
       await click('保存草稿');
       await waitFor(`!document.body.innerText.includes('有未保存编辑')`);
-      await click('提交前校验');
+      await click('发布已保存草稿');
+      await waitFor(`document.querySelector('.el-message-box')`);
+      await pause(350);
+      await click('确定');
       await waitFor(`document.body.innerText.includes('指数组合提交前标的权重合计必须为100%')`);
       await evaluate(
         `window.fixture.drafts.slow={version:1,members:[{assetType:'STOCK',assetCode:'600000.SH',assetName:'旧响应',weightPercent:'1',orderIndex:0}],totalWeightPercent:'1',cashWeightPercent:'99',validForSubmission:true,validationErrors:[]};window.fixture.id.value='slow'`,
@@ -278,7 +298,7 @@ test(
       await evaluate(`window.fixture.id.value='fresh'`);
       await pause(800);
       await waitFor(
-        `document.body.innerText.includes('暂无匹配的草稿成员') && !document.body.innerText.includes('旧响应')`,
+        `document.body.innerText.includes('暂无草稿成员') && !document.body.innerText.includes('旧响应')`,
       );
       // 发布会更新主档版本：干净编辑副本刷新，未保存输入必须保留。
       await evaluate(
