@@ -1,10 +1,5 @@
 <template>
   <el-form class="source-form" label-position="top" :disabled="saving" @submit.prevent="submit">
-    <el-alert
-      title="上传后生成固定实现及模板；检查只验证契约与限定样例。"
-      type="info"
-      :closable="false"
-    />
     <el-form-item label="接入方式">
       <el-radio-group v-model="form.source">
         <el-radio label="UPLOAD">文件上传</el-radio>

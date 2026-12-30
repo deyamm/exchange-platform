@@ -245,3 +245,6 @@ docs/文档
 # B-06 original result annotations, comparison lifecycle and real offline browser evidence
 !frontend/tests/backtest-result.test.cjs
 !frontend/tests/backtest-result.browser.cjs
+
+# Strategy template list/detail navigation and responsive layout regression
+!frontend/tests/strategy-template-layout.browser.cjs

@@ -27,9 +27,10 @@ test('受信内置登记、只读定义、显式检查及刷新原身份', { tim
     import DetailPage from '${frontend}/src/views/strategy/StrategyImplementationDetailPage.vue';
     import StrategyPage from '${frontend}/src/views/strategy/StrategyPage.vue';
     import TemplatePage from '${frontend}/src/views/strategy/StrategyTemplatePage.vue';
+    import TemplateDetailPage from '${frontend}/src/views/strategy/StrategyTemplateDetailPage.vue';
     const page=new URLSearchParams(location.search).get('page');
     const selectedPage=page==='strategy'?StrategyPage:page==='templates'?TemplatePage:Page;
-    const router=createRouter({history:createWebHistory(), routes:[{path:'/strategy-implementations',component:Page},{path:'/strategy-implementations/detail',component:DetailPage},{path:'/:pathMatch(.*)*', component:selectedPage}]});
+    const router=createRouter({history:createWebHistory(), routes:[{path:'/strategy-templates',component:TemplatePage},{path:'/strategy-templates/detail',component:TemplateDetailPage},{path:'/strategy-implementations',component:Page},{path:'/strategy-implementations/detail',component:DetailPage},{path:'/:pathMatch(.*)*', component:selectedPage}]});
     createApp({template:'<router-view />'}).use(ElementPlus).use(router).mount('#app');
   `,
   );
@@ -301,6 +302,9 @@ test('受信内置登记、只读定义、显式检查及刷新原身份', { tim
     });
     await waitFor(
       `document.querySelector('.detail')?.innerText.includes('template-browser-custom@1.0.0')`,
+    );
+    await evaluate(
+      `[...document.querySelectorAll('.el-collapse-item__header')].find(el=>el.textContent.includes('文件摘要')).click()`,
     );
     await waitFor(
       `document.querySelector('.detail code')?.textContent===${JSON.stringify(sourceDigest)}`,

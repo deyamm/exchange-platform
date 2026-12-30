@@ -24,7 +24,8 @@ test('固定模板登记、原定义、实现引用及刷新', { timeout: 115000
     import ElementPlus from 'element-plus';
     import 'element-plus/dist/index.css';
     import Page from '${frontend}/src/views/strategy/StrategyTemplatePage.vue';
-    const router=createRouter({history:createWebHistory(), routes:[{path:'/:pathMatch(.*)*', component:Page}]});
+    import DetailPage from '${frontend}/src/views/strategy/StrategyTemplateDetailPage.vue';
+    const router=createRouter({history:createWebHistory(), routes:[{path:'/strategy-templates',component:Page},{path:'/strategy-templates/detail',component:DetailPage},{path:'/:pathMatch(.*)*', component:Page}]});
     createApp({template:'<router-view />'}).use(ElementPlus).use(router).mount('#app');
   `,
   );
@@ -186,30 +187,82 @@ test('固定模板登记、原定义、实现引用及刷新', { timeout: 115000
       return catalog.data;
     })()`);
     assert.ok(implementations.length >= 7);
-    for (const suffix of ['selection','timing','position','exit-risk','complete','composite']) {
-      const identity='template-'+suffix+'@1.0.0';
-      await clickElement(`[...document.querySelectorAll('.el-form-item')].find(el=>el.innerText.includes('内置固定版本')).querySelector('input')`);
-      await waitFor(`[...document.querySelectorAll('.el-select-dropdown__item')].some(el=>el.offsetParent!==null && el.textContent.trim()===${JSON.stringify(identity)})`);
-      await evaluate(`[...document.querySelectorAll('.el-select-dropdown__item')].find(el=>el.offsetParent!==null && el.textContent.trim()===${JSON.stringify(identity)}).click()`);
+    for (const suffix of [
+      'selection',
+      'timing',
+      'position',
+      'exit-risk',
+      'complete',
+      'composite',
+    ]) {
+      if (suffix !== 'selection') {
+        await click('返回列表');
+        await waitFor(`!!document.querySelector('.builtin-registration')`);
+      }
+      const identity = 'template-' + suffix + '@1.0.0';
+      await clickElement(
+        `[...document.querySelectorAll('.el-form-item')].find(el=>el.innerText.includes('内置模板版本')).querySelector('input')`,
+      );
+      await waitFor(
+        `[...document.querySelectorAll('.el-select-dropdown__item')].some(el=>el.offsetParent!==null && el.textContent.trim()===${JSON.stringify(
+          identity,
+        )})`,
+      );
+      await evaluate(
+        `[...document.querySelectorAll('.el-select-dropdown__item')].find(el=>el.offsetParent!==null && el.textContent.trim()===${JSON.stringify(
+          identity,
+        )}).click()`,
+      );
       await click('登记所选版本');
-      await waitFor(`document.querySelector('.detail')?.innerText.includes(${JSON.stringify(identity)})`);
+      await waitFor(
+        `document.querySelector('.detail')?.innerText.includes(${JSON.stringify(identity)})`,
+      );
       await waitFor(`document.querySelector('.detail')?.innerText.includes('最近静态检查通过')`);
     }
-    const persisted=await evaluate(`(async()=>{const r=await(await fetch('/api/v1/research/strategy-templates/template-composite/versions/1.0.0')).json();return r.data})()`);
-    assert.equal(persisted.kind,'COMPLETE'); assert.equal(persisted.stage,null);
-    assert.equal(persisted.availability,'REFERENCEABLE');
-    assert.equal(persisted.implementationCode,'builtin-composite');
-    assert.match(persisted.implementationDigest,/^[a-f0-9]{64}$/);
-    assert.equal(await evaluate(`document.querySelectorAll('.detail input').length`),0,'固定定义只读');
-    assert.equal(await evaluate(`document.querySelector('.detail a').getAttribute('href').includes('code=builtin-composite')`),true);
-    await click('复查固定实现');
-    await waitFor(`![...document.querySelectorAll('button')].some(el=>el.textContent.includes('复查固定实现') && el.disabled)`);
+    const persisted = await evaluate(
+      `(async()=>{const r=await(await fetch('/api/v1/research/strategy-templates/template-composite/versions/1.0.0')).json();return r.data})()`,
+    );
+    assert.equal(persisted.kind, 'COMPLETE');
+    assert.equal(persisted.stage, null);
+    assert.equal(persisted.availability, 'REFERENCEABLE');
+    assert.equal(persisted.implementationCode, 'builtin-composite');
+    assert.match(persisted.implementationDigest, /^[a-f0-9]{64}$/);
+    assert.equal(
+      await evaluate(`document.querySelectorAll('.parameters-card input').length`),
+      0,
+      '固定定义只读',
+    );
+    assert.equal(
+      await evaluate(
+        `document.querySelector('.detail a').getAttribute('href').includes('code=builtin-composite')`,
+      ),
+      true,
+    );
+    await click('重新检查');
+    await waitFor(
+      `![...document.querySelectorAll('button')].some(el=>el.textContent.includes('重新检查') && el.disabled)`,
+    );
     await call('Page.reload');
-    await waitFor(`document.querySelector('.detail code')?.textContent===${JSON.stringify(persisted.implementationDigest)}`);
-    assert.equal(await evaluate(`new URL(location.href).searchParams.get('code')`),'template-composite');
-    assert.equal(await evaluate(`new URL(location.href).searchParams.get('version')`),'1.0.0');
-    assert.deepEqual(errors,[]);
-    await fs.writeFile(resultFile,JSON.stringify(persisted));
+    await waitFor(
+      `document.querySelector('.identity')?.textContent===${JSON.stringify(
+        'template-composite@1.0.0',
+      )}`,
+    );
+    await evaluate(
+      `[...document.querySelectorAll('.el-collapse-item__header')].find(el=>el.textContent.includes('文件摘要')).click()`,
+    );
+    await waitFor(
+      `document.querySelector('.overview-card code')?.textContent===${JSON.stringify(
+        persisted.implementationDigest,
+      )}`,
+    );
+    assert.equal(
+      await evaluate(`new URL(location.href).searchParams.get('code')`),
+      'template-composite',
+    );
+    assert.equal(await evaluate(`new URL(location.href).searchParams.get('version')`), '1.0.0');
+    assert.deepEqual(errors, []);
+    await fs.writeFile(resultFile, JSON.stringify(persisted));
   } finally {
     if (ws) ws.close();
     if (chrome && chrome.exitCode === null) {

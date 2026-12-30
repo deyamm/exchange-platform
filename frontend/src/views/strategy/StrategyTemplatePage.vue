@@ -1,170 +1,148 @@
 <template>
   <div class="strategy-templates layout-padding">
-    <el-card shadow="never">
-      <template #header><strong>固定策略模板</strong></template>
-      <el-form-item label="操作密钥"
-        ><el-input v-model="capability" type="password" autocomplete="off"
-      /></el-form-item>
-      <el-form inline class="filters" @submit.prevent="search">
-        <el-form-item label="关键词"
-          ><el-input v-model="filters.keyword" maxlength="100" placeholder="编码或名称"
-        /></el-form-item>
-        <el-form-item label="类型"
-          ><el-select v-model="filters.kind" clearable
-            ><el-option label="阶段模板" value="STAGE" /><el-option
-              label="完整模板"
-              value="COMPLETE" /></el-select
-        ></el-form-item>
-        <el-form-item label="阶段"
-          ><el-select v-model="filters.stage" clearable
-            ><el-option
-              v-for="(label, key) in stages"
-              :key="key"
-              :label="label"
-              :value="key" /></el-select
-        ></el-form-item>
-        <el-form-item label="来源"
-          ><el-select v-model="filters.source" clearable
-            ><el-option label="系统内置" value="BUILTIN" /><el-option
-              label="文件上传"
-              value="UPLOAD" /><el-option label="开发端注册" value="DEVELOPMENT" /></el-select
-        ></el-form-item>
-        <el-form-item label="能力"
-          ><el-select v-model="filters.capability" clearable
-            ><el-option label="股票" value="STOCK" /><el-option
-              label="指数"
-              value="INDEX" /><el-option label="独立组合" value="INDEPENDENT_PORTFOLIO" /><el-option
-              label="模拟账户"
-              value="DAILY_ACCOUNT" /><el-option
-              label="历史回测声明"
-              value="HISTORICAL_BACKTEST" /><el-option
-              label="退出风控事件"
-              value="EXIT_RISK" /></el-select
-        ></el-form-item>
-        <el-form-item><el-button :loading="loading" @click="search">查询</el-button></el-form-item>
+    <header class="page-heading">
+      <h1>策略模板</h1>
+      <p>筛选已登记的模板版本，查看参数与适用范围。</p>
+    </header>
+    <el-card shadow="never" class="filters-card">
+      <el-form label-position="top" class="filters" @submit.prevent="search">
+        <el-form-item label="关键词">
+          <el-input
+            v-model="filters.keyword"
+            maxlength="100"
+            placeholder="模板编码或名称"
+            clearable
+          />
+        </el-form-item>
+        <el-form-item label="模板类型">
+          <el-select v-model="filters.kind" clearable placeholder="全部类型">
+            <el-option label="阶段模板" value="STAGE" />
+            <el-option label="完整模板" value="COMPLETE" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="适用阶段">
+          <el-select v-model="filters.stage" clearable placeholder="全部阶段">
+            <el-option v-for="(label, key) in stages" :key="key" :label="label" :value="key" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="来源">
+          <el-select v-model="filters.source" clearable placeholder="全部来源">
+            <el-option v-for="(label, key) in sources" :key="key" :label="label" :value="key" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="适用范围">
+          <el-select v-model="filters.capability" clearable placeholder="全部范围">
+            <el-option label="股票" value="STOCK" />
+            <el-option label="指数" value="INDEX" />
+            <el-option label="独立组合" value="INDEPENDENT_PORTFOLIO" />
+            <el-option label="日常账户" value="DAILY_ACCOUNT" />
+            <el-option label="历史回测" value="HISTORICAL_BACKTEST" />
+            <el-option label="退出风控" value="EXIT_RISK" />
+          </el-select>
+        </el-form-item>
+        <div class="filter-actions">
+          <el-button type="primary" :loading="loading" native-type="submit">查询</el-button>
+          <el-button @click="resetFilters">重置</el-button>
+        </div>
       </el-form>
-      <el-alert v-if="listError" :title="listError" type="error" :closable="false" />
+    </el-card>
+
+    <el-card shadow="never" class="versions-card">
+      <template #header>
+        <div class="section-heading">
+          <h2>
+            模板版本 <span class="record-count">共 {{ total }} 个版本</span>
+          </h2>
+          <el-button :loading="loading" @click="loadList">刷新</el-button>
+        </div>
+      </template>
+      <el-alert v-if="listError" :title="listError" type="error" :closable="false" show-icon />
       <el-table
         v-loading="loading"
         :data="records"
         :row-key="identityKey"
         empty-text="暂无已登记模板版本"
       >
-        <el-table-column prop="templateCode" label="模板编码" min-width="180" /><el-table-column
-          prop="name"
-          label="名称"
-          min-width="180"
-        /><el-table-column prop="version" label="固定版本" width="110" />
-        <el-table-column label="类型 / 阶段" min-width="150"
-          ><template #default="{ row }">{{ kindLabel(row) }}</template></el-table-column
-        >
-        <el-table-column label="来源" width="100"
-          ><template #default="{ row }">{{
-            sources[row.source] || row.source
-          }}</template></el-table-column
-        >
-        <el-table-column label="引用状态" width="130"
-          ><template #default="{ row }">{{
-            row.availability === 'REFERENCEABLE' ? '可供引用' : '不可用'
-          }}</template></el-table-column
-        >
-        <el-table-column label="操作" width="130"
-          ><template #default="{ row }"
-            ><el-button link type="primary" :disabled="saving" @click="openDetail(row)"
-              >查看原版本</el-button
-            ></template
-          ></el-table-column
-        >
+        <el-table-column label="模板" min-width="240">
+          <template #default="{ row }">
+            <div class="template-name">{{ row.name }}</div>
+            <div class="template-code">{{ row.templateCode }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column prop="version" label="版本" width="110" />
+        <el-table-column label="类型 / 阶段" min-width="170">
+          <template #default="{ row }">
+            {{ templateKind(row)
+            }}<span v-if="row.stage"> / {{ stages[row.stage] || row.stage }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="来源" width="120">
+          <template #default="{ row }">{{ sources[row.source] || row.source }}</template>
+        </el-table-column>
+        <el-table-column label="引用状态" width="110">
+          <template #default="{ row }">
+            <el-tag
+              :type="row.availability === 'REFERENCEABLE' ? 'success' : 'warning'"
+              effect="light"
+            >
+              {{ row.availability === 'REFERENCEABLE' ? '可引用' : '不可用' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="90" fixed="right">
+          <template #default="{ row }">
+            <el-button link type="primary" @click="openDetail(row)">详情</el-button>
+          </template>
+        </el-table-column>
       </el-table>
-      <el-pagination
-        :current-page="pageNo"
-        :page-size="20"
-        :total="total"
-        layout="prev, pager, next, total"
-        @current-change="changePage"
-      />
-      <el-divider /><el-alert
+      <div class="pagination">
+        <el-pagination
+          :current-page="pageNo"
+          :page-size="20"
+          :total="total"
+          layout="prev, pager, next"
+          :pager-count="5"
+          @current-change="changePage"
+        />
+      </div>
+    </el-card>
+
+    <el-card shadow="never" class="registration-card">
+      <div class="registration-heading">
+        <h2>登记内置模板</h2>
+        <p>选择模板编码与版本，登记后可用于策略配置。</p>
+      </div>
+      <el-alert
         v-if="catalogError"
         :title="catalogError"
         type="warning"
         :closable="false"
+        show-icon
       />
-      <el-form inline @submit.prevent="registerBuiltin"
-        ><el-form-item label="内置固定版本"
-          ><el-select v-model="builtinKey" :loading="catalogLoading" placeholder="选择明确版本"
-            ><el-option
+      <el-form label-position="top" class="builtin-registration" @submit.prevent="registerBuiltin">
+        <el-form-item label="内置模板版本">
+          <el-select
+            v-model="builtinKey"
+            :loading="catalogLoading"
+            placeholder="选择模板与版本"
+            filterable
+          >
+            <el-option
               v-for="item in builtins"
               :key="identityKey(item)"
               :label="identityKey(item)"
-              :value="identityKey(item)" /></el-select
-        ></el-form-item>
-        <el-form-item
-          ><el-button
-            type="primary"
-            :loading="saving"
-            :disabled="!builtinKey"
-            @click="registerBuiltin"
-            >登记所选版本</el-button
-          ></el-form-item
-        ></el-form
-      >
-      <el-alert v-if="actionError" :title="actionError" type="error" :closable="false" />
-    </el-card>
-    <el-card v-if="route.query.code" v-loading="detailLoading" shadow="never" class="detail">
-      <template #header><strong>模板版本详情</strong></template>
-      <el-alert v-if="detailError" :title="detailError" type="error" :closable="false" />
-      <template v-if="detail">
-        <el-alert
-          :title="detail.diagnostic"
-          :type="detail.availability === 'REFERENCEABLE' ? 'success' : 'warning'"
-          :closable="false"
-        />
-        <el-descriptions :column="2" border>
-          <el-descriptions-item label="来源">{{ sources[detail.source] }}</el-descriptions-item>
-          <el-descriptions-item label="固定标识">{{ identityKey(detail) }}</el-descriptions-item
-          ><el-descriptions-item label="类型 / 阶段">{{ kindLabel(detail) }}</el-descriptions-item>
-          <el-descriptions-item label="固定实现"
-            ><router-link
-              :to="{
-                path: '/strategy-implementations/detail',
-                query: { code: detail.implementationCode, version: detail.implementationVersion },
-              }"
-              >{{ detail.implementationCode }}@{{ detail.implementationVersion }}</router-link
-            ></el-descriptions-item
-          >
-          <el-descriptions-item label="实现摘要"
-            ><code>{{ detail.implementationDigest }}</code></el-descriptions-item
-          ><el-descriptions-item label="说明" :span="2">{{
-            detail.description
-          }}</el-descriptions-item>
-        </el-descriptions>
-        <h3>固定只读参数定义</h3>
-        <el-table :data="detail.parameters" row-key="code"
-          ><el-table-column prop="code" label="编码" /><el-table-column
-            prop="name"
-            label="名称"
-          /><el-table-column prop="type" label="类型" /><el-table-column
-            prop="required"
-            label="必填"
-          /><el-table-column prop="missingPolicy" label="缺省处理" /><el-table-column label="默认值"
-            ><template #default="{ row }">{{
-              Object.prototype.hasOwnProperty.call(row, 'defaultValue')
-                ? JSON.stringify(row.defaultValue)
-                : '未声明'
-            }}</template></el-table-column
-          ></el-table
+              :value="identityKey(item)"
+            />
+          </el-select>
+        </el-form-item>
+        <el-button type="primary" :loading="saving" :disabled="!builtinKey" native-type="submit"
+          >登记所选版本</el-button
         >
-        <el-collapse
-          ><el-collapse-item title="递归参数约束及依赖" name="parameters">
-            <pre>{{ JSON.stringify(detail.parameters, null, 2) }}</pre></el-collapse-item
-          ><el-collapse-item title="能力与输入输出声明" name="capabilities">
-            <pre>{{ JSON.stringify(detail.capabilities, null, 2) }}</pre>
-          </el-collapse-item></el-collapse
+        <el-button v-if="catalogError" :loading="catalogLoading" @click="loadCatalog"
+          >重试目录</el-button
         >
-        <el-button :loading="saving" :disabled="detailLoading" @click="recheck"
-          >复查固定实现</el-button
-        >
-      </template>
+      </el-form>
+      <el-alert v-if="actionError" :title="actionError" type="error" :closable="false" show-icon />
     </el-card>
   </div>
 </template>
@@ -173,65 +151,45 @@
 import { onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
-  checkStrategyTemplate,
   getStrategyTemplateBuiltins,
-  getStrategyTemplate,
   queryStrategyTemplates,
   registerStrategyTemplate,
 } from '/@/api/strategy/templateApi';
 import type { StrategyTemplateBuiltin, StrategyTemplateView } from '/@/types/strategyTemplate';
+import {
+  failureMessage,
+  implementationSources as sources,
+  implementationStages as stages,
+} from './implementationPresentation';
+import { templateIdentity as identityKey, templateKind } from './templatePresentation';
 
-/** 固定版本目录及原读详情；操作身份隔离迟到响应。 */
+/** 列表负责筛选与内置登记，详情通过独立路由查看。 */
 const route = useRoute();
 const router = useRouter();
 const records = ref<StrategyTemplateView[]>([]);
-const detail = ref<StrategyTemplateView | null>(null);
 const builtins = ref<StrategyTemplateBuiltin[]>([]);
 const builtinKey = ref('');
-const sources: Record<string, string> = {
-  BUILTIN: '系统内置',
-  UPLOAD: '文件上传',
-  DEVELOPMENT: '开发端注册',
-};
-const capability = ref('');
-const filters = reactive({ keyword: '', kind: '', stage: '', capability: '', source: '' });
-const pageNo = ref(1);
+const textQuery = (key: string): string =>
+  typeof route.query[key] === 'string' ? (route.query[key] as string) : '';
+const filters = reactive({
+  keyword: textQuery('keyword'),
+  kind: textQuery('kind'),
+  stage: textQuery('stage'),
+  capability: textQuery('capability'),
+  source: textQuery('source'),
+});
+const initialPage = Number(textQuery('pageNo'));
+const pageNo = ref(Number.isSafeInteger(initialPage) && initialPage > 0 ? initialPage : 1);
 const total = ref(0);
 const loading = ref(false);
-const detailLoading = ref(false);
 const catalogLoading = ref(false);
 const saving = ref(false);
 const listError = ref('');
-const detailError = ref('');
 const catalogError = ref('');
 const actionError = ref('');
-const stages: Record<string, string> = {
-  SELECTION: '标的选择',
-  TIMING: '择时',
-  POSITION: '仓位管理',
-  EXIT_RISK: '退出风控',
-};
 let active = true;
 let listEpoch = 0;
-let detailEpoch = 0;
-
-/** 固定逻辑身份用于行键、目录选择和刷新恢复。 */
-function identityKey(item: StrategyTemplateBuiltin): string {
-  return `${item.templateCode}@${item.version}`;
-}
-
-/** 类型展示不把完整型强制拆为四阶段。 */
-function kindLabel(item: StrategyTemplateView): string {
-  return item.kind === 'COMPLETE' ? '完整型' : `阶段型 / ${stages[item.stage || ''] || item.stage}`;
-}
-
-/** HTTP拦截器已有统一错误，页面保留此次操作失败状态。 */
-function message(failure: unknown): string {
-  if (failure instanceof Error) return failure.message;
-  if (typeof failure === 'object' && failure !== null && 'message' in failure)
-    return String(failure.message);
-  return '请求失败，请重试';
-}
+let navigationEpoch = 0;
 
 /** 只允许当前列表请求提交，失败时保留上次列表并提示。 */
 async function loadList(): Promise<void> {
@@ -248,7 +206,7 @@ async function loadList(): Promise<void> {
     records.value = result.records;
     total.value = result.total;
   } catch (failure) {
-    if (active && epoch === listEpoch) listError.value = message(failure);
+    if (active && epoch === listEpoch) listError.value = failureMessage(failure);
   } finally {
     if (active && epoch === listEpoch) loading.value = false;
   }
@@ -260,71 +218,57 @@ function search(): void {
   void loadList();
 }
 
-/** 翻页不改变固定版本详情身份。 */
+/** 翻页保持当前筛选。 */
 function changePage(value: number): void {
   pageNo.value = value;
   void loadList();
 }
 
-/** URL保存原code/version，整页刷新仍查同一版本。 */
-async function openDetail(item: StrategyTemplateBuiltin): Promise<void> {
-  await router.replace({
-    query: { ...route.query, code: item.templateCode, version: item.version },
-  });
+/** 列表上下文随详情链接传递，返回时恢复同一查询。 */
+function listQuery(): Record<string, string> {
+  return { ...filters, pageNo: String(pageNo.value) };
 }
 
-/** 切换详情先失效旧数据，避免迟到原版本覆盖新身份。 */
-async function loadDetail(): Promise<void> {
-  const epoch = ++detailEpoch;
-  detail.value = null;
-  detailError.value = '';
-  detailLoading.value = false;
-  if (typeof route.query.code !== 'string' || typeof route.query.version !== 'string') return;
-  detailLoading.value = true;
-  try {
-    const result = await getStrategyTemplate({
-      templateCode: route.query.code,
-      version: route.query.version,
-    });
-    if (active && epoch === detailEpoch) detail.value = result;
-  } catch (failure) {
-    if (active && epoch === detailEpoch) detailError.value = message(failure);
-  } finally {
-    if (active && epoch === detailEpoch) detailLoading.value = false;
-  }
+/** 重置筛选后从第一页查询。 */
+function resetFilters(): void {
+  Object.assign(filters, { keyword: '', kind: '', stage: '', capability: '', source: '' });
+  search();
+}
+
+/** 导航立即失效未完成登记的回调，避免覆盖后续选择。 */
+async function openDetail(item: StrategyTemplateBuiltin): Promise<void> {
+  navigationEpoch++;
+  await router.push({
+    path: '/strategy-templates/detail',
+    query: { ...listQuery(), code: item.templateCode, version: item.version },
+  });
 }
 
 /** 登记仅发送从服务端目录选出的精确身份。 */
 async function registerBuiltin(): Promise<void> {
-  const selected = builtins.value.find((item) => identityKey(item) === builtinKey.value);
+  const selected = builtins.value.find(
+    (item) => identityKey(item) === builtinKey.value
+  );
   if (!selected || saving.value) return;
-  saving.value = true;
-  actionError.value = '';
-  try {
-    const result = await registerStrategyTemplate(selected);
-    if (!active) return;
-    await openDetail(result);
-    await Promise.all([loadList(), loadDetail()]);
-  } catch (failure) {
-    if (active) actionError.value = message(failure);
-  } finally {
-    if (active) saving.value = false;
-  }
-}
 
-/** 显式检查只更新当前身份，登记时原检查由后端保留。 */
-async function recheck(): Promise<void> {
-  if (!detail.value || saving.value) return;
-  const epoch = detailEpoch;
-  const original = detail.value;
+  const epoch = navigationEpoch;
   saving.value = true;
   actionError.value = '';
+
   try {
-    const result = await checkStrategyTemplate(original, capability.value);
-    if (active && epoch === detailEpoch) detail.value = result;
-    if (active) await loadList();
+    await registerStrategyTemplate(selected);
+
+    if (active && epoch === navigationEpoch) {
+      // 清空当前登记选项
+      builtinKey.value = '';
+
+      // 同时刷新模板列表和内置模板目录
+      await Promise.all([loadList(), loadCatalog()]);
+    }
   } catch (failure) {
-    if (active) actionError.value = message(failure);
+    if (active && epoch === navigationEpoch) {
+      actionError.value = failureMessage(failure);
+    }
   } finally {
     if (active) saving.value = false;
   }
@@ -333,47 +277,152 @@ async function recheck(): Promise<void> {
 /** 目录失败与已登记元数据查询相互独立。 */
 async function loadCatalog(): Promise<void> {
   catalogLoading.value = true;
+  catalogError.value = '';
   try {
     const result = await getStrategyTemplateBuiltins();
     if (active) builtins.value = result;
   } catch (failure) {
-    if (active) catalogError.value = message(failure);
+    if (active) catalogError.value = failureMessage(failure);
   } finally {
     if (active) catalogLoading.value = false;
   }
 }
 
-watch(() => [route.query.code, route.query.version], loadDetail, { immediate: true });
+/** 旧列表详情链接继续定位原编码与版本。 */
+watch(
+  () => [route.query.code, route.query.version],
+  () => {
+    if (typeof route.query.code === 'string' && typeof route.query.version === 'string') {
+      navigationEpoch++;
+      void router.replace({ path: '/strategy-templates/detail', query: { ...route.query } });
+    }
+  },
+  { immediate: true },
+);
 onMounted(() => {
   void loadList();
   void loadCatalog();
 });
 onBeforeUnmount(() => {
   active = false;
-  capability.value = '';
   listEpoch++;
-  detailEpoch++;
+  navigationEpoch++;
 });
 </script>
 
 <style scoped>
+.strategy-templates.layout-padding {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.strategy-templates > * {
+  flex-shrink: 0;
+}
+.strategy-templates > .el-card {
+  border-radius: 10px;
+}
+h1 {
+  margin: 0;
+  font-size: 24px;
+  color: var(--el-text-color-primary);
+}
+h2 {
+  margin: 0;
+  font-size: 17px;
+}
+p {
+  margin: 8px 0 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--el-text-color-secondary);
+}
 .filters {
-  margin-top: 20px;
+  display: grid;
+  grid-template-columns: minmax(200px, 1.4fr) repeat(4, minmax(140px, 1fr));
+  gap: 16px;
+}
+.filters .el-form-item {
+  margin: 0;
+  min-width: 0;
 }
 .strategy-templates :deep(.el-select) {
-  width: 240px;
+  width: 100%;
 }
-.detail {
+.filter-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+}
+.section-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.record-count {
+  display: inline-block;
+  margin-left: 8px;
+  font-size: 13px;
+  font-weight: normal;
+  color: var(--el-text-color-secondary);
+}
+.template-name {
+  font-weight: 500;
+  color: var(--el-text-color-primary);
+}
+.template-code {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  overflow-wrap: anywhere;
+}
+.pagination {
+  display: flex;
+  justify-content: flex-end;
   margin-top: 20px;
 }
-pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+.registration-heading {
+  margin-bottom: 16px;
 }
-code {
-  overflow-wrap: anywhere;
+.builtin-registration {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 8px;
 }
-.el-pagination {
-  margin-top: 16px;
+.builtin-registration .el-form-item {
+  flex: 0 1 460px;
+  min-width: 0;
+  margin-bottom: 0;
+}
+.builtin-registration .el-button + .el-button {
+  margin-left: 0;
+}
+.el-alert {
+  margin-bottom: 16px;
+}
+@media (max-width: 1100px) {
+  .filters {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 700px) {
+  .filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .filters .el-form-item:first-child {
+    grid-column: 1 / -1;
+  }
+  .builtin-registration .el-form-item {
+    flex-basis: 100%;
+  }
+  .strategy-templates :deep(.el-card__body),
+  .strategy-templates :deep(.el-card__header) {
+    padding: 16px;
+  }
 }
 </style>

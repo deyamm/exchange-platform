@@ -67,7 +67,7 @@ public class StrategyTemplateServiceImpl implements StrategyTemplateService {
         StrategyImplementationView implementation = implementations.check(code, version);
         validateDefinition(definition, implementation);
         if (!available(implementation)) {
-            throw new BusinessException(40001, "固定实现不可引用：制品、声明或精确依赖检查未通过");
+            throw new BusinessException(40001, "关联实现不可引用：文件、声明或依赖版本检查未通过");
         }
         return retain(definition, implementation);
     }
@@ -113,7 +113,7 @@ public class StrategyTemplateServiceImpl implements StrategyTemplateService {
                 throw new BusinessException(40901, "同一模板身份不能改变类型或所属阶段");
             }
             if (!implementation.digest().equals(mapper.lockImplementation(code, version))) {
-                throw new BusinessException(40901, "固定实现引用在提交前不一致");
+                throw new BusinessException(40901, "关联实现信息在提交前发生变化");
             }
             StrategyTemplateVersion candidate = entity(definition, time);
             StrategyTemplateVersion existing = find(definition.path("templateCode").asText(), definition.path("version").asText());
@@ -169,7 +169,7 @@ public class StrategyTemplateServiceImpl implements StrategyTemplateService {
         StrategyTemplateCatalog.identity(code, version);
         StrategyTemplateVersion original = find(code, version);
         if (original == null) {
-            throw new BusinessException(40401, "模板固定版本不存在");
+            throw new BusinessException(40401, "模板版本不存在");
         }
         return view(original);
     }
@@ -190,13 +190,13 @@ public class StrategyTemplateServiceImpl implements StrategyTemplateService {
     /** 原定义与当前观测分开；依赖失效不影响快照可读。 */
     private StrategyTemplateView view(StrategyTemplateVersion row) {
         String availability = "UNAVAILABLE";
-        String diagnostic = "固定实现不存在";
+        String diagnostic = "关联实现不存在";
         try {
             StrategyImplementationView implementation = implementations.get(row.getImplementationCode(), row.getImplementationVersion());
             boolean matched = row.getImplementationDigest().equals(implementation.digest());
             availability = matched && available(implementation) ? "REFERENCEABLE" : "UNAVAILABLE";
-            diagnostic = !matched ? "固定实现摘要不匹配" : available(implementation) ? "最近静态检查通过；尚无Runner或历史数据可运行证明"
-                : "固定制品、声明或精确依赖不可用；请显式复查";
+            diagnostic = !matched ? "关联实现文件摘要不符" : available(implementation) ? "最近静态检查通过；实际运行待验证"
+                : "实现文件、声明或依赖版本不可用，请重新检查";
         } catch (BusinessException missing) {
             if (missing.getCode() != 40401) {
                 throw missing;

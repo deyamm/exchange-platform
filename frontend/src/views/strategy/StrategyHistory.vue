@@ -14,7 +14,7 @@
       <el-table-column prop="createdAt" label="发布时间" min-width="180" />
       <el-table-column label="操作" min-width="350">
         <template #default="{ row }">
-          <el-button link :disabled="busy" @click="read(row.version)">查看原版本</el-button>
+          <el-button link :disabled="busy" @click="read(row.version)">查看版本</el-button>
           <el-button link :disabled="busy" @click="check(row.version)">复查可用性</el-button>
           <el-button link :disabled="busy" @click="restore(row.version)">建立草稿</el-button>
           <el-button link :disabled="busy" @click="copy(row.version)">复制新策略</el-button>

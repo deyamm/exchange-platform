@@ -109,7 +109,6 @@
       <template #header>
         <div class="section-heading">
           <h2>接入登记</h2>
-          <span class="hint">登记成功后查看对应版本详情</span>
         </div>
       </template>
       <el-alert v-if="actionError" :title="actionError" type="error" :closable="false" show-icon />
@@ -285,16 +284,29 @@ watch(
 
 /** 登记只发送服务端目录提供的标识。 */
 async function registerBuiltin(): Promise<void> {
-  const selected = builtins.value.find((item) => identityKey(item) === builtinKey.value);
+  const selected = builtins.value.find(
+    (item) => identityKey(item) === builtinKey.value
+  );
   if (!selected || saving.value) return;
+
   const epoch = detailEpoch.value;
   saving.value = true;
   actionError.value = '';
+
   try {
-    const result = await registerStrategyImplementation(selected);
-    if (active && epoch === detailEpoch.value) await openDetail(result);
+    await registerStrategyImplementation(selected);
+
+    if (active && epoch === detailEpoch.value) {
+      // 清空当前登记选项
+      builtinKey.value = '';
+
+      // 原地刷新策略实现列表和内置版本目录
+      await Promise.all([loadList(), loadCatalog()]);
+    }
   } catch (failure) {
-    if (active && epoch === detailEpoch.value) actionError.value = failureMessage(failure);
+    if (active && epoch === detailEpoch.value) {
+      actionError.value = failureMessage(failure);
+    }
   } finally {
     if (active) saving.value = false;
   }
@@ -303,7 +315,7 @@ async function registerBuiltin(): Promise<void> {
 /** 仅当前接入结果可跳转；失效回调只刷新仍在显示的列表。 */
 async function admitted(item: StrategyImplementationView, epoch: number): Promise<void> {
   if (!active) return;
-  if (epoch === detailEpoch.value) await openDetail(item);
+  // if (epoch === detailEpoch.value) await openDetail(item);
   if (active) await loadList();
 }
 

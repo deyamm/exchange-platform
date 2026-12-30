@@ -298,7 +298,7 @@ test('策略草稿选择固定模板、保存并刷新原读', { timeout: 90000 
     await waitFor(`document.querySelector('.el-message-box')?.textContent.includes('发布确认')`);
     await click('确定', "document.querySelector('.el-message-box')");
     await waitFor(`document.querySelector('.history .el-table')?.innerText.includes('1.0.0')`);
-    await click('查看原版本');
+    await click('查看版本');
     await waitFor(
       `[...document.querySelectorAll('.history .el-collapse-item__header')].some(el=>el.textContent.includes('原版本 1.0.0'))`,
     );
