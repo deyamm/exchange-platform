@@ -1,7 +1,10 @@
 <template>
   <section class="account-strategy">
     <div class="heading">
-      <h3>日常策略与投资执行</h3>
+      <div>
+        <h3>策略运行与投资执行</h3>
+        <p class="section-note">固定策略、运行安排和账户方案集中管理</p>
+      </div>
       <el-button :disabled="busy" @click="load">刷新原运行与方案</el-button>
     </div>
     <el-alert
@@ -10,14 +13,21 @@
       :closable="false"
     />
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
-    <div v-loading="loading">
+    <div v-loading="loading" class="runtime-summary">
       <p v-if="binding">
         原绑定：{{ binding.id }} · 固定版本 {{ binding.version }} ·
         {{ binding.confirmationMode === 'AUTO' ? '自动执行' : '人工确认' }}
       </p>
       <p v-else>尚无策略绑定；可在下方选择已发布固定版本与运行安排。</p>
       <template v-if="binding?.instance">
-        <p>原实例：{{ binding.instance.id }} · {{ binding.instance.status }}</p>
+        <p>
+          运行实例：{{ binding.instance.id }} ·
+          <el-tag
+            :type="binding.instance.status === 'RUNNING' ? 'success' : 'warning'"
+            size="small"
+            >{{ binding.instance.status }}</el-tag
+          >
+        </p>
         <el-button :disabled="busy || loading" @click="control">
           {{ binding.instance.status === 'RUNNING' ? '暂停策略运行' : '恢复策略运行' }}
         </el-button>
@@ -41,7 +51,7 @@
       >
       <p v-if="accepted">{{ accepted }}</p>
     </div>
-    <el-collapse>
+    <el-collapse class="binding-panel">
       <el-collapse-item
         :title="binding ? '带仓更换固定策略 / 安排' : '绑定策略管理'"
         name="binding"
@@ -74,11 +84,28 @@
         </el-form>
       </el-collapse-item>
     </el-collapse>
-    <h4>原决策采用与账户方案</h4>
+    <div class="history-heading">
+      <h4>决策采用与账户方案</h4>
+      <span>方案、执行与成交按各自状态展示</span>
+    </div>
     <el-table :data="history?.records || []" row-key="id" empty-text="尚无原采用记录">
       <el-table-column prop="decisionId" label="原决策" min-width="180" />
       <el-table-column prop="adoptionStatus" label="采用" />
-      <el-table-column prop="executionStatus" label="执行状态" min-width="140" />
+      <el-table-column label="执行状态" min-width="140"
+        ><template #default="{ row }"
+          ><el-tag
+            :type="
+              ['PENDING_WINDOW', 'READY'].includes(row.executionStatus)
+                ? 'warning'
+                : row.executionStatus === 'COMPLETED'
+                ? 'success'
+                : 'info'
+            "
+            size="small"
+            >{{ row.executionStatus }}</el-tag
+          ></template
+        ></el-table-column
+      >
       <el-table-column prop="effectiveDate" label="生效日" width="120" />
       <el-table-column prop="reason" label="原因" min-width="180" />
       <el-table-column label="操作 / 原事实" min-width="260">
@@ -153,7 +180,7 @@ import type { DailyBinding, DailyExecution, DailyHistory } from '/@/api/account/
 import { getRuntimeFeedback, triggerRuntime } from '/@/api/strategy/runtimeApi';
 
 /** Account identity, writes and original detail reads have independent request generations. */
-const props = defineProps<{ account: AccountView }>();
+const props = defineProps<{ account: AccountView; refreshToken?: number }>();
 const emit = defineEmits<{ (event: 'changed'): void }>();
 const router = useRouter();
 const binding = ref<DailyBinding | null>(null);
@@ -349,6 +376,20 @@ watch(
   },
   { immediate: true },
 );
+const refreshPending = ref(false);
+watch(
+  () => props.refreshToken,
+  () => {
+    if (busy.value) refreshPending.value = true;
+    else void load();
+  },
+);
+watch(busy, (value) => {
+  if (!value && refreshPending.value) {
+    refreshPending.value = false;
+    void load();
+  }
+});
 onBeforeUnmount(() => {
   generation++;
   detailGeneration++;
@@ -357,17 +398,73 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .account-strategy {
-  margin-top: 24px;
+  display: grid;
+  gap: 20px;
+  min-width: 0;
 }
 .heading {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+h3,
+h4,
+p {
+  margin: 0;
+}
+h3 {
+  font-size: 18px;
+}
+.section-note {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.runtime-summary {
+  padding: 20px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 12px;
+  background: var(--el-fill-color-light);
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.runtime-summary p {
+  font-size: 13px;
+  margin-bottom: 14px;
+}
+.runtime-summary .el-button {
+  margin: 4px 8px 4px 0;
+}
+.binding-panel {
+  padding: 0 18px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 12px;
+}
+.binding-panel :deep(.el-form) {
+  padding: 12px 0;
+}
+.history-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.history-heading span {
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
 }
 pre {
   max-height: 65vh;
   overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  background: var(--el-fill-color-light);
+  padding: 18px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.7;
 }
 </style>

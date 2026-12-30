@@ -1,223 +1,333 @@
 <template>
   <section class="returns" data-testid="account-returns">
-    <el-divider content-position="left">账户收益</el-divider>
-    <p>区间以起止交易日日终为端点。资金出入不计收益，缺失估值和净值段断点不连接。</p>
-    <div class="controls">
-      <el-input
-        v-model="startDate"
-        data-testid="return-start"
-        placeholder="起始交易日 YYYY-MM-DD"
-        :disabled="busy"
-      />
-      <el-input
-        v-model="endDate"
-        data-testid="return-end"
-        placeholder="结束交易日 YYYY-MM-DD"
-        :disabled="busy"
-      />
-      <el-button type="primary" :loading="busy" @click="calculate">计算并保存收益</el-button>
-      <el-button :disabled="busy || loading" @click="reload">重载原收益</el-button>
+    <div class="workarea-title">
+      <div>
+        <h3>收益分析</h3>
+        <p>起止交易日日终为端点 · 资金出入不计收益 · 缺失估值与净值断点不连接</p>
+      </div>
+      <el-button :disabled="busy" @click="historyVisible = true">历史计算记录</el-button>
     </div>
-    <el-alert v-if="error" :title="error" type="error" :closable="false" />
-    <el-table :data="rows" row-key="id" v-loading="loading" @row-click="open">
-      <el-table-column prop="startDate" label="起点日终" width="120" />
-      <el-table-column prop="endDate" label="终点日终" width="120" />
-      <el-table-column prop="createdAt" label="计算时间" min-width="200" />
-      <el-table-column label="依据状态" min-width="140">
-        <template #default="s">{{
-          s.row.status === 'STALE' ? '源已变化，待重算' : '原结果可查'
-        }}</template>
-      </el-table-column>
-      <el-table-column label="操作" width="110">
-        <template #default="s"
-          ><el-button link type="primary" :disabled="busy" @click.stop="open(s.row)"
-            >查看原收益</el-button
-          ></template
-        >
-      </el-table-column>
-    </el-table>
-    <el-pagination
-      v-model:current-page="pageNo"
-      :page-size="20"
-      :total="total"
-      layout="total, prev, pager, next"
-      @current-change="load"
+    <div class="analysis-controls">
+      <div>
+        <label>起始交易日</label
+        ><el-input
+          v-model="startDate"
+          data-testid="return-start"
+          placeholder="YYYY-MM-DD"
+          :disabled="busy"
+        />
+      </div>
+      <span class="date-separator">至</span>
+      <div>
+        <label>结束交易日</label
+        ><el-input
+          v-model="endDate"
+          data-testid="return-end"
+          placeholder="YYYY-MM-DD"
+          :disabled="busy"
+        />
+      </div>
+      <div class="control-actions">
+        <el-button type="primary" :loading="busy" @click="calculate">计算并保存收益</el-button
+        ><el-button :disabled="busy || loading" @click="reload">重载原收益</el-button>
+      </div>
+    </div>
+    <el-alert
+      v-if="error"
+      :title="error + (detail ? '；下方保留上次读取结果，当前有效性尚未确认' : '')"
+      type="error"
+      :closable="false"
     />
-    <div v-if="detail && result" data-testid="return-detail">
-      <h4>{{ detail.startDate }} 至 {{ detail.endDate }} · 原账户收益</h4>
+    <el-skeleton v-if="loading && !detail" :rows="5" animated />
+    <div v-if="detail" data-testid="return-detail" class="result-region">
+      <div class="result-heading">
+        <div>
+          <span class="eyebrow">已保存分析结果</span>
+          <h4>{{ detail.startDate }} 至 {{ detail.endDate }} · 原账户收益</h4>
+          <p>计算时间 {{ detail.createdAt }} · 日期输入仅用于新计算</p>
+        </div>
+        <el-tag :type="detail.status === 'STALE' || error ? 'warning' : 'info'">{{
+          error ? '有效性待确认' : detail.status === 'STALE' ? '依据已变化，待重算' : '已保存结果'
+        }}</el-tag>
+      </div>
       <el-alert
         v-if="detail.diagnostic"
         :title="detail.diagnostic"
         type="warning"
         :closable="false"
       />
+      <template v-if="result">
+        <el-alert
+          v-if="result.summary.diagnostic"
+          :title="result.summary.diagnostic"
+          type="warning"
+          :closable="false"
+        />
+        <div class="result-metrics">
+          <article class="lead-metric">
+            <span>区间收益</span
+            ><strong :class="pnlClass(result.summary.intervalReturn)">{{
+              formatRatio(
+                result.summary.status === 'AVAILABLE' ? result.summary.intervalReturn : null,
+              )
+            }}</strong>
+          </article>
+          <article>
+            <span>期间投资盈亏（元）</span
+            ><strong :class="pnlClass(result.summary.intervalInvestmentPnl)">{{
+              formatMoney(result.summary.intervalInvestmentPnl)
+            }}</strong>
+          </article>
+          <article>
+            <span>期间净入金（元）</span
+            ><strong>{{ formatMoney(result.summary.intervalNetFlow) }}</strong>
+          </article>
+          <article>
+            <span>终点当前段累计收益</span
+            ><strong>{{ formatRatio(result.summary.currentSegmentReturn) }}</strong>
+          </article>
+        </div>
+        <div class="result-meta">
+          <span
+            >有效净值样本 <strong>{{ result.summary.validSamples }}</strong></span
+          ><span>日终原快照 / 份额法 / CNY</span><span>费用已包含在成本及已实现盈亏中</span>
+        </div>
+        <AccountReturnCharts :result="result" />
+        <div class="daily-region">
+          <div class="section-heading">
+            <h4>逐日明细</h4>
+            <span>累计收益从当前净值段初值 1 计算</span>
+          </div>
+          <el-tabs v-model="dailyGroup"
+            ><el-tab-pane label="基础收益" name="base" /><el-tab-pane
+              label="资产构成"
+              name="assets" /><el-tab-pane label="盈亏分析" name="pnl" /><el-tab-pane
+              label="核算依据"
+              name="basis"
+          /></el-tabs>
+          <el-table :data="result.points" row-key="tradeDate" size="small" max-height="480">
+            <el-table-column prop="tradeDate" label="交易日" width="110" fixed />
+            <el-table-column label="状态 / 说明" min-width="210"
+              ><template #default="s">{{ pointStatus(s.row) }}</template></el-table-column
+            >
+            <el-table-column v-if="dailyGroup === 'base'" prop="nav" label="净值" min-width="145"
+              ><template #default="{ row }">{{ formatNav(row.nav) }}</template></el-table-column
+            >
+            <el-table-column
+              v-if="dailyGroup === 'base'"
+              prop="dailyReturn"
+              label="日收益"
+              min-width="145"
+              ><template #default="{ row }">{{
+                formatRatio(row.dailyReturn)
+              }}</template></el-table-column
+            >
+            <el-table-column
+              v-if="dailyGroup === 'base'"
+              prop="segmentReturn"
+              label="当前段累计收益"
+              min-width="145"
+              ><template #default="{ row }">{{
+                formatRatio(row.segmentReturn)
+              }}</template></el-table-column
+            >
+            <el-table-column
+              v-if="dailyGroup === 'assets'"
+              prop="cash"
+              label="现金（元）"
+              min-width="110"
+              ><template #default="{ row }">{{ formatMoney(row.cash) }}</template></el-table-column
+            >
+            <el-table-column
+              v-if="dailyGroup === 'assets'"
+              prop="frozen"
+              label="其中冻结（元）"
+              min-width="120"
+              ><template #default="{ row }">{{
+                formatMoney(row.frozen)
+              }}</template></el-table-column
+            >
+            <el-table-column
+              v-if="dailyGroup === 'assets'"
+              prop="marketValue"
+              label="市值（元）"
+              min-width="110"
+              ><template #default="{ row }">{{
+                formatMoney(row.marketValue)
+              }}</template></el-table-column
+            >
+            <el-table-column
+              v-if="dailyGroup === 'assets'"
+              prop="totalAssets"
+              label="总资产（元）"
+              min-width="120"
+              ><template #default="{ row }">{{
+                formatMoney(row.totalAssets)
+              }}</template></el-table-column
+            >
+            <el-table-column
+              v-if="dailyGroup === 'assets'"
+              prop="netContributions"
+              label="累计净投入（含初始）"
+              min-width="165"
+              ><template #default="{ row }">{{
+                formatMoney(row.netContributions)
+              }}</template></el-table-column
+            >
+            <el-table-column
+              v-if="dailyGroup === 'pnl'"
+              prop="investmentPnl"
+              label="累计投资盈亏（元）"
+              min-width="155"
+              ><template #default="{ row }">{{
+                formatMoney(row.investmentPnl)
+              }}</template></el-table-column
+            >
+            <el-table-column
+              v-if="dailyGroup === 'pnl'"
+              prop="realizedPnl"
+              label="已实现盈亏（元）"
+              min-width="140"
+              ><template #default="{ row }">{{
+                formatMoney(row.realizedPnl)
+              }}</template></el-table-column
+            >
+            <el-table-column
+              v-if="dailyGroup === 'pnl'"
+              prop="unrealizedPnl"
+              label="未实现盈亏（元）"
+              min-width="140"
+              ><template #default="{ row }">{{
+                formatMoney(row.unrealizedPnl)
+              }}</template></el-table-column
+            >
+            <el-table-column
+              v-if="dailyGroup === 'pnl'"
+              prop="dividends"
+              label="累计分红（元）"
+              min-width="125"
+              ><template #default="{ row }">{{
+                formatMoney(row.dividends)
+              }}</template></el-table-column
+            >
+            <el-table-column
+              v-if="dailyGroup === 'pnl'"
+              prop="fees"
+              label="累计费用（元）"
+              min-width="125"
+              ><template #default="{ row }">{{ formatMoney(row.fees) }}</template></el-table-column
+            >
+            <el-table-column
+              v-if="dailyGroup === 'basis'"
+              prop="segment"
+              label="净值段"
+              width="75"
+            />
+            <el-table-column
+              v-if="dailyGroup === 'basis'"
+              prop="reconciliationDifference"
+              label="构成核对差额（元）"
+              min-width="150"
+              ><template #default="{ row }">{{
+                formatMoney(row.reconciliationDifference)
+              }}</template></el-table-column
+            >
+            <el-table-column
+              v-if="dailyGroup === 'basis'"
+              prop="shares"
+              label="原资金份额"
+              min-width="180"
+              ><template #default="{ row }">{{
+                formatQuantity(row.shares)
+              }}</template></el-table-column
+            >
+          </el-table>
+        </div>
+      </template>
       <el-alert
-        v-if="result.summary.diagnostic"
-        :title="result.summary.diagnostic"
-        type="warning"
+        v-else
+        title="已保存结果格式不可识别，完整原计算依据仍可查看"
+        type="error"
         :closable="false"
       />
-      <el-descriptions :column="3" border>
-        <el-descriptions-item label="区间收益">{{
-          formatRatio(result.summary.intervalReturn)
-        }}</el-descriptions-item>
-        <el-descriptions-item label="期间净入金（元）">{{
-          formatMoney(result.summary.intervalNetFlow)
-        }}</el-descriptions-item>
-        <el-descriptions-item label="期间投资盈亏（元）">{{
-          formatMoney(result.summary.intervalInvestmentPnl)
-        }}</el-descriptions-item>
-        <el-descriptions-item label="终点当前段累计收益">{{
-          formatRatio(result.summary.currentSegmentReturn)
-        }}</el-descriptions-item>
-        <el-descriptions-item label="有效净值样本">{{
-          result.summary.validSamples
-        }}</el-descriptions-item>
-        <el-descriptions-item label="估值口径">日终原快照 / 份额法 / CNY</el-descriptions-item>
-      </el-descriptions>
-      <p>累计收益从当前净值段初值 1 计算；费用已包含在成本及已实现盈亏中。</p>
-      <div ref="navChart" class="chart" data-testid="return-chart" />
-      <el-table :data="result.points" row-key="tradeDate" size="small">
-        <el-table-column prop="tradeDate" label="交易日" width="110" fixed />
-        <el-table-column label="状态 / 说明" min-width="210"
-          ><template #default="s">{{ pointStatus(s.row) }}</template></el-table-column
-        >
-        <el-table-column prop="segment" label="净值段" width="75" />
-        <el-table-column prop="cash" label="现金（元）" min-width="110"
-          ><template #default="{ row }">{{ formatMoney(row.cash) }}</template></el-table-column
-        >
-        <el-table-column prop="frozen" label="其中冻结（元）" min-width="120"
-          ><template #default="{ row }">{{ formatMoney(row.frozen) }}</template></el-table-column
-        >
-        <el-table-column prop="marketValue" label="市值（元）" min-width="110"
-          ><template #default="{ row }">{{
-            formatMoney(row.marketValue)
-          }}</template></el-table-column
-        >
-        <el-table-column prop="totalAssets" label="总资产（元）" min-width="120"
-          ><template #default="{ row }">{{
-            formatMoney(row.totalAssets)
-          }}</template></el-table-column
-        >
-        <el-table-column prop="netContributions" label="累计净投入（含初始）" min-width="165"
-          ><template #default="{ row }">{{
-            formatMoney(row.netContributions)
-          }}</template></el-table-column
-        >
-        <el-table-column prop="investmentPnl" label="累计投资盈亏（元）" min-width="155"
-          ><template #default="{ row }">{{
-            formatMoney(row.investmentPnl)
-          }}</template></el-table-column
-        >
-        <el-table-column prop="realizedPnl" label="已实现盈亏（元）" min-width="140"
-          ><template #default="{ row }">{{
-            formatMoney(row.realizedPnl)
-          }}</template></el-table-column
-        >
-        <el-table-column prop="unrealizedPnl" label="未实现盈亏（元）" min-width="140"
-          ><template #default="{ row }">{{
-            formatMoney(row.unrealizedPnl)
-          }}</template></el-table-column
-        >
-        <el-table-column prop="dividends" label="累计分红（元）" min-width="125"
-          ><template #default="{ row }">{{ formatMoney(row.dividends) }}</template></el-table-column
-        >
-        <el-table-column prop="fees" label="累计费用（元）" min-width="125"
-          ><template #default="{ row }">{{ formatMoney(row.fees) }}</template></el-table-column
-        >
-        <el-table-column prop="reconciliationDifference" label="构成核对差额（元）" min-width="150"
-          ><template #default="{ row }">{{
-            formatMoney(row.reconciliationDifference)
-          }}</template></el-table-column
-        >
-        <el-table-column prop="shares" label="原资金份额" min-width="220"
-          ><template #default="{ row }">{{ formatQuantity(row.shares) }}</template></el-table-column
-        >
-        <el-table-column prop="nav" label="净值" min-width="215"
-          ><template #default="{ row }">{{ formatNav(row.nav) }}</template></el-table-column
-        >
-        <el-table-column prop="dailyReturn" label="日收益" min-width="215"
-          ><template #default="{ row }">{{
-            formatRatio(row.dailyReturn)
-          }}</template></el-table-column
-        >
-        <el-table-column prop="segmentReturn" label="当前段累计收益" min-width="215"
-          ><template #default="{ row }">{{
-            formatRatio(row.segmentReturn)
-          }}</template></el-table-column
-        >
-      </el-table>
-      <h4>可选基准</h4>
-      <p v-if="result.benchmark.status !== 'AVAILABLE'" data-testid="return-benchmark-diagnostic">
-        {{ result.benchmark.diagnostic || '基准比较不可用' }}
-      </p>
-      <template v-else>
-        <p>
-          {{ result.benchmark.name }} · {{ result.benchmark.code }} ·
-          {{ result.benchmark.seriesType }} / {{ result.benchmark.returnBasis }}
-        </p>
-        <p>
-          共同有效日期 {{ result.benchmark.commonDates[0] }} 至
-          {{ result.benchmark.commonDates[result.benchmark.commonDates.length - 1] }}，共
-          {{ result.benchmark.commonDates.length }} 日，同起点归一为 1。
-        </p>
-        <p>
-          共同区间账户收益：{{ formatRatio(result.benchmark.accountReturn) }}；基准收益：{{
-            formatRatio(result.benchmark.benchmarkReturn)
-          }}；超额收益：{{ formatRatio(result.benchmark.excessReturn) }}。
-        </p>
-        <div ref="benchmarkChart" class="chart" />
-      </template>
-      <details>
+      <details class="evidence">
         <summary>查看原计算依据</summary>
+        <h4>原始输入</h4>
         <pre>{{ detail.inputJson }}</pre>
+        <h4>保存结果</h4>
         <pre>{{ detail.resultJson }}</pre>
       </details>
     </div>
+    <el-empty
+      v-else-if="!loading"
+      description="尚未选择已保存收益；可查看历史记录，或填写区间后显式计算"
+      :image-size="80"
+      ><el-button @click="historyVisible = true">查看历史计算记录</el-button></el-empty
+    >
+    <el-drawer v-model="historyVisible" title="历史收益计算记录" size="min(1080px, 96vw)"
+      ><p class="history-note">
+        查看历史只读取既有结果，不创建新计算。依据变化后原值保留，需显式重算。
+      </p>
+      <el-table
+        :data="rows"
+        row-key="id"
+        v-loading="loading"
+        empty-text="暂无已保存收益记录"
+        @row-click="open"
+      >
+        <el-table-column prop="startDate" label="起点日终" width="120" />
+        <el-table-column prop="endDate" label="终点日终" width="120" />
+        <el-table-column prop="createdAt" label="计算时间" min-width="200" />
+        <el-table-column label="依据状态" min-width="140">
+          <template #default="s">{{
+            s.row.status === 'STALE' ? '源已变化，待重算' : '原结果可查'
+          }}</template>
+        </el-table-column>
+        <el-table-column label="操作" width="110">
+          <template #default="s"
+            ><el-button link type="primary" :disabled="busy" @click.stop="open(s.row)"
+              >查看原收益</el-button
+            ></template
+          >
+        </el-table-column>
+      </el-table>
+      <el-pagination
+        v-model:current-page="pageNo"
+        :page-size="20"
+        :total="total"
+        layout="total, prev, pager, next"
+        @current-change="load()"
+      />
+    </el-drawer>
   </section>
 </template>
 
 <script setup lang="ts">
 import { formatMoney, formatNav, formatQuantity, formatRatio } from '/@/utils/investmentDisplay';
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
-import * as echarts from 'echarts';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import AccountReturnCharts from './AccountReturnCharts.vue';
+import { readReturnResult, pnlClass } from './accountPresentation';
 import {
   calculateAccountReturns,
   getAccountReturn,
   getAccountReturns,
 } from '/@/api/account/accountApi';
-import type { AccountReturnPoint, AccountReturnResult, AccountReturnView } from '/@/types/account';
+import type { AccountReturnPoint, AccountReturnView } from '/@/types/account';
 
-const props = defineProps<{ accountId: string }>();
+const props = defineProps<{ accountId: string; refreshToken?: number }>();
+const emit = defineEmits<{ (e: 'changed'): void }>();
+const historyVisible = ref(false);
+const dailyGroup = ref('base');
 const startDate = ref('');
 const endDate = ref('');
 const rows = ref<AccountReturnView[]>([]);
 const detail = ref<AccountReturnView | null>(null);
-const result = computed<AccountReturnResult | null>(() => {
-  if (!detail.value?.resultJson) return null;
-  const value: unknown = JSON.parse(detail.value.resultJson);
-  if (
-    !value ||
-    typeof value !== 'object' ||
-    !('schemaVersion' in value) ||
-    value.schemaVersion !== 1 ||
-    !('points' in value) ||
-    !Array.isArray(value.points) ||
-    !('summary' in value) ||
-    !('benchmark' in value)
-  )
-    return null;
-  return value as AccountReturnResult;
-});
+const result = computed(() => readReturnResult(detail.value?.resultJson));
 const pageNo = ref(1);
 const total = ref(0);
 const loading = ref(false);
 const busy = ref(false);
 const error = ref('');
-const navChart = ref<HTMLElement>();
-const benchmarkChart = ref<HTMLElement>();
-let chart: echarts.ECharts | undefined;
-let comparison: echarts.ECharts | undefined;
 let generation = 0;
 let listSerial = 0;
 let detailSerial = 0;
@@ -241,68 +351,8 @@ function message(failure: unknown) {
   return failure instanceof Error ? failure.message : '收益操作失败，请重试';
 }
 
-/** 只有绘图坐标转Number；正式金额和收益不在浏览器计算。 */
-async function draw() {
-  await nextTick();
-  chart?.dispose();
-  comparison?.dispose();
-  chart = undefined;
-  comparison = undefined;
-  const value = result.value;
-  if (!value || !navChart.value) return;
-  chart = echarts.init(navChart.value);
-  const blocks = [
-    ...new Set(
-      value.points.map((point) => point.block).filter((block): block is number => block !== null),
-    ),
-  ];
-  chart.setOption({
-    tooltip: { trigger: 'axis', valueFormatter: (value: unknown) => formatNav(String(value)) },
-    legend: {},
-    xAxis: { type: 'category', data: value.points.map((point) => point.tradeDate) },
-    yAxis: {
-      type: 'value',
-      scale: true,
-      axisLabel: { formatter: (value: number) => formatNav(value) },
-    },
-    series: blocks.map((block) => ({
-      name: `有效区间 ${block}`,
-      type: 'line',
-      connectNulls: false,
-      data: value.points.map((point) =>
-        point.block === block && point.nav !== null ? Number(point.nav) : null,
-      ),
-    })),
-  });
-  if (value.benchmark.status === 'AVAILABLE' && benchmarkChart.value) {
-    comparison = echarts.init(benchmarkChart.value);
-    comparison.setOption({
-      tooltip: { trigger: 'axis', valueFormatter: (value: unknown) => formatNav(String(value)) },
-      legend: {},
-      xAxis: { type: 'category', data: value.benchmark.points.map((point) => point.tradeDate) },
-      yAxis: {
-        type: 'value',
-        scale: true,
-        axisLabel: { formatter: (value: number) => formatNav(value) },
-      },
-      series: [
-        {
-          name: '账户（共同区间）',
-          type: 'line',
-          data: value.benchmark.points.map((point) => Number(point.accountNav)),
-        },
-        {
-          name: '基准',
-          type: 'line',
-          data: value.benchmark.points.map((point) => Number(point.benchmarkNav)),
-        },
-      ],
-    });
-  }
-}
-
 /** 列表查询有独立序号，迟到的原账户响应不得覆盖新选择。 */
-async function load() {
+async function load(selectLatest = false) {
   const serial = ++listSerial;
   const epoch = generation;
   loading.value = true;
@@ -311,6 +361,7 @@ async function load() {
     if (epoch !== generation || serial !== listSerial) return;
     rows.value = value.records;
     total.value = value.total;
+    if (selectLatest && !detail.value && value.records[0]) await open(value.records[0]);
   } catch (failure) {
     if (epoch === generation && serial === listSerial) error.value = message(failure);
   } finally {
@@ -327,6 +378,7 @@ async function open(row: AccountReturnView) {
     const value = await getAccountReturn(props.accountId, row.id);
     if (epoch !== generation || serial !== detailSerial) return;
     detail.value = value;
+    historyVisible.value = false;
     error.value = '';
   } catch (failure) {
     if (epoch === generation && serial === detailSerial) error.value = message(failure);
@@ -334,10 +386,23 @@ async function open(row: AccountReturnView) {
 }
 
 /** 明确重载原结果和源有效性，不隐式计算。 */
-function reload() {
+async function reload() {
   error.value = '';
-  void load();
-  if (detail.value) void open(detail.value);
+  const selectedId = detail.value?.id;
+  const epoch = generation;
+  const serial = ++detailSerial;
+  await Promise.all([
+    load(!selectedId),
+    (async () => {
+      if (!selectedId) return;
+      try {
+        const value = await getAccountReturn(props.accountId, selectedId);
+        if (epoch === generation && serial === detailSerial) detail.value = value;
+      } catch (failure) {
+        if (epoch === generation && serial === detailSerial) error.value = message(failure);
+      }
+    })(),
+  ]);
 }
 
 /** 丢响应/重载后重用未决请求身份，成功后才允许创建新的显式计算。 */
@@ -368,6 +433,7 @@ async function calculate() {
     detail.value = value;
     pageNo.value = 1;
     await load();
+    if (epoch === generation) emit('changed');
   } catch (failure) {
     if (epoch === generation) error.value = message(failure);
   } finally {
@@ -375,9 +441,6 @@ async function calculate() {
   }
 }
 
-watch(detail, () => {
-  void draw();
-});
 watch(
   () => props.accountId,
   () => {
@@ -391,42 +454,195 @@ watch(
     error.value = '';
     busy.value = false;
     pageNo.value = 1;
-    void load();
+    historyVisible.value = false;
+    dailyGroup.value = 'base';
+    void load(true);
   },
   { immediate: true },
 );
 
-/** 离开或切换账户面板时失效所有请求并释放ECharts资源。 */
+const refreshPending = ref(false);
+watch(
+  () => props.refreshToken,
+  () => {
+    if (busy.value) refreshPending.value = true;
+    else void reload();
+  },
+);
+watch(busy, (value) => {
+  if (!value && refreshPending.value) {
+    refreshPending.value = false;
+    void reload();
+  }
+});
+
+/** 离开时失效所有请求。 */
 onBeforeUnmount(() => {
   generation++;
   listSerial++;
   detailSerial++;
-  chart?.dispose();
-  comparison?.dispose();
 });
 </script>
 
 <style scoped>
 .returns {
-  margin-top: 24px;
+  display: grid;
+  gap: 20px;
+  min-width: 0;
 }
-.controls {
+.workarea-title,
+.result-heading,
+.section-heading {
   display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+h3,
+h4,
+p {
+  margin: 0;
+}
+h3 {
+  font-size: 18px;
+}
+p,
+.history-note {
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  line-height: 1.8;
+  margin-top: 6px;
+}
+.analysis-controls {
+  display: flex;
+  align-items: flex-end;
   flex-wrap: wrap;
   gap: 12px;
-  margin: 14px 0;
+  background: var(--el-fill-color-light);
+  padding: 18px;
+  border-radius: 10px;
 }
-.controls .el-input {
-  width: 250px;
+.analysis-controls label {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--el-text-color-regular);
 }
-.chart {
-  height: 300px;
-  width: 100%;
+.analysis-controls .el-input {
+  width: 200px;
+}
+.date-separator {
+  line-height: 32px;
+  color: var(--el-text-color-secondary);
+}
+.control-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.control-actions .el-button {
+  margin-left: 0;
+}
+.result-region {
+  display: grid;
+  gap: 20px;
+}
+.eyebrow {
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: var(--el-color-primary);
+}
+.result-heading h4 {
+  font-size: 18px;
+  margin-top: 8px;
+}
+.result-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+.result-metrics article {
+  padding: 20px;
+  background: var(--el-fill-color-light);
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.result-metrics .lead-metric {
+  background: #edf4ff;
+}
+.result-metrics span {
+  font-size: 12px;
+  color: var(--el-text-color-regular);
+}
+.result-metrics strong {
+  font-size: 24px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.result-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.daily-region {
+  padding: 18px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 12px;
+  min-width: 0;
+}
+.section-heading span {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.evidence {
+  border-top: 1px solid var(--el-border-color-lighter);
+  padding-top: 18px;
+}
+summary {
+  cursor: pointer;
+  color: var(--el-color-primary);
+  font-size: 13px;
+}
+.evidence h4 {
+  margin-top: 18px;
 }
 pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  max-height: 300px;
+  max-height: 360px;
   overflow: auto;
+  background: var(--el-fill-color-light);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 12px;
+  line-height: 1.7;
+}
+.history-note {
+  margin-bottom: 18px;
+}
+.gain {
+  color: #d44848;
+}
+.loss {
+  color: #21936a;
+}
+@media (max-width: 1100px) {
+  .result-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 600px) {
+  .result-metrics {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .analysis-controls .el-input {
+    width: 160px;
+  }
 }
 </style>

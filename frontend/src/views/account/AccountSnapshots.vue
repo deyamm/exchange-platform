@@ -1,24 +1,52 @@
 <template>
   <section class="snapshots" data-testid="account-snapshots">
-    <el-divider content-position="left">日终资产快照</el-divider>
-    <p>选择已闭市的交易日形成快照。历史版本保留当时的资金、持仓和价格依据。</p>
+    <div class="snapshot-heading">
+      <div>
+        <h3>日终资产快照</h3>
+        <p>保存闭市资产事实，历史版本及当时依据完整保留。</p>
+      </div>
+      <el-tag type="info">按交易日与修订查询</el-tag>
+    </div>
+
     <div class="controls">
-      <el-input
-        v-model="tradeDate"
-        data-testid="snapshot-date"
-        placeholder="交易日 YYYY-MM-DD"
-        :disabled="busy"
-        clearable
-      />
+      <label class="date-field"
+        >交易日<el-input
+          v-model="tradeDate"
+          data-testid="snapshot-date"
+          placeholder="交易日 YYYY-MM-DD"
+          :disabled="busy"
+          clearable
+      /></label>
       <el-button :disabled="busy" @click="search">查询快照</el-button>
       <el-button type="primary" :loading="busy" @click="form">形成日终快照</el-button>
     </div>
     <el-alert v-if="error" type="error" :title="error" :closable="false" />
-    <el-table :data="rows" row-key="id" v-loading="loading" @row-click="open">
+    <p class="query-caption">
+      当前查询：{{ queriedDate || '全部交易日' }}。修改日期后点击查询；形成日终为独立写入操作。
+    </p>
+    <el-table
+      :data="rows"
+      empty-text="当前查询无日终快照"
+      row-key="id"
+      v-loading="loading"
+      @row-click="open"
+    >
       <el-table-column prop="tradeDate" label="交易日" width="115" />
       <el-table-column prop="revision" label="修订" width="70" />
       <el-table-column label="状态" min-width="110"
-        ><template #default="s">{{ statusLabel(s.row.status) }}</template></el-table-column
+        ><template #default="s"
+          ><el-tag
+            :type="
+              s.row.status === 'VALID'
+                ? 'success'
+                : s.row.status === 'INVALIDATED'
+                ? 'warning'
+                : 'info'
+            "
+            size="small"
+            >{{ statusLabel(s.row.status) }}</el-tag
+          ></template
+        ></el-table-column
       >
       <el-table-column prop="cash" label="现金（元）" min-width="120"
         ><template #default="{ row }">{{ formatMoney(row.cash) }}</template></el-table-column
@@ -45,76 +73,99 @@
       layout="total, prev, pager, next"
       @current-change="load"
     />
-    <div v-if="detail" data-testid="snapshot-detail">
-      <h4>
-        {{ detail.tradeDate }} · 原快照修订 {{ detail.revision }} · {{ statusLabel(detail.status) }}
-      </h4>
-      <el-alert
-        v-if="detail.status === 'INVALIDATED'"
-        type="warning"
-        :closable="false"
-        title="此快照待复核，请按交易日顺序显式更正后再使用。"
-      />
-      <el-descriptions :column="3" border>
-        <el-descriptions-item label="现金（元）">{{
-          formatMoney(detail.cash)
-        }}</el-descriptions-item>
-        <el-descriptions-item label="市值（元）">{{
-          formatMoney(detail.marketValue)
-        }}</el-descriptions-item>
-        <el-descriptions-item label="总资产（元）">{{ detail.totalAssets }}</el-descriptions-item>
-        <el-descriptions-item label="形成时间">{{ detail.formedAt }}</el-descriptions-item>
-        <el-descriptions-item label="修订原因">{{ detail.reason }}</el-descriptions-item>
-        <el-descriptions-item label="前版">{{
-          detail.previousId || '首次形成'
-        }}</el-descriptions-item>
-      </el-descriptions>
-      <el-table :data="detail.positions" row-key="assetCode" size="small">
-        <el-table-column prop="assetCode" label="股票" width="120" />
-        <el-table-column prop="quantity" label="原持仓数量" min-width="150"
-          ><template #default="{ row }">{{
-            formatQuantity(row.quantity)
-          }}</template></el-table-column
-        >
-        <el-table-column prop="price" label="估值价格" min-width="130"
-          ><template #default="{ row }">{{ formatPrice(row.price) }}</template></el-table-column
-        >
-        <el-table-column prop="marketValue" label="市值（元）" min-width="120"
-          ><template #default="{ row }">{{
-            formatMoney(row.marketValue)
-          }}</template></el-table-column
-        >
-        <el-table-column prop="sourceDate" label="实际价格日期" width="130" />
-        <el-table-column label="估值说明" min-width="160"
-          ><template #default="s">{{
-            s.row.valuationStatus === 'VALUED' ? '当日收盘价' : '停牌，使用调整后的有效旧价'
-          }}</template></el-table-column
-        >
-      </el-table>
-      <details>
-        <summary>查看原输入和价格依据</summary>
-        <pre>{{ detail.basisJson }}</pre>
-        <pre v-for="position in detail.positions" :key="position.assetCode"
-          >{{ position.assetCode }}：{{ position.evidenceJson }}</pre
-        >
-      </details>
-      <div v-if="detail.status !== 'SUPERSEDED'" class="controls">
-        <el-input
-          v-model="reason"
-          data-testid="snapshot-reason"
-          placeholder="填写更正原因，旧版将保留，后续日期需复核"
-          maxlength="500"
-          :disabled="busy"
+    <el-drawer
+      v-model="detailVisible"
+      title="日终快照详情"
+      size="min(1180px, 96vw)"
+      :close-on-click-modal="!busy"
+      :show-close="!busy"
+      :close-on-press-escape="!busy"
+    >
+      <div v-if="detail" data-testid="snapshot-detail" class="snapshot-detail">
+        <el-alert v-if="error" :title="error" type="error" :closable="false" />
+        <h4>
+          {{ detail.tradeDate }} · 原快照修订 {{ detail.revision }} ·
+          {{ statusLabel(detail.status) }}
+        </h4>
+        <el-alert
+          v-if="detail.status === 'INVALIDATED'"
+          type="warning"
+          :closable="false"
+          title="此快照待复核，请按交易日顺序显式更正后再使用。"
         />
-        <el-button type="warning" :loading="busy" @click="correct">显式更正</el-button>
+        <div class="snapshot-amounts">
+          <article>
+            <span>总资产（元）</span><strong>{{ formatMoney(detail.totalAssets) }}</strong>
+          </article>
+          <article>
+            <span>现金（元）</span><strong>{{ formatMoney(detail.cash) }}</strong>
+          </article>
+          <article>
+            <span>证券市值（元）</span><strong>{{ formatMoney(detail.marketValue) }}</strong>
+          </article>
+        </div>
+        <el-descriptions :column="2" border>
+          <el-descriptions-item label="交易日">{{ detail.tradeDate }}</el-descriptions-item
+          ><el-descriptions-item label="修订版本">{{ detail.revision }}</el-descriptions-item>
+          <el-descriptions-item label="形成时间">{{ detail.formedAt }}</el-descriptions-item>
+          <el-descriptions-item label="修订原因">{{ detail.reason }}</el-descriptions-item>
+          <el-descriptions-item label="前版">{{
+            detail.previousId || '首次形成'
+          }}</el-descriptions-item>
+        </el-descriptions>
+        <h4>当时持仓与估值</h4>
+        <el-table :data="detail.positions" max-height="440" row-key="assetCode" size="small">
+          <el-table-column prop="assetCode" label="股票" width="120" />
+          <el-table-column prop="quantity" label="原持仓数量" min-width="150"
+            ><template #default="{ row }">{{
+              formatQuantity(row.quantity)
+            }}</template></el-table-column
+          >
+          <el-table-column prop="price" label="估值价格" min-width="130"
+            ><template #default="{ row }">{{ formatPrice(row.price) }}</template></el-table-column
+          >
+          <el-table-column prop="marketValue" label="市值（元）" min-width="120"
+            ><template #default="{ row }">{{
+              formatMoney(row.marketValue)
+            }}</template></el-table-column
+          >
+          <el-table-column prop="sourceDate" label="实际价格日期" width="130" />
+          <el-table-column label="估值说明" min-width="160"
+            ><template #default="s">{{
+              s.row.valuationStatus === 'VALUED' ? '当日收盘价' : '停牌，使用调整后的有效旧价'
+            }}</template></el-table-column
+          >
+        </el-table>
+        <details>
+          <summary>查看原输入和价格依据</summary>
+          <pre>{{ detail.basisJson }}</pre>
+          <pre v-for="position in detail.positions" :key="position.assetCode"
+            >{{ position.assetCode }}：{{ position.evidenceJson }}</pre
+          >
+        </details>
+        <div v-if="detail.status !== 'SUPERSEDED'" class="correction-panel">
+          <h4>更正 {{ detail.tradeDate }} · 修订 {{ detail.revision }}</h4>
+          <p>旧版保留，后续日期需复核，受影响收益需显式重算。</p>
+          <div class="controls">
+            <el-input
+              v-model="reason"
+              data-testid="snapshot-reason"
+              placeholder="填写更正原因，旧版将保留，后续日期需复核"
+              maxlength="500"
+              :disabled="busy"
+            />
+            <el-button type="warning" :loading="busy" @click="correct">显式更正</el-button>
+          </div>
+        </div>
       </div>
-    </div>
+    </el-drawer>
   </section>
 </template>
 
 <script setup lang="ts">
 import { formatMoney, formatPrice, formatQuantity } from '/@/utils/investmentDisplay';
-import { ref, watch } from 'vue';
+import { onBeforeUnmount, ref, watch } from 'vue';
+import { ElMessage, ElMessageBox } from 'element-plus';
 import {
   getAccountSnapshots,
   getAccountSnapshot,
@@ -123,7 +174,10 @@ import {
 } from '/@/api/account/accountApi';
 import type { AccountSnapshotView } from '/@/types/account';
 
-const props = defineProps<{ accountId: string }>();
+const props = defineProps<{ accountId: string; refreshToken?: number }>();
+const emit = defineEmits<{ (e: 'changed'): void }>();
+const detailVisible = ref(false);
+const queriedDate = ref('');
 const tradeDate = ref('');
 const reason = ref('');
 const rows = ref<AccountSnapshotView[]>([]);
@@ -153,7 +207,7 @@ async function load() {
   const epoch = generation;
   loading.value = true;
   try {
-    const result = await getAccountSnapshots(props.accountId, tradeDate.value.trim(), pageNo.value);
+    const result = await getAccountSnapshots(props.accountId, queriedDate.value, pageNo.value);
     if (epoch !== generation || serial !== listSerial) return;
     rows.value = result.records;
     total.value = result.total;
@@ -168,6 +222,8 @@ async function load() {
 function search() {
   detailSerial++;
   detail.value = null;
+  detailVisible.value = false;
+  queriedDate.value = tradeDate.value.trim();
   pageNo.value = 1;
   error.value = '';
   void load();
@@ -183,7 +239,10 @@ async function open(row: AccountSnapshotView) {
   error.value = '';
   try {
     const result = await getAccountSnapshot(props.accountId, row.id);
-    if (epoch === generation && serial === detailSerial) detail.value = result;
+    if (epoch === generation && serial === detailSerial) {
+      detail.value = result;
+      detailVisible.value = true;
+    }
   } catch (failure) {
     if (epoch === generation && serial === detailSerial) error.value = message(failure);
   }
@@ -220,8 +279,13 @@ async function mutate(kind: 'form' | 'correct', snapshotId = '') {
     localStorage.removeItem(key);
     if (epoch !== generation) return;
     detail.value = result;
+    detailVisible.value = true;
     reason.value = '';
     await load();
+    if (epoch === generation) {
+      ElMessage.success(kind === 'form' ? '日终快照已形成' : '已保存更正，旧版本保留');
+      emit('changed');
+    }
   } catch (failure) {
     if (epoch === generation) error.value = message(failure);
   } finally {
@@ -235,8 +299,45 @@ function form() {
 }
 
 /** 绑定当前显示的前版，禁止旧异步响应替换更正目标。 */
-function correct() {
-  if (detail.value) void mutate('correct', detail.value.id);
+async function correct() {
+  const current = detail.value;
+  if (!current || busy.value) return;
+  if (!reason.value.trim()) {
+    error.value = '请填写更正原因';
+    return;
+  }
+  const epoch = generation;
+  try {
+    await ElMessageBox.confirm(
+      `确认更正 ${current.tradeDate} 的修订 ${current.revision}？旧版将保留，后续日终及收益可能需要复核。`,
+      '确认快照更正',
+      { type: 'warning', confirmButtonText: '确认更正', cancelButtonText: '取消' },
+    );
+    if (epoch === generation && detail.value?.id === current.id)
+      await mutate('correct', current.id);
+  } catch {
+    /* 取消确认不形成业务事实。 */
+  }
+}
+
+/** 刷新原版状态，保留日期输入、查询条件、分页和更正原因。 */
+async function reload() {
+  error.value = '';
+  const id = detail.value?.id;
+  const epoch = generation;
+  const serial = ++detailSerial;
+  await Promise.all([
+    load(),
+    (async () => {
+      if (!id) return;
+      try {
+        const value = await getAccountSnapshot(props.accountId, id);
+        if (epoch === generation && serial === detailSerial) detail.value = value;
+      } catch (failure) {
+        if (epoch === generation && serial === detailSerial) error.value = message(failure);
+      }
+    })(),
+  ]);
 }
 
 watch(
@@ -245,6 +346,9 @@ watch(
     generation++;
     listSerial++;
     detailSerial++;
+    tradeDate.value = '';
+    queriedDate.value = '';
+    detailVisible.value = false;
     rows.value = [];
     detail.value = null;
     reason.value = '';
@@ -255,24 +359,138 @@ watch(
   },
   { immediate: true },
 );
+const refreshPending = ref(false);
+watch(
+  () => props.refreshToken,
+  () => {
+    if (busy.value) refreshPending.value = true;
+    else void reload();
+  },
+);
+watch(busy, (value) => {
+  if (!value && refreshPending.value) {
+    refreshPending.value = false;
+    void reload();
+  }
+});
+onBeforeUnmount(() => {
+  generation++;
+  listSerial++;
+  detailSerial++;
+});
 </script>
 
 <style scoped>
 .snapshots {
-  margin-top: 24px;
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+.snapshot-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+h3,
+h4,
+p {
+  margin: 0;
+}
+h3 {
+  font-size: 16px;
+}
+p,
+.query-caption {
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  line-height: 1.8;
+  margin-top: 6px;
 }
 .controls {
   display: flex;
+  align-items: flex-end;
   gap: 12px;
-  margin: 14px 0;
+  flex-wrap: wrap;
+  padding: 16px;
+  background: var(--el-fill-color-light);
+  border-radius: 10px;
 }
-.controls .el-input {
-  max-width: 540px;
+.controls .el-button {
+  margin-left: 0;
+}
+.date-field {
+  display: grid;
+  gap: 8px;
+  font-size: 12px;
+}
+.date-field .el-input {
+  width: 240px;
+}
+.correction-panel .el-input {
+  flex: 1;
+  min-width: 220px;
+}
+.snapshot-detail {
+  display: grid;
+  gap: 22px;
+}
+.snapshot-detail > h4 {
+  font-size: 18px;
+}
+.snapshot-amounts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.snapshot-amounts article {
+  background: var(--el-fill-color-light);
+  padding: 18px;
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.snapshot-amounts span {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.snapshot-amounts strong {
+  font-size: 24px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.correction-panel {
+  border: 1px solid var(--el-color-warning-light-5);
+  background: var(--el-color-warning-light-9);
+  padding: 18px;
+  border-radius: 10px;
+}
+.correction-panel .controls {
+  margin-top: 14px;
+  padding: 0;
+  background: none;
+}
+summary {
+  cursor: pointer;
+  color: var(--el-color-primary);
+  font-size: 13px;
 }
 pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  max-height: 300px;
+  max-height: 360px;
   overflow: auto;
+  background: var(--el-fill-color-light);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 12px;
+  line-height: 1.7;
+}
+@media (max-width: 650px) {
+  .snapshot-amounts {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>
