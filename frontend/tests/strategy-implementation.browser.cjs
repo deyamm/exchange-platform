@@ -24,11 +24,12 @@ test('受信内置登记、只读定义、显式检查及刷新原身份', { tim
     import ElementPlus from 'element-plus';
     import 'element-plus/dist/index.css';
     import Page from '${frontend}/src/views/strategy/StrategyImplementationPage.vue';
+    import DetailPage from '${frontend}/src/views/strategy/StrategyImplementationDetailPage.vue';
     import StrategyPage from '${frontend}/src/views/strategy/StrategyPage.vue';
     import TemplatePage from '${frontend}/src/views/strategy/StrategyTemplatePage.vue';
     const page=new URLSearchParams(location.search).get('page');
     const selectedPage=page==='strategy'?StrategyPage:page==='templates'?TemplatePage:Page;
-    const router=createRouter({history:createWebHistory(), routes:[{path:'/:pathMatch(.*)*', component:selectedPage}]});
+    const router=createRouter({history:createWebHistory(), routes:[{path:'/strategy-implementations',component:Page},{path:'/strategy-implementations/detail',component:DetailPage},{path:'/:pathMatch(.*)*', component:selectedPage}]});
     createApp({template:'<router-view />'}).use(ElementPlus).use(router).mount('#app');
   `,
   );
@@ -47,7 +48,11 @@ test('受信内置登记、只读定义、显式检查及刷新原身份', { tim
           name: 's04-production-page',
           configureServer(vite) {
             vite.middlewares.use((req, res, next) => {
-              if (!req.url.startsWith('/__strategy_test.html')) return next();
+              if (
+                !req.url.startsWith('/__strategy_test.html') &&
+                !req.url.startsWith('/strategy-implementations')
+              )
+                return next();
               res.setHeader('Content-Type', 'text/html');
               res.end(
                 `<html><body><div id="app"></div><script type="module" src="/@fs${entry}"></script></body></html>`,
@@ -183,10 +188,10 @@ test('受信内置登记、只读定义、显式检查及刷新原身份', { tim
     await waitFor(contains('暂无已登记版本'));
     await waitFor(`document.querySelectorAll('.el-select-dropdown__item').length >= 2`);
     await waitFor(
-      `!![...document.querySelectorAll('.el-form-item')].find(el=>el.innerText.includes('受信内置版本'))?.querySelector('input')`,
+      `!![...document.querySelectorAll('.el-form-item')].find(el=>el.innerText.includes('内置版本'))?.querySelector('input')`,
     );
     await clickElement(
-      `[...document.querySelectorAll('.el-form-item')].find(el=>el.innerText.includes('受信内置版本')).querySelector('input')`,
+      `[...document.querySelectorAll('.el-form-item')].find(el=>el.innerText.includes('内置版本')).querySelector('input')`,
     );
     await waitFor(
       `[...document.querySelectorAll('.el-select-dropdown__item')].some(el=>el.offsetParent!==null && el.textContent.trim()==='builtin-selection@1.0.0')`,
@@ -202,7 +207,9 @@ test('受信内置登记、只读定义、显式检查及刷新原身份', { tim
     const digest = await evaluate(`document.querySelector('.detail code').textContent`);
     assert.match(digest, /^[a-f0-9]{64}$/);
     assert.equal(
-      await evaluate(`document.querySelector('.detail').innerText.includes('按固定发布版本及运行准入判断')`),
+      await evaluate(
+        `document.querySelector('.detail').innerText.includes('以已发布版本和运行准入检查为准')`,
+      ),
       true,
     );
     assert.equal(
@@ -210,13 +217,13 @@ test('受信内置登记、只读定义、显式检查及刷新原身份', { tim
       true,
     );
     assert.equal(
-      await evaluate(`document.querySelectorAll('.detail input').length`),
+      await evaluate(`document.querySelectorAll('.summary input,.detail .el-table input').length`),
       0,
       '固定定义只读',
     );
-    await click('重新检查原字节与依赖');
+    await click('重新检查');
     await waitFor(
-      `![...document.querySelectorAll('button')].some(el=>el.textContent.includes('重新检查原字节') && el.disabled)`,
+      `![...document.querySelectorAll('button')].some(el=>el.textContent.includes('重新检查') && el.disabled)`,
     );
     const persisted = await evaluate(
       `(async()=>{const r=await(await fetch('/api/v1/research/strategy-implementations/builtin-selection/versions/1.0.0')).json();return r.data})()`,
@@ -228,10 +235,10 @@ test('受信内置登记、只读定义、显式检查及刷新原身份', { tim
     await waitFor(
       `document.querySelector('.detail code')?.textContent===${JSON.stringify(digest)}`,
     );
-    await waitFor(`document.querySelector('.detail')?.innerText.includes('固定参数定义')`);
+    await waitFor(`document.querySelector('.detail')?.innerText.includes('参数定义')`);
     assert.equal(await evaluate(`new URL(location.href).searchParams.get('version')`), '1.0.0');
     assert.equal(
-      await evaluate(`document.querySelector('.detail').innerText.includes('固定参数定义')`),
+      await evaluate(`document.querySelector('.detail').innerText.includes('参数定义')`),
       true,
     );
     // G2: actual file input, admission, local original download, fixed template selection and publication.
@@ -248,13 +255,15 @@ test('受信内置登记、只读定义、显式检查及刷新原身份', { tim
         )};el.dispatchEvent(new Event('input',{bubbles:true}))})()`,
       );
     };
-    await fill('本次受限操作授权密钥', capability);
+    await click('返回列表');
+    await waitFor(`!!document.querySelector('.strategy-implementations')`);
     await evaluate(
       `[...document.querySelectorAll('.el-collapse-item__header')].find(el=>el.textContent.includes('单文件上传')).click()`,
     );
     await waitFor(
       `document.querySelector('[data-testid="strategy-source-file"]')?.offsetParent!==null`,
     );
+    await fill('操作密钥', capability);
     const sourcePath = path.resolve(
       frontend,
       '../data-server/app/strategy_skeletons/complete_skeleton.py',
@@ -270,9 +279,10 @@ test('受信内置登记、只读定义、显式检查及刷新原身份', { tim
     await click('检查并登记实现及模板');
     await waitFor(`document.querySelector('.detail')?.innerText.includes('custom-complete@1.0.0')`);
     await waitFor(`document.querySelector('.detail')?.innerText.includes('文件上传')`);
+    await fill('操作密钥', capability);
     await click('查看原文件');
     await waitFor(
-      `document.querySelector('.detail pre')?.textContent.includes('STRATEGY_DECLARATION')`,
+      `document.querySelector('.detail .source-content')?.textContent.includes('STRATEGY_DECLARATION')`,
     );
     await call('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: directory });
     await click('下载原文件');
@@ -299,7 +309,7 @@ test('受信内置登记、只读定义、显式检查及刷新原身份', { tim
       url: `http://127.0.0.1:${frontendPort}/__strategy_test.html?page=strategy`,
     });
     await waitFor(`document.body.innerText.includes('策略身份与草稿')`);
-    await fill('本次受限操作授权密钥', capability);
+    await fill('操作密钥', capability);
     await click('新建策略');
     await fill('策略编码', 'browser-custom-published');
     await fill('名称', 'Browser custom publication');

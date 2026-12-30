@@ -43,7 +43,7 @@
 | --- | --- |
 | 严格HTTP解析 | `tests.test_strategy_candidate_protocol`四个子场景全部422且执行器未调用；补合法整数1、未知/超限/嵌套值及Java兼容，不用执行器替代证明OS安全 |
 | 真实OS与回收 | `tests.test_strategy_sandbox`及新增针对方案的可控窗口测试；服务SIGKILL、取消、超限后无活动后代、FD/并发锁无泄漏，无宿主可执行源码副本，后续合法样例成功。启动竞态需重复验证并保留实际计数，不能只改采样时机 |
-| Python既有回归 | 既有py311、data-server下`tests.test_strategy_implementation tests.test_strategy_runner`；固定身份/声明/参数/阶段输出、资源/SDK拒绝及旧BUILTIN通过 |
+| Python既有回归 | 既有py311、data-server下`tests.test_strategy_implementation tests.test_strategy_runner`；固定标识/声明/参数/阶段输出、资源/SDK拒绝及旧BUILTIN通过 |
 | Java真实链 | backend下既有离线Maven复用`StrategyImplementationIntegrationTest,StrategyDeclarationRulesTest,StrategyDraftRulesTest,StrategyRunnerProtocolTest,StrategyTemplateIntegrationTest`；仅临时MySQL/Redis与样例，真实Java→Python→OS→观测/原读，不访问默认业务库/live |
 | 验收与独立性 | G1安全修复自检和必要独立复验分别记录。全部问题修复并独立通过后才可关闭ISSUE-025/026，解除TASK-S-04-002等待；整个S-04/D5状态另判 |
 

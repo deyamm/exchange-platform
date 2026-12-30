@@ -25,7 +25,7 @@ D6/G4首次消费者为B-04/05，来源[TASK-B-04-001](../development/tasks/B/TA
 
 ## 内部计算及数值
 
-POST `/api/v1/research/backtest-analysis/evaluate`，schemaVersion=1、calculationVersion=`b-analysis-v1`。内部模型见`data-server/app/schemas/backtest_analysis.py`：固定身份、rules、returnsInput/returnsResult、orders和ledger；Java使用JsonNode严格核对身份、版本、规则、原样本、逐笔成交与盈亏总额，Python模型拒绝额外字段。此端点为可信服务协议，不能据路径宣称已有服务身份认证。
+POST `/api/v1/research/backtest-analysis/evaluate`，schemaVersion=1、calculationVersion=`b-analysis-v1`。内部模型见`data-server/app/schemas/backtest_analysis.py`：固定标识、rules、returnsInput/returnsResult、orders和ledger；Java使用JsonNode严格核对身份、版本、规则、原样本、逐笔成交与盈亏总额，Python模型拒绝额外字段。此端点为可信服务协议，不能据路径宣称已有服务身份认证。
 
 直接复用H `calculate_returns`重核原INITIAL、全部原份额/资金链和日终，以及`evaluate_trade`重核每笔H移动平均成本及净费用；无行情读取或账本写入。Decimal局部精度60、HALF_EVEN；CNY金额2位，净值/小数收益/权重18位，数值用文本。页面仅图表坐标转Number，原金额与指标文本不转换。
 
@@ -33,7 +33,7 @@ POST `/api/v1/research/backtest-analysis/evaluate`，schemaVersion=1、calculati
 - 年化为末净值的`252/有效日收益样本数`次方减1；波动率为日收益样本标准差乘sqrt(252)；年化及风险汇总至少两个有效日收益样本，缺口/失效/非正净值拒绝形成正式成功。日回撤为1减净值/截至该日最高净值，峰值含原INITIAL。
 - 每个指标给AVAILABLE+精确value或UNAVAILABLE+null+原因，不以零替代不可用。零收益/零波动本身可用；零超额收益标准差的Sharpe不可用；超出十进制契约的年化不可用。
 - 无风险日收益仅消费部署显式`investment.performance.risk-free-config-id`和`investment.performance.risk-free-daily`，连同规则固化。缺失保持BD-20不可用，不默认0，不新增采集源或用户利率配置页面。
-- 可选基准直接消费H当次固定身份、可信口径和共同日期同起点的原比较，保留原日期、seriesType/returnBasis和不可用原因；主INITIAL区间与基准共同子区间分别标示，未知口径不填0，不取最新价格补旧结果。
+- 可选基准直接消费H当次固定标识、可信口径和共同日期同起点的原比较，保留原日期、seriesType/returnBasis和不可用原因；主INITIAL区间与基准共同子区间分别标示，未知口径不填0，不取最新价格补旧结果。
 
 ## 交易与持仓
 

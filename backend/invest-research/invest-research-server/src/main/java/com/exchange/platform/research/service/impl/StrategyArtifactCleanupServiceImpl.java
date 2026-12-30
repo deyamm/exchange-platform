@@ -67,7 +67,7 @@ public class StrategyArtifactCleanupServiceImpl implements StrategyArtifactClean
             }
             ObjectNode current = impact(row.digest());
             if (!current.equals(original.path("impact"))) {
-                throw new BusinessException(40901, "引用或制品状态已变化，请重新查看影响");
+                throw new BusinessException(40901, "引用或文件状态已变化，请重新查看影响");
             }
             if (!current.path("blockers").isEmpty() || current.path("cleaned").asBoolean()) {
                 throw new BusinessException(40901, "存在活跃引用、可执行副本或未确认执行占用，禁止清理");

@@ -2,7 +2,7 @@
 
 依据投资需求V1.0 §10.2.1.2及概要V1.0 §6.5；本次D3/G2，证据见[TASK-S-02-001](../development/tasks/S/TASK-S-02-001.md)。沿用[S-04声明/制品协议](strategy-implementation-v1.md)，不替代G3草稿、G4发布或D4运行契约。
 
-## 所属与固定身份
+## 所属与固定标识
 
 Java research拥有`research_strategy_template`稳定身份和`research_strategy_template_version`不可变快照（V10）。编码、类型、唯一所属阶段及BUILTIN来源为身份属性；名称、说明、参数、能力及实现code/version/digest存版本快照。STAGE只有SELECTION/TIMING/POSITION/EXIT_RISK之一；COMPLETE的stage为null，不复制四阶段配置。Python仍只检查受信声明/参数，不写Java模板表。
 

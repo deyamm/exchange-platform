@@ -2,12 +2,7 @@
   <div class="strategy-templates layout-padding">
     <el-card shadow="never">
       <template #header><strong>固定策略模板</strong></template>
-      <el-alert
-        title="上传及开发端接入会同时生成固定模板；内置模板在登记实现后选择明确版本。检查不代表收益或全历史可运行。"
-        type="info"
-        :closable="false"
-      />
-      <el-form-item label="本次受限操作授权密钥"
+      <el-form-item label="操作密钥"
         ><el-input v-model="capability" type="password" autocomplete="off"
       /></el-form-item>
       <el-form inline class="filters" @submit.prevent="search">
@@ -116,7 +111,7 @@
       <el-alert v-if="actionError" :title="actionError" type="error" :closable="false" />
     </el-card>
     <el-card v-if="route.query.code" v-loading="detailLoading" shadow="never" class="detail">
-      <template #header><strong>模板原版本详情</strong></template>
+      <template #header><strong>模板版本详情</strong></template>
       <el-alert v-if="detailError" :title="detailError" type="error" :closable="false" />
       <template v-if="detail">
         <el-alert
@@ -126,12 +121,12 @@
         />
         <el-descriptions :column="2" border>
           <el-descriptions-item label="来源">{{ sources[detail.source] }}</el-descriptions-item>
-          <el-descriptions-item label="固定身份">{{ identityKey(detail) }}</el-descriptions-item
+          <el-descriptions-item label="固定标识">{{ identityKey(detail) }}</el-descriptions-item
           ><el-descriptions-item label="类型 / 阶段">{{ kindLabel(detail) }}</el-descriptions-item>
           <el-descriptions-item label="固定实现"
             ><router-link
               :to="{
-                path: '/strategy-implementations',
+                path: '/strategy-implementations/detail',
                 query: { code: detail.implementationCode, version: detail.implementationVersion },
               }"
               >{{ detail.implementationCode }}@{{ detail.implementationVersion }}</router-link

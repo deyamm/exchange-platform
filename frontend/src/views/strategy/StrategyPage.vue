@@ -1,197 +1,135 @@
 <template>
   <div class="strategies layout-padding">
-    <el-form-item label="本次受限操作授权密钥"
-      ><el-input
-        v-model="capability"
-        type="password"
-        autocomplete="off"
-        placeholder="引用自定义模板时需要；仅保存在本页内存"
-    /></el-form-item>
-    <el-card shadow="never">
-      <template #header><strong>策略身份与草稿</strong></template>
-      <el-form inline @submit.prevent="search">
-        <el-form-item label="关键词"
-          ><el-input v-model="filters.keyword" maxlength="100"
-        /></el-form-item>
-        <el-form-item label="状态"
-          ><el-select v-model="filters.status" clearable
-            ><el-option label="启用" value="ACTIVE" /><el-option
-              label="停用"
-              value="INACTIVE" /></el-select
-        ></el-form-item>
-        <el-form-item label="模式"
-          ><el-select v-model="filters.mode" clearable
-            ><el-option label="阶段组合" value="STAGE" /><el-option
-              label="完整模板"
-              value="COMPLETE" /></el-select
-        ></el-form-item>
-        <el-form-item label="风格标签"
-          ><el-input v-model="filters.styleTag" maxlength="40"
-        /></el-form-item>
-        <el-form-item label="方法标签"
-          ><el-input v-model="filters.methodTag" maxlength="40"
-        /></el-form-item>
-        <el-form-item label="模板编码"
-          ><el-input v-model="filters.templateCode" maxlength="64"
-        /></el-form-item>
-        <el-button :loading="loading" @click="search">查询</el-button
-        ><el-button type="primary" :disabled="saving" @click="startNew">新建策略</el-button>
-      </el-form>
-      <el-alert v-if="listError" :title="listError" type="error" :closable="false" />
-      <el-table :data="rows" row-key="id" v-loading="loading">
-        <el-table-column prop="code" label="稳定编码" min-width="150" /><el-table-column
-          prop="name"
-          label="名称"
-          min-width="160"
-        />
-        <el-table-column label="模式" width="120"
-          ><template #default="{ row }">{{
-            row.mode === 'STAGE' ? '四阶段组合' : '完整型'
-          }}</template></el-table-column
-        >
-        <el-table-column label="状态" width="100"
-          ><template #default="{ row }">{{
-            row.status === 'ACTIVE' ? '启用' : '停用'
-          }}</template></el-table-column
-        >
-        <el-table-column prop="revision" label="草稿修订" width="100" />
-        <el-table-column label="操作" width="240"
-          ><template #default="{ row }">
-            <el-button link type="primary" :disabled="saving" @click="open(row.id)"
-              >编辑草稿</el-button
-            >
-            <el-button link :disabled="saving" @click="copy(row)">复制</el-button>
-            <el-button link :disabled="saving" @click="toggle(row)">{{
-              row.status === 'ACTIVE' ? '停用' : '启用'
-            }}</el-button>
-          </template></el-table-column
-        >
-      </el-table>
-      <el-pagination
-        :current-page="pageNo"
-        :page-size="20"
-        :total="total"
-        layout="prev, pager, next, total"
-        @current-change="changePage"
-      />
-    </el-card>
-    <el-alert v-if="catalogError" :title="catalogError" type="warning" :closable="false"
-      ><el-button @click="loadTemplates">重新加载模板</el-button></el-alert
-    >
-    <el-alert v-if="detailError" :title="detailError" type="error" :closable="false" />
-    <el-card v-if="editing" shadow="never" class="editor" v-loading="detailLoading">
-      <template #header
-        ><strong>{{
-          source ? `${source.code} · 草稿修订 ${source.revision}` : '新建策略草稿'
-        }}</strong></template
-      >
-      <el-form label-width="120px" :disabled="saving || detailLoading">
-        <el-form-item label="策略编码"
-          ><el-input v-model="form.code" maxlength="64" :disabled="!!source"
-        /></el-form-item>
-        <el-form-item label="名称"><el-input v-model="form.name" maxlength="100" /></el-form-item>
-        <el-form-item label="说明"
-          ><el-input v-model="form.description" type="textarea" maxlength="1000"
-        /></el-form-item>
-        <el-form-item label="投资风格标签"
-          ><el-input v-model="styleText" placeholder="逗号分隔；只用于描述和筛选"
-        /></el-form-item>
-        <el-form-item label="投资方法标签"
-          ><el-input v-model="methodText" placeholder="逗号分隔；只用于描述和筛选"
-        /></el-form-item>
-        <el-form-item label="配置模式"
-          ><el-radio-group :model-value="draft.mode" @update:model-value="changeMode"
-            ><el-radio label="STAGE">四阶段组合</el-radio
-            ><el-radio label="COMPLETE">完整模板</el-radio></el-radio-group
-          ></el-form-item
-        >
-        <section
-          v-for="slot in slots"
-          :key="`${draft.mode}:${slot}`"
-          class="template-slot"
-          :data-stage="slot"
-        >
-          <el-form-item :label="stageNames[slot]">
-            <el-select
-              :model-value="refKey(slot)"
-              filterable
-              placeholder="选择已登记明确版本"
-              @update:model-value="(value) => chooseTemplate(slot, value)"
-            >
-              <el-option
-                v-for="item in choices(slot)"
-                :key="key(item)"
-                :label="`${item.name} @ ${item.version}${
-                  item.availability === 'UNAVAILABLE' ? '（不可用，原读）' : ''
-                }`"
-                :value="key(item)"
-                :disabled="item.availability !== 'REFERENCEABLE'"
-              />
-            </el-select>
+    <el-card shadow="never" class="strategy-list">
+      <template #header>
+        <div class="list-header">
+          <h2>策略身份与草稿</h2>
+          <el-button type="primary" :disabled="saving" @click="startNew">新建策略</el-button>
+        </div>
+      </template>
+
+      <div class="capability-panel">
+        <el-form label-position="top">
+          <el-form-item label="操作密钥">
+            <el-input
+              v-model="capability"
+              type="password"
+              autocomplete="off"
+              placeholder="引用自定义模板时需要；仅保存在本页内存"
+            />
           </el-form-item>
-          <template v-if="selectedTemplate(slot)">
-            <p class="fixed-reference">
-              固定模板 {{ refKey(slot) }} · 实现 {{ selectedTemplate(slot)?.implementationCode }}@{{
-                selectedTemplate(slot)?.implementationVersion
-              }}<br />摘要 {{ selectedTemplate(slot)?.implementationDigest }}
-            </p>
-            <el-alert
-              v-if="selectedTemplate(slot)?.availability !== 'REFERENCEABLE'"
-              :title="selectedTemplate(slot)?.diagnostic || '引用不可用；原草稿可读'"
-              type="warning"
-              :closable="false"
-            />
-            <StrategyParameterField
-              v-for="definition in selectedTemplate(slot)?.parameters"
-              :key="`${refKey(slot)}:${definition.code}`"
-              :definition="definition"
-              :model-value="reference(slot).values[definition.code]"
-              @update:model-value="(value) => setValue(slot, definition.code, value)"
-            />
-            <el-collapse
-              ><el-collapse-item title="查看完整只读定义及能力">
-                <pre>{{ JSON.stringify(selectedTemplate(slot), null, 2) }}</pre>
-              </el-collapse-item></el-collapse
-            >
-          </template>
-        </section>
-        <el-divider>事件周期</el-divider>
-        <p>按交易日间隔配置逻辑周期，运行对象和执行安排在后续运行管理中配置。</p>
-        <el-form-item
-          v-for="event in supportedEvents"
-          :key="event"
-          :label="event === 'DECISION' ? '普通决策周期' : '退出风控周期'"
-          :data-event="event"
-        >
-          <el-checkbox
-            :model-value="!!draft.events?.[event]"
-            @change="(filled) => setEvent(event, Boolean(filled))"
-            >填写</el-checkbox
-          >
-          <el-input-number
-            v-if="draft.events?.[event]"
-            v-model="draft.events[event].interval"
-            :min="1"
-            :max="1000"
-            :precision="0"
-          /><span v-if="draft.events?.[event]">交易日</span>
-          <span v-else class="muted">未填写，保存时提示</span>
+        </el-form>
+      </div>
+
+      <el-form class="filter-form" label-position="top" @submit.prevent="search">
+        <el-form-item label="关键词" class="filter-field filter-field--keyword">
+          <el-input v-model="filters.keyword" maxlength="100" />
         </el-form-item>
-        <el-alert
-          v-if="validation.length"
-          :title="`待补齐：${validation.join('、')}`"
-          type="warning"
-          :closable="false"
-        />
-        <el-alert v-if="actionError" :title="actionError" type="error" :closable="false" />
-        <el-form-item
-          ><el-button type="primary" :loading="saving" @click="save">保存草稿</el-button
-          ><el-button @click="cancel">关闭编辑</el-button></el-form-item
-        >
+        <el-form-item label="状态" class="filter-field filter-field--status">
+          <el-select v-model="filters.status" clearable>
+            <el-option label="启用" value="ACTIVE" />
+            <el-option label="停用" value="INACTIVE" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="模式" class="filter-field filter-field--mode">
+          <el-select v-model="filters.mode" clearable>
+            <el-option label="阶段组合" value="STAGE" />
+            <el-option label="完整模板" value="COMPLETE" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="风格标签" class="filter-field filter-field--tag">
+          <el-input v-model="filters.styleTag" maxlength="40" />
+        </el-form-item>
+        <el-form-item label="方法标签" class="filter-field filter-field--tag">
+          <el-input v-model="filters.methodTag" maxlength="40" />
+        </el-form-item>
+        <el-form-item label="模板编码" class="filter-field filter-field--template">
+          <el-input v-model="filters.templateCode" maxlength="64" />
+        </el-form-item>
+        <div class="filter-actions">
+          <el-button type="primary" :loading="loading" native-type="submit">查询</el-button>
+        </div>
       </el-form>
+
+      <el-alert v-if="listError" :title="listError" type="error" :closable="false" class="list-error" />
+      <el-table :data="rows" row-key="id" v-loading="loading" stripe class="strategy-table">
+        <el-table-column prop="code" label="稳定编码" min-width="150" />
+        <el-table-column prop="name" label="名称" min-width="160" />
+        <el-table-column label="模式" width="130">
+          <template #default="{ row }">
+            {{ row.mode === 'STAGE' ? '四阶段组合' : '完整型' }}
+          </template>
+        </el-table-column>
+        <el-table-column label="状态" width="100">
+          <template #default="{ row }">
+            <el-tag :type="row.status === 'ACTIVE' ? 'success' : 'info'" effect="light" size="small">
+              {{ row.status === 'ACTIVE' ? '启用' : '停用' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="revision" label="草稿修订" width="100" />
+        <el-table-column label="操作" width="240">
+          <template #default="{ row }">
+            <div class="row-actions">
+              <el-button link type="primary" :disabled="saving" @click="open(row.id)">编辑草稿</el-button>
+              <el-button link :disabled="saving" @click="copy(row)">复制</el-button>
+              <el-button link :disabled="saving" @click="toggle(row)">
+                {{ row.status === 'ACTIVE' ? '停用' : '启用' }}
+              </el-button>
+            </div>
+          </template>
+        </el-table-column>
+      </el-table>
+      <div class="pagination-wrap">
+        <el-pagination
+          :current-page="pageNo"
+          :page-size="20"
+          :total="total"
+          layout="prev, pager, next, total"
+          @current-change="changePage"
+        />
+      </div>
     </el-card>
+
+    <el-alert v-if="catalogError" :title="catalogError" type="warning" :closable="false">
+      <el-button @click="loadTemplates">重新加载模板</el-button>
+    </el-alert>
+    <el-alert v-if="detailError" :title="detailError" type="error" :closable="false" />
+
+    <StrategyDraftDialog
+      v-if="editing"
+      :modal="creating"
+      :source="source"
+      :form="form"
+      :draft="draft"
+      v-model:style-text="styleText"
+      v-model:method-text="methodText"
+      v-model:capability="capability"
+      :slots="slots"
+      :stage-names="stageNames"
+      :supported-events="supportedEvents"
+      :ref-key="refKey"
+      :reference="reference"
+      :selected-template="selectedTemplate"
+      :choices="choices"
+      :template-key="key"
+      :validation="validation"
+      :action-error="actionError"
+      :catalog-error="catalogError"
+      :saving="saving"
+      :detail-loading="detailLoading"
+      @update:form="Object.assign(form, $event)"
+      @change-mode="changeMode"
+      @choose-template="chooseTemplate"
+      @set-value="setValue"
+      @set-event="setEvent"
+      @set-event-interval="setEventInterval"
+      @reload-templates="loadTemplates"
+      @save="save"
+      @cancel="cancel"
+    />
     <StrategyHistory
-      v-if="source && editing && !detailLoading"
+      v-if="source && editing && !detailLoading && !creating"
       :key="source.id"
       :strategy="source"
       :capability="capability"
@@ -214,7 +152,7 @@ import {
   updateStrategy,
 } from '/@/api/strategy/strategyApi';
 import { queryStrategyTemplates } from '/@/api/strategy/templateApi';
-import StrategyParameterField from './StrategyParameterField.vue';
+import StrategyDraftDialog from './StrategyDraftDialog.vue';
 import StrategyHistory from './StrategyHistory.vue';
 import type { StrategyDraft, StrategyDraftReference, StrategyView } from '/@/types/strategy';
 import type { StrategyTemplateView } from '/@/types/strategyTemplate';
@@ -235,6 +173,7 @@ const templates = ref<StrategyTemplateView[]>([]);
 const loading = ref(false);
 const saving = ref(false);
 const editing = ref(false);
+const creating = ref(false);
 const detailLoading = ref(false);
 const source = ref<StrategyView | null>(null);
 const draft = ref<StrategyDraft>(emptyDraft('STAGE'));
@@ -329,6 +268,13 @@ function setEvent(event: string, filled: boolean): void {
   if (filled) draft.value.events[event] = { unit: 'TRADING_DAY', interval: 1 };
   else delete draft.value.events[event];
 }
+function setEventInterval(event: string, interval: number | undefined): void {
+  // Element Plus may emit undefined when its input is cleared, just as the original v-model did.
+  if (draft.value.events?.[event]) {
+    const entry = draft.value.events[event];
+    Object.assign(entry, { interval });
+  }
+}
 function pruneEvents(): void {
   for (const event of Object.keys(draft.value.events || {}))
     if (!supportedEvents.value.includes(event)) delete draft.value.events![event];
@@ -405,6 +351,8 @@ function resetEditor(): void {
 async function startNew(): Promise<void> {
   ++detailEpoch;
   resetEditor();
+  creating.value = true;
+  detailLoading.value = false;
   editing.value = true;
   const { id, ...query } = route.query;
   await router.replace({ query });
@@ -421,6 +369,7 @@ async function loadDetail(): Promise<void> {
     detailLoading.value = false;
     return;
   }
+  creating.value = false;
   editing.value = true;
   detailLoading.value = true;
   try {
@@ -441,6 +390,7 @@ async function loadDetail(): Promise<void> {
 async function cancel(): Promise<void> {
   ++detailEpoch;
   editing.value = false;
+  creating.value = false;
   const { id, ...query } = route.query;
   await router.replace({ query });
 }
@@ -540,28 +490,105 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.editor {
-  margin-top: 20px;
+.strategies {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
 }
-.template-slot {
-  margin: 16px 0;
-  border-top: 1px solid var(--el-border-color);
-  padding: 16px;
+.strategy-list {
+  border-radius: 10px;
 }
-.fixed-reference {
-  overflow-wrap: anywhere;
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
+.list-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
-pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+.list-header h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
 }
-.muted {
-  color: var(--el-text-color-secondary);
-  margin-left: 12px;
+.capability-panel {
+  padding: 14px 16px;
+  margin-bottom: 20px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 8px;
+  background: var(--el-fill-color-light);
 }
-.el-pagination {
-  margin-top: 16px;
+.capability-panel :deep(.el-form-item) {
+  max-width: 580px;
+  margin-bottom: 0;
+}
+/* Compact filters: wrap according to actual card width rather than viewport width. */
+.filter-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 10px;
+  margin-bottom: 20px;
+}
+.filter-form :deep(.filter-field) {
+  flex: 0 1 var(--filter-width, 112px);
+  width: var(--filter-width, 112px);
+  max-width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+.filter-field--keyword {
+  --filter-width: 200px;
+}
+.filter-field--status {
+  --filter-width: 150px;
+}
+.filter-field--mode {
+  --filter-width: 150px;
+}
+.filter-field--tag {
+  --filter-width: 150px;
+}
+.filter-field--template {
+  --filter-width: 150px;
+}
+.filter-form :deep(.el-form-item__content) {
+  min-width: 0;
+}
+.filter-form :deep(.el-select),
+.filter-form :deep(.el-input) {
+  width: 100%;
+}
+.filter-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  margin-left: auto;
+}
+.list-error {
+  margin-bottom: 16px;
+}
+.strategy-table {
+  width: 100%;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.row-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.row-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+.pagination-wrap {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 18px;
+  overflow-x: auto;
+}
+@media (max-width: 600px) {
+  .pagination-wrap { justify-content: flex-start; }
 }
 </style>

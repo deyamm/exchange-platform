@@ -34,7 +34,7 @@ G1先形成不执行策略的独立任务管理用例。G2补H日终/收益的�
 | [能力目录](../../knowledge/capabilities/INDEX.md)、[投资复用映射](../../knowledge/capabilities/investment-reuse-map.md)、[时间指标](../../knowledge/capabilities/metrics-and-temporal.md)、[执行生命周期](../../knowledge/capabilities/execution-and-lifecycle.md)、[工程及前端](../../knowledge/capabilities/engineering-and-frontend.md) | 直接复用、兼容扩展、仅参考及不应复用的边界；旧“目标/新增”不能覆盖后续S/H实际实现 |
 | [数据指引](../../knowledge/capabilities/PSBH_DATA_REQUIREMENTS.md#read-rules) | §2统一来源及策略读取边界；BD-01/02/08/10～12为历史账户基础，BD-03/09按基准，其他数据按固定策略声明；BD-20缺失时风险调整收益不可用 |
 | [S-04](../../knowledge/modules/S/S-04.md)、[S-05](../../knowledge/modules/S/S-05.md)、[H-09](../../knowledge/modules/H/H-09.md)、[H-06](../../knowledge/modules/H/H-06.md)、[H-07](../../knowledge/modules/H/H-07.md)及其契约 | 固定制品、清理gate、受限执行、历史绑定与实际状态、日终和收益现有入口；[STATUS](../STATUS.md)及[ISSUES](../ISSUES.md)唯一维护当前状态 |
-| [版本](../../contracts/strategy-version-v1.md)、[Runner](../../contracts/strategy-runner-v1.md)、[运行](../../contracts/strategy-runtime-v1.md)、[H历史执行](../../contracts/h-historical-execution-v1.md)、[H快照](../../contracts/h-account-snapshots.md)、[H收益](../../contracts/h-account-returns.md) | 新B引用保持固定身份、原结果、逻辑时点、实际状态和十进制契约；不得放开普通H历史HTTP写入 |
+| [版本](../../contracts/strategy-version-v1.md)、[Runner](../../contracts/strategy-runner-v1.md)、[运行](../../contracts/strategy-runtime-v1.md)、[H历史执行](../../contracts/h-historical-execution-v1.md)、[H快照](../../contracts/h-account-snapshots.md)、[H收益](../../contracts/h-account-returns.md) | 新B引用保持固定标识、原结果、逻辑时点、实际状态和十进制契约；不得放开普通H历史HTTP写入 |
 | [Standards](../../standards/INDEX.md) | ARCH模块/数据归属、API计划/原读、DB精度/唯一性、JAVA本地事务、PY历史时间/精度、FE请求生命周期、SEC受限执行、TEST-001～010及Git单窗口规则；实施时按实际变更面加载 |
 
 本次静态核对的关键事实：
@@ -78,7 +78,7 @@ G2先交付受信服务用例，不能以B调度未建而复制临时H实现；G
 | 能力 / 既有入口 | 判断及限制 | 首次使用 / 交付组 |
 | --- | --- | --- |
 | CAP-01/02、research/MyBatis/Flyway、现有前端路由 | 直接复用协议、编号、分页、装配；任务/尝试事实由B持有，请求ID不替代业务幂等 | G1首次B持久化和页面；不新增服务、队列或调度平台 |
-| S-03固定版本/闭包、S-04清理gate/墓碑/pin | 直接复用固定身份及原定义；兼容扩展B持久引用与清理影响检查，不能只复用运行期pin保护等待任务 | G1创建引用即互斥；G3启动/重试/终结继续沿相同协议，远程工作在gate外 |
+| S-03固定版本/闭包、S-04清理gate/墓碑/pin | 直接复用固定标识及原定义；兼容扩展B持久引用与清理影响检查，不能只复用运行期pin保护等待任务 | G1创建引用即互斥；G3启动/重试/终结继续沿相同协议，远程工作在gate外 |
 | CAP-03～08及S可信来源/覆盖计划 | 已有身份、受控读取、日历、时点求值直接复用；历史成员/内容可见性按来源扩展；不跨域写表、硬编码物理来源或自动换源 | G1检查配置/声明与必要日历；G2真实H行情/权益；G3完整历史范围、预热及披露验证 |
 | S Runner、事件/租约、受限执行及原决策 | 直接复用统一投资逻辑、OS边界及固定构建准入；B尝试、S事件、S worker attempt三层身份分开 | G2真实历史绑定；G3驱动已有Runner，B失败从头而非复用旧状态；不另建沙箱 |
 | H统一账户/成交/权益/快照/收益 | 成交、成本、资金/份额规则直接复用；H-06/07兼容新增受信历史路径，逻辑时点、首日基线及必要长区间读取由首次使用落实 | G2；状态和事务仍归H，不开放普通历史写入，不复制P理论价值链 |

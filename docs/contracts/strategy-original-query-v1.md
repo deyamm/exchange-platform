@@ -19,7 +19,7 @@ D4/G3 [TASK-S-06-001](../development/tasks/S/TASK-S-06-001.md#verification)交�
 
 ## 原详情及缺失
 
-详情包含小记录、当前保存的实例控制视图（固定身份/安排及当前修订）、固定versionId的原publication、原identity/event/investmentState/priorState/plan/result/diagnostic。实例控制修订不是历史worker的修订；后者在原identity/event中保存。原run的event.attemptId为环境尝试，列表attemptNo为worker重试序号，不混用。
+详情包含小记录、当前保存的实例控制视图（固定标识/安排及当前修订）、固定versionId的原publication、原identity/event/investmentState/priorState/plan/result/diagnostic。实例控制修订不是历史worker的修订；后者在原identity/event中保存。原run的event.attemptId为环境尝试，列表attemptNo为worker重试序号，不混用。
 
 实例/事件详情不会隐式装载“最新一次输出”；须按其run/decision原ID读取。事件详情提供原triggerSource/currentAttemptId等控制事实；run/decision详情读取对应原run的计划/异常，decision结果取原决策。plan/result缺失为JSON null并分别标`NOT_RETAINED`，有原证据为`RETAINED`；未编译、未调用、超限省略及失败原因以原诊断为准，不补造旧计划。固定publication在未产生计划时仍可查，若原publication自身缺失也明确null。
 

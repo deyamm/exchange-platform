@@ -257,14 +257,28 @@ test('changing mode discards incompatible stage data without fabricating complet
             if (name === 'vue-router')
               return {
                 useRoute: () => route,
-                useRouter: () => ({
-                  replace: async ({ query }) => {
-                    route.query = query;
+                useRouter: () => {
+                  const navigate = async ({ path, query }) => {
+                    route.path = path;
+                    if (JSON.stringify(route.query) !== JSON.stringify(query)) route.query = query;
                     await vue.nextTick();
-                  },
-                }),
+                  };
+                  return { replace: navigate, push: navigate };
+                },
               };
             if (name.endsWith('.vue')) return {};
+            if (name === './implementationPresentation') {
+              const source = readFileSync(
+                path.join(root, 'frontend/src/views/strategy/implementationPresentation.ts'),
+                'utf8',
+              );
+              const script = ts.transpileModule(source, {
+                compilerOptions: { module: ts.ModuleKind.CommonJS },
+              }).outputText;
+              const presentation = { exports: {} };
+              vm.runInNewContext(script, { module: presentation, exports: presentation.exports });
+              return presentation.exports;
+            }
             if (name.includes('implementationApi')) return api;
             throw Error('Unexpected import ' + name);
           },

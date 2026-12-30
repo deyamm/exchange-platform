@@ -4,9 +4,7 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -245,7 +243,7 @@ public class StrategyIdentityServiceImpl implements StrategyIdentityService {
             JsonNode ref = entry.getValue();
             if (!ref.isObject() || !ref.path("templateCode").isTextual() || !ref.path("version").isTextual()
                     || !ref.path("values").isObject() || ref.size() != 3) {
-                throw new BusinessException(40001, "模板引用必须包含固定身份和参数对象");
+                throw new BusinessException(40001, "模板引用必须包含固定标识和参数对象");
             }
             StrategyTemplateView template = templates.check(ref.path("templateCode").asText(), ref.path("version").asText());
             template.capabilities().path("events").forEach(event -> events.add(event.asText()));

@@ -166,7 +166,13 @@ export const dynamicRoutes: Array<RouteRecordRaw> = [
 				path: '/strategy-implementations',
 				name: 'strategyImplementations',
 				component: () => import('/@/views/strategy/StrategyImplementationPage.vue'),
-				meta: { title: '策略实现', isLink: '', isHide: false, isKeepAlive: false, isAffix: false, isIframe: false, roles: ['admin', 'common'], icon: 'ele-Collection' },
+				meta: { reuseOnQuery: true, title: '策略实现', isLink: '', isHide: false, isKeepAlive: false, isAffix: false, isIframe: false, roles: ['admin', 'common'], icon: 'ele-Collection' },
+			},
+			{
+				path: '/strategy-implementations/detail',
+				name: 'strategyImplementationDetail',
+				component: () => import('/@/views/strategy/StrategyImplementationDetailPage.vue'),
+				meta: { reuseOnQuery: true, title: '实现详情', isLink: '', isHide: true, isKeepAlive: false, isAffix: false, isIframe: false, roles: ['admin', 'common'], icon: 'ele-Document' },
 			},
 			{
 				path: '/account',

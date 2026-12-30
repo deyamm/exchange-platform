@@ -371,7 +371,7 @@ public class StrategyImplementationServiceImpl implements StrategyImplementation
             parse(version.getRegistrationCheckJson()), parse(mapper.latestCheck(version.getImplementationCode(), version.getVersion(), version.getDigest())), version.getCreatedAt());
     }
 
-    /** 严格固定身份，不接受浮动latest或客户端路径。 */
+    /** 严格固定标识，不接受浮动latest或客户端路径。 */
     private void identity(String code, String version) {
         if (code == null || !code.matches("[a-z][a-z0-9-]{0,63}") || version == null
                 || !version.matches("[0-9]{1,4}\\.[0-9]{1,4}\\.[0-9]{1,4}")) {

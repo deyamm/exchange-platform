@@ -8,7 +8,7 @@
 | 阶段 / 范围 | D7/G6；ROADMAP D7明示功能组、两条生产闭环、账户只读派生与三环境原反馈及表现引用 |
 | 建档依据 | 2026-12-27用户授权TASK-S-06-002收尾时给出下一建议并生成对应TASK，不自动启动 |
 | 有效计划 | [ROADMAP D7](../../ROADMAP.md#阶段7组合日常策略账户与执行反馈协作)、[D7计划G6/§7](../../plans/TASK-KNW-009.md#integration) |
-| 前置任务 | [G1固定身份](../P/TASK-P-01-002.md)、[G2理论环境](../P/TASK-P-03-002.md)、[G3日常账户](../H/TASK-H-09-002.md)、[G4只读派生](../P/TASK-P-01-003.md)、[G5汇聚](../S/TASK-S-06-002.md#handoff)；各自实际结果须启动时重核 |
+| 前置任务 | [G1固定标识](../P/TASK-P-01-002.md)、[G2理论环境](../P/TASK-P-03-002.md)、[G3日常账户](../H/TASK-H-09-002.md)、[G4只读派生](../P/TASK-P-01-003.md)、[G5汇聚](../S/TASK-S-06-002.md#handoff)；各自实际结果须启动时重核 |
 | 授权 / 独立性 | 2026-12-28用户授权依AGENTS执行project-start、D7现有计划内task-development、实际代码/必要测试/复用判断/自检及task-closeout；按本任务REVIEW性质同时执行task-review。允许范围内必要修复及隔离服务验证，不授权stage/commit/push或生产启用，不生成D8计划。独立窗口核验G1～G5，不沿用其自评作为本次结论 |
 | 关联问题 | ISSUE-030/R1、ISSUE-031/R2已修复并独立复核关闭；ISSUE-002/005来源与口径、ISSUE-004自定义隔离、ISSUE-011个人归属、ISSUE-018图限制保留 |
 
@@ -22,7 +22,7 @@
 
 | 主题 | 预期与原事实核对 |
 | --- | --- |
-| 固定身份与归属 | G1起固定发布及传递制品引用保护；P持理论配置/净值，H持方案/委托/成交/现金/数量/成本，S持计算与原决策，B持历史task/attempt。无第二Runner、资产账或通用交易平台 |
+| 固定标识与归属 | G1起固定发布及传递制品引用保护；P持理论配置/净值，H持方案/委托/成交/现金/数量/成本，S持计算与原决策，B持历史task/attempt。无第二Runner、资产账或通用交易平台 |
 | P独立持续闭环 | 页面固定版本主档→实例/事件→统一Runner→P采用/配置→09:15有效窗口→真实估值/原快照→S反馈及下一事件实际漂移；无需H/B。含初次、持续、迟到顺延、休市、同窗替换、暂停/恢复/归档、HOLD/UNKNOWN/FAILED与合法全现金 |
 | H日常人工/自动闭环 | 绑定→Runner→H独立采用→权益先于方案→参考价/账户版本/日期复核→先卖后买/实际成交→现金、数量、移动成本、冻结、日终及份额收益→反馈及下一实际状态。保持自定义账户自主操作与策略方式互斥 |
 | 带仓更换与竞态 | 同版本/其他版本更换先验证，旧实例/事件/方案/未成交委托失效并释放占用；不撤既成交易/持仓/快照。失败无半绑定，同户并发只一个有效实例，历史禁换策略 |
@@ -92,7 +92,7 @@ mvn -o -B -ntp -pl invest-research/invest-research-server -am \
 
 | 计划§7 / 正式范围 | 源码及本轮验证入口 |
 | --- | --- |
-| G1固定身份、传递保留及全部手工拒绝；FR-P-01 | PortfolioService/StrategyVersion/ArtifactCleanup、V23；p01FixedIdentity/TransitiveCleanup/Modes/Concurrent/CleanupWins/BusyRows/StrictHttp与主档Chrome |
+| G1固定标识、传递保留及全部手工拒绝；FR-P-01 | PortfolioService/StrategyVersion/ArtifactCleanup、V23；p01FixedIdentity/TransitiveCleanup/Modes/Concurrent/CleanupWins/BusyRows/StrictHttp与主档Chrome |
 | G2无H/B持续理论闭环、09:15/休市/迟到、同窗替换/暂停恢复归档、HOLD/UNKNOWN/失败/全现金；FR-P-03/04 | PortfolioStrategyService/StateReader/EnvironmentAdapter、原配置及估值、V24；p03*原13场景及新增五成员边界，下一原漂移/批次持有期、SQL/并发/来源缺失与Chrome |
 | G3日常人工/AUTO、权益/先卖后买/数量成本/冻结/份额收益、带仓换版本/失败回滚/同户竞态；FR-H-01/09及02～07适用兼容 | DailyInvestmentService/StateReader/Adapter、H原资金/订单/权益/日终/收益、V25；18项h09*与历史真实H链，SQL第二笔失败/迟到/忙行/旧scope与Chrome |
 | G4每户唯一只读派生、无P主档、筛选分页/日期修订缺失、HTTP及服务写拒绝；FR-P-01/02、H-01 | AccountPortfolioService/Identity、PortfolioService及统一页面；7项p01Account*含并发账修订、离线NAV/现金流及全部写路由；无第二账本 |

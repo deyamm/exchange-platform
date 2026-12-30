@@ -10,7 +10,7 @@
 
 - `logicalTime(instance)`提供受信当前时钟，历史由task/attempt提供，不能按机器日期推进。
 - `read(instance,time)`在事务外校验对象/固定绑定/attempt、可运行性、能力及必要数据就绪，返回G1只读状态。
-- `lock(instance,time)`在同一research短事务中锁定所属环境当前事实；拒绝已停用/重绑定/失效attempt及未就绪数据，并返回原读取的相同完整状态。不得做HTTP、跨库分布式锁或另存S资产账。S引用写入先取制品gate，再沿实例→事件→尝试→策略身份/模板→环境的锁序，沿用所属资产事务并联验。H可能跨远程读取持有的实例/账户/绑定行，在gate内必须`FOR UPDATE NOWAIT`；MySQL 3572映射为40901 `HISTORICAL_STATE_BUSY`并回滚整个短事务，及时释放gate。调用方按同一固定身份重读当前修订后重试，不得忙等或假定已有部分提交；其他SQL错误原样保留。未来P/日常适配也须避免在gate内等待远程工作所属行。
+- `lock(instance,time)`在同一research短事务中锁定所属环境当前事实；拒绝已停用/重绑定/失效attempt及未就绪数据，并返回原读取的相同完整状态。不得做HTTP、跨库分布式锁或另存S资产账。S引用写入先取制品gate，再沿实例→事件→尝试→策略身份/模板→环境的锁序，沿用所属资产事务并联验。H可能跨远程读取持有的实例/账户/绑定行，在gate内必须`FOR UPDATE NOWAIT`；MySQL 3572映射为40901 `HISTORICAL_STATE_BUSY`并回滚整个短事务，及时释放gate。调用方按同一固定标识重读当前修订后重试，不得忙等或假定已有部分提交；其他SQL错误原样保留。未来P/日常适配也须避免在gate内等待远程工作所属行。
 
 同一环境/执行对象只有一个RUNNING实例：`active_object_key=hash([environment,executionObjectId])`唯一，STOPPED为NULL。S侧唯一键不替代G4账户所属事务的绑定占用。环境attempt固定于实例，worker重试不更换它；两个历史attempt必须有独立对象/实例/状态。
 

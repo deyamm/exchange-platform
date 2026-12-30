@@ -50,7 +50,7 @@ public class HistoricalInvestmentServiceImpl implements HistoricalInvestmentServ
     private final TransactionTemplate tx;
     private final String fee;
 
-    /** 注入H事实、S固定身份和纯计算边界；事务只覆盖本域SQL。 */
+    /** 注入H事实、S固定标识和纯计算边界；事务只覆盖本域SQL。 */
     public HistoricalInvestmentServiceImpl(
             HistoricalAccountState state,
             HistoricalBindingMapper bindings,
@@ -260,7 +260,7 @@ public class HistoricalInvestmentServiceImpl implements HistoricalInvestmentServ
     }
 
     @Override
-    /** 序列化采用并核对原成功尝试、固定身份和H修订。 */
+    /** 序列化采用并核对原成功尝试、固定标识和H修订。 */
     public JsonNode adopt(HistoricalContext c, String id, String decisionId) {
         local(c);
         HistoricalBinding original = state.binding(id, false);

@@ -32,7 +32,7 @@ V23给`research_portfolio`增加不可变策略身份/版本/原versionId列和(
 
 G1不创建S实例、事件、决策、配置、快照或H/B对象，不把空成员和无净值解释为已运行。运行控制/采用/反馈由D7 G2接入，账户派生查询由G4接入；任务完成不表示完整P-01或D7完成。
 
-D7/G2由`PortfolioStrategyService`统一运行期归档：锁外准备日历，gate→S实例NOWAIT→P行NOWAIT内停止/取消待生效/归档及截止一起提交；暂停/未归档仍保护制品，归档不能恢复。基础资料可在PUBLISHED维护，不改固定关联。终身绑定建立后即使尚未发布也不可删除。原GET固定定义、实例及采用均不触发执行，`diagnostic`仅说明本地已建实例/停用/制品状态，不承诺来源就绪；协议见[策略采用](portfolio-configuration.md#d7-g2策略采用及运行控制)。
+D7/G2由`PortfolioStrategyService`统一运行期归档：锁外准备日历，gate→S实例NOWAIT→P行NOWAIT内停止/取消待生效/归档及截止一起提交；暂停/未归档仍保护制品，归档不能恢复。基础资料可在PUBLISHED维护，不改固定关联。终身绑定建立后即使尚未发布也不可删除。原GET固定定义、实例及采用均不触发执行，`diagnostic`仅说明本地已建实例/停用/文件状态，不承诺来源就绪；协议见[策略采用](portfolio-configuration.md#d7-g2策略采用及运行控制)。
 
 
 <a id="d7-account"></a>

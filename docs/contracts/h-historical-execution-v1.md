@@ -2,13 +2,13 @@
 
 适用D4/G4 [TASK-H-09-001](../development/tasks/H/TASK-H-09-001.md)，目标见投资需求§10.4.1.1/10.4.2.3及[D4计划G4](../development/plans/TASK-KNW-006.md#groups)。H拥有绑定、采用、方案、委托、成交及实际状态；S拥有固定实例及原决策，B后续只驱动可信时钟。没有新增历史HTTP控制或B私有账本。
 
-## 受信入口、固定身份与锁序
+## 受信入口、固定标识与锁序
 
 `HistoricalInvestmentService`是进程内入口：`bind(context,account,strategy,version,arrangement)`、`advance(context,account)`、`adopt(context,account,decision)`、`execution(context,account,executionId)`、`originalOrder(context,account,orderId)`、`binding(context,account)`和`invalidate(context,account)`。context沿`AccountService.HistoricalContext(taskId,attemptId,businessTime)`；驱动使用上海`+08:00`业务时点。普通Controller不能注入context、历史日期、持仓或资金。
 
 先由H-01 initializeHistorical创建HISTORICAL/STRATEGY账户；task/attempt精确匹配账户及固定绑定。V15新增`research_historical_binding`，account主键及task/attempt、instance唯一键保护一个账户永久绑定同一策略发布版本与安排；历史禁止换版本/安排，失效attempt不能重新启用。H提交绑定保留后才调用S创建/启动，S环境lock在账户锁内填入唯一instanceId；并发只有一个实例完成准入，失败可按同一固定绑定重试。
 
-锁序为S实例→其事件/尝试/策略身份（由S执行路径负责）→H账户→H绑定。S引用写入、bind保留及invalidate终结短事务先取制品gate；gate内对H可能跨远程工作持有的实例/账户/绑定用`FOR UPDATE NOWAIT`，MySQL 3572转换为40901 `HISTORICAL_STATE_BUSY`，回滚整个短事务。重试仍须沿原固定身份、当前修订及有效attempt检查。H advance/adopt仍先锁S实例再锁H，不取gate，保留原H锁及资产事务；因此慢H不会通过gate冻结无关S清理。bind的H保留事务提交后才进入S，invalidate先停止S再独立标记H失效；两阶段失败仍按原固定绑定重试，不伪称跨事务原子。S适配器lock只读已保存H状态并本地锁定，没有行情HTTP或反向调用S。H事务内的Python只是纯计算，不能被当作分布式业务提交。
+锁序为S实例→其事件/尝试/策略身份（由S执行路径负责）→H账户→H绑定。S引用写入、bind保留及invalidate终结短事务先取制品gate；gate内对H可能跨远程工作持有的实例/账户/绑定用`FOR UPDATE NOWAIT`，MySQL 3572转换为40901 `HISTORICAL_STATE_BUSY`，回滚整个短事务。重试仍须沿原固定标识、当前修订及有效attempt检查。H advance/adopt仍先锁S实例再锁H，不取gate，保留原H锁及资产事务；因此慢H不会通过gate冻结无关S清理。bind的H保留事务提交后才进入S，invalidate先停止S再独立标记H失效；两阶段失败仍按原固定绑定重试，不伪称跨事务原子。S适配器lock只读已保存H状态并本地锁定，没有行情HTTP或反向调用S。H事务内的Python只是纯计算，不能被当作分布式业务提交。
 
 ## 时钟与实际状态
 

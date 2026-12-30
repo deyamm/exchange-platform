@@ -24,7 +24,7 @@ class StrategyImplementationTest(unittest.TestCase):
         self.bundle = json.loads(self.content)
 
     def request(self, content=None, **changes):
-        """只通过正式Pydantic模型构造固定身份或原字节请求。"""
+        """只通过正式Pydantic模型构造固定标识或原字节请求。"""
         values = dict(schemaVersion=1, implementationCode="builtin-selection", version="1.0.0")
         if content is not None:
             values.update(

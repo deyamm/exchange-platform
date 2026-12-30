@@ -25,7 +25,7 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
   const entry = path.join(directory, 'entry.js');
   await fs.writeFile(
     entry,
-    `import {createApp} from 'vue';import {createRouter,createWebHistory} from 'vue-router';import ElementPlus from 'element-plus';import 'element-plus/dist/index.css';import RuntimePage from '${frontend}/src/views/strategy/StrategyRuntimePage.vue';import ImplementationPage from '${frontend}/src/views/strategy/StrategyImplementationPage.vue';const Page=new URLSearchParams(location.search).get('page')==='implementation'?ImplementationPage:RuntimePage;const router=createRouter({history:createWebHistory(),routes:[{path:'/:pathMatch(.*)*',component:Page}]});createApp({template:'<router-view />'}).use(ElementPlus).use(router).mount('#app');`,
+    `import {createApp} from 'vue';import {createRouter,createWebHistory} from 'vue-router';import ElementPlus from 'element-plus';import 'element-plus/dist/index.css';import RuntimePage from '${frontend}/src/views/strategy/StrategyRuntimePage.vue';import ImplementationPage from '${frontend}/src/views/strategy/StrategyImplementationPage.vue';import ImplementationDetailPage from '${frontend}/src/views/strategy/StrategyImplementationDetailPage.vue';const Page=new URLSearchParams(location.search).get('page')==='implementation'?ImplementationPage:RuntimePage;const router=createRouter({history:createWebHistory(),routes:[{path:'/strategy-implementations',component:ImplementationPage},{path:'/strategy-implementations/detail',component:ImplementationDetailPage},{path:'/:pathMatch(.*)*',component:Page}]});createApp({template:'<router-view />'}).use(ElementPlus).use(router).mount('#app');`,
   );
   let server;
   let chrome;
@@ -43,7 +43,11 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
           name: 's03-test-page',
           configureServer(vite) {
             vite.middlewares.use((req, res, next) => {
-              if (!req.url.startsWith('/__strategy_test.html')) return next();
+              if (
+                !req.url.startsWith('/__strategy_test.html') &&
+                !req.url.startsWith('/strategy-implementations')
+              )
+                return next();
               res.setHeader('Content-Type', 'text/html');
               res.end(
                 `<html><body><div id="app"></div><script type="module" src="/@fs${entry}"></script></body></html>`,
@@ -294,20 +298,52 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
           )})`,
         );
         // Production parent layout must keep this page mounted on original-id query edits.
-        await waitFor(`document.querySelector('.interval-tracking')?.textContent.includes(${JSON.stringify(item.id)})`);
+        await waitFor(
+          `document.querySelector('.interval-tracking')?.textContent.includes(${JSON.stringify(
+            item.id,
+          )})`,
+        );
         await evaluate(`window.__d8RuntimeElement=document.querySelector('.strategy-runtime');
           (()=>{const el=document.querySelector('.interval-tracking input');el.value='2026-12-01';
           el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));el.blur();})()`);
-        await evaluate(`[...document.querySelectorAll('.interval-tracking .el-table__row')].find(el=>el.textContent.includes(${JSON.stringify(item.id)})).querySelector('button').click()`);
-        await waitFor(`document.querySelector('.environment-original h4')?.textContent.includes(${JSON.stringify(item.id)})`);
-        assert.ok(await evaluate(`window.__d8RuntimeElement===document.querySelector('.strategy-runtime')`), 'query preserves production page instance');
-        assert.equal(await evaluate(`document.querySelector('.interval-tracking input').value`), '2026-12-01', 'query preserves independent date draft');
+        await evaluate(
+          `[...document.querySelectorAll('.interval-tracking .el-table__row')].find(el=>el.textContent.includes(${JSON.stringify(
+            item.id,
+          )})).querySelector('button').click()`,
+        );
+        await waitFor(
+          `document.querySelector('.environment-original h4')?.textContent.includes(${JSON.stringify(
+            item.id,
+          )})`,
+        );
+        assert.ok(
+          await evaluate(`window.__d8RuntimeElement===document.querySelector('.strategy-runtime')`),
+          'query preserves production page instance',
+        );
+        assert.equal(
+          await evaluate(`document.querySelector('.interval-tracking input').value`),
+          '2026-12-01',
+          'query preserves independent date draft',
+        );
         const savedScope = await evaluate(`document.querySelector('.analysis-scope').textContent`);
         await call('Network.setBlockedURLs', { urls: ['*feedback/analyses*'] });
         await click('查询已有区间分析');
-        await waitFor(`document.querySelector('.interval-tracking .el-alert')?.textContent.includes('保留所示范围')`);
-        assert.equal(await evaluate(`document.querySelector('.analysis-scope').textContent`), savedScope, 'failed navigation preserves successful scope');
-        assert.ok(await evaluate(`document.querySelector('.interval-tracking').textContent.includes(${JSON.stringify(item.id)})`), 'failed navigation preserves original rows');
+        await waitFor(
+          `document.querySelector('.interval-tracking .el-alert')?.textContent.includes('保留所示范围')`,
+        );
+        assert.equal(
+          await evaluate(`document.querySelector('.analysis-scope').textContent`),
+          savedScope,
+          'failed navigation preserves successful scope',
+        );
+        assert.ok(
+          await evaluate(
+            `document.querySelector('.interval-tracking').textContent.includes(${JSON.stringify(
+              item.id,
+            )})`,
+          ),
+          'failed navigation preserves original rows',
+        );
         await call('Network.setBlockedURLs', { urls: [] });
         await click('刷新原反馈');
         await waitFor(
@@ -345,7 +381,7 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
       });
       await waitFor(
         `document.readyState==='complete' && !!document.querySelector('${
-          query.page === 'implementation' ? '.strategy-implementations' : '.strategy-runtime'
+          query.page === 'implementation' ? '.implementation-detail-page' : '.strategy-runtime'
         }')`,
       );
       for (let i = 0; i < 200; i++) {
@@ -610,7 +646,7 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
         );
         assert.ok(
           await evaluate(
-            `Array.from(document.querySelectorAll('.detail button')).find(b=>b.textContent.includes('重新检查原字节'))?.disabled`,
+            `Array.from(document.querySelectorAll('.detail button')).find(b=>b.textContent.includes('重新检查'))?.disabled`,
           ),
         );
         assert.ok(
@@ -619,7 +655,7 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
           ),
         );
         assert.ok(
-          await evaluate(`document.querySelector('.detail')?.textContent.includes('固定参数定义')`),
+          await evaluate(`document.querySelector('.detail')?.textContent.includes('参数定义')`),
         );
         const source = await evaluate(
           `fetch('/api/v1/research/strategy-implementations/${process.env.STRATEGY_CLEANUP_CODE}/versions/1.0.0/content').then(r=>r.json()).then(r=>r.code)`,

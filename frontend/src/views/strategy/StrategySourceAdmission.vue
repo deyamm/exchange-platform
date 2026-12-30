@@ -1,7 +1,7 @@
 <template>
-  <el-form label-width="130px" :disabled="saving" @submit.prevent="submit">
+  <el-form class="source-form" label-position="top" :disabled="saving" @submit.prevent="submit">
     <el-alert
-      title="上传后生成固定实现及模板；检查只验证契约与有界样例。"
+      title="上传后生成固定实现及模板；检查只验证契约与限定样例。"
       type="info"
       :closable="false"
     />
@@ -35,7 +35,7 @@
     <el-form-item label="模板说明"
       ><el-input v-model="form.description" maxlength="1000"
     /></el-form-item>
-    <el-form-item label="检查样例参数">
+    <el-form-item label="检查样例参数" class="wide-field">
       <el-input
         v-model="values"
         type="textarea"
@@ -102,7 +102,7 @@ async function submit(): Promise<void> {
       selected.size > 131072
     )
       throw new Error('请选择不超过 128 KiB 的单个 .py 文件，文件名只含字母、数字、下划线或连字符');
-    if (!capability) throw new Error('请填写本次受限操作授权密钥');
+    if (!capability) throw new Error('请填写操作密钥');
     const parameters: unknown = JSON.parse(values.value);
     if (!parameters || typeof parameters !== 'object' || Array.isArray(parameters))
       throw new Error('检查参数须为 JSON 对象');
@@ -143,3 +143,30 @@ onBeforeUnmount(() => {
   file = undefined;
 });
 </script>
+
+<style scoped>
+.source-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 24px;
+  max-width: 1000px;
+}
+.source-form > .el-alert,
+.source-form > .wide-field,
+.source-form > .el-form-item:last-child {
+  grid-column: 1 / -1;
+}
+.source-form > .el-alert {
+  margin-bottom: 20px;
+}
+input[type='file'] {
+  width: 100%;
+  min-width: 0;
+  padding: 6px 0;
+}
+@media (max-width: 680px) {
+  .source-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+</style>

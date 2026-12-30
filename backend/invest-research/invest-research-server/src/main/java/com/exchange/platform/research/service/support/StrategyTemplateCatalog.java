@@ -63,7 +63,7 @@ public class StrategyTemplateCatalog {
         return definitions.deepCopy();
     }
 
-    /** 仅按受控固定身份选择，客户端标识不构造路径。 */
+    /** 仅按受控固定标识选择，客户端标识不构造路径。 */
     public JsonNode require(String code, String version) {
         identity(code, version);
         for (JsonNode item : definitions) {

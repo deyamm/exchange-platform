@@ -1,4 +1,4 @@
-"""S-04受信静态检查协议；外部登记请求由Java收敛为固定身份。"""
+"""S-04受信静态检查协议；外部登记请求由Java收敛为固定标识。"""
 
 from typing import Annotated, Literal
 
