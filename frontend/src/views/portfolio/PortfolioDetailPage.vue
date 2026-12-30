@@ -149,13 +149,6 @@
           :portfolio-id="portfolio.id"
           :account-id="portfolio.accountId"
         />
-        <PortfolioValuations
-          v-if="portfolio.source === 'INDEPENDENT'"
-          :key="`${portfolio.id}-valuations`"
-          :portfolio-id="portfolio.id"
-          @latest="latestSnapshot = $event"
-          @changed="refreshMaster"
-        />
         <el-alert
           v-if="
             portfolio.source === 'INDEPENDENT' &&
@@ -167,18 +160,34 @@
           :closable="false"
           title="当前组合已归档，草稿配置只读。"
         />
-        <PortfolioPerformance
+        <el-tabs
           v-if="portfolio.source === 'INDEPENDENT'"
-          :key="`${portfolio.id}-performance`"
-          :portfolio-id="portfolio.id"
-          :latest-date="latestSnapshot?.tradeDate || portfolio.latestNavDate"
-        />
-        <PortfolioStructure
-          v-if="portfolio.source === 'INDEPENDENT'"
-          :key="`${portfolio.id}-structure`"
-          :portfolio-id="portfolio.id"
-          :latest-date="latestSnapshot?.tradeDate || portfolio.latestNavDate"
-        />
+          v-model="activeTab"
+          class="portfolio-tabs"
+        >
+          <el-tab-pane label="组合估值" name="valuations">
+            <PortfolioValuations
+              :key="`${portfolio.id}-valuations`"
+              :portfolio-id="portfolio.id"
+              @latest="latestSnapshot = $event"
+              @changed="refreshMaster"
+            />
+          </el-tab-pane>
+          <el-tab-pane label="组合表现" name="performance" lazy>
+            <PortfolioPerformance
+              :key="`${portfolio.id}-performance`"
+              :portfolio-id="portfolio.id"
+              :latest-date="latestSnapshot?.tradeDate || portfolio.latestNavDate"
+            />
+          </el-tab-pane>
+          <el-tab-pane label="组合结构" name="structure">
+            <PortfolioStructure
+              :key="`${portfolio.id}-structure`"
+              :portfolio-id="portfolio.id"
+              :latest-date="latestSnapshot?.tradeDate || portfolio.latestNavDate"
+            />
+          </el-tab-pane>
+        </el-tabs>
         <el-alert v-if="error" type="error" :closable="false" :title="error" />
       </template>
       <el-alert v-else-if="error" type="error" :closable="false" :title="error" />
@@ -221,6 +230,7 @@ const strategyMode = computed(() => {
   const raw = strategy.value?.fixed.snapshot.raw;
   return raw && typeof raw === 'object' && 'mode' in raw ? raw.mode : '未知';
 });
+const activeTab = ref('valuations');
 const draftDirty = ref(false);
 const draftOpen = ref(false);
 const configurationsOpen = ref(false);
@@ -239,6 +249,7 @@ let serial = 0;
 /** 按稳定身份隔离详情请求，切换目标后旧响应不覆盖新页面。 */
 async function load() {
   const current = ++serial;
+  activeTab.value = 'structure';
   loading.value = true;
   portfolio.value = null;
   strategy.value = null;
@@ -334,5 +345,20 @@ pre {
 
 .empty {
   margin-top: 18px;
+}
+
+.portfolio-tabs {
+  margin-top: 24px;
+}
+
+.portfolio-tabs :deep(.el-tabs__item) {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.portfolio-tabs :deep(.portfolio-structure),
+.portfolio-tabs :deep(.performance),
+.portfolio-tabs :deep(.valuations) {
+  margin-top: 0;
 }
 </style>

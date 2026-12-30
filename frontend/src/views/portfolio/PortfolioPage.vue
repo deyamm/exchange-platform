@@ -124,7 +124,7 @@
           {{ source?.strategyId }} · {{ source?.strategyVersion }}（不可更换）
         </el-form-item>
         <el-form-item v-if="dialogMode !== 'edit'" label="组合编码" prop="code">
-          <el-input v-model="form.code" maxlength="64" :disabled="dialogMode === 'edit'" />
+          <el-input v-model="form.code" maxlength="64" />
         </el-form-item>
         <el-form-item label="组合名称" prop="name">
           <el-input v-model="form.name" maxlength="100" />

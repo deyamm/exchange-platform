@@ -1,22 +1,27 @@
 <template>
   <section data-testid="portfolio-performance" v-loading="loading" class="performance">
     <h3>组合表现与收益贡献</h3>
-    <el-form inline @submit.prevent="load">
-      <el-form-item label="观察区间">
-        <el-date-picker v-model="form.fromDate" value-format="YYYY-MM-DD" :clearable="false" />
-        至
-        <el-date-picker v-model="form.toDate" value-format="YYYY-MM-DD" :clearable="false" />
-      </el-form-item>
-      <el-form-item label="截止估值记录ID（可选）">
-        <el-input v-model="form.endSnapshotId" placeholder="留空使用当前有效记录" />
-      </el-form-item>
-      <el-button type="primary" native-type="submit" data-testid="performance-query"
-        >分析并保存</el-button
-      >
-    </el-form>
-    <p class="hint">基于已生成的组合净值分析，与账户实际收益分开计算。</p>
+    <div class="query-panel">
+      <el-form inline label-position="top" size="default" @submit.prevent="load">
+        <el-form-item label="观察区间" class="query-field query-field--date-range">
+          <el-date-picker v-model="form.fromDate" value-format="YYYY-MM-DD" :clearable="false" />
+          至
+          <el-date-picker v-model="form.toDate" value-format="YYYY-MM-DD" :clearable="false" />
+        </el-form-item>
+        <el-form-item label="截止估值记录ID（可选）" class="query-field query-field--snapshot">
+          <el-input v-model="form.endSnapshotId" placeholder="留空使用当前有效记录" />
+        </el-form-item>
+        <el-form-item class="query-field query-field--actions">
+          <el-button type="primary" native-type="submit" data-testid="performance-query">
+            分析并保存
+          </el-button>
+        </el-form-item>
+      </el-form>
+      <p class="hint">基于已生成的组合净值分析，与账户实际收益分开计算。</p>
+    </div>
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <template v-if="result">
+      <div class="analysis-panel">
       <p data-testid="performance-basis" class="result-heading">
         {{ result.fromDate }} 至 {{ result.toDate }} · 已保存分析结果 {{ reportId }}
       </p>
@@ -42,6 +47,9 @@
         type="info"
         :closable="false"
       />
+      </div>
+      <div class="analysis-panel">
+      <h4>核心表现指标与净值走势</h4>
       <el-table :data="metricRows" row-key="key" border>
         <el-table-column prop="label" label="指标" />
         <el-table-column label="按配置权重计算"
@@ -56,6 +64,8 @@
         >
       </el-table>
       <TargetEcharts :option="curve" height="340px" />
+      </div>
+      <div class="analysis-panel">
       <h4>可选基准比较</h4>
       <p>
         {{ result.benchmark.code || '未配置' }} · {{ result.benchmark.status }} ·
@@ -75,8 +85,10 @@
         :option="benchmarkCurve"
         height="260px"
       />
+      </div>
+      <div class="analysis-panel">
       <h4>成分收益贡献</h4>
-      <p data-testid="performance-reconciliation">
+      <p data-testid="performance-reconciliation" class="info-strip">
         状态 {{ result.contributions.status }}；现金收益
         {{ ratio(result.contributions.cashContribution) }}； 贡献合计
         {{ metric(result.contributions.sum) }}；区间收益
@@ -104,6 +116,8 @@
             .join('；')
         }}。 分类按当时配置；UNKNOWN表示缺少历史行业依据。
       </p>
+      </div>
+      <div class="analysis-panel">
       <el-collapse>
         <el-collapse-item title="每日净值、贡献与计算依据" name="original">
           <el-table :data="visiblePoints" row-key="snapshotId" border>
@@ -156,9 +170,13 @@
           </details>
         </el-collapse-item>
       </el-collapse>
+      </div>
     </template>
-    <h4>已保存分析结果</h4>
-    <el-button @click="loadHistory">刷新历史</el-button>
+    <div class="analysis-panel">
+    <div class="panel-heading">
+      <h4>已保存分析结果</h4>
+      <el-button @click="loadHistory">刷新历史</el-button>
+    </div>
     <el-table :data="history" row-key="id" border>
       <el-table-column prop="id" label="结果ID" min-width="220" />
       <el-table-column prop="fromDate" label="起日" />
@@ -177,6 +195,7 @@
       layout="prev,pager,next,total"
       @current-change="changeHistoryPage"
     />
+    </div>
   </section>
 </template>
 
@@ -269,14 +288,14 @@ const curve = computed<EChartsOption>(() => {
         type: 'line',
         connectNulls: false,
         showSymbol: false,
-        data: data.map((p) => p.nav),
+        data: data.map((p) => p.nav ?? '-'),
       },
       {
         name: '等权参考净值',
         type: 'line',
         connectNulls: false,
         showSymbol: false,
-        data: data.map((p) => p.equal),
+        data: data.map((p) => p.equal ?? '-'),
       },
     ],
   };
@@ -387,24 +406,259 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .performance {
+  --panel-border: var(--el-border-color-light);
+  --panel-bg: var(--el-bg-color);
+  --soft-bg: var(--el-fill-color-light);
+  --muted: var(--el-text-color-secondary);
   margin-top: 24px;
+  min-width: 0;
+  color: var(--el-text-color-primary);
+  line-height: 1.65;
+  font-size: 14px;
 }
+
+h3 {
+  margin: 0 0 18px;
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  line-height: 1.4;
+}
+
 h4 {
-  margin: 28px 0 12px;
-  padding-left: 10px;
-  border-left: 3px solid var(--el-color-primary);
+  margin: 0 0 16px;
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.5;
 }
-.result-heading {
-  font-weight: 600;
+
+p {
+  margin: 10px 0;
+  overflow-wrap: anywhere;
 }
-.basis {
+
+.query-panel,
+.analysis-panel {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 22px 24px;
+  border: 1px solid var(--panel-border);
+  border-radius: 12px;
+  background: var(--panel-bg);
   margin-bottom: 18px;
 }
-.hint {
-  color: var(--el-text-color-secondary);
+
+.query-panel {
+  --query-label-height: 22px;
+  --query-label-gap: 7px;
+  --query-control-height: 32px;
 }
+
+.query-panel :deep(.el-form) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 16px 20px;
+}
+
+.query-panel :deep(.el-form-item.query-field) {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+}
+
+.query-panel :deep(.el-form-item__label) {
+  box-sizing: border-box;
+  height: auto;
+  min-height: var(--query-label-height);
+  line-height: var(--query-label-height);
+  margin: 0 0 var(--query-label-gap);
+  padding: 0;
+  font-weight: 550;
+}
+
+.query-panel :deep(.el-form-item__content) {
+  display: flex;
+  flex: none;
+  align-items: center;
+  flex-wrap: wrap;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--query-control-height);
+  line-height: var(--query-control-height);
+  gap: 8px;
+  margin-left: 0;
+}
+
+.query-panel :deep(.query-field--date-range) {
+  width: 336px;
+}
+
+.query-panel :deep(.el-date-editor) {
+  flex: 0 0 auto;
+  width: 148px;
+  max-width: 100%;
+}
+
+.query-panel :deep(.query-field--snapshot) {
+  width: 220px;
+}
+
+.query-panel :deep(.query-field--snapshot .el-input) {
+  width: 100%;
+}
+
+/* 无标签的操作项预留与其他表单项相同的标签区域。 */
+.query-panel :deep(.el-form-item.query-field--actions) {
+  box-sizing: border-box;
+  padding-top: calc(var(--query-label-height) + var(--query-label-gap));
+}
+
+.query-panel :deep(.query-field--actions .el-button) {
+  flex: 0 0 auto;
+  margin: 0;
+  padding-inline: 22px;
+}
+
+.result-heading,
+.info-strip {
+  padding: 14px 16px;
+  border-radius: 8px;
+  background: var(--soft-bg);
+  border-left: 3px solid var(--el-color-primary);
+  font-weight: 500;
+  margin: 0 0 16px;
+}
+
+.hint,
+.note {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.hint {
+  margin: 14px 0 0;
+}
+
+.basis {
+  margin: 0 0 16px;
+}
+
+:deep(.el-alert) {
+  margin: 10px 0 14px;
+  border-radius: 8px;
+}
+
+:deep(.el-table) {
+  width: 100%;
+  margin: 12px 0 16px;
+  border-radius: 8px;
+  --el-table-header-bg-color: var(--soft-bg);
+}
+
+:deep(.el-table th.el-table__cell) {
+  font-weight: 600;
+  color: var(--el-text-color-regular);
+}
+
+:deep(.el-table .el-table__cell) {
+  padding: 10px 0;
+}
+
+:deep(.el-table .cell) {
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+
+:deep(.el-pagination) {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  margin: 14px 0;
+}
+
+:deep(.el-collapse) {
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+:deep(.el-collapse-item__header) {
+  padding: 0 12px;
+  font-weight: 550;
+  background: var(--soft-bg);
+}
+
+:deep(.el-collapse-item__content) {
+  padding: 12px;
+}
+
+details {
+  padding: 12px 16px;
+  background: var(--soft-bg);
+  border-radius: 8px;
+}
+
+summary {
+  cursor: pointer;
+  font-weight: 550;
+}
+
 pre {
+  margin: 12px 0 0;
+  padding: 14px;
+  background: var(--el-fill-color);
+  border-radius: 8px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  max-height: 420px;
+  overflow: auto;
+  font-size: 12px;
+}
+
+@media (max-width: 640px) {
+  .query-panel,
+  .analysis-panel {
+    padding: 16px 12px;
+  }
+
+  h3 {
+    font-size: 19px;
+  }
+
+  .query-panel :deep(.el-form) {
+    gap: 12px;
+  }
+
+  .query-panel :deep(.el-form-item.query-field) {
+    width: 100%;
+  }
+
+  .query-panel :deep(.el-form-item.query-field--actions) {
+    padding-top: 0;
+  }
+
+  .query-panel :deep(.el-date-editor) {
+    width: 132px;
+  }
+
+  :deep(.el-pagination) {
+    justify-content: flex-start;
+  }
+}
+
+.panel-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.panel-heading h4 {
+  margin: 0;
 }
 </style>

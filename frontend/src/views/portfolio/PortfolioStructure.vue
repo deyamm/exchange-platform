@@ -1,47 +1,52 @@
 <template>
   <section class="portfolio-structure" data-testid="portfolio-structure" v-loading="loading">
     <h3>组合结构分析</h3>
-    <el-form inline @submit.prevent="load">
-      <el-form-item label="结构日期">
-        <el-date-picker
-          v-model="form.asOfDate"
-          type="date"
-          value-format="YYYY-MM-DD"
-          :clearable="false"
-        />
-      </el-form-item>
-      <el-form-item label="收益观察区间">
-        <el-date-picker
-          v-model="form.fromDate"
-          type="date"
-          value-format="YYYY-MM-DD"
-          :clearable="false"
-        />
-        至
-        <el-date-picker
-          v-model="form.toDate"
-          type="date"
-          value-format="YYYY-MM-DD"
-          :clearable="false"
-        />
-      </el-form-item>
-      <el-form-item label="证券权重分母">
-        <el-select v-model="form.weightBasis">
-          <el-option label="总资产" value="TOTAL" />
-          <el-option label="非现金资产" value="SECURITIES" />
-        </el-select>
-      </el-form-item>
-      <el-form-item label="前N大成分"
-        ><el-input-number v-model="form.topN" :min="1" :max="500"
-      /></el-form-item>
-      <el-button type="primary" native-type="submit" data-testid="structure-query"
-        >查询结构</el-button
-      >
-    </el-form>
+    <div class="query-panel">
+      <el-form inline label-position="top" size="default" @submit.prevent="load">
+        <el-form-item label="结构日期" class="query-field query-field--date">
+          <el-date-picker
+            v-model="form.asOfDate"
+            type="date"
+            value-format="YYYY-MM-DD"
+            :clearable="false"
+          />
+        </el-form-item>
+        <el-form-item label="收益观察区间" class="query-field query-field--date-range">
+          <el-date-picker
+            v-model="form.fromDate"
+            type="date"
+            value-format="YYYY-MM-DD"
+            :clearable="false"
+          />
+          至
+          <el-date-picker
+            v-model="form.toDate"
+            type="date"
+            value-format="YYYY-MM-DD"
+            :clearable="false"
+          />
+        </el-form-item>
+        <el-form-item label="证券权重分母" class="query-field query-field--select">
+          <el-select v-model="form.weightBasis">
+            <el-option label="总资产" value="TOTAL" />
+            <el-option label="非现金资产" value="SECURITIES" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="前N大成分" class="query-field query-field--number">
+          <el-input-number v-model="form.topN" :min="1" :max="500" />
+        </el-form-item>
+        <el-form-item class="query-field query-field--actions">
+          <el-button type="primary" native-type="submit" data-testid="structure-query">
+            查询结构
+          </el-button>
+        </el-form-item>
+      </el-form>
+    </div>
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <p v-if="!result && !loading && !error">请选择日期查询；查询不产生估值或配置。</p>
     <template v-if="result">
-      <p data-testid="structure-basis">
+      <div class="analysis-panel">
+      <p data-testid="structure-basis" class="result-heading">
         以下为已查询结果：{{ result.asOfDate }} · 组合估值；配置 {{ result.configurationId }} （{{
           result.effectiveDate
         }}生效）；估值记录 {{ result.snapshotId || '该日无有效估值记录' }} / 修订
@@ -59,7 +64,7 @@
           {{ result.rules.currentDenominator ?? '不可用' }}。
         </p>
       </details>
-      <p data-testid="structure-cash">
+      <p data-testid="structure-cash" class="info-strip">
         现金单列（始终以总资产为分母）：配置 {{ valuationPercent(result.cash.configuredWeight) }}%，
         当前 {{ percent(result.cash.currentWeight) }}。
       </p>
@@ -70,6 +75,8 @@
         type="info"
         :closable="false"
       />
+      </div>
+      <div class="analysis-panel">
       <h4>结构分布</h4>
       <p>板块允许交叉归属，合计可超过100%；UNKNOWN为历史依据未覆盖，不代表没有归属。</p>
       <div class="distribution-grid">
@@ -105,9 +112,11 @@
           </div>
         </div>
       </div>
+      </div>
+      <div class="analysis-panel">
       <el-tabs>
         <el-tab-pane label="集中度与权重偏离">
-          <p data-testid="structure-top">
+          <p data-testid="structure-top" class="info-strip">
             前 {{ result.concentration.topN }} 大成分：{{
               percent(result.concentration.topWeight)
             }}；{{ result.concentration.reason }}
@@ -146,7 +155,7 @@
             {{ bucket.label }}：{{ percent(bucket.currentWeight) }} · {{ bucket.coverage }}
           </p> </el-tab-pane
         ><el-tab-pane label="标的收益相关性">
-          <p data-testid="structure-correlation-basis">
+          <p data-testid="structure-correlation-basis" class="info-strip">
             {{ result.fromDate }} 至
             {{ result.toDate }}；按权益处理后的成分日收益；至少2个共同有效样本，零方差不可用。
           </p>
@@ -188,6 +197,7 @@
           >
         </el-tab-pane></el-tabs
       >
+      </div>
     </template>
   </section>
 </template>
@@ -284,31 +294,306 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .portfolio-structure {
+  --panel-border: var(--el-border-color-light);
+  --panel-bg: var(--el-bg-color);
+  --soft-bg: var(--el-fill-color-light);
+  --muted: var(--el-text-color-secondary);
   margin-top: 24px;
+  min-width: 0;
+  color: var(--el-text-color-primary);
+  line-height: 1.65;
+  font-size: 14px;
 }
+
+h3 {
+  margin: 0 0 18px;
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  line-height: 1.4;
+}
+
+h4 {
+  margin: 0 0 16px;
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.5;
+}
+
+p {
+  margin: 10px 0;
+  overflow-wrap: anywhere;
+}
+
+.query-panel,
+.analysis-panel {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 22px 24px;
+  border: 1px solid var(--panel-border);
+  border-radius: 12px;
+  background: var(--panel-bg);
+  margin-bottom: 18px;
+}
+
+.query-panel {
+  --query-label-height: 22px;
+  --query-label-gap: 7px;
+  --query-control-height: 32px;
+}
+
+.query-panel :deep(.el-form) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 16px 20px;
+}
+
+.query-panel :deep(.el-form-item.query-field) {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+}
+
+.query-panel :deep(.el-form-item__label) {
+  box-sizing: border-box;
+  height: auto;
+  min-height: var(--query-label-height);
+  line-height: var(--query-label-height);
+  margin: 0 0 var(--query-label-gap);
+  padding: 0;
+  font-weight: 550;
+}
+
+.query-panel :deep(.el-form-item__content) {
+  display: flex;
+  flex: none;
+  align-items: center;
+  flex-wrap: wrap;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--query-control-height);
+  line-height: var(--query-control-height);
+  gap: 8px;
+  margin-left: 0;
+}
+
+.query-panel :deep(.query-field--date-range) {
+  width: 336px;
+}
+
+.query-panel :deep(.el-date-editor) {
+  flex: 0 0 auto;
+  width: 148px;
+  max-width: 100%;
+}
+
+.query-panel :deep(.query-field--date) {
+  width: 148px;
+}
+
+.query-panel :deep(.query-field--select),
+.query-panel :deep(.query-field--number) {
+  width: 160px;
+}
+
+.query-panel :deep(.query-field--select .el-select),
+.query-panel :deep(.query-field--number .el-input-number) {
+  width: 100%;
+  max-width: 100%;
+}
+
+/* 无标签的操作项预留与其他表单项相同的标签区域。 */
+.query-panel :deep(.el-form-item.query-field--actions) {
+  box-sizing: border-box;
+  padding-top: calc(var(--query-label-height) + var(--query-label-gap));
+}
+
+.query-panel :deep(.query-field--actions .el-button) {
+  flex: 0 0 auto;
+  margin: 0;
+  padding-inline: 22px;
+}
+
+.result-heading,
+.info-strip {
+  padding: 14px 16px;
+  border-radius: 8px;
+  background: var(--soft-bg);
+  border-left: 3px solid var(--el-color-primary);
+  font-weight: 500;
+  margin: 0 0 16px;
+}
+
+.hint,
+.note {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.hint {
+  margin: 14px 0 0;
+}
+
+.basis {
+  margin: 0 0 16px;
+}
+
+:deep(.el-alert) {
+  margin: 10px 0 14px;
+  border-radius: 8px;
+}
+
+:deep(.el-table) {
+  width: 100%;
+  margin: 12px 0 16px;
+  border-radius: 8px;
+  --el-table-header-bg-color: var(--soft-bg);
+}
+
+:deep(.el-table th.el-table__cell) {
+  font-weight: 600;
+  color: var(--el-text-color-regular);
+}
+
+:deep(.el-table .el-table__cell) {
+  padding: 10px 0;
+}
+
+:deep(.el-table .cell) {
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+
+:deep(.el-pagination) {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  margin: 14px 0;
+}
+
+:deep(.el-collapse) {
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+:deep(.el-collapse-item__header) {
+  padding: 0 12px;
+  font-weight: 550;
+  background: var(--soft-bg);
+}
+
+:deep(.el-collapse-item__content) {
+  padding: 12px;
+}
+
+details {
+  padding: 12px 16px;
+  background: var(--soft-bg);
+  border-radius: 8px;
+}
+
+summary {
+  cursor: pointer;
+  font-weight: 550;
+}
+
+pre {
+  margin: 12px 0 0;
+  padding: 14px;
+  background: var(--el-fill-color);
+  border-radius: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 420px;
+  overflow: auto;
+  font-size: 12px;
+}
+
+@media (max-width: 640px) {
+  .query-panel,
+  .analysis-panel {
+    padding: 16px 12px;
+  }
+
+  h3 {
+    font-size: 19px;
+  }
+
+  .query-panel :deep(.el-form) {
+    gap: 12px;
+  }
+
+  .query-panel :deep(.el-form-item.query-field) {
+    width: 100%;
+  }
+
+  .query-panel :deep(.el-form-item.query-field--actions) {
+    padding-top: 0;
+  }
+
+  .query-panel :deep(.el-date-editor) {
+    width: 132px;
+  }
+
+  :deep(.el-pagination) {
+    justify-content: flex-start;
+  }
+}
+
 .distribution-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
+  margin-top: 18px;
 }
+
+.distribution {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--panel-border);
+  border-radius: 10px;
+}
+
+.distribution h4 {
+  font-size: 15px;
+  margin-bottom: 10px;
+}
+
+.board-bars {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.board-bars span {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+:deep(.el-tabs__item) {
+  font-weight: 550;
+}
+
+:deep(.el-tabs__content) {
+  min-width: 0;
+}
+
 @media (max-width: 1000px) {
   .distribution-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
-.basis {
-  color: var(--el-text-color-secondary);
-  margin: 12px 0;
-}
-.distribution {
-  margin: 16px 0;
-}
-.board-bars {
-  max-width: 600px;
-  margin: 12px 0;
-}
-pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+
+@media (max-width: 640px) {
+  .distribution {
+    padding: 10px;
+  }
 }
 </style>
