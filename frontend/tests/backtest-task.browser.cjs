@@ -21,7 +21,7 @@ test(
     const entry = path.join(directory, 'entry.js');
     await fs.writeFile(
       entry,
-      `import {createApp} from 'vue';import {createRouter,createWebHistory} from 'vue-router';import ElementPlus from 'element-plus';import 'element-plus/dist/index.css';import Page from '${frontend}/src/views/backtest/BacktestTaskPage.vue';const router=createRouter({history:createWebHistory(),routes:[{path:'/:pathMatch(.*)*',component:Page}]});createApp({template:'<router-view />'}).use(ElementPlus).use(router).mount('#app');`,
+      `import {createApp} from 'vue';import {createRouter,createWebHistory} from 'vue-router';import ElementPlus from 'element-plus';import 'element-plus/dist/index.css';import Page from '${frontend}/src/views/backtest/tasks/BacktestTaskPage.vue';const router=createRouter({history:createWebHistory(),routes:[{path:'/:pathMatch(.*)*',component:Page}]});createApp({template:'<router-view />'}).use(ElementPlus).use(router).mount('#app');`,
     );
     let server;
     let chrome;
@@ -113,7 +113,7 @@ test(
           const request = message.params.request;
           if (
             request.method === 'POST' &&
-            request.url.includes('/backtest-tasks') &&
+            request.url.includes('/backtest/tasks') &&
             request.postData
           )
             submitted.push({ url: request.url, body: JSON.parse(request.postData) });
@@ -462,7 +462,7 @@ const analysis=(id)=>({id:'analysis-'+id,status:'SUCCEEDED',calculationVersion:'
 window.fixture={calls:[],writes:[],tasks:[],attempts:[],formed:false,failSave:true,
  async get(url,config){
   const params=config?.params||{};this.calls.push({url,params});
-  if(url.endsWith('/strategies'))return page(Array.from({length:params.pageNo===2?1:20},(_,i)=>({id:'strategy-'+(params.pageNo===2?21:i+1),code:'S'+(params.pageNo===2?21:i+1),name:'趋势策略'+(params.pageNo===2?21:i+1)})),21);
+  if(url.endsWith('/strategies/config'))return page(Array.from({length:params.pageNo===2?1:20},(_,i)=>({id:'strategy-'+(params.pageNo===2?21:i+1),code:'S'+(params.pageNo===2?21:i+1),name:'趋势策略'+(params.pageNo===2?21:i+1)})),21);
   if(url.endsWith('/versions'))return page(Array.from({length:params.pageNo===2?1:20},(_,i)=>({id:'version-'+(params.pageNo===2?0:20-i),version:'1.0.'+(params.pageNo===2?0:20-i)})),21);
   if(url.includes('/versions/'))return {id:'version-'+url.split('.').at(-1),version:url.split('/').at(-1),snapshot:{identity:{name:'趋势策略'},effective:{mode:'COMPLETE'}}};
   if(url.endsWith('/backtest-tasks'))return structuredClone(page(this.tasks));
@@ -471,11 +471,11 @@ window.fixture={calls:[],writes:[],tasks:[],attempts:[],formed:false,failSave:tr
   if(url.endsWith('/facts'))return page([{tradeDate:'2026-12-23',assetCode:'000001.SZ',side:'SELL',quantity:'100',price:'5',grossAmount:'500',realizedPnl:'50',fee:'0'}]);
   if(url.includes('/analysis'))return this.formed?analysis('one'):{status:'NOT_FORMED'};
   if(url.endsWith('/backtest-results'))return page(['one','two'].filter(id=>!params.taskId||params.taskId===id).map((id,i)=>({taskId:id,attemptId:'attempt-'+id,attemptNo:i+1,status:'SUCCEEDED',request,versionId:'v1',analysisId:'analysis-'+id,userLabels:this.labels||[]})));
-  if(url.includes('/backtest-results/')){
+  if(url.includes('/backtest/results/')){
    const id=url.split('/').at(-2);return {taskId:id,attemptId:'attempt-'+id,configuration:{id,status:'SUCCEEDED',request},attempt:{id:'attempt-'+id,attemptNo:1,status:'SUCCEEDED',accountId:'account-'+id,returnId:'return-'+id},analysis:analysis(id),automaticLabels:['系统标签'],annotation:{revision:0,labels:this.labels||[]}};
   }
   if(url.includes('/attempts/'))return this.attempts[0];
-  if(url.includes('/backtest-tasks/'))return structuredClone(this.tasks.find(item=>url.endsWith('/'+item.id)));
+  if(url.includes('/backtest/tasks/'))return structuredClone(this.tasks.find(item=>url.endsWith('/'+item.id)));
   throw Error('Unhandled GET '+url);
  },
  async post(url,body){
@@ -489,7 +489,7 @@ window.fixture={calls:[],writes:[],tasks:[],attempts:[],formed:false,failSave:tr
  },
  async put(url,body){this.writes.push({url,body:structuredClone(body)});this.labels=body.labels;return {revision:1,labels:body.labels};}
 };
-const routes=dynamicRoutes[0].children.filter(route=>['backtestTasks','backtestResults'].includes(route.name));
+const routes=dynamicRoutes[0].children.find(route => route.path === '/backtest').children.filter(route=>['backtestTasks','backtestResults'].includes(route.name));
 const router=createRouter({history:createWebHistory(),routes});window.fixture.router=router;
 await router.push(location.pathname+location.search);await router.isReady();
 document.body.style.cssText='margin:0;background:#f4f6fa;font-family:Arial,sans-serif';
@@ -668,7 +668,7 @@ createApp({template:'<div class="layout-container" style="height:100vh"><div sty
       await call('Page.navigate', {
         url: `http://127.0.0.1:${
           server.config.server.port || server.httpServer.address().port
-        }/backtest-tasks`,
+        }/backtest/tasks`,
       });
       await waitFor(`document.querySelector('[data-testid="create-task"]')`);
       assert.equal(
@@ -792,7 +792,7 @@ createApp({template:'<div class="layout-container" style="height:100vh"><div sty
         'result page fits narrow screens',
       );
       await screenshot('results-mobile');
-      await evaluate(`window.fixture.router.push('/backtest-tasks')`);
+      await evaluate(`window.fixture.router.push('/backtest/tasks')`);
       await click('创建回测');
       await pause(200);
       assert.ok(

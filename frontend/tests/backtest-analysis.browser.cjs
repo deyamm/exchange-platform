@@ -18,7 +18,7 @@ test('正式分析精确文本、原曲线与停Python后的Chrome重载', { tim
   const entry = path.join(directory, 'entry.js');
   await fs.writeFile(
     entry,
-    `import {createApp} from 'vue';import {createRouter,createWebHistory} from 'vue-router';import ElementPlus from 'element-plus';import 'element-plus/dist/index.css';import Page from '${frontend}/src/views/backtest/BacktestTaskPage.vue';const router=createRouter({history:createWebHistory(),routes:[{path:'/:pathMatch(.*)*',component:Page}]});createApp({template:'<router-view />'}).use(ElementPlus).use(router).mount('#app');`,
+    `import {createApp} from 'vue';import {createRouter,createWebHistory} from 'vue-router';import ElementPlus from 'element-plus';import 'element-plus/dist/index.css';import Page from '${frontend}/src/views/backtest/tasks/BacktestTaskPage.vue';const router=createRouter({history:createWebHistory(),routes:[{path:'/:pathMatch(.*)*',component:Page}]});createApp({template:'<router-view />'}).use(ElementPlus).use(router).mount('#app');`,
   );
   let server;
   let chrome;
@@ -110,7 +110,7 @@ test('正式分析精确文本、原曲线与停Python后的Chrome重载', { tim
         const request = message.params.request;
         if (
           request.method === 'POST' &&
-          request.url.includes('/backtest-tasks') &&
+          request.url.includes('/backtest/tasks') &&
           request.postData
         )
           submitted.push({ url: request.url, body: JSON.parse(request.postData) });

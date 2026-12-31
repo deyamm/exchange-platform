@@ -65,7 +65,7 @@ test(
           return this.data[value.id]=value;
         }
       };
-      const routes=dynamicRoutes[0].children.filter(route=>['strategies','strategyDraft'].includes(route.name));
+      const routes=dynamicRoutes[0].children.find(route => route.path === '/strategies').children.filter(route=>['strategies','strategyDraft'].includes(route.name));
       const router=createRouter({history:createWebHistory(),routes});window.fixture.router=router;
       await router.push(location.pathname+location.search);await router.isReady();
       document.body.style.cssText='margin:0;background:#f4f6fa;font-family:Arial,sans-serif';
@@ -85,7 +85,7 @@ test(
             name: 'scope-test-entry',
             configureServer(server) {
               server.middlewares.use((req, res, next) => {
-                if (!req.url.startsWith('/strategies')) return next();
+                if (!req.url.startsWith('/strategies/config')) return next();
                 res.setHeader('Content-Type', 'text/html');
                 res.end(
                   `<html><body><div id="app"></div><script type="module" src="/@fs${entry}"></script></body></html>`,
@@ -248,7 +248,7 @@ test(
       await waitFor(`window.fixture.calls.at(-1).params.pageNo===2`);
       await click('.strategy-list button', '编辑草稿');
       await waitFor(bodyContains('alpha · 草稿修订号 0'));
-      assert.equal(await evaluate('location.pathname'), '/strategies/draft');
+      assert.equal(await evaluate('location.pathname'), '/strategies/config/draft');
       assert.equal(await evaluate(`!!document.querySelector('.strategy-list')`), false);
       assert.equal(await evaluate(`document.querySelectorAll('.template-slot').length`), 1);
       await waitFor(
@@ -331,13 +331,13 @@ test(
       // Old URLs retain the draft identity.
       await evaluate(`window.fixture.router.push('/strategies?id=beta')`);
       await waitFor(bodyContains('beta · 草稿修订号 0'));
-      assert.equal(await evaluate('location.pathname'), '/strategies/draft');
+      assert.equal(await evaluate('location.pathname'), '/strategies/config/draft');
       // In-flight detail cannot replace a newer selection.
       await evaluate(
-        `window.fixture.hold='alpha';window.fixture.router.push('/strategies/draft?id=alpha')`,
+        `window.fixture.hold='alpha';window.fixture.router.push('/strategies/config/draft?id=alpha')`,
       );
       await waitFor(`!!window.fixture.release`);
-      await evaluate(`window.fixture.router.push('/strategies/draft?id=beta')`);
+      await evaluate(`window.fixture.router.push('/strategies/config/draft?id=beta')`);
       await waitFor(bodyContains('beta · 草稿修订号 0'));
       await evaluate(`window.fixture.hold=null;window.fixture.release()`);
       await pause(100);
@@ -390,7 +390,7 @@ test(
       await input('.el-dialog .identity-grid .el-form-item:nth-child(2) input', '新建策略');
       await click('.el-dialog button', '保存草稿');
       await waitFor(bodyContains('new-strategy · 草稿修订号 0'));
-      assert.equal(await evaluate('location.pathname'), '/strategies/draft');
+      assert.equal(await evaluate('location.pathname'), '/strategies/config/draft');
       await waitFor(`!document.querySelector('.el-dialog')`);
       assert.equal(
         await evaluate(`document.querySelectorAll('.stage-tabs .el-tabs__item').length`),
@@ -409,11 +409,11 @@ test(
         false,
       );
       await shot('stage-tabs');
-      await evaluate(`window.fixture.router.push('/strategies/draft')`);
+      await evaluate(`window.fixture.router.push('/strategies/config/draft')`);
       await waitFor(bodyContains('缺少策略编号'));
       assert.equal(await evaluate(`!!document.querySelector('.draft-form')`), false);
       await evaluate(
-        `window.fixture.failDetail=true;window.fixture.router.push('/strategies/draft?id=alpha')`,
+        `window.fixture.failDetail=true;window.fixture.router.push('/strategies/config/draft?id=alpha')`,
       );
       await waitFor(bodyContains('草稿暂时无法读取'));
       assert.equal(await evaluate(`!!document.querySelector('.draft-form')`), false);

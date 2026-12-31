@@ -62,7 +62,7 @@ test(
         },
         async post(url,body){this.writes.push({url,body});return {};}
       };
-      const routes=dynamicRoutes[0].children.filter(route=>['strategyRuntime','strategyRuntimeDetail'].includes(route.name));
+      const routes=dynamicRoutes[0].children.find(route => route.path === '/strategies').children.filter(route=>['strategyRuntime','strategyRuntimeDetail'].includes(route.name));
       const router=createRouter({history:createWebHistory(),routes});window.fixture.router=router;
       await router.push(location.pathname+location.search);await router.isReady();
       document.body.style.cssText='margin:0;background:#f4f6fa;font-family:Arial,sans-serif';
@@ -82,7 +82,7 @@ test(
             name: 'scope-test-entry',
             configureServer(server) {
               server.middlewares.use((req, res, next) => {
-                if (!req.url.startsWith('/strategy-runtime')) return next();
+                if (!req.url.startsWith('/strategies/runtime')) return next();
                 res.setHeader('Content-Type', 'text/html');
                 res.end(
                   `<html><body><div id="app"></div><script type="module" src="/@fs${entry}"></script></body></html>`,
@@ -188,7 +188,7 @@ test(
         mobile: false,
       });
       await call('Page.navigate', {
-        url: `http://127.0.0.1:${server.httpServer.address().port}/strategy-runtime`,
+        url: `http://127.0.0.1:${server.httpServer.address().port}/strategies/runtime`,
       });
       const click = async (selector, text) => {
         await evaluate(
@@ -243,7 +243,7 @@ test(
       await click('.runtime-list-page button', '详情');
       await waitFor(bodyContains('decision-one'));
       await waitFor(`!!document.querySelector('.identity-summary')`);
-      assert.equal(await evaluate('location.pathname'), '/strategy-runtime/detail');
+      assert.equal(await evaluate('location.pathname'), '/strategies/runtime/detail');
       assert.equal(await evaluate(`!!document.querySelector('.runtime-list-page')`), false);
       assert.equal(
         await evaluate(`document.querySelector('.configuration').textContent.includes('50.00%')`),
@@ -313,18 +313,18 @@ test(
         false,
       );
       await evaluate(
-        `window.fixture.failList=false;window.fixture.router.push('/strategy-runtime?kind=decisions&id=legacy-record')`,
+        `window.fixture.failList=false;window.fixture.router.push('/strategies/runtime?kind=decisions&id=legacy-record')`,
       );
       await waitFor(
-        `location.pathname==='/strategy-runtime/detail' && document.querySelector('.identity-summary')?.textContent.includes('legacy-record')`,
+        `location.pathname==='/strategies/runtime/detail' && document.querySelector('.identity-summary')?.textContent.includes('legacy-record')`,
       );
       // Crossing identities rejects a pending detail and keeps its feedback isolated.
       await evaluate(
-        `window.fixture.hold='slow';window.fixture.router.push('/strategy-runtime/detail?kind=decisions&id=slow')`,
+        `window.fixture.hold='slow';window.fixture.router.push('/strategies/runtime/detail?kind=decisions&id=slow')`,
       );
       await waitFor(`!!window.fixture.release`);
       await evaluate(
-        `window.fixture.router.push('/strategy-runtime/detail?kind=decisions&id=fast')`,
+        `window.fixture.router.push('/strategies/runtime/detail?kind=decisions&id=fast')`,
       );
       await waitFor(`document.querySelector('.identity-summary')?.textContent.includes('fast')`);
       await evaluate(`window.fixture.hold=null;window.fixture.release()`);
@@ -355,11 +355,11 @@ test(
       await waitFor(`!!document.querySelector('.runtime-list-page')`);
       await shot('narrow-list');
       assert.equal(await evaluate(`document.documentElement.scrollWidth<=innerWidth`), true);
-      await evaluate(`window.fixture.router.push('/strategy-runtime/detail')`);
+      await evaluate(`window.fixture.router.push('/strategies/runtime/detail')`);
       await waitFor(bodyContains('请选择记录类型并输入记录编号'));
       assert.equal(await evaluate(`!!document.querySelector('.identity-summary')`), false);
       await evaluate(
-        `window.fixture.failDetail=true;window.fixture.router.push('/strategy-runtime/detail?kind=decisions&id=missing')`,
+        `window.fixture.failDetail=true;window.fixture.router.push('/strategies/runtime/detail?kind=decisions&id=missing')`,
       );
       await waitFor(bodyContains('记录暂时不可用'));
       assert.equal(await evaluate(`!!document.querySelector('.identity-summary')`), false);

@@ -86,7 +86,7 @@ test('原结果标签、矩阵与清理制品停Python后的Chrome重载', { tim
         const request = message.params.request;
         if (
           request.method === 'POST' &&
-          request.url.includes('/backtest-tasks') &&
+          request.url.includes('/backtest/tasks') &&
           request.postData
         )
           submitted.push({ url: request.url, body: JSON.parse(request.postData) });
@@ -167,7 +167,7 @@ test('原结果标签、矩阵与清理制品停Python后的Chrome重载', { tim
     });
     const identities = JSON.parse(process.env.BACKTEST_RESULT_IDENTITIES);
     const [one, two] = identities;
-    const url = `http://127.0.0.1:${frontendPort}/#/backtest-results?taskId=${one.taskId}&attemptId=${one.attemptId}`;
+    const url = `http://127.0.0.1:${frontendPort}/#/backtest/results?taskId=${one.taskId}&attemptId=${one.attemptId}`;
     await call('Page.navigate', { url });
     await waitFor(
       `document.querySelector('[data-testid="result-analysis-id"]')?.textContent===${JSON.stringify(

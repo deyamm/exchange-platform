@@ -67,7 +67,7 @@ test(
         return implementation(body.implementationCode,body.version);
       }
     };
-    const routes=dynamicRoutes[0].children.filter(route=>['strategyImplementations','strategyImplementationDetail'].includes(route.name));
+    const routes=dynamicRoutes[0].children.find(route => route.path === '/strategies').children.filter(route=>['strategyImplementations','strategyImplementationDetail'].includes(route.name));
     const router=createRouter({history:createWebHistory(),routes});
     window.fixture.router=router;
     await router.push(location.pathname+location.search);
@@ -89,7 +89,7 @@ test(
             name: 'scope-test-entry',
             configureServer(server) {
               server.middlewares.use((req, res, next) => {
-                if (!req.url.startsWith('/strategy-implementations')) return next();
+                if (!req.url.startsWith('/strategies/implementations')) return next();
                 res.setHeader('Content-Type', 'text/html');
                 res.end(
                   `<html><body><div id="app"></div><script type="module" src="/@fs${entry}"></script></body></html>`,
@@ -192,7 +192,7 @@ test(
         mobile: false,
       });
       await call('Page.navigate', {
-        url: `http://127.0.0.1:${server.httpServer.address().port}/strategy-implementations`,
+        url: `http://127.0.0.1:${server.httpServer.address().port}/strategies/implementations`,
       });
       const click = async (selector, text) => {
         await evaluate(
@@ -217,7 +217,7 @@ test(
       const bodyContains = (text) => `document.body.innerText.includes(${JSON.stringify(text)})`;
       const navigate = async (query) => {
         await evaluate(
-          `window.fixture.router.push({path:'/strategy-implementations/detail',query:${JSON.stringify(
+          `window.fixture.router.push({path:'/strategies/implementations/detail',query:${JSON.stringify(
             query,
           )}})`,
         );
@@ -249,7 +249,7 @@ test(
       await waitFor(`window.fixture.calls.at(-1).params.pageNo===2`);
       await click('.versions-card button', '详情');
       await waitFor(bodyContains('alpha@1.0.0'));
-      assert.equal(await evaluate(`location.pathname`), '/strategy-implementations/detail');
+      assert.equal(await evaluate(`location.pathname`), '/strategies/implementations/detail');
       assert.equal(await evaluate(`!!document.querySelector('.versions-card')`), false);
       assert.equal(
         await evaluate(`window.fixture.writes.length`),
@@ -273,10 +273,10 @@ test(
       assert.equal(await evaluate(`window.fixture.calls.find(c=>c.params)?.params.pageNo`), 2);
       // Old links retain the original code/version and redirect to the standalone page.
       await evaluate(
-        `window.fixture.router.push('/strategy-implementations?code=beta&version=2.0.0')`,
+        `window.fixture.router.push('/strategies/implementations?code=beta&version=2.0.0')`,
       );
       await waitFor(bodyContains('beta@2.0.0'));
-      assert.equal(await evaluate(`location.pathname`), '/strategy-implementations/detail');
+      assert.equal(await evaluate(`location.pathname`), '/strategies/implementations/detail');
       await navigate({});
       await waitFor(bodyContains('缺少实现编码或版本'));
       await evaluate(`window.fixture.failDetail=true`);
@@ -382,7 +382,7 @@ test(
       await click('.el-select-dropdown__item', 'builtin-selection@1.0.0');
       await click('button', '登记所选版本');
       await waitFor(bodyContains('builtin-selection@1.0.0'));
-      assert.equal(await evaluate(`location.pathname`), '/strategy-implementations/detail');
+      assert.equal(await evaluate(`location.pathname`), '/strategies/implementations/detail');
       assert.deepEqual(errors, []);
     } finally {
       if (ws) ws.close();

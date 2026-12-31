@@ -22,7 +22,7 @@ function harness(overrides = {}, router = { push: async () => {} }) {
   const exits = [];
   const changes = [];
   const source = parse(
-    readFileSync(`${__dirname}/../src/views/account/AccountStrategyRuntime.vue`, 'utf8'),
+    readFileSync(`${__dirname}/../src/views/account/simulation/AccountStrategyRuntime.vue`, 'utf8'),
   ).descriptor.scriptSetup.content;
   const script = ts.transpileModule(
     source +
@@ -170,7 +170,7 @@ function summaryHarness(summarizeDailyAccounts) {
     exits = [],
     mounted = [];
   const source = parse(
-    readFileSync(`${__dirname}/../src/views/account/AccountSummaryPage.vue`, 'utf8'),
+    readFileSync(`${__dirname}/../src/views/account/summary/AccountSummaryPage.vue`, 'utf8'),
   ).descriptor.scriptSetup.content;
   const script = ts.transpileModule(
     source + '\nmodule.exports={accountIds,tradeDate,result,loading,error,load};',

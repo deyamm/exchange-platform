@@ -23,9 +23,9 @@ test('固定模板登记、原定义、实现引用及刷新', { timeout: 115000
     import {createRouter, createWebHistory} from 'vue-router';
     import ElementPlus from 'element-plus';
     import 'element-plus/dist/index.css';
-    import Page from '${frontend}/src/views/strategy/StrategyTemplatePage.vue';
-    import DetailPage from '${frontend}/src/views/strategy/StrategyTemplateDetailPage.vue';
-    const router=createRouter({history:createWebHistory(), routes:[{path:'/strategy-templates',component:Page},{path:'/strategy-templates/detail',component:DetailPage},{path:'/:pathMatch(.*)*', component:Page}]});
+    import Page from '${frontend}/src/views/strategies/templates/StrategyTemplatePage.vue';
+    import DetailPage from '${frontend}/src/views/strategies/templates/StrategyTemplateDetailPage.vue';
+    const router=createRouter({history:createWebHistory(), routes:[{path:'/strategies/templates',component:Page},{path:'/strategies/templates/detail',component:DetailPage},{path:'/:pathMatch(.*)*', component:Page}]});
     createApp({template:'<router-view />'}).use(ElementPlus).use(router).mount('#app');
   `,
   );

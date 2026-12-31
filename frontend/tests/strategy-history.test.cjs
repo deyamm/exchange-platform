@@ -22,7 +22,7 @@ function harness(api = {}, dialogs = {}) {
   const exits = [];
   const events = [];
   const source = parse(
-    readFileSync(`${__dirname}/../src/views/strategy/StrategyHistory.vue`, 'utf8'),
+    readFileSync(`${__dirname}/../src/views/strategies/config/StrategyHistory.vue`, 'utf8'),
   ).descriptor.scriptSetup.content;
   const script = ts.transpileModule(
     source +
@@ -44,9 +44,9 @@ function harness(api = {}, dialogs = {}) {
         (...args) =>
           events.push(args),
       require(name) {
-        if (name === './strategyWording') {
+        if (name === '/@/utils/strategyWording') {
           const compiled = ts.transpileModule(
-            readFileSync(`${__dirname}/../src/views/strategy/strategyWording.ts`, 'utf8'),
+            readFileSync(`${__dirname}/../src/utils/strategyWording.ts`, 'utf8'),
             { compilerOptions: { module: ts.ModuleKind.CommonJS } },
           ).outputText;
           const module = { exports: {} };

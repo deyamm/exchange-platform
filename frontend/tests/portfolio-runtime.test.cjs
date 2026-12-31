@@ -455,10 +455,10 @@ function accountAnalysisHarness(overrides = {}) {
             }),
           };
         if (name.includes('portfolioValuation')) return { valuationPercent: (v) => v };
-        if (name === './accountPortfolioDisplay') {
+        if (name === '/@/utils/accountPortfolioDisplay') {
           const helper = { exports: {} };
           const code = ts.transpileModule(
-            readFileSync(`${__dirname}/../src/views/portfolio/accountPortfolioDisplay.ts`, 'utf8'),
+            readFileSync(`${__dirname}/../src/utils/accountPortfolioDisplay.ts`, 'utf8'),
             { compilerOptions: { module: ts.ModuleKind.CommonJS } },
           ).outputText;
           vm.runInNewContext(code, { module: helper, exports: helper.exports });

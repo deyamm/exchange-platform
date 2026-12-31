@@ -478,7 +478,7 @@ import {
   accountStatusText,
   classificationText,
   distributionText,
-} from './accountPortfolioDisplay';
+} from '/@/utils/accountPortfolioDisplay';
 import { useRoute, useRouter } from 'vue-router';
 import { getAccountReturns } from '/@/api/account/accountApi';
 import {

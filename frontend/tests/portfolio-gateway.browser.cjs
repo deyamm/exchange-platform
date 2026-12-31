@@ -34,9 +34,9 @@ test(
         import {createMemoryHistory,createRouter} from 'vue-router';
         import Detail from '${frontend}/src/views/portfolio/PortfolioDetailPage.vue';
         import List from '${frontend}/src/views/portfolio/PortfolioPage.vue';
-        import Account from '${frontend}/src/views/account/AccountPage.vue';
-        import Summary from '${frontend}/src/views/account/AccountSummaryPage.vue';
-        const router=createRouter({history:createMemoryHistory(),routes:[{path:'/portfolio/:id',component:Detail},{path:'/portfolio',component:List},{path:'/account',component:Account},{path:'/account-summary',component:Summary}]});
+        import Account from '${frontend}/src/views/account/simulation/AccountPage.vue';
+        import Summary from '${frontend}/src/views/account/summary/AccountSummaryPage.vue';
+        const router=createRouter({history:createMemoryHistory(),routes:[{path:'/portfolio/:id',component:Detail},{path:'/portfolio',component:List},{path:'/account',component:Account},{path:'/account/summary',component:Summary}]});
         window.testRouter=router;
         await router.push(${JSON.stringify(
           spec.strategy,
@@ -281,7 +281,7 @@ test(
             reportId,
           )})`,
         );
-        await evaluate(`window.testRouter.push('/account-summary')`);
+        await evaluate(`window.testRouter.push('/account/summary')`);
         await waitFor(`!!document.querySelector('[data-testid="account-summary"] .el-select')`);
         await evaluate(
           `document.querySelector('[data-testid="account-summary"] .el-select').click()`,
@@ -731,7 +731,7 @@ test(
         await waitFor(contains('ADOPTED'));
         // Hold the genuine original response, switch P, then release the old bytes.
         holdWhen = (url) =>
-          url.pathname.endsWith('/portfolios/' + portfolioId + '/strategy-runtime');
+          url.pathname.endsWith('/portfolios/' + portfolioId + '/strategies/runtime');
         await click('刷新运行与采用');
         await waitHeld();
         await evaluate(`window.testRouter.push('/portfolio/${spec.otherId}')`);

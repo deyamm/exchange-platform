@@ -34,8 +34,8 @@ test(
       import 'element-plus/dist/index.css';
       import {createRouter,createMemoryHistory} from 'vue-router';
       import {dynamicRoutes} from '${frontend}/src/router/route.ts';
-      import List from '${frontend}/src/views/account/AccountPage.vue';
-      import Detail from '${frontend}/src/views/account/AccountDetailPage.vue';
+      import List from '${frontend}/src/views/account/simulation/AccountPage.vue';
+      import Detail from '${frontend}/src/views/account/simulation/AccountDetailPage.vue';
       const accounts = ['H1','H2','H3'].map((id,index)=>({id,code:'ACCOUNT-'+id,name:'工作台账户'+(index+1),accountType:'DAILY',currency:'CNY',managementMode:id==='H3'?'STRATEGY':'CUSTOM',status:'ENABLED',initialCash:'10000.00',cash:'7000.00',available:'6500.00',frozen:'500.00',shares:'10000',segment:1,valuationKind:'SECURITIES',version:1,businessTime:'2026-12-30T10:00:00+08:00',description:'账户说明',benchmark:null}));
       const point=(date,nav,status='VALID',block=1)=>({tradeDate:date,snapshotId:'SN1',segment:1,block,status,diagnostic:status==='MISSING'?'缺少快照':null,nav,dailyReturn:nav?'0.01':null,segmentReturn:nav?'0.03':null,cash:'6000.00',frozen:'0.00',marketValue:'4300.00',totalAssets:'10300.00',shares:'10000',netContributions:'10000.00',investmentPnl:'300.00',realizedPnl:'120.00',unrealizedPnl:'180.00',dividends:'0.00',fees:'5.00',reconciliationDifference:'0.00'});
       const result={schemaVersion:1,calculationVersion:'h-returns-v1',startDate:'2026-12-17',endDate:'2026-12-22',points:[point('2026-12-17','1.00'),point('2026-12-18',null,'MISSING',null),point('2026-12-21','1.02','VALID',2),point('2026-12-22','1.03','VALID',2)],summary:{status:'UNAVAILABLE',intervalReturn:null,intervalNetFlow:'0.00',intervalInvestmentPnl:'300.00',currentSegmentReturn:'0.03',validSamples:3,diagnostic:'所选区间包含缺失日终'},benchmark:{status:'BASIS_UNKNOWN',code:null,name:null,diagnostic:'基准口径未知',seriesType:null,returnBasis:null,commonDates:[],points:[],accountReturn:null,benchmarkReturn:null,excessReturn:null}};
@@ -70,9 +70,9 @@ test(
         if(url.endsWith('/'+id)){account.name=body.name;account.version++;return structuredClone(account);}
         throw Error('Unexpected write '+url);
       }};
-      const routes = dynamicRoutes[0].children.filter(route => ['account','accountDetail'].includes(route.name));
+      const routes = dynamicRoutes[0].children.find(route => route.path === '/account').children.filter(route => ['account','accountDetail'].includes(route.name));
       void List; void Detail;
-      const router = createRouter({history:createMemoryHistory(),routes});
+      const router = createRouter({history:createMemoryHistory(),routes:[{path:'/account',redirect:'/account/simulation'},...routes]});
       window.fixture.router = router;
       await router.push('/account'); await router.isReady();
       document.body.style.cssText='margin:0;background:#f4f6fa;font-family:Arial,sans-serif';
@@ -401,7 +401,7 @@ test(
       await click('#pane-trading .secondary-tabs > .el-tabs__header [role=tab]', '当前持仓');
       await click('#pane-trading button', '刷新持仓');
       await waitFor(`!!window.fixture.release`);
-      await evaluate(`window.fixture.router.push('/account/H2')`);
+      await evaluate(`window.fixture.router.push('/account/simulation/H2')`);
       await waitFor(visibleText('.account-header', '工作台账户2'));
       await evaluate(`window.fixture.release()`);
       assert.equal(await evaluate(`document.body.innerText.includes('旧账户迟到持仓')`), false);
@@ -417,7 +417,7 @@ test(
       await evaluate(`window.fixture.cashHeld='H2'`);
       await click('.el-dialog button', '提交');
       await waitFor(`!!window.fixture.cashRelease`);
-      await evaluate(`window.fixture.router.push('/account/H3')`);
+      await evaluate(`window.fixture.router.push('/account/simulation/H3')`);
       await waitFor(visibleText('.account-header', '工作台账户3'));
       assert.equal(
         await evaluate(`document.querySelectorAll('.header-actions button').length`),
@@ -454,7 +454,7 @@ test(
       await fs.writeFile('/tmp/task-opt-002-narrow.png', Buffer.from(shot.data, 'base64'));
       // Missing saved facts remain empty even though current account cash is present.
       await evaluate(
-        `window.fixture.empty=true;window.fixture.disabled=true;window.fixture.router.push('/account/H1')`,
+        `window.fixture.empty=true;window.fixture.disabled=true;window.fixture.router.push('/account/simulation/H1')`,
       );
       await waitFor(visibleText('.account-header', '停用'));
       await waitFor(visibleText('.account-overview', '尚无日终快照'));

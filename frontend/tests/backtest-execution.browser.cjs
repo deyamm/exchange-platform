@@ -86,7 +86,7 @@ test('真实回测启动、运行中取消、全新重试、进度与重载原�
         const request = message.params.request;
         if (
           request.method === 'POST' &&
-          request.url.includes('/backtest-tasks') &&
+          request.url.includes('/backtest/tasks') &&
           request.postData
         )
           submitted.push({ url: request.url, body: JSON.parse(request.postData) });
@@ -168,7 +168,7 @@ test('真实回测启动、运行中取消、全新重试、进度与重载原�
     const taskId = process.env.BACKTEST_TASK_ID;
     assert.ok(taskId);
     await call('Page.navigate', {
-      url: `http://127.0.0.1:${frontendPort}/#/backtest-tasks?taskId=${taskId}`,
+      url: `http://127.0.0.1:${frontendPort}/#/backtest/tasks?taskId=${taskId}`,
     });
     await waitFor(
       `document.querySelector('[data-testid="start-backtest"]') && !document.querySelector('[data-testid="start-backtest"]').disabled`,
@@ -226,7 +226,7 @@ test('真实回测启动、运行中取消、全新重试、进度与重载原�
 
     // The failed original remains addressable after a successful retry and a full app reload.
     await call('Page.navigate', {
-      url: `http://127.0.0.1:${frontendPort}/#/backtest-tasks?taskId=${taskId}&attemptId=${original.id}`,
+      url: `http://127.0.0.1:${frontendPort}/#/backtest/tasks?taskId=${taskId}&attemptId=${original.id}`,
     });
     await waitFor(
       `document.querySelector('[data-testid="backtest-attempt"]')?.textContent.includes(${JSON.stringify(

@@ -18,7 +18,7 @@ test('策略草稿选择固定模板、保存并刷新原读', { timeout: 90000 
   const entry = path.join(directory, 'entry.js');
   await fs.writeFile(
     entry,
-    `import {createApp} from 'vue';import {createRouter,createWebHistory} from 'vue-router';import ElementPlus from 'element-plus';import 'element-plus/dist/index.css';import Page from '${frontend}/src/views/strategy/StrategyPage.vue';import DraftPage from '${frontend}/src/views/strategy/StrategyDraftPage.vue';const router=createRouter({history:createWebHistory(),routes:[{path:'/strategies',component:Page},{path:'/strategies/draft',component:DraftPage},{path:'/:pathMatch(.*)*',component:Page}]});createApp({template:'<router-view />'}).use(ElementPlus).use(router).mount('#app');`,
+    `import {createApp} from 'vue';import {createRouter,createWebHistory} from 'vue-router';import ElementPlus from 'element-plus';import 'element-plus/dist/index.css';import Page from '${frontend}/src/views/strategies/config/StrategyPage.vue';import DraftPage from '${frontend}/src/views/strategies/config/StrategyDraftPage.vue';const router=createRouter({history:createWebHistory(),routes:[{path:'/strategies/config',component:Page},{path:'/strategies/config/draft',component:DraftPage},{path:'/:pathMatch(.*)*',component:Page}]});createApp({template:'<router-view />'}).use(ElementPlus).use(router).mount('#app');`,
   );
   let server;
   let chrome;
@@ -38,7 +38,7 @@ test('策略草稿选择固定模板、保存并刷新原读', { timeout: 90000 
             vite.middlewares.use((req, res, next) => {
               if (
                 !req.url.startsWith('/__strategy_test.html') &&
-                !req.url.startsWith('/strategies')
+                !req.url.startsWith('/strategies/config')
               )
                 return next();
               res.setHeader('Content-Type', 'text/html');

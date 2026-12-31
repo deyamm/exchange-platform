@@ -25,7 +25,7 @@ test('原运行两模式/综合/异常、记录编号刷新、分页筛选及受
   const entry = path.join(directory, 'entry.js');
   await fs.writeFile(
     entry,
-    `import {createApp} from 'vue';import {createRouter,createWebHistory} from 'vue-router';import ElementPlus from 'element-plus';import 'element-plus/dist/index.css';import RuntimePage from '${frontend}/src/views/strategy/StrategyRuntimePage.vue';import RuntimeDetailPage from '${frontend}/src/views/strategy/StrategyRuntimeDetailPage.vue';import ImplementationPage from '${frontend}/src/views/strategy/StrategyImplementationPage.vue';import ImplementationDetailPage from '${frontend}/src/views/strategy/StrategyImplementationDetailPage.vue';const Page=new URLSearchParams(location.search).get('page')==='implementation'?ImplementationPage:RuntimePage;const router=createRouter({history:createWebHistory(),routes:[{path:'/strategy-runtime/detail',component:RuntimeDetailPage},{path:'/strategy-runtime',component:RuntimePage},{path:'/strategy-implementations',component:ImplementationPage},{path:'/strategy-implementations/detail',component:ImplementationDetailPage},{path:'/:pathMatch(.*)*',component:Page}]});createApp({template:'<router-view />'}).use(ElementPlus).use(router).mount('#app');`,
+    `import {createApp} from 'vue';import {createRouter,createWebHistory} from 'vue-router';import ElementPlus from 'element-plus';import 'element-plus/dist/index.css';import RuntimePage from '${frontend}/src/views/strategies/runtime/StrategyRuntimePage.vue';import RuntimeDetailPage from '${frontend}/src/views/strategies/runtime/StrategyRuntimeDetailPage.vue';import ImplementationPage from '${frontend}/src/views/strategies/implementations/StrategyImplementationPage.vue';import ImplementationDetailPage from '${frontend}/src/views/strategies/implementations/StrategyImplementationDetailPage.vue';const Page=new URLSearchParams(location.search).get('page')==='implementation'?ImplementationPage:RuntimePage;const router=createRouter({history:createWebHistory(),routes:[{path:'/strategies/runtime/detail',component:RuntimeDetailPage},{path:'/strategies/runtime',component:RuntimePage},{path:'/strategies/implementations',component:ImplementationPage},{path:'/strategies/implementations/detail',component:ImplementationDetailPage},{path:'/:pathMatch(.*)*',component:Page}]});createApp({template:'<router-view />'}).use(ElementPlus).use(router).mount('#app');`,
   );
   let server;
   let chrome;
@@ -45,8 +45,8 @@ test('原运行两模式/综合/异常、记录编号刷新、分页筛选及受
             vite.middlewares.use((req, res, next) => {
               if (
                 !req.url.startsWith('/__strategy_test.html') &&
-                !req.url.startsWith('/strategy-implementations') &&
-                !req.url.startsWith('/strategy-runtime')
+                !req.url.startsWith('/strategies/implementations') &&
+                !req.url.startsWith('/strategies/runtime')
               )
                 return next();
               res.setHeader('Content-Type', 'text/html');
@@ -258,7 +258,7 @@ test('原运行两模式/综合/异常、记录编号刷新、分页筛选及受
       );
       await click('查看运行记录');
       await waitFor(
-        `location.hash.includes('/strategy-runtime') && location.hash.includes(${JSON.stringify(
+        `location.hash.includes('/strategies/runtime') && location.hash.includes(${JSON.stringify(
           spec.instanceId,
         )}) && !!document.querySelector('.strategy-runtime')`,
       );
@@ -292,7 +292,7 @@ test('原运行两模式/综合/异常、记录编号刷新、分页筛选及受
       );
       for (const item of spec.cases) {
         const query = new URLSearchParams({ kind: 'decisions', id: item.decision });
-        await visit('/strategy-runtime?' + query, '.strategy-runtime');
+        await visit('/strategies/runtime?' + query, '.strategy-runtime');
         await waitFor(
           `document.querySelector('.identity-summary')?.textContent.includes(${JSON.stringify(
             item.decision,
@@ -358,7 +358,7 @@ test('原运行两模式/综合/异常、记录编号刷新、分页筛选及受
         );
       }
       await visit(
-        `/backtest-results?taskId=${spec.taskId}&attemptId=${spec.attemptId}`,
+        `/backtest/results?taskId=${spec.taskId}&attemptId=${spec.attemptId}`,
         '.result-page',
       );
       await waitFor(

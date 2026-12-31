@@ -250,7 +250,7 @@ import { formatMoney, formatNav, formatPrice, formatQuantity } from '/@/utils/in
 import { onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AccountAnalysis from './AccountAnalysis.vue';
-import { accountMessage, accountStatusText } from './accountPortfolioDisplay';
+import { accountMessage, accountStatusText } from '/@/utils/accountPortfolioDisplay';
 import { getAccountPortfolio } from '/@/api/portfolio/portfolioApi';
 import { getAccountSnapshot, getAccountSnapshots } from '/@/api/account/accountApi';
 import type { AccountPortfolioDetail } from '/@/types/portfolio';
@@ -376,4 +376,4 @@ onBeforeUnmount(() => {
 });
 </script>
 
-<style src="./accountPortfolio.css"></style>
+<style src="/@/theme/accountPortfolio.css"></style>

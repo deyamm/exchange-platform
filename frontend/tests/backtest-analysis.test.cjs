@@ -32,7 +32,7 @@ function harness(api = {}) {
     ...api,
   };
   const source = parse(
-    readFileSync(`${__dirname}/../src/views/backtest/BacktestAnalysisPanel.vue`, 'utf8'),
+    readFileSync(`${__dirname}/../src/views/backtest/results/BacktestAnalysisPanel.vue`, 'utf8'),
   ).descriptor.scriptSetup.content;
   scope.run(() =>
     vm.runInNewContext(
@@ -48,8 +48,8 @@ function harness(api = {}) {
         defineProps: () => props,
         window: { addEventListener() {}, removeEventListener() {} },
         require(name) {
-          if (name === './backtestDisplay')
-            return require('./investment-display-loader.cjs')('../views/backtest/backtestDisplay');
+          if (name === '/@/utils/backtestDisplay')
+            return require('./investment-display-loader.cjs')('backtestDisplay');
           if (name.includes('investmentDisplay'))
             return require('./investment-display-loader.cjs')();
           return name === 'vue'

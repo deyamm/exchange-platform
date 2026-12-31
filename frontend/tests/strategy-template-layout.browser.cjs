@@ -62,7 +62,7 @@ test(
         return template(body.templateCode,body.version);
       }
     };
-    const routes=dynamicRoutes[0].children.filter(route=>['strategyTemplates','strategyTemplateDetail'].includes(route.name));
+    const routes=dynamicRoutes[0].children.find(route => route.path === '/strategies').children.filter(route=>['strategyTemplates','strategyTemplateDetail'].includes(route.name));
     const router=createRouter({history:createWebHistory(),routes});
     window.fixture.router=router;
     await router.push(location.pathname+location.search);
@@ -84,7 +84,7 @@ test(
             name: 'scope-test-entry',
             configureServer(server) {
               server.middlewares.use((req, res, next) => {
-                if (!req.url.startsWith('/strategy-templates')) return next();
+                if (!req.url.startsWith('/strategies/templates')) return next();
                 res.setHeader('Content-Type', 'text/html');
                 res.end(
                   `<html><body><div id="app"></div><script type="module" src="/@fs${entry}"></script></body></html>`,
@@ -187,7 +187,7 @@ test(
         mobile: false,
       });
       await call('Page.navigate', {
-        url: `http://127.0.0.1:${server.httpServer.address().port}/strategy-templates`,
+        url: `http://127.0.0.1:${server.httpServer.address().port}/strategies/templates`,
       });
       const click = async (selector, text) => {
         await evaluate(
@@ -212,7 +212,7 @@ test(
       const bodyContains = (text) => `document.body.innerText.includes(${JSON.stringify(text)})`;
       const navigate = async (query) => {
         await evaluate(
-          `window.fixture.router.push({path:'/strategy-templates/detail',query:${JSON.stringify(
+          `window.fixture.router.push({path:'/strategies/templates/detail',query:${JSON.stringify(
             query,
           )}})`,
         );
@@ -249,7 +249,7 @@ test(
       await waitFor(`window.fixture.calls.at(-1).params.pageNo===2`);
       await click('.versions-card button', '详情');
       await waitFor(bodyContains('alpha@1.0.0'));
-      assert.equal(await evaluate(`location.pathname`), '/strategy-templates/detail');
+      assert.equal(await evaluate(`location.pathname`), '/strategies/templates/detail');
       assert.equal(await evaluate(`!!document.querySelector('.versions-card')`), false);
       assert.equal(
         await evaluate(`window.fixture.writes.length`),
@@ -274,7 +274,7 @@ test(
       assert.deepEqual(defaults, ['false', '0', '""', '未声明', 'null']);
       assert.equal(
         await evaluate(`document.querySelector('.overview-card a').getAttribute('href')`),
-        '/strategy-implementations/detail?code=builtin-alpha&version=1.0.0',
+        '/strategies/implementations/detail?code=builtin-alpha&version=1.0.0',
       );
       await shot('detail');
       await evaluate(`window.beforeReload=true`);
@@ -285,9 +285,9 @@ test(
       await waitFor(`document.querySelector('.filters input')?.value==='均线'`);
       assert.equal(await evaluate(`window.fixture.calls.find(c=>c.params)?.params.pageNo`), 2);
       // Legacy links redirect to the same exact version.
-      await evaluate(`window.fixture.router.push('/strategy-templates?code=beta&version=2.0.0')`);
+      await evaluate(`window.fixture.router.push('/strategies/templates?code=beta&version=2.0.0')`);
       await waitFor(bodyContains('beta@2.0.0'));
-      assert.equal(await evaluate(`location.pathname`), '/strategy-templates/detail');
+      assert.equal(await evaluate(`location.pathname`), '/strategies/templates/detail');
       assert.equal(
         await evaluate(`document.querySelector('.status-tags').innerText.includes('阶段模板')`),
         false,
@@ -395,7 +395,7 @@ test(
       await selectBuiltin();
       await click('button', '登记所选版本');
       await waitFor(bodyContains('builtin-selection@1.0.0'));
-      assert.equal(await evaluate(`location.pathname`), '/strategy-templates/detail');
+      assert.equal(await evaluate(`location.pathname`), '/strategies/templates/detail');
       assert.deepEqual(
         await evaluate(`JSON.parse(JSON.stringify(window.fixture.writes.at(-1).body))`),
         {

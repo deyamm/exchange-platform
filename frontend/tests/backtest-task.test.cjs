@@ -23,7 +23,7 @@ function harness(api = {}) {
   const navigations = [];
   const scope = vue.effectScope();
   const source = parse(
-    readFileSync(`${__dirname}/../src/views/backtest/BacktestTaskPage.vue`, 'utf8'),
+    readFileSync(`${__dirname}/../src/views/backtest/tasks/BacktestTaskPage.vue`, 'utf8'),
   ).descriptor.scriptSetup.content;
   const module = { exports: {} };
   const mocks = {
@@ -47,8 +47,8 @@ function harness(api = {}) {
         crypto: { randomUUID },
         Error,
         require(name) {
-          if (name === './backtestDisplay')
-            return require('./investment-display-loader.cjs')('../views/backtest/backtestDisplay');
+          if (name === '/@/utils/backtestDisplay')
+            return require('./investment-display-loader.cjs')('backtestDisplay');
           if (name.includes('investmentDisplay'))
             return require('./investment-display-loader.cjs')();
           if (name === 'vue')

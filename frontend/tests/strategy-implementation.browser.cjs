@@ -23,15 +23,15 @@ test('受信内置登记、只读定义、显式检查及刷新原身份', { tim
     import {createRouter, createWebHistory} from 'vue-router';
     import ElementPlus from 'element-plus';
     import 'element-plus/dist/index.css';
-    import Page from '${frontend}/src/views/strategy/StrategyImplementationPage.vue';
-    import DetailPage from '${frontend}/src/views/strategy/StrategyImplementationDetailPage.vue';
-    import DraftPage from '${frontend}/src/views/strategy/StrategyDraftPage.vue';
-    import StrategyPage from '${frontend}/src/views/strategy/StrategyPage.vue';
-    import TemplatePage from '${frontend}/src/views/strategy/StrategyTemplatePage.vue';
-    import TemplateDetailPage from '${frontend}/src/views/strategy/StrategyTemplateDetailPage.vue';
+    import Page from '${frontend}/src/views/strategies/implementations/StrategyImplementationPage.vue';
+    import DetailPage from '${frontend}/src/views/strategies/implementations/StrategyImplementationDetailPage.vue';
+    import DraftPage from '${frontend}/src/views/strategies/config/StrategyDraftPage.vue';
+    import StrategyPage from '${frontend}/src/views/strategies/config/StrategyPage.vue';
+    import TemplatePage from '${frontend}/src/views/strategies/templates/StrategyTemplatePage.vue';
+    import TemplateDetailPage from '${frontend}/src/views/strategies/templates/StrategyTemplateDetailPage.vue';
     const page=new URLSearchParams(location.search).get('page');
     const selectedPage=page==='strategy'?StrategyPage:page==='templates'?TemplatePage:Page;
-    const router=createRouter({history:createWebHistory(), routes:[{path:'/strategies',component:StrategyPage},{path:'/strategies/draft',component:DraftPage},{path:'/strategy-templates',component:TemplatePage},{path:'/strategy-templates/detail',component:TemplateDetailPage},{path:'/strategy-implementations',component:Page},{path:'/strategy-implementations/detail',component:DetailPage},{path:'/:pathMatch(.*)*', component:selectedPage}]});
+    const router=createRouter({history:createWebHistory(), routes:[{path:'/strategies/config',component:StrategyPage},{path:'/strategies/config/draft',component:DraftPage},{path:'/strategies/templates',component:TemplatePage},{path:'/strategies/templates/detail',component:TemplateDetailPage},{path:'/strategies/implementations',component:Page},{path:'/strategies/implementations/detail',component:DetailPage},{path:'/:pathMatch(.*)*', component:selectedPage}]});
     createApp({template:'<router-view />'}).use(ElementPlus).use(router).mount('#app');
   `,
   );
@@ -52,7 +52,7 @@ test('受信内置登记、只读定义、显式检查及刷新原身份', { tim
             vite.middlewares.use((req, res, next) => {
               if (
                 !req.url.startsWith('/__strategy_test.html') &&
-                !req.url.startsWith('/strategy-implementations') &&
+                !req.url.startsWith('/strategies/implementations') &&
                 !req.url.startsWith('/strategies')
               )
                 return next();

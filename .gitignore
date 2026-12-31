@@ -118,6 +118,7 @@ coverage/
 
 !frontend/tests/
 frontend/tests/*
+!frontend/tests/investment-routes.test.cjs
 !frontend/tests/strategy-implementation-layout.browser.cjs
 !frontend/tests/analysis-pagination.test.cjs
 !frontend/tests/alert-rule.test.cjs

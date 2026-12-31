@@ -26,7 +26,7 @@ function harness(api = {}, list = false) {
     readFileSync(
       path.join(
         __dirname,
-        `../src/views/strategy/${list ? 'StrategyPage' : 'StrategyDraftEditor'}.vue`,
+        `../src/views/strategies/config/${list ? 'StrategyPage' : 'StrategyDraftEditor'}.vue`,
       ),
       'utf8',
     ),
@@ -73,10 +73,10 @@ function harness(api = {}, list = false) {
             }),
           };
         if (name === 'element-plus') return { ElMessageBox: {} };
-        if (name === './strategyParameters') return { parameterIssues: () => [] };
-        if (name === './strategyWording') {
+        if (name === '/@/utils/strategyParameters') return { parameterIssues: () => [] };
+        if (name === '/@/utils/strategyWording') {
           const compiled = ts.transpileModule(
-            readFileSync(path.join(__dirname, '../src/views/strategy/strategyWording.ts'), 'utf8'),
+            readFileSync(path.join(__dirname, '../src/utils/strategyWording.ts'), 'utf8'),
             { compilerOptions: { module: ts.ModuleKind.CommonJS } },
           ).outputText;
           const module = { exports: {} };
@@ -307,9 +307,9 @@ test('persisted construction mode stays fixed while pending templates remain sel
                 },
               };
             if (name.endsWith('.vue')) return {};
-            if (name === './implementationPresentation') {
+            if (name === '/@/utils/strategyCatalog') {
               const source = readFileSync(
-                path.join(root, 'frontend/src/views/strategy/implementationPresentation.ts'),
+                path.join(root, 'frontend/src/utils/strategyCatalog.ts'),
                 'utf8',
               );
               const script = ts.transpileModule(source, {
@@ -327,7 +327,7 @@ test('persisted construction mode stays fixed while pending templates remain sel
       return module.exports;
     }
     const parent = load(
-      'frontend/src/views/strategy/StrategyImplementationPage.vue',
+      'frontend/src/views/strategies/implementations/StrategyImplementationPage.vue',
       'admitted,openDetail,detailEpoch,saving',
       parentExits,
       {
@@ -345,7 +345,7 @@ test('persisted construction mode stays fixed while pending templates remain sel
       },
     };
     const child = load(
-      'frontend/src/views/strategy/StrategySourceAdmission.vue',
+      'frontend/src/views/strategies/implementations/StrategySourceAdmission.vue',
       'choose,submit,form,error,saving',
       childExits,
       {
@@ -528,7 +528,7 @@ test('persisted construction mode stays fixed while pending templates remain sel
   const { parse } = require('@vue/compiler-sfc');
   const { test } = require('node:test');
   const path = require('node:path');
-  const base = path.join(__dirname, '../src/views/strategy');
+  const base = path.join(__dirname, '../src/views/strategies/config');
   function compile(source, requireModule, globals = {}) {
     const module = { exports: {} };
     vm.runInNewContext(
@@ -539,7 +539,7 @@ test('persisted construction mode stays fixed while pending templates remain sel
     );
     return module.exports;
   }
-  const helpers = compile(fs.readFileSync(path.join(base, 'strategyParameters.ts'), 'utf8'), () => {
+  const helpers = compile(fs.readFileSync(path.join(__dirname, '../src/utils/strategyParameters.ts'), 'utf8'), () => {
     throw Error('unexpected dependency');
   });
   const definition = (type, rest = {}) => ({
@@ -567,8 +567,8 @@ test('persisted construction mode stays fixed while pending templates remain sel
         '\nmodule.exports={setField,setItem,addItem,removeItem,selectValue,numberValue,objectValue,listValue,defaultHint};',
       (name) => {
         if (name === 'vue') return vue;
-        if (name === './strategyWording') return { strategyText: (value) => value };
-        if (name === './strategyParameters') return helpers;
+        if (name === '/@/utils/strategyWording') return { strategyText: (value) => value };
+        if (name === '/@/utils/strategyParameters') return helpers;
         return {};
       },
       {

@@ -39,3 +39,10 @@ export interface StrategySaveRequest {
   draft: StrategyDraft;
   expectedRevision?: number;
 }
+
+/** 参数编辑器的字段级校验反馈。 */
+export interface ParameterIssue {
+  path: string;
+  message: string;
+  missing: boolean;
+}

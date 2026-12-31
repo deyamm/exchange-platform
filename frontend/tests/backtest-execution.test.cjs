@@ -31,7 +31,7 @@ function harness(api = {}, initial = {}) {
     ...api,
   };
   const source = parse(
-    readFileSync(`${__dirname}/../src/views/backtest/BacktestExecutionPanel.vue`, 'utf8'),
+    readFileSync(`${__dirname}/../src/views/backtest/tasks/BacktestExecutionPanel.vue`, 'utf8'),
   ).descriptor.scriptSetup.content;
   scope.run(() =>
     vm.runInNewContext(
@@ -50,8 +50,8 @@ function harness(api = {}, initial = {}) {
         defineProps: () => props,
         defineEmits: () => (event, id) => emitted.push({ event, id }),
         require(name) {
-          if (name === './backtestDisplay')
-            return require('./investment-display-loader.cjs')('../views/backtest/backtestDisplay');
+          if (name === '/@/utils/backtestDisplay')
+            return require('./investment-display-loader.cjs')('backtestDisplay');
           if (name === 'vue-router') return { useRouter: () => ({ push() {} }) };
           return name === 'vue' ? { ...vue, onBeforeUnmount: (fn) => exits.push(fn) } : mocks;
         },

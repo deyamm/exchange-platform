@@ -19,13 +19,13 @@ function deferred() {
 /** Executes production setup with only transport/router/dialog boundaries substituted. */
 function harness(api = {}, confirm = async () => {}, component = 'StrategyRuntimeDetail') {
   const route = vue.reactive({
-    path: component === 'StrategyRuntimeDetail' ? '/strategy-runtime/detail' : '/strategy-runtime',
+    path: component === 'StrategyRuntimeDetail' ? '/strategies/runtime/detail' : '/strategies/runtime',
     query: {},
     fullPath: '/',
   });
   const scope = vue.effectScope();
   const exits = [];
-  const source = parse(readFileSync(`${__dirname}/../src/views/strategy/${component}.vue`, 'utf8'))
+  const source = parse(readFileSync(`${__dirname}/../src/views/strategies/runtime/${component}.vue`, 'utf8'))
     .descriptor.scriptSetup.content;
   const script = ts.transpileModule(
     source +
@@ -44,11 +44,11 @@ function harness(api = {}, confirm = async () => {}, component = 'StrategyRuntim
       Error,
       console,
       require(name) {
-        if (name.includes('runtimePresentation')) {
+        if (name.includes('strategyRuntimePresentation')) {
           const helper = { exports: {} };
           vm.runInNewContext(
             ts.transpileModule(
-              readFileSync(`${__dirname}/../src/views/strategy/runtimePresentation.ts`, 'utf8'),
+              readFileSync(`${__dirname}/../src/utils/strategyRuntimePresentation.ts`, 'utf8'),
               { compilerOptions: { module: ts.ModuleKind.CommonJS } },
             ).outputText,
             { module: helper, exports: helper.exports },

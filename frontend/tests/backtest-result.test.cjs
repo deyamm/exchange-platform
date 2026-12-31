@@ -52,7 +52,7 @@ function harness(api = {}, query = { taskId: 'task', attemptId: 'one' }) {
     ...api,
   };
   const source = parse(
-    readFileSync(`${__dirname}/../src/views/backtest/BacktestResultPage.vue`, 'utf8'),
+    readFileSync(`${__dirname}/../src/views/backtest/results/BacktestResultPage.vue`, 'utf8'),
   ).descriptor.scriptSetup.content;
   scope.run(() =>
     vm.runInNewContext(
@@ -66,8 +66,8 @@ function harness(api = {}, query = { taskId: 'task', attemptId: 'one' }) {
         exports: module.exports,
         Error,
         require(name) {
-          if (name === './backtestDisplay')
-            return require('./investment-display-loader.cjs')('../views/backtest/backtestDisplay');
+          if (name === '/@/utils/backtestDisplay')
+            return require('./investment-display-loader.cjs')('backtestDisplay');
           if (name.includes('investmentDisplay'))
             return require('./investment-display-loader.cjs')();
           if (name === 'vue') return { ...vue, onBeforeUnmount: (fn) => exits.push(fn) };
@@ -252,8 +252,8 @@ test('comparison URL changes preserve the active original, label draft and indep
   async function renderShell(reuseOnQuery) {
     const handlers = {};
     const route = vue.reactive({
-      path: '/backtest-results',
-      fullPath: '/backtest-results',
+      path: '/backtest/results',
+      fullPath: '/backtest/results',
       meta: { reuseOnQuery },
       name: 'backtestResults',
     });
@@ -331,7 +331,7 @@ test('comparison URL changes preserve the active original, label draft and indep
     app.mount({ children: [] });
     await vue.nextTick();
     Object.assign(state, { filter: '用户筛选', page: 3, labelDraft: '未保存标签' });
-    route.fullPath = '/backtest-results?results=one';
+    route.fullPath = '/backtest/results?results=one';
     await vue.nextTick();
     await vue.nextTick();
     const afterQuery = { mounts, unmounts, ...state };
@@ -344,7 +344,7 @@ test('comparison URL changes preserve the active original, label draft and indep
       await vue.nextTick();
       Object.assign(state, { filter: '刷新后筛选', page: 4, labelDraft: '刷新后草稿' });
       const before = mounts;
-      route.fullPath = '/backtest-results?results=two';
+      route.fullPath = '/backtest/results?results=two';
       await vue.nextTick();
       await vue.nextTick();
       assert.equal(mounts, before);

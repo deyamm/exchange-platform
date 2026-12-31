@@ -31,7 +31,7 @@ test(
         import {createApp} from 'vue';
         import ElementPlus from 'element-plus';
         import 'element-plus/dist/index.css';
-        import List from '${frontend}/src/views/account/AccountPage.vue';
+        import List from '${frontend}/src/views/account/simulation/AccountPage.vue';
         import {createMemoryHistory,createRouter} from 'vue-router';
         const router=createRouter({history:createMemoryHistory(),routes:[{path:'/',component:List}]});
         await router.push('/');

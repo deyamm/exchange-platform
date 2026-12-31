@@ -18,7 +18,7 @@ function harness(api = {}, dialog = async () => {}) {
   const scope = vue.effectScope();
   const exits = [];
   const events = [];
-  const source = parse(readFileSync(`${__dirname}/../src/views/strategy/StrategyArtifactCleanup.vue`, 'utf8')).descriptor.scriptSetup.content;
+  const source = parse(readFileSync(`${__dirname}/../src/views/strategies/implementations/StrategyArtifactCleanup.vue`, 'utf8')).descriptor.scriptSetup.content;
   const script = ts.transpileModule(source + '\nmodule.exports={preview,confirm,impact,error,busy};', { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
   const module = { exports: {} };
   scope.run(() => vm.runInNewContext(script, {

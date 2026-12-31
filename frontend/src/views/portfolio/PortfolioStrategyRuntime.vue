@@ -228,7 +228,7 @@ async function showOriginal(read: () => Promise<unknown>): Promise<void> {
 /** Keep the complete original instance ID in the S query navigation. */
 function openOriginals(): void {
   if (instance.value)
-    router.push({ path: '/strategy-runtime', query: { instanceId: instance.value.id } });
+    router.push({ path: '/strategies/runtime', query: { instanceId: instance.value.id } });
 }
 
 watch(
