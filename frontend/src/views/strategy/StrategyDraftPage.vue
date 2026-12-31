@@ -4,7 +4,6 @@
       <el-button @click="backToList">返回列表</el-button>
       <div>
         <h1>策略草稿</h1>
-        <p>编辑策略配置，保存后可发布为独立版本。</p>
       </div>
     </header>
     <StrategyDraftEditor v-if="strategyId" :strategy-id="strategyId" @cancel="backToList" />

@@ -10,7 +10,6 @@
         <div>
           <span class="eyebrow">{{ modal ? '创建策略' : '策略工作区' }}</span>
           <h2 :id="modal ? header?.titleId : undefined" class="draft-title">{{ title }}</h2>
-          <p class="draft-name">{{ source ? source.name : '先建立草稿，再完善投资逻辑。' }}</p>
           <div v-if="source" class="identity-badges">
             <el-tag :type="source.status === 'ACTIVE' ? 'success' : 'info'" size="small">{{
               source.status === 'ACTIVE' ? '启用' : '停用'
@@ -115,7 +114,6 @@
               >
             </el-radio-group>
           </el-form-item>
-          <p v-if="modal" class="creation-note">保存后为停用草稿；构建模式创建后固定。</p>
         </section>
         <div v-if="!modal" class="configuration-workspace">
           <section class="draft-section configuration-section">

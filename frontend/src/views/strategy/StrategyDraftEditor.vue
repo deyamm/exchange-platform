@@ -41,7 +41,8 @@
     />
     <el-drawer
       v-model="historyOpen"
-      :title="historyMode === 'publish' ? '发布策略版本' : '历史版本'"
+      title="历史版本"
+      class="strategy-history-drawer"
       direction="rtl"
       size="min(900px, 100vw)"
       append-to-body
@@ -53,19 +54,43 @@
         :key="source.id"
         :strategy="source"
         :capability="capability"
-        :mode="historyMode"
         :dirty="dirty"
         :editor-busy="saving"
         @restored="restored"
         @busy="historyBusy = $event"
       />
     </el-drawer>
+    <el-dialog
+      v-model="publishOpen"
+      title="发布策略版本"
+      width="min(480px, calc(100vw - 32px))"
+      class="strategy-publish-dialog"
+      append-to-body
+      destroy-on-close
+      :close-on-click-modal="false"
+      :close-on-press-escape="!historyBusy"
+      :show-close="!historyBusy"
+      :before-close="closeHistory"
+    >
+      <StrategyHistory
+        v-if="source && publishOpen"
+        :key="source.id"
+        :strategy="source"
+        :capability="capability"
+        mode="publish"
+        :dirty="dirty"
+        :editor-busy="saving"
+        @busy="historyBusy = $event"
+        @published="published"
+      />
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { strategyText } from './strategyWording';
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { ElMessage } from 'element-plus';
 import {
   createStrategy,
   getStrategy,
@@ -112,7 +137,7 @@ const actionError = ref('');
 const validation = ref<string[]>([]);
 const showValidation = ref(false);
 const historyOpen = ref(false);
-const historyMode = ref<'publish' | 'history'>('history');
+const publishOpen = ref(false);
 const historyBusy = ref(false);
 const savedSignature = ref('');
 const styleText = ref('');
@@ -254,6 +279,7 @@ function resetEditor(): void {
   validation.value = [];
   showValidation.value = false;
   historyOpen.value = false;
+  publishOpen.value = false;
   historyBusy.value = false;
   savedSignature.value = '';
   actionError.value = '';
@@ -337,10 +363,16 @@ async function save(): Promise<void> {
     if (alive && epoch === detailEpoch) saving.value = false;
   }
 }
-/** Drawer requests operate on saved revisions and cannot race a draft mutation. */
+/** Publication and history operate on saved revisions and cannot race a draft mutation. */
 function openHistory(mode: 'publish' | 'history'): void {
-  historyMode.value = mode;
-  historyOpen.value = true;
+  if (!source.value || saving.value || historyBusy.value) return;
+  publishOpen.value = mode === 'publish';
+  historyOpen.value = mode === 'history';
+}
+function published(): void {
+  historyBusy.value = false;
+  publishOpen.value = false;
+  ElMessage.success('版本发布成功');
 }
 function closeHistory(done: () => void): void {
   if (!historyBusy.value) done();
@@ -376,6 +408,20 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+:global(.strategy-history-drawer .el-drawer__header) {
+  margin-bottom: 0;
+  padding: 24px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+
+:global(.strategy-history-drawer .el-drawer__body) {
+  padding: 24px;
+}
+
+:global(.strategy-publish-dialog .el-dialog__body) {
+  padding: 8px 24px 24px;
+}
+
 .strategy-draft-editor {
   display: grid;
   gap: 20px;
