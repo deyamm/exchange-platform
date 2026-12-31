@@ -8,7 +8,7 @@ const { once } = require('node:events');
 const { test } = require('node:test');
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控制边界', { timeout: 90000 }, async () => {
+test('原运行两模式/综合/异常、记录编号刷新、分页筛选及受信控制边界', { timeout: 90000 }, async () => {
   const gateway = process.env.STRATEGY_GATEWAY_URL;
   const frontendPort = Number(process.env.STRATEGY_FRONTEND_PORT);
   const ids = process.env.STRATEGY_ORIGINAL_IDS.split(',');
@@ -25,7 +25,7 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
   const entry = path.join(directory, 'entry.js');
   await fs.writeFile(
     entry,
-    `import {createApp} from 'vue';import {createRouter,createWebHistory} from 'vue-router';import ElementPlus from 'element-plus';import 'element-plus/dist/index.css';import RuntimePage from '${frontend}/src/views/strategy/StrategyRuntimePage.vue';import ImplementationPage from '${frontend}/src/views/strategy/StrategyImplementationPage.vue';import ImplementationDetailPage from '${frontend}/src/views/strategy/StrategyImplementationDetailPage.vue';const Page=new URLSearchParams(location.search).get('page')==='implementation'?ImplementationPage:RuntimePage;const router=createRouter({history:createWebHistory(),routes:[{path:'/strategy-implementations',component:ImplementationPage},{path:'/strategy-implementations/detail',component:ImplementationDetailPage},{path:'/:pathMatch(.*)*',component:Page}]});createApp({template:'<router-view />'}).use(ElementPlus).use(router).mount('#app');`,
+    `import {createApp} from 'vue';import {createRouter,createWebHistory} from 'vue-router';import ElementPlus from 'element-plus';import 'element-plus/dist/index.css';import RuntimePage from '${frontend}/src/views/strategy/StrategyRuntimePage.vue';import RuntimeDetailPage from '${frontend}/src/views/strategy/StrategyRuntimeDetailPage.vue';import ImplementationPage from '${frontend}/src/views/strategy/StrategyImplementationPage.vue';import ImplementationDetailPage from '${frontend}/src/views/strategy/StrategyImplementationDetailPage.vue';const Page=new URLSearchParams(location.search).get('page')==='implementation'?ImplementationPage:RuntimePage;const router=createRouter({history:createWebHistory(),routes:[{path:'/strategy-runtime/detail',component:RuntimeDetailPage},{path:'/strategy-runtime',component:RuntimePage},{path:'/strategy-implementations',component:ImplementationPage},{path:'/strategy-implementations/detail',component:ImplementationDetailPage},{path:'/:pathMatch(.*)*',component:Page}]});createApp({template:'<router-view />'}).use(ElementPlus).use(router).mount('#app');`,
   );
   let server;
   let chrome;
@@ -45,7 +45,8 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
             vite.middlewares.use((req, res, next) => {
               if (
                 !req.url.startsWith('/__strategy_test.html') &&
-                !req.url.startsWith('/strategy-implementations')
+                !req.url.startsWith('/strategy-implementations') &&
+                !req.url.startsWith('/strategy-runtime')
               )
                 return next();
               res.setHeader('Content-Type', 'text/html');
@@ -246,16 +247,16 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
         await waitFor(`!!document.querySelector(${JSON.stringify(marker)})`);
       };
       await visit(`/account?account=${spec.accountId}`, '.account-page');
-      await waitFor(`document.body.innerText.includes('查看 S 原运行')`);
+      await waitFor(`document.body.innerText.includes('查看运行记录')`);
       await reload();
-      await waitFor(`document.body.innerText.includes('查看 S 原运行')`);
+      await waitFor(`document.body.innerText.includes('查看运行记录')`);
       assert.ok(
         await evaluate(
           `document.body.innerText.includes('独立组合') && document.body.innerText.includes('策略运行')`,
         ),
         'production menus render',
       );
-      await click('查看 S 原运行');
+      await click('查看运行记录');
       await waitFor(
         `location.hash.includes('/strategy-runtime') && location.hash.includes(${JSON.stringify(
           spec.instanceId,
@@ -293,7 +294,7 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
         const query = new URLSearchParams({ kind: 'decisions', id: item.decision });
         await visit('/strategy-runtime?' + query, '.strategy-runtime');
         await waitFor(
-          `document.querySelector('.original-identity')?.textContent.includes(${JSON.stringify(
+          `document.querySelector('.identity-summary')?.textContent.includes(${JSON.stringify(
             item.decision,
           )})`,
         );
@@ -345,13 +346,13 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
           'failed navigation preserves original rows',
         );
         await call('Network.setBlockedURLs', { urls: [] });
-        await click('刷新原反馈');
+        await click('刷新反馈');
         await waitFor(
           `document.querySelector('.feedback')?.textContent.includes('采用') && !document.querySelector('.feedback .el-alert')`,
         );
         await reload();
         await waitFor(
-          `document.querySelector('.original-identity')?.textContent.includes(${JSON.stringify(
+          `document.querySelector('.identity-summary')?.textContent.includes(${JSON.stringify(
             item.decision,
           )})`,
         );
@@ -400,7 +401,7 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
           referenceId: entry.id,
         });
         await waitFor(
-          `document.querySelector('.original-identity')?.textContent.includes(${JSON.stringify(
+          `document.querySelector('.identity-summary')?.textContent.includes(${JSON.stringify(
             entry.decision,
           )})`,
         );
@@ -415,9 +416,9 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
           )})`,
         );
         const text = await evaluate(`document.querySelector('.performance-original').textContent`);
-        assert.ok(text.includes('原区间表现及适用贡献'));
-        assert.ok(text.includes('不代表单决策') || text.includes('精确B任务'));
-        assert.ok(text.includes('原基准'));
+        assert.ok(text.includes('区间表现与贡献'));
+        assert.ok(text.includes('不代表单次决策') || text.includes('对应回测任务'));
+        assert.ok(text.includes('比较基准'));
         if (entry.kind === 'ACCOUNT_ANALYSIS') assert.ok(text.includes('0.000000000000000000'));
         if (entry.kind === 'PORTFOLIO_ANALYSIS') assert.ok(text.includes('理论收益比率'));
         if (entry.kind === 'BACKTEST_ANALYSIS') assert.ok(text.includes('5.00%'));
@@ -437,7 +438,7 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
       for (const entry of spec.cases) {
         await navigate({ kind: 'decisions', id: entry.decision });
         await waitFor(
-          `document.querySelector('.original-identity')?.textContent.includes(${JSON.stringify(
+          `document.querySelector('.identity-summary')?.textContent.includes(${JSON.stringify(
             entry.decision,
           )})`,
         );
@@ -448,7 +449,7 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
         );
         assert.ok(
           (await evaluate(`document.querySelector('.environment-basis').textContent`)).includes(
-            entry.basis,
+            ({ 理论组合: '独立组合', 历史模拟回测: '历史回测' })[entry.basis] || entry.basis,
           ),
         );
         if (entry.basis === '日常模拟账户') {
@@ -458,7 +459,7 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
             )
           ).json();
           const href = await evaluate(
-            `[...document.querySelectorAll('.environment-evidence a')].find(el=>el.textContent==='查看原账户').href`,
+            `[...document.querySelectorAll('.environment-evidence a')].find(el=>el.textContent==='查看账户').href`,
           );
           assert.equal(
             new URL(href).searchParams.get('account'),
@@ -488,12 +489,12 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
             ).includes('0.050000000000000000'),
           );
         }
-        await click('读取当前保存投影');
+        await click('读取当前持仓快照');
         await waitFor(
-          `!document.querySelector('.environment-evidence')?.textContent.includes('读取当前保存投影...') && document.querySelector('.environment-evidence')?.textContent.includes('偏离')`,
+          `!document.querySelector('.environment-evidence')?.textContent.includes('读取当前持仓快照...') && document.querySelector('.environment-evidence')?.textContent.includes('偏离')`,
         );
         assert.ok(
-          (await evaluate(`document.querySelector('.original-identity').textContent`)).includes(
+          (await evaluate(`document.querySelector('.identity-summary').textContent`)).includes(
             entry.decision,
           ),
         );
@@ -558,10 +559,10 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
       });
       await spa(first, false);
       await waitFor(
-        `document.querySelector('.environment-evidence')?.textContent.includes('已有表现引用读取失败')`,
+        `document.querySelector('.environment-evidence')?.textContent.includes('表现记录读取失败')`,
       );
       assert.ok(
-        (await evaluate(`document.querySelector('.original-identity').textContent`)).includes(
+        (await evaluate(`document.querySelector('.identity-summary').textContent`)).includes(
           first.decision,
         ),
       );
@@ -576,7 +577,7 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
           historicalExecution,
         )})`,
       );
-      await waitFor(`document.querySelector('.feedback')?.textContent.includes('COMPLETED')`);
+      await waitFor(`document.querySelector('.feedback')?.textContent.includes('已完成')`);
       const feedbackText = await evaluate(`document.querySelector('.feedback').textContent`);
       assert.ok(feedbackText.includes('ADOPTED'));
       assert.ok(feedbackText.includes(process.env.STRATEGY_H_ORDER));
@@ -598,30 +599,30 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
         )})`,
       );
       assert.ok((await evaluate('location.search')).includes(ids[0]));
-      await click('刷新原反馈');
+      await click('刷新反馈');
       await waitFor(`!document.querySelector('.feedback .el-loading-mask')`);
       assert.equal(await evaluate(`document.querySelector('.feedback').textContent`), feedbackText);
       await navigate({ kind: 'runs', id: process.env.STRATEGY_H_RUN });
       await waitFor(
-        `document.querySelector('.original-identity')?.textContent.includes(${JSON.stringify(
+        `document.querySelector('.identity-summary')?.textContent.includes(${JSON.stringify(
           process.env.STRATEGY_H_RUN,
         )})`,
       );
-      await waitFor(`document.querySelector('.original')?.textContent.includes('SUCCEEDED')`);
+      await waitFor(`document.querySelector('.original')?.textContent.includes('计算成功')`);
       await navigate({ kind: 'runs', id: failedRun });
       await waitFor(
-        `document.querySelector('.original-identity')?.textContent.includes(${JSON.stringify(
+        `document.querySelector('.identity-summary')?.textContent.includes(${JSON.stringify(
           failedRun,
         )})`,
       );
-      await waitFor(`document.querySelector('.original')?.textContent.includes('FAILED')`);
+      await waitFor(`document.querySelector('.original')?.textContent.includes('失败')`);
       assert.ok(
-        await evaluate(`document.querySelector('.original')?.textContent.includes('NOT_RETAINED')`),
+        await evaluate(`document.querySelector('.original')?.textContent.includes('未保存')`),
       );
       assert.equal(await evaluate(`document.querySelectorAll('.configuration').length`), 0);
       await navigate({ kind: 'events', id: failedEvent });
       await waitFor(
-        `document.querySelector('.original-identity')?.textContent.includes(${JSON.stringify(
+        `document.querySelector('.identity-summary')?.textContent.includes(${JSON.stringify(
           failedEvent,
         )})`,
       );
@@ -666,7 +667,7 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
     }
     await navigate({ kind: 'decisions', id: ids[0], pageSize: '1' });
     await waitFor(
-      `document.querySelector('.original-identity')?.textContent.includes(${JSON.stringify(
+      `document.querySelector('.identity-summary')?.textContent.includes(${JSON.stringify(
         ids[0],
       )})`,
     );
@@ -677,17 +678,18 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
     );
     assert.ok(
       await evaluate(
-        `!document.querySelector('.original')?.textContent.includes('原阶段结果与依据')`,
+        `!document.querySelector('.original')?.textContent.includes('阶段结果与依据')`,
       ),
     );
     await reload();
     await waitFor(
-      `document.querySelector('.original-identity')?.textContent.includes(${JSON.stringify(
+      `document.querySelector('.identity-summary')?.textContent.includes(${JSON.stringify(
         ids[0],
       )})`,
     );
     assert.ok((await evaluate('location.search')).includes(ids[0]));
-    await waitFor(`document.querySelector('.overview')?.textContent.includes('原决策')`);
+    await click('返回列表');
+    await waitFor(`document.querySelector('.overview')?.textContent.includes('策略决策')`);
     await waitFor(`document.querySelectorAll('.el-table__body-wrapper tbody tr').length>0`);
     const first = await evaluate(
       `document.querySelector('.el-table__body-wrapper tbody tr')?.textContent`,
@@ -701,18 +703,18 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
     );
     await navigate({ kind: 'decisions', id: ids[1] });
     await waitFor(
-      `document.querySelector('.original-identity')?.textContent.includes(${JSON.stringify(
+      `document.querySelector('.identity-summary')?.textContent.includes(${JSON.stringify(
         ids[1],
       )})`,
     );
     assert.ok(
       await evaluate(
-        `document.querySelector('.original')?.textContent.includes('原阶段结果与依据')`,
+        `document.querySelector('.original')?.textContent.includes('阶段结果与依据')`,
       ),
     );
     await navigate({ kind: 'decisions', id: ids[2] });
     await waitFor(
-      `document.querySelector('.original-identity')?.textContent.includes(${JSON.stringify(
+      `document.querySelector('.identity-summary')?.textContent.includes(${JSON.stringify(
         ids[2],
       )})`,
     );
@@ -727,13 +729,13 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
     await waitFor(`document.querySelector('.original pre')?.textContent.includes('children')`);
     await navigate({ kind: 'runs', id: failedRun });
     await waitFor(
-      `document.querySelector('.original-identity')?.textContent.includes(${JSON.stringify(
+      `document.querySelector('.identity-summary')?.textContent.includes(${JSON.stringify(
         failedRun,
       )})`,
     );
-    await waitFor(`document.querySelector('.original')?.textContent.includes('FAILED')`);
+    await waitFor(`document.querySelector('.original')?.textContent.includes('失败')`);
     assert.ok(
-      await evaluate(`document.querySelector('.original')?.textContent.includes('NOT_RETAINED')`),
+      await evaluate(`document.querySelector('.original')?.textContent.includes('未保存')`),
     );
     assert.equal(await evaluate(`document.querySelectorAll('.configuration').length`), 0);
     await navigate({ kind: 'runs', instanceId: controlInstance, status: 'FAILED' });
@@ -742,9 +744,9 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
         failedRun,
       )})`,
     );
-    await click('查看原记录');
+    await click('详情');
     await waitFor(
-      `document.querySelector('.original-identity')?.textContent.includes(${JSON.stringify(
+      `document.querySelector('.identity-summary')?.textContent.includes(${JSON.stringify(
         failedRun,
       )})`,
     );
@@ -753,14 +755,14 @@ test('原运行两模式/综合/异常、原ID刷新、分页筛选及受信控�
     await waitFor(`document.querySelector('.controls')?.textContent.includes('启动实例')`);
     assert.ok(
       await evaluate(
-        `document.querySelector('.original-identity')?.textContent.includes(${JSON.stringify(
+        `document.querySelector('.identity-summary')?.textContent.includes(${JSON.stringify(
           failedRun,
         )})`,
       ),
     );
     await navigate({ kind: 'events', id: failedEvent });
     await waitFor(
-      `document.querySelector('.original-identity')?.textContent.includes(${JSON.stringify(
+      `document.querySelector('.identity-summary')?.textContent.includes(${JSON.stringify(
         failedEvent,
       )})`,
     );

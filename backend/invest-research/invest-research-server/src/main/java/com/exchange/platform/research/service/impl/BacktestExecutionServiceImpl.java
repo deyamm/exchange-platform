@@ -321,7 +321,7 @@ public class BacktestExecutionServiceImpl implements BacktestExecutionService {
         query.setEventId(event.id());
         PageResult<StrategyRuntimeRow> decisions = originals.list("decisions", query);
         if (decisions.total() != 1) {
-            throw conflict("成功S事件未对应唯一原决策");
+            throw conflict("成功S事件未对应唯一策略决策");
         }
         String decision = decisions.records().get(0).getId();
         JsonNode adopted = accounts.adopt(attempt.getTaskId(), attempt.getId(),

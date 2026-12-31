@@ -17,7 +17,7 @@ public interface BacktestAccountService {
     /** 推进单个受信时点，H负责权益先于到期成交。 */
     void advance(String taskId, String attemptId, OffsetDateTime time);
 
-    /** 采用S原决策，H复核实例、版本与尝试。 */
+    /** 采用S策略决策，H复核实例、版本与尝试。 */
     JsonNode adopt(String taskId, String attemptId, OffsetDateTime time, String decisionId);
 
     /** 在精确逻辑收盘推进后保存H原日终。 */

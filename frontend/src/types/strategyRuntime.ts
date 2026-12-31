@@ -6,8 +6,6 @@ export interface RuntimeQuery {
   instanceId?: string;
   eventId?: string;
   status?: string;
-  from?: string;
-  until?: string;
   pageNo: number;
   pageSize: number;
 }

@@ -302,7 +302,7 @@ async function analyze(returnId: string) {
     if (n === serial) busy.value = false;
   }
 }
-/** 原ID可跨整页重载；只调用原件GET，不重算H/P。 */
+/** 记录编号可跨整页重载；只调用原件GET，不重算H/P。 */
 async function open(row: Pick<AccountAnalysisReport, 'id'>) {
   const n = ++serial;
   busy.value = true;

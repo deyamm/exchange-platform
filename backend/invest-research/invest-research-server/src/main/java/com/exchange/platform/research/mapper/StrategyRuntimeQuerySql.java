@@ -58,7 +58,7 @@ public final class StrategyRuntimeQuerySql {
         return "<script>SELECT COUNT(*) FROM " + shape.tables() + filter(parameters, shape) + "</script>";
     }
 
-    /** Overview status counts use the same scoped/time predicates as pagination. */
+    /** Overview status counts use the same identity predicates as pagination. */
     public static String counts(Map<String, Object> parameters) {
         Shape shape = shape(parameters);
         return "<script>SELECT " + shape.alias() + ".status AS status,COUNT(*) AS total FROM "
@@ -85,8 +85,7 @@ public final class StrategyRuntimeQuerySql {
         return FILTER
             + ("instances".equals(parameters.get("kind")) ? "" : "<if test='query.eventId != null'> AND " + eventColumn + "=#{query.eventId}</if>")
             + "<if test='query.status != null'> AND " + shape.alias() + ".status=#{query.status}</if>"
-            + "<if test='query.from != null'> AND " + shape.time() + " &gt;= #{query.from}</if>"
-            + "<if test='query.until != null'> AND " + shape.time() + " &lt; #{query.until}</if></where>";
+            + "</where>";
     }
 
     /** SQL syntax is entirely repository-owned. */

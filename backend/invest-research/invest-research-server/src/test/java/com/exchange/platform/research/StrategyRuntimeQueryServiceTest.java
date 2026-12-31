@@ -2,12 +2,24 @@ package com.exchange.platform.research;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import java.time.LocalDateTime;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Function;
+import org.apache.ibatis.mapping.BoundSql;
+import org.apache.ibatis.scripting.xmltags.XMLLanguageDriver;
+import org.apache.ibatis.session.Configuration;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import com.exchange.platform.common.core.page.PageResult;
 import com.exchange.platform.research.api.request.StrategyRuntimeQuery;
 import com.exchange.platform.research.api.response.StrategyFeedbackView.Feedback;
 import com.exchange.platform.research.api.response.StrategyFeedbackView.Reference;
@@ -17,7 +29,9 @@ import com.exchange.platform.research.entity.StrategyDecision;
 import com.exchange.platform.research.entity.StrategyInstance;
 import com.exchange.platform.research.entity.StrategyRun;
 import com.exchange.platform.research.entity.StrategyVersion;
+import com.exchange.platform.research.controller.StrategyRuntimeQueryController;
 import com.exchange.platform.research.mapper.*;
+import com.exchange.platform.research.service.StrategyRuntimeQueryService;
 import com.exchange.platform.research.service.impl.StrategyRuntimeQueryServiceImpl;
 import com.exchange.platform.research.service.support.StrategyFeedbackProvider;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -51,6 +65,135 @@ class StrategyRuntimeQueryServiceTest {
         when(decisions.selectById("decision")).thenReturn(decision);
         return new StrategyRuntimeQueryServiceImpl(queries, instances, events, runs, decisions, versions,
             new ObjectMapper(), List.of(), feedback);
+    }
+
+    /** Supported filters are trimmed before both count and page; blank values remove a condition. */
+    @Test
+    void runtimeFiltersNormalizeAndRetainExactIdentityAndStatus() {
+        StrategyRuntimeQueryServiceImpl service = service(List.of());
+        StrategyRuntimeQuery query = new StrategyRuntimeQuery();
+        query.setStrategyId(" strategy ");
+        query.setVersion(" 1.2.3 ");
+        query.setInstanceId(" instance ");
+        query.setEventId(" event ");
+        query.setStatus(" VALID ");
+        query.setPageNo(3);
+        query.setPageSize(10);
+        StrategyRuntimeRow row = new StrategyRuntimeRow();
+        row.setId("decision");
+        when(queries.count("decisions", query)).thenReturn(21L);
+        when(queries.page("decisions", query)).thenReturn(List.of(row));
+        var result = service.list("decisions", query);
+        assertThat(query.getStrategyId()).isEqualTo("strategy");
+        assertThat(query.getVersion()).isEqualTo("1.2.3");
+        assertThat(query.getInstanceId()).isEqualTo("instance");
+        assertThat(query.getEventId()).isEqualTo("event");
+        assertThat(query.getStatus()).isEqualTo("VALID");
+        assertThat(query.getOffset()).isEqualTo(20L);
+        assertThat(result.total()).isEqualTo(21L);
+        assertThat(result.records()).containsExactly(row);
+        verify(queries).count("decisions", query);
+        verify(queries).page("decisions", query);
+        query.setStrategyId(" ");
+        query.setVersion("");
+        query.setInstanceId(" ");
+        query.setEventId("");
+        query.setStatus(" ");
+        service.list("instances", query);
+        assertThat(query.getStrategyId()).isNull();
+        assertThat(query.getVersion()).isNull();
+        assertThat(query.getInstanceId()).isNull();
+        assertThat(query.getEventId()).isNull();
+        assertThat(query.getStatus()).isNull();
+    }
+
+    /** Removing time filters must not loosen supported filter combinations or page bounds. */
+    @Test
+    void runtimeFiltersRejectIncompatibleStatusEventAndInvalidPages() {
+        StrategyRuntimeQueryServiceImpl service = service(List.of());
+        StrategyRuntimeQuery query = new StrategyRuntimeQuery();
+        query.setStatus("VALID");
+        assertThatThrownBy(() -> service.list("runs", query)).hasMessageContaining("状态");
+        query.setStatus(null);
+        query.setEventId("event");
+        assertThatThrownBy(() -> service.list("instances", query)).hasMessageContaining("筛选");
+        assertThatThrownBy(() -> service.overview(query)).hasMessageContaining("概况");
+        query.setEventId(null);
+        query.setStatus("FAILED");
+        assertThatThrownBy(() -> service.overview(query)).hasMessageContaining("概况");
+        query.setStatus(null);
+        query.setPageSize(101);
+        assertThatThrownBy(() -> service.list("runs", query)).hasMessageContaining("分页");
+        query.setPageSize(20);
+        query.setPageNo(0);
+        assertThatThrownBy(() -> service.list("runs", query)).hasMessageContaining("分页");
+    }
+
+    /** Render real MyBatis predicates for every kind, covering page/count/overview without a live database. */
+    @Test
+    void runtimeFiltersSqlBindsSupportedFieldsWithoutRecordedTimePredicates() {
+        for (String kind : List.of("instances", "events", "runs", "decisions")) {
+            StrategyRuntimeQuery query = new StrategyRuntimeQuery();
+            query.setStrategyId("strategy");
+            query.setVersion("1.2.3");
+            query.setInstanceId("instance");
+            query.setEventId("instances".equals(kind) ? null : "event");
+            query.setStatus("RUNNING");
+            Map<String, Object> parameters = Map.of("kind", kind, "query", query);
+            for (Function<Map<String, Object>, String> sql : List.<Function<Map<String, Object>, String>>of(
+                    StrategyRuntimeQuerySql::page, StrategyRuntimeQuerySql::count, StrategyRuntimeQuerySql::counts)) {
+                BoundSql bound = new XMLLanguageDriver().createSqlSource(new Configuration(), sql.apply(parameters), Map.class)
+                    .getBoundSql(parameters);
+                String rendered = bound.getSql().replaceAll("\\s+", " ");
+                assertThat(rendered).contains("i.strategy_id=?", "i.version=?", "i.id=?");
+                assertThat(rendered).contains(("instances".equals(kind) ? "i" : "t") + ".status=?");
+                assertThat(rendered).doesNotContain("created_at >=", "created_at <", "started_at >=", "started_at <", "committed_at >=", "committed_at <");
+                var properties = bound.getParameterMappings().stream().map(mapping -> mapping.getProperty()).toList();
+                assertThat(properties).contains("query.strategyId", "query.version", "query.instanceId", "query.status")
+                    .doesNotContain("query.from", "query.until");
+                if (!"instances".equals(kind)) {
+                    assertThat(rendered).contains(("events".equals(kind) ? "t.id" : "e.id") + "=?");
+                    assertThat(properties).contains("query.eventId");
+                }
+                if (sql.apply(parameters).contains("LIMIT")) {
+                    assertThat(properties).contains("query.pageSize", "query.offset");
+                }
+            }
+            Map<String, Object> empty = Map.of("kind", kind, "query", new StrategyRuntimeQuery());
+            String unfiltered = new XMLLanguageDriver().createSqlSource(new Configuration(), StrategyRuntimeQuerySql.page(empty), Map.class)
+                .getBoundSql(empty).getSql();
+            assertThat(unfiltered).doesNotContain("WHERE");
+        }
+    }
+
+    /** Legacy time URL parameters are ignored by MVC while supported filters still bind on both endpoints. */
+    @Test
+    void runtimeFiltersHttpIgnoresRemovedTimeParameters() throws Exception {
+        StrategyRuntimeQueryService service = mock(StrategyRuntimeQueryService.class);
+        when(service.list(eq("decisions"), any())).thenReturn(new PageResult<>(1, 20, 0, List.of()));
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new StrategyRuntimeQueryController(service)).build();
+        String base = "/api/v1/research/strategy-runtime/queries";
+        mvc.perform(get(base + "/decisions").param("from", "invalid-legacy-time").param("until", "2026-01-01T00:00:00Z")
+                .param("strategyId", "strategy").param("version", "1.2.3").param("instanceId", "instance")
+                .param("eventId", "event").param("status", "VALID").param("pageNo", "2").param("pageSize", "10"))
+            .andExpect(status().isOk());
+        ArgumentCaptor<StrategyRuntimeQuery> list = ArgumentCaptor.forClass(StrategyRuntimeQuery.class);
+        verify(service).list(eq("decisions"), list.capture());
+        assertThat(list.getValue().getStrategyId()).isEqualTo("strategy");
+        assertThat(list.getValue().getVersion()).isEqualTo("1.2.3");
+        assertThat(list.getValue().getInstanceId()).isEqualTo("instance");
+        assertThat(list.getValue().getEventId()).isEqualTo("event");
+        assertThat(list.getValue().getStatus()).isEqualTo("VALID");
+        assertThat(list.getValue().getPageNo()).isEqualTo(2);
+        assertThat(list.getValue().getPageSize()).isEqualTo(10);
+        mvc.perform(get(base + "/overview").param("from", "invalid-legacy-time").param("until", "invalid-legacy-time")
+                .param("strategyId", "strategy").param("version", "1.2.3").param("instanceId", "instance"))
+            .andExpect(status().isOk());
+        ArgumentCaptor<StrategyRuntimeQuery> overview = ArgumentCaptor.forClass(StrategyRuntimeQuery.class);
+        verify(service).overview(overview.capture());
+        assertThat(overview.getValue().getStrategyId()).isEqualTo("strategy");
+        assertThat(overview.getValue().getVersion()).isEqualTo("1.2.3");
+        assertThat(overview.getValue().getInstanceId()).isEqualTo("instance");
     }
 
     /** A late output remains FAILED, with exact original decimals and no implied submitted decision. */
@@ -100,9 +243,6 @@ class StrategyRuntimeQueryServiceTest {
         query.setEventId("event");
         assertThatThrownBy(() -> service.list("instances", query)).hasMessageContaining("筛选");
         query.setEventId(null);
-        query.setFrom(LocalDateTime.parse("2026-12-24T18:00:00"));
-        query.setUntil(query.getFrom());
-        assertThatThrownBy(() -> service.list("runs", query)).hasMessageContaining("时间");
         assertThatThrownBy(() -> service.detail("runs", "missing")).hasMessageContaining("不存在");
         assertThatThrownBy(() -> service.list("arbitrary_sql", query)).hasMessageContaining("类型");
         assertThatThrownBy(() -> service.feedback("missing")).hasMessageContaining("不存在");

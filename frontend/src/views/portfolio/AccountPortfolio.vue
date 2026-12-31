@@ -2,7 +2,7 @@
   <section data-testid="account-portfolio">
     <el-divider content-position="left">H账户资产（只读）</el-divider>
     <p>当前账务、原日终与原收益各按自身日期展示；配置权重及偏离无账户配置依据。</p>
-    <el-button @click="refreshAll">刷新原事实</el-button>
+    <el-button @click="refreshAll">刷新记录</el-button>
     <el-button
       link
       type="primary"
@@ -99,7 +99,7 @@
       <el-table-column prop="totalAssets" label="原总资产（元）" min-width="140"
         ><template #default="{ row }">{{ formatMoney(row.totalAssets) }}</template></el-table-column
       >
-      <el-table-column label="原ID详情" min-width="150"
+      <el-table-column label="快照详情" min-width="150"
         ><template #default="s"
           ><el-button link @click="openSnapshot(s.row.id)">查看原快照</el-button></template
         ></el-table-column
@@ -217,7 +217,7 @@ async function loadHistory() {
   }
 }
 
-/** 按H原ID读取，不取当前行情；选择另一原件时立即清空上一个原件。 */
+/** 按H记录编号读取，不取当前行情；选择另一原件时立即清空上一个原件。 */
 async function openSnapshot(id: string) {
   const serial = ++originalSerial;
   original.value = null;

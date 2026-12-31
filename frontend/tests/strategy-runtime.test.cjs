@@ -17,16 +17,21 @@ function deferred() {
   return { promise, resolve, reject };
 }
 /** Executes production setup with only transport/router/dialog boundaries substituted. */
-function harness(api = {}, confirm = async () => {}) {
-  const route = vue.reactive({ query: {}, fullPath: '/' });
+function harness(api = {}, confirm = async () => {}, component = 'StrategyRuntimeDetail') {
+  const route = vue.reactive({
+    path: component === 'StrategyRuntimeDetail' ? '/strategy-runtime/detail' : '/strategy-runtime',
+    query: {},
+    fullPath: '/',
+  });
   const scope = vue.effectScope();
   const exits = [];
-  const source = parse(
-    readFileSync(`${__dirname}/../src/views/strategy/StrategyRuntimePage.vue`, 'utf8'),
-  ).descriptor.scriptSetup.content;
+  const source = parse(readFileSync(`${__dirname}/../src/views/strategy/${component}.vue`, 'utf8'))
+    .descriptor.scriptSetup.content;
   const script = ts.transpileModule(
     source +
-      '\nmodule.exports={rows,selected,feedback,loading,detailLoading,feedbackLoading,working,listError,detailError,feedbackError,loadList,loadDetail,loadFeedback,open,control,filters,weights,configuration,environmentResults,environmentOriginal,projection,resultsLoading,originalLoading,projectionLoading,environmentError,resultsError,projectionError,loadResults,loadEnvironmentOriginal,loadProjection,intervalAnalyses,analysesPage,analysesLoading,analysesError,analysesScope,analysisDates,loadAnalyses,searchAnalyses,analysisPage};',
+      (component === 'StrategyRuntimeDetail'
+        ? '\nmodule.exports={selected,feedback,detailLoading,feedbackLoading,working,detailError,feedbackError,loadDetail,loadFeedback,open,control,weights,configuration,environmentResults,environmentOriginal,projection,resultsLoading,originalLoading,projectionLoading,environmentError,resultsError,projectionError,loadResults,loadEnvironmentOriginal,loadProjection,intervalAnalyses,analysesPage,analysesLoading,analysesError,analysesScope,analysisDates,loadAnalyses,searchAnalyses,analysisPage};'
+        : '\nmodule.exports={rows,loading,listError,loadList,open,filters,kind,page,search,changeKind};'),
     {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
     },
@@ -39,13 +44,25 @@ function harness(api = {}, confirm = async () => {}) {
       Error,
       console,
       require(name) {
+        if (name.includes('runtimePresentation')) {
+          const helper = { exports: {} };
+          vm.runInNewContext(
+            ts.transpileModule(
+              readFileSync(`${__dirname}/../src/views/strategy/runtimePresentation.ts`, 'utf8'),
+              { compilerOptions: { module: ts.ModuleKind.CommonJS } },
+            ).outputText,
+            { module: helper, exports: helper.exports },
+          );
+          return helper.exports;
+        }
         if (name.includes('investmentDisplay')) return require('./investment-display-loader.cjs')();
         if (name === 'vue') return { ...vue, onBeforeUnmount: (exit) => exits.push(exit) };
         if (name === 'vue-router')
           return {
             useRoute: () => route,
             useRouter: () => ({
-              push: async ({ query }) => {
+              push: async ({ path, query }) => {
+                if (path) route.path = path;
                 route.fullPath = '?' + JSON.stringify(query);
                 route.query = query;
                 await vue.nextTick();
@@ -91,6 +108,162 @@ function original(id, decisionId = id) {
     },
   };
 }
+
+test('runtime list filters: search submits supported filters and clearing removes them', async () => {
+  const lists = [],
+    summaries = [];
+  const h = harness(
+    {
+      listRuntime: async (kind, query) => {
+        lists.push({ kind, ...JSON.parse(JSON.stringify(query)) });
+        return { records: [], total: 0 };
+      },
+      getRuntimeOverview: async (query) => {
+        summaries.push(JSON.parse(JSON.stringify(query)));
+        return {};
+      },
+    },
+    undefined,
+    'StrategyRuntimePage',
+  );
+  try {
+    await settle();
+    h.route.query = { kind: 'decisions', pageNo: '4' };
+    await settle();
+    Object.assign(h.filters, {
+      strategyId: 'strategy',
+      version: '1.2.3',
+      instanceId: 'instance',
+      eventId: 'event',
+      status: 'VALID',
+    });
+    await h.search();
+    await settle();
+    assert.deepEqual(lists.at(-1), {
+      kind: 'decisions',
+      strategyId: 'strategy',
+      version: '1.2.3',
+      instanceId: 'instance',
+      eventId: 'event',
+      status: 'VALID',
+      pageNo: 1,
+      pageSize: 20,
+    });
+    assert.deepEqual(summaries.at(-1), {
+      strategyId: 'strategy',
+      version: '1.2.3',
+      instanceId: 'instance',
+      pageNo: 1,
+      pageSize: 20,
+    });
+    for (const key of Object.keys(h.filters)) h.filters[key] = '';
+    await h.search();
+    await settle();
+    assert.deepEqual(lists.at(-1), { kind: 'decisions', pageNo: 1, pageSize: 20 });
+    assert.deepEqual(JSON.parse(JSON.stringify(h.route.query)), {
+      kind: 'decisions',
+      pageNo: '1',
+      pageSize: '20',
+    });
+  } finally {
+    h.close();
+  }
+});
+
+test('runtime list filters: pagination keeps submitted filters and discards legacy record times', async () => {
+  const lists = [],
+    summaries = [];
+  const h = harness(
+    {
+      listRuntime: async (kind, query) => {
+        lists.push({ kind, ...JSON.parse(JSON.stringify(query)) });
+        return { records: [], total: 0 };
+      },
+      getRuntimeOverview: async (query) => {
+        summaries.push(JSON.parse(JSON.stringify(query)));
+        return {};
+      },
+    },
+    undefined,
+    'StrategyRuntimePage',
+  );
+  try {
+    await settle();
+    h.route.query = {
+      kind: 'events',
+      strategyId: 'submitted',
+      eventId: 'event',
+      status: 'FAILED',
+      pageNo: '2',
+      pageSize: '10',
+      from: 'invalid-legacy-time',
+      until: '2026-12-01T00:00:00Z',
+    };
+    await settle();
+    assert.equal(lists.at(-1).from, undefined);
+    assert.equal(lists.at(-1).until, undefined);
+    assert.equal(summaries.at(-1).from, undefined);
+    assert.equal(summaries.at(-1).until, undefined);
+    h.filters.strategyId = 'unsaved';
+    await h.page(3);
+    await settle();
+    assert.deepEqual(lists.at(-1), {
+      kind: 'events',
+      strategyId: 'submitted',
+      eventId: 'event',
+      status: 'FAILED',
+      pageNo: 3,
+      pageSize: 10,
+    });
+    assert.equal(h.route.query.from, undefined);
+    assert.equal(h.route.query.until, undefined);
+    assert.equal(h.filters.strategyId, 'submitted');
+  } finally {
+    h.close();
+  }
+});
+
+test('runtime list filters: changing record kind resets incompatible status and event filters', async () => {
+  const lists = [];
+  const h = harness(
+    {
+      listRuntime: async (kind, query) => {
+        lists.push({ kind, ...JSON.parse(JSON.stringify(query)) });
+        return { records: [], total: 0 };
+      },
+    },
+    undefined,
+    'StrategyRuntimePage',
+  );
+  try {
+    await settle();
+    h.route.query = {
+      kind: 'decisions',
+      strategyId: 'strategy',
+      version: '1.2.3',
+      instanceId: 'instance',
+      eventId: 'event',
+      status: 'VALID',
+      pageNo: '8',
+    };
+    await settle();
+    h.kind.value = 'instances';
+    await h.changeKind();
+    await settle();
+    assert.deepEqual(lists.at(-1), {
+      kind: 'instances',
+      strategyId: 'strategy',
+      version: '1.2.3',
+      instanceId: 'instance',
+      pageNo: 1,
+      pageSize: 20,
+    });
+    assert.equal(h.filters.status, '');
+    assert.equal(h.filters.eventId, '');
+  } finally {
+    h.close();
+  }
+});
 
 test('late detail and feedback cannot cross original identity or finish a newer load', async () => {
   const first = deferred(),
@@ -142,7 +315,7 @@ test('failed read and feedback are explicit while successful originals remain re
   failed = true;
   await h.loadDetail('decisions', 'one');
   assert.equal(h.selected.value.record.id, 'one');
-  assert.match(h.detailError.value, /保留上次原记录/);
+  assert.match(h.detailError.value, /保留上次记录/);
   await h.loadDetail('runs', 'other');
   assert.equal(h.selected.value, undefined);
   h.close();
@@ -151,14 +324,18 @@ test('failed read and feedback are explicit while successful originals remain re
 test('late list response and failure cannot replace a newer submitted page', async () => {
   const pending = deferred();
   let call = 0;
-  const h = harness({
-    listRuntime: async () => {
-      call++;
-      if (call === 1) return pending.promise;
-      if (call === 3) throw Error('query unavailable');
-      return { records: [{ id: 'new-page' }], total: 1 };
+  const h = harness(
+    {
+      listRuntime: async () => {
+        call++;
+        if (call === 1) return pending.promise;
+        if (call === 3) throw Error('query unavailable');
+        return { records: [{ id: 'new-page' }], total: 1 };
+      },
     },
-  });
+    undefined,
+    'StrategyRuntimePage',
+  );
   await settle();
   await h.loadList();
   pending.resolve({ records: [{ id: 'old-page' }], total: 1 });
@@ -318,5 +495,50 @@ test('interval analysis page keeps exact submitted dates, identity and failure s
   late.resolve({ total: 1, records: [{ id: 'gone' }] });
   await request;
   assert.deepEqual([...unmounted.intervalAnalyses.value], []);
+  h.close();
+});
+
+test('same id in another record kind cannot retain the previous detail after a failed load', async () => {
+  const h = harness({
+    getRuntime: async (kind, id) => {
+      if (kind === 'events') throw Error('event unavailable');
+      return original(id);
+    },
+  });
+  await h.loadDetail('decisions', 'shared-id');
+  assert.equal(h.selected.value.record.id, 'shared-id');
+  await h.loadDetail('events', 'shared-id');
+  assert.equal(h.selected.value, undefined);
+  assert.match(h.detailError.value, /event unavailable/);
+  h.close();
+});
+
+test('control refreshes only the selected detail and keeps the saved revision', async () => {
+  const calls = [];
+  const h = harness({
+    getRuntime: async (kind, id) => {
+      calls.push(['detail', kind, id]);
+      return original(id);
+    },
+    controlRuntime: async (...args) => {
+      calls.push(['control', ...args]);
+    },
+    listRuntime: async () => {
+      throw Error('detail must not load list');
+    },
+  });
+  await h.open('instances', 'one');
+  await settle();
+  await h.control('status');
+  assert.equal(
+    JSON.stringify(calls),
+    JSON.stringify([
+      ['detail', 'instances', 'one'],
+      ['control', 'instance-one', 3, false],
+      ['detail', 'instances', 'one'],
+    ]),
+  );
+  assert.equal(h.working.value, false);
+  assert.equal(h.detailError.value, '');
   h.close();
 });

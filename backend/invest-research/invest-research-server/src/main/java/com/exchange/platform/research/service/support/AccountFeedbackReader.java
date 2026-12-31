@@ -176,7 +176,7 @@ public class AccountFeedbackReader {
         ObjectNode node = json.createObjectNode().put("comparable", false);
         if (!daily(scope)) {
             node.set("savedBinding", json.valueToTree(history.binding(scope.executionObjectId(), false)));
-            return node.put("reason", "历史环境只展示原绑定状态，不推断当前市场或决策时点偏离");
+            return node.put("reason", "历史环境只展示已保存的绑定状态，不推断当前市场或决策时点偏离");
         }
         Detail saved = portfolios.detail(scope.executionObjectId(), pageNo, pageSize);
         node.set("account", json.valueToTree(saved));
@@ -233,6 +233,6 @@ public class AccountFeedbackReader {
     }
     /** Reports a provenance conflict rather than an empty original. */
     private BusinessException conflict() {
-        return new BusinessException(40901, "H原件不属于原决策Scope");
+        return new BusinessException(40901, "账户记录与策略决策不匹配");
     }
 }

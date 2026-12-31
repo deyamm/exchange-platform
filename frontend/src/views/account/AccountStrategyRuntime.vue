@@ -5,7 +5,7 @@
         <h3>策略运行与投资执行</h3>
         <p class="section-note">固定策略、运行安排和账户方案集中管理</p>
       </div>
-      <el-button :disabled="busy" @click="load">刷新原运行与方案</el-button>
+      <el-button :disabled="busy" @click="load">刷新运行与方案</el-button>
     </div>
     <el-alert
       title="策略管理与自主买卖互斥。方案在权益处理后生成，确认复核当日参考价及实际资产；已成交记录保留。更换策略可保留持仓，切回自定义须无持仓、未完成委托及活动任务。"
@@ -15,7 +15,7 @@
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <div v-loading="loading" class="runtime-summary">
       <p v-if="binding">
-        原绑定：{{ binding.id }} · 固定版本 {{ binding.version }} ·
+        策略绑定：{{ binding.id }} · 固定版本 {{ binding.version }} ·
         {{ binding.confirmationMode === 'AUTO' ? '自动执行' : '人工确认' }}
       </p>
       <p v-else>尚无策略绑定；可在下方选择已发布固定版本与运行安排。</p>
@@ -38,7 +38,7 @@
           @click="trigger(event)"
           >{{ event === 'DECISION' ? '受理决策事件' : '受理风险事件' }}</el-button
         >
-        <el-button link @click="openOriginals">查看 S 原运行</el-button>
+        <el-button link @click="openOriginals">查看运行记录</el-button>
       </template>
       <el-button v-else-if="binding" :disabled="busy || loading" @click="admit">
         建立 / 重试实例准入
@@ -88,8 +88,8 @@
       <h4>决策采用与账户方案</h4>
       <span>方案、执行与成交按各自状态展示</span>
     </div>
-    <el-table :data="history?.records || []" row-key="id" empty-text="尚无原采用记录">
-      <el-table-column prop="decisionId" label="原决策" min-width="180" />
+    <el-table :data="history?.records || []" row-key="id" empty-text="暂无采用记录">
+      <el-table-column prop="decisionId" label="策略决策" min-width="180" />
       <el-table-column prop="adoptionStatus" label="采用" />
       <el-table-column label="执行状态" min-width="140"
         ><template #default="{ row }"
@@ -108,10 +108,10 @@
       >
       <el-table-column prop="effectiveDate" label="生效日" width="120" />
       <el-table-column prop="reason" label="原因" min-width="180" />
-      <el-table-column label="操作 / 原事实" min-width="260">
+      <el-table-column label="操作 / 保存记录" min-width="260">
         <template #default="{ row }">
-          <el-button link :disabled="busy" @click="readExecution(row)">原方案</el-button>
-          <el-button link :disabled="busy" @click="readFeedback(row)">原反馈</el-button>
+          <el-button link :disabled="busy" @click="readExecution(row)">调仓方案</el-button>
+          <el-button link :disabled="busy" @click="readFeedback(row)">执行反馈</el-button>
           <el-button
             v-if="['PENDING_WINDOW', 'READY'].includes(row.executionStatus)"
             link
@@ -139,21 +139,21 @@
       @current-change="changePage"
     />
     <el-collapse v-if="history?.bindings.length">
-      <el-collapse-item title="原绑定与更换历史（只读）" name="history">
+      <el-collapse-item title="策略绑定与更换历史（只读）" name="history">
         <p v-for="item in history.bindings" :key="item.id">
           {{ item.id }} ← {{ item.previousBindingId || '首次绑定' }} · {{ item.strategyId }} /
           {{ item.version }} · {{ item.endedAt || '当前绑定' }}
         </p>
       </el-collapse-item>
     </el-collapse>
-    <el-dialog v-model="detailVisible" title="原方案 / 原反馈" width="80%">
+    <el-dialog v-model="detailVisible" title="调仓方案 / 执行反馈" width="80%">
       <el-button
         v-if="selectedExecution?.executionStatus === 'READY'"
         type="primary"
         :disabled="busy || loading"
         :loading="busy"
         @click="execute(selectedExecution, 'confirm')"
-        >确认当前原方案并执行</el-button
+        >确认此方案并执行</el-button
       >
       <pre>{{ JSON.stringify(detail, null, 2) }}</pre>
     </el-dialog>
@@ -215,7 +215,7 @@ const ready = computed(
 function message(failure: unknown): string {
   return failure && typeof failure === 'object' && 'message' in failure
     ? String(failure.message)
-    : '请求失败，请刷新原事实后重试';
+    : '请求失败，请刷新记录后重试';
 }
 
 /** Version selection is a draft; it never changes the bound original until an explicit save. */
@@ -298,7 +298,7 @@ async function trigger(event: string) {
   if (!instance) return;
   await mutate(async () => {
     await triggerRuntime(instance.id, event);
-    if (identity === generation) accepted.value = '事件已受理，请刷新原运行与方案查看处理结果';
+    if (identity === generation) accepted.value = '事件已受理，请刷新运行与方案查看处理结果';
   });
 }
 

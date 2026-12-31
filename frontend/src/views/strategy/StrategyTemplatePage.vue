@@ -2,7 +2,6 @@
   <div class="strategy-templates layout-padding">
     <header class="page-heading">
       <h1>策略模板</h1>
-      <p>筛选已登记的模板版本，查看参数与适用范围。</p>
     </header>
     <el-card shadow="never" class="filters-card">
       <el-form label-position="top" class="filters" @submit.prevent="search">

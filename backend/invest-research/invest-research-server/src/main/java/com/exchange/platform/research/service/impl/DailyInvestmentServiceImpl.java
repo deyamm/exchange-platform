@@ -566,7 +566,7 @@ public class DailyInvestmentServiceImpl implements DailyInvestmentService {
 
     private void scope(DailyStrategyBinding b, StrategyDecision d) {
         if (d == null || !Objects.equals(b.getInstanceId(), d.getInstanceId()) || !b.getVersionId().equals(d.getVersionId())) {
-            throw conflict("H原决策Scope或固定版本不匹配");
+            throw conflict("账户策略决策关联信息或固定版本不匹配");
         }
     }
 

@@ -13,9 +13,7 @@ import com.exchange.platform.research.api.response.StrategyRuntimeRow;
 import com.exchange.platform.research.service.StrategyRuntimeQueryService;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
-import java.util.List;
 import javax.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
@@ -38,7 +36,6 @@ public class StrategyRuntimeQueryController {
     /** Status counts and recent original events/decisions by strategy, fixed version and instance. */
     @GetMapping("/overview")
     public ApiResponse<StrategyRuntimeOverview> overview(@ModelAttribute StrategyRuntimeQuery query, HttpServletRequest http) {
-        localTimes(http);
         return ApiResponse.success(service.overview(query), RequestIdHolder.getRequestId(http));
     }
 
@@ -46,7 +43,6 @@ public class StrategyRuntimeQueryController {
     @GetMapping("/{kind}")
     public ApiResponse<PageResult<StrategyRuntimeRow>> list(@PathVariable String kind,
         @ModelAttribute StrategyRuntimeQuery query, HttpServletRequest http) {
-        localTimes(http);
         return ApiResponse.success(service.list(kind, query), RequestIdHolder.getRequestId(http));
     }
 
@@ -108,17 +104,4 @@ public class StrategyRuntimeQueryController {
         }
     }
 
-    /** ISO_DATE_TIME binding can discard an offset; raw input must explicitly remain Shanghai local time. */
-    private void localTimes(HttpServletRequest http) {
-        for (String field : List.of("from", "until")) {
-            String value = http.getParameter(field);
-            if (value != null && !value.isBlank()) {
-                try {
-                    LocalDateTime.parse(value);
-                } catch (DateTimeParseException invalid) {
-                    throw new BusinessException(40001, "查询时间必须为上海本地时间，不含Z或时区偏移");
-                }
-            }
-        }
-    }
 }

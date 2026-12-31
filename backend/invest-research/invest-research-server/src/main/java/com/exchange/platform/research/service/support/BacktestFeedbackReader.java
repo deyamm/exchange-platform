@@ -77,7 +77,7 @@ public class BacktestFeedbackReader {
     public JsonNode original(StrategyFeedbackProvider.Scope scope, Reference ref) {
         BacktestAttempt attempt = owned(scope);
         if (attempt == null) {
-            throw new BusinessException(40401, "该历史执行没有B原任务");
+            throw new BusinessException(40401, "此历史执行未关联回测任务");
         }
         if ("BACKTEST_ATTEMPT".equals(ref.kind()) && attempt.getId().equals(ref.id())) {
             ObjectNode node = json.createObjectNode().put("taskId", attempt.getTaskId()).put("attemptId", attempt.getId());
@@ -89,7 +89,7 @@ public class BacktestFeedbackReader {
         if ("BACKTEST_ANALYSIS".equals(ref.kind())) {
             return analyses.getObject().get(attempt.getTaskId(), attempt.getId(), ref.id());
         }
-        throw new BusinessException(40901, "B原件不属于原决策Scope");
+        throw new BusinessException(40901, "回测记录与策略决策不匹配");
     }
 
     /** Checks original owner scope before resolving an opaque reference. */
@@ -97,7 +97,7 @@ public class BacktestFeedbackReader {
         BacktestAttempt attempt = attempts.selectById(scope.environmentAttemptId());
         if (attempt != null && (!scope.executionObjectId().equals(attempt.getAccountId())
             || !scope.instanceId().equals(attempt.getInstanceId()))) {
-            throw new BusinessException(40901, "B原尝试Scope不匹配");
+            throw new BusinessException(40901, "回测批次关联信息不匹配");
         }
         return attempt;
     }

@@ -3,7 +3,6 @@
     <header class="page-heading">
       <div>
         <h1>策略实现</h1>
-        <p>查询已登记的实现版本，或接入新的策略代码。</p>
       </div>
       <el-tag effect="plain" size="large">共 {{ total }} 个版本</el-tag>
     </header>

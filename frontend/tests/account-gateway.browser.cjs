@@ -276,7 +276,7 @@ test(
           await waitFor(
             `fetch('/api/v1/research/accounts/${spec.id}/strategy-runtime/history').then(r=>r.json()).then(r=>r.data.total>=${total})`,
           );
-          await click('刷新原运行与方案');
+          await click('刷新运行与方案');
           await waitFor(
             `document.querySelectorAll('.account-strategy tbody tr').length>=${total} && !document.querySelector('.account-strategy .el-loading-mask')`,
           );
@@ -320,7 +320,7 @@ test(
         await choose(0, 'h09-browser');
         await choose(1, '1.0.0');
         await click('保存固定策略与安排');
-        await waitFor(contains('原绑定：'));
+        await waitFor(contains('策略绑定：'));
         await click('建立 / 重试实例准入');
         await waitFor(contains('原实例：'));
         await click('恢复策略运行');
@@ -332,7 +332,7 @@ test(
         await waitFor(
           `document.querySelector('.account-strategy .el-dialog pre')?.textContent.includes('READY')`,
         );
-        await click('确认当前原方案并执行');
+        await click('确认此方案并执行');
         await waitFor(
           `document.querySelector('.account-strategy .el-dialog pre')?.textContent.includes('COMPLETED')`,
         );
@@ -378,7 +378,7 @@ test(
         );
         assert.notEqual(replacementInstance, firstInstance);
         slowAccountId = spec.id;
-        await click('刷新原运行与方案');
+        await click('刷新运行与方案');
         for (let i = 0; i < 100 && delayed.length < 2; i++) await pause(20);
         assert.ok(
           delayed.length >= 2,
@@ -400,16 +400,16 @@ test(
         await chooseAccount('H09-BROWSER');
         await waitFor(contains(replacementInstance));
         await signal('offline');
-        await click('刷新原运行与方案');
+        await click('刷新运行与方案');
         await waitFor(contains('COMPLETED'));
-        await rowClick('COMPLETED', '原方案');
+        await rowClick('COMPLETED', '调仓方案');
         await waitFor(
           `document.querySelector('.account-strategy .el-dialog pre')?.textContent.includes(${JSON.stringify(
             execution.id,
           )})`,
         );
         await closeDetail();
-        await rowClick('COMPLETED', '原反馈');
+        await rowClick('COMPLETED', '执行反馈');
         await waitFor(
           `document.querySelector('.account-strategy .el-dialog pre')?.textContent.includes('AVAILABLE')`,
         );

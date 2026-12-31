@@ -16,7 +16,7 @@ public final class StrategyWeightComparison {
     /** Requires a complete, valid, explicitly dated saved projection; unknown never becomes zero. */
     public static JsonNode compare(ObjectMapper json, JsonNode target, JsonNode projection) {
         ObjectNode result = json.createObjectNode().put("status", "UNKNOWN")
-            .put("unit", "ABSOLUTE_WEIGHT").put("reason", "原目标或同修订完整估值不足，偏离未知");
+            .put("unit", "ABSOLUTE_WEIGHT").put("reason", "决策目标或同一修订的完整估值不足，偏离未知");
         if (projection == null || !projection.path("comparable").asBoolean()
             || !projection.path("weights").isObject() || !target.path("weights").isObject()
             || !projection.path("asOf").isTextual()) {
@@ -38,7 +38,7 @@ public final class StrategyWeightComparison {
             rows.addObject().put("assetCode", "CASH").put("targetWeight", desiredCash.toPlainString())
                 .put("actualWeight", actualCash.toPlainString()).put("difference", actualCash.subtract(desiredCash).toPlainString());
             result.put("status", "AVAILABLE").put("asOf", projection.path("asOf").asText())
-                .put("reason", "原目标与所示日期的当前保存投影并列；实际减目标，不代表原决策时点偏离或成交归因");
+                .put("reason", "决策目标与所示日期的当前持仓快照并列；实际减目标，不代表策略决策时点偏离或成交归因");
             result.set("rows", rows);
         } catch (IllegalArgumentException invalid) {
             // Invalid/missing explicit values are unknown; an absent member of a COMPLETE map is zero.

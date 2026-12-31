@@ -556,7 +556,7 @@ test(
         await evaluate(`window.testRouter.push('/portfolio/${derived}')`);
         await waitFor(contains(spec.accountId));
         await signal('rebind');
-        await click('刷新原事实');
+        await click('刷新记录');
         await waitFor(contains('STRATEGY / 1.0.0'));
         await waitFor(
           `document.querySelector('.heading h2')?.textContent.trim()==='P01-ACCOUNT-UPDATED'`,
@@ -565,7 +565,7 @@ test(
 
         // Current market input is unavailable; original H snapshots still load by their own ID.
         await signal('offline');
-        await click('刷新原事实');
+        await click('刷新记录');
         await rowClick(spec.date, '查看原快照');
         await waitFor(contains(spec.snapshotId));
         await waitFor(contains('500.00'));
@@ -682,7 +682,7 @@ test(
         await signal('next');
         await click('受理决策事件');
         await waitAdoptions(2);
-        await rowClick('ADOPTED', '原理论状态');
+        await rowClick('ADOPTED', '组合状态');
         await waitFor(
           `document.querySelector('.original')?.textContent.includes('0.502487562189054726')`,
         );
@@ -716,14 +716,14 @@ test(
         await signal('offline');
         await click('刷新运行与采用');
         await waitFor(contains('ADOPTED'));
-        await rowClick('ADOPTED', '原理论状态');
+        await rowClick('ADOPTED', '组合状态');
         await waitFor(
           `document.querySelector('.original')?.textContent.includes('0.502487562189054726')`,
         );
         await evaluate(
           `[...document.querySelectorAll('.el-dialog__headerbtn')].find(el=>el.offsetParent!==null).click()`,
         );
-        await rowClick('ADOPTED', 'S 原反馈');
+        await rowClick('ADOPTED', '策略执行反馈');
         await waitFor(`document.querySelector('.original')?.textContent.includes('AVAILABLE')`);
         await fs.writeFile(
           resultFile,

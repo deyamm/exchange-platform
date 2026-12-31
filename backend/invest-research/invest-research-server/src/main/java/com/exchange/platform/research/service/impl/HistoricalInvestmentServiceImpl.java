@@ -274,7 +274,7 @@ public class HistoricalInvestmentServiceImpl implements HistoricalInvestmentServ
                     if (d == null
                             || !i.getId().equals(d.getInstanceId())
                             || !b.getVersionId().equals(d.getVersionId())) {
-                        throw conflict("原决策与账户、实例或固定版本不匹配");
+                        throw conflict("策略决策与账户、实例或固定版本不匹配");
                     }
                     AccountExecution old =
                             executions.selectOne(
@@ -292,7 +292,7 @@ public class HistoricalInvestmentServiceImpl implements HistoricalInvestmentServ
                             || !run.getId().equals(event.getCurrentAttemptId())
                             || !i.getId().equals(event.getInstanceId())
                             || !event.getId().equals(run.getEventId())) {
-                        throw conflict("原决策没有有效事件提交");
+                        throw conflict("策略决策没有有效事件提交");
                     }
                     AccountExecution e = new AccountExecution();
                     e.setId(IdGenerator.generate("HEXE"));

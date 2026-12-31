@@ -163,6 +163,12 @@ export const dynamicRoutes: Array<RouteRecordRaw> = [
 				meta: { reuseOnQuery: true, title: '策略运行与决策', isLink: '', isHide: false, isKeepAlive: false, isAffix: false, isIframe: false, roles: ['admin', 'common'], icon: 'ele-DataAnalysis' },
 			},
 			{
+				path: '/strategy-runtime/detail',
+				name: 'strategyRuntimeDetail',
+				component: () => import('/@/views/strategy/StrategyRuntimeDetailPage.vue'),
+				meta: { reuseOnQuery: true, title: '运行记录详情', isLink: '', isHide: true, isKeepAlive: false, isAffix: false, isIframe: false, roles: ['admin', 'common'], icon: 'ele-Document' },
+			},
+			{
 				path: '/strategy-templates',
 				name: 'strategyTemplates',
 				component: () => import('/@/views/strategy/StrategyTemplatePage.vue'),

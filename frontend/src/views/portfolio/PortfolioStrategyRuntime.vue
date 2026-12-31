@@ -5,7 +5,7 @@
       <el-button :disabled="busy" @click="load">刷新运行与采用</el-button>
     </div>
     <el-alert
-      title="策略决策由组合独立判断采用，按实际提交时间及09:15窗口生效。暂停撤销待生效配置，原有效配置继续估值。"
+      title="策略决策由组合独立判断采用，按实际提交时间及09:15窗口生效。暂停撤销待生效配置，当前生效配置继续估值。"
       type="info"
       :closable="false"
     />
@@ -33,7 +33,7 @@
     </template>
     <template v-else>
       <p>
-        原实例：{{ instance.id }}；状态：{{ instance.status === 'RUNNING' ? '运行中' : '已暂停' }}
+        运行实例：{{ instance.id }}；状态：{{ instance.status === 'RUNNING' ? '运行中' : '已暂停' }}
       </p>
       <p v-for="(time, event) in instance.arrangement" :key="event">
         {{ eventLabel(String(event)) }}：{{ time }}（北京时间）
@@ -51,19 +51,19 @@
         >
       </div>
       <p v-if="accepted">{{ accepted }}</p>
-      <el-button link @click="openOriginals">查看 S 原实例、事件与决策</el-button>
+      <el-button link @click="openOriginals">查看运行记录</el-button>
     </template>
-    <h4>组合采用与原反馈</h4>
-    <el-table :data="history?.records || []" row-key="id" empty-text="尚无原采用记录">
-      <el-table-column prop="decisionId" label="原决策" min-width="160" />
+    <h4>组合采用与反馈</h4>
+    <el-table :data="history?.records || []" row-key="id" empty-text="暂无采用记录">
+      <el-table-column prop="decisionId" label="策略决策" min-width="160" />
       <el-table-column prop="adoptionStatus" label="采用" />
       <el-table-column prop="executionStatus" label="配置状态" />
       <el-table-column prop="effectiveDate" label="生效日" />
       <el-table-column prop="reason" label="原因" min-width="220" />
-      <el-table-column label="原事实" min-width="160">
+      <el-table-column label="保存记录" min-width="160">
         <template #default="{ row }">
-          <el-button v-if="row.stateId" link @click="readState(row)">原理论状态</el-button>
-          <el-button link @click="readFeedback(row)">S 原反馈</el-button>
+          <el-button v-if="row.stateId" link @click="readState(row)">组合状态</el-button>
+          <el-button link @click="readFeedback(row)">策略执行反馈</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -75,7 +75,7 @@
       :total="history.total"
       @current-change="changePage"
     />
-    <el-dialog v-model="originalVisible" title="原理论状态 / 反馈（只读）" width="75%">
+    <el-dialog v-model="originalVisible" title="组合状态 / 执行反馈（只读）" width="75%">
       <pre class="original">{{ JSON.stringify(original, null, 2) }}</pre>
     </el-dialog>
   </el-card>
@@ -124,7 +124,7 @@ function eventLabel(event: string): string {
 function message(failure: unknown): string {
   return failure && typeof failure === 'object' && 'message' in failure
     ? String(failure.message)
-    : '请求失败，请刷新原记录后重试';
+    : '请求失败，请刷新记录后重试';
 }
 
 /** Atomic loading prevents a half-loaded instance/history pair and rejects route-stale responses. */
@@ -171,7 +171,7 @@ async function trigger(event: string): Promise<void> {
   const owner = generation;
   await mutate(async () => {
     await triggerRuntime(instance.value!.id, event);
-    if (owner === generation) accepted.value = '事件已受理；执行与采用状态请刷新原记录。';
+    if (owner === generation) accepted.value = '事件已受理；执行与采用状态请刷新记录。';
   });
 }
 

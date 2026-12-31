@@ -87,7 +87,7 @@ public class PortfolioFeedbackProvider implements StrategyFeedbackProvider {
         }
         if (!environment().equals(scope.environment()) || !a.getInstanceId().equals(scope.instanceId())
             || !a.getPortfolioId().equals(scope.executionObjectId()) || !a.getAttemptId().equals(scope.environmentAttemptId())) {
-            throw new BusinessException(40901, "P原反馈Scope不匹配");
+            throw new BusinessException(40901, "组合执行反馈关联信息不匹配");
         }
         List<Reference> refs = new ArrayList<>();
         refs.add(new Reference("RESULT", a.getId()));
@@ -100,7 +100,7 @@ public class PortfolioFeedbackProvider implements StrategyFeedbackProvider {
         if (a.getConfigurationId() != null) {
             PortfolioConfiguration c = configurations.selectById(a.getConfigurationId());
             if (c == null || !a.getPortfolioId().equals(c.getPortfolioId())) {
-                throw new BusinessException(40901, "P原反馈配置缺失");
+                throw new BusinessException(40901, "组合执行反馈缺少配置");
             }
             execution = !"ACCEPTED".equals(c.getState()) ? c.getState()
                 : c.getEffectiveAt().isAfter(LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC)) ? "PENDING" : "EFFECTIVE";
@@ -199,7 +199,7 @@ public class PortfolioFeedbackProvider implements StrategyFeedbackProvider {
             default:
                 break;
         }
-        throw new BusinessException(40901, "P原件不属于原决策Scope");
+        throw new BusinessException(40901, "组合记录与策略决策不匹配");
     }
 
     /** Latest saved P NAV and weights, never a live valuation or a fabricated decision-time state. */
@@ -213,7 +213,7 @@ public class PortfolioFeedbackProvider implements StrategyFeedbackProvider {
         PortfolioSnapshotView latest = saved.history().records().isEmpty()
             ? null : saved.history().records().get(0);
         if (latest == null) {
-            return node.put("reason", "尚未生成P原快照");
+            return node.put("reason", "尚未生成组合快照");
         }
         node.put("asOf", latest.tradeDate().toString()).put("revision", latest.revision()).put("snapshotId", latest.id());
         JsonNode result = json.valueToTree(latest.result());
@@ -227,7 +227,7 @@ public class PortfolioFeedbackProvider implements StrategyFeedbackProvider {
                 .divide(nav, 18, RoundingMode.HALF_EVEN).toPlainString());
             node.put("comparable", latest.valid());
         } catch (ArithmeticException | NumberFormatException missing) {
-            node.put("reason", "原快照比例依据不足");
+            node.put("reason", "快照缺少完整占比依据");
         }
         return node;
     }
@@ -237,12 +237,12 @@ public class PortfolioFeedbackProvider implements StrategyFeedbackProvider {
         // Validate ownership without loading unrelated snapshot/reference discovery pages.
         PortfolioAdoption adoption = adoptions.selectOne(new QueryWrapper<PortfolioAdoption>().eq("decision_id", scope.decisionId()));
         if (adoption == null) {
-            throw new BusinessException(40401, "尚无P原采用");
+            throw new BusinessException(40401, "暂无组合采用记录");
         }
         if (!environment().equals(scope.environment()) || !scope.instanceId().equals(adoption.getInstanceId())
             || !scope.executionObjectId().equals(adoption.getPortfolioId())
             || !scope.environmentAttemptId().equals(adoption.getAttemptId())) {
-            throw new BusinessException(40901, "P原反馈Scope不匹配");
+            throw new BusinessException(40901, "组合执行反馈关联信息不匹配");
         }
         return adoption;
     }

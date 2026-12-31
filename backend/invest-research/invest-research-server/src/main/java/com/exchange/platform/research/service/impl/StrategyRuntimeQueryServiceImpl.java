@@ -91,7 +91,7 @@ public class StrategyRuntimeQueryServiceImpl implements StrategyRuntimeQueryServ
         requireId(id);
         StrategyRuntimeRow row = queries.one(kind, id);
         if (row == null) {
-            throw new BusinessException(40401, "原运行记录不存在");
+            throw new BusinessException(40401, "运行记录不存在");
         }
         StrategyInstance instance = instances.selectById(row.getInstanceId());
         StrategyVersion version = versions.selectById(row.getVersionId());
@@ -134,7 +134,7 @@ public class StrategyRuntimeQueryServiceImpl implements StrategyRuntimeQueryServ
         requireId(decisionId);
         StrategyDecision decision = decisions.selectById(decisionId);
         if (decision == null) {
-            throw new BusinessException(40401, "原决策不存在");
+            throw new BusinessException(40401, "策略决策不存在");
         }
         StrategyInstance instance = instances.selectById(decision.getInstanceId());
         StrategyFeedbackProvider provider = feedbackProviders.get(instance.getEnvironment());
@@ -174,14 +174,14 @@ public class StrategyRuntimeQueryServiceImpl implements StrategyRuntimeQueryServ
         return result;
     }
 
-    /** Keeps the saved interval distinct from recorded-time filters and current projection dates. */
+    /** Keeps the saved interval distinct from fact timestamps and current projection dates. */
     @Override
     @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public PageResult<StrategyAnalysisReference> feedbackAnalyses(
         String decisionId, LocalDate fromDate, LocalDate toDate, int pageNo, int pageSize) {
         page(pageNo, pageSize);
         if ((fromDate == null) != (toDate == null) || fromDate != null && fromDate.isAfter(toDate)) {
-            throw new BusinessException(40001, "原分析起止日期须同时提供且有序");
+            throw new BusinessException(40001, "分析开始和结束日期须同时填写，结束日期不能早于开始日期");
         }
         StrategyFeedbackProvider.Scope scope = scope(decisionId);
         PageResult<StrategyAnalysisReference> result =
@@ -244,7 +244,7 @@ public class StrategyRuntimeQueryServiceImpl implements StrategyRuntimeQueryServ
         requireId(id);
         StrategyDecision decision = decisions.selectById(id);
         if (decision == null) {
-            throw new BusinessException(40401, "原决策不存在");
+            throw new BusinessException(40401, "策略决策不存在");
         }
         StrategyInstance instance = instances.selectById(decision.getInstanceId());
         if (instance == null) {
@@ -266,7 +266,7 @@ public class StrategyRuntimeQueryServiceImpl implements StrategyRuntimeQueryServ
     /** Rejects unbounded or invalid environment result pages before querying owner storage. */
     private void page(int pageNo, int pageSize) {
         if (pageNo < 1 || pageNo > 1000000 || pageSize < 1 || pageSize > 100) {
-            throw new BusinessException(40001, "环境原件分页非法");
+            throw new BusinessException(40001, "执行记录分页参数无效");
         }
     }
 
@@ -320,24 +320,23 @@ public class StrategyRuntimeQueryServiceImpl implements StrategyRuntimeQueryServ
         query.setEventId(clean(query.getEventId(), 40));
         query.setStatus(clean(query.getStatus(), 20));
         if (query.getPageNo() < 1 || query.getPageNo() > 1000000 || query.getPageSize() < 1 || query.getPageSize() > 100
-            || query.getFrom() != null && query.getUntil() != null && !query.getFrom().isBefore(query.getUntil())
             || query.getStatus() != null && !STATUSES.get(kind).contains(query.getStatus())
             || "instances".equals(kind) && query.getEventId() != null) {
-            throw new BusinessException(40001, "分页、状态或时间筛选非法");
+            throw new BusinessException(40001, "分页、状态或筛选条件非法");
         }
     }
 
     /** No user-controlled SQL identifier is accepted. */
     private void requireKind(String kind) {
         if (!STATUSES.containsKey(kind)) {
-            throw new BusinessException(40001, "原运行记录类型非法");
+            throw new BusinessException(40001, "运行记录类型非法");
         }
     }
 
     /** Bounded business ids are independent from executable availability. */
     private void requireId(String id) {
         if (!text(id, 40)) {
-            throw new BusinessException(40001, "原运行ID非法");
+            throw new BusinessException(40001, "运行记录编号非法");
         }
     }
 
@@ -366,7 +365,7 @@ public class StrategyRuntimeQueryServiceImpl implements StrategyRuntimeQueryServ
         try {
             return json.readTree(value);
         } catch (JsonProcessingException failure) {
-            throw new BusinessException(40901, "原运行证据格式异常");
+            throw new BusinessException(40901, "运行依据格式异常");
         }
     }
 }
