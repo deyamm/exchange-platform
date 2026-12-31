@@ -1,15 +1,15 @@
 <template>
   <div class="parameter" :data-parameter="definition.code">
     <div class="parameter-title">
-      <strong>{{ definition.name }}</strong
+      <strong>{{ strategyText(definition.name) }}</strong
       ><code>{{ definition.code }}</code>
-      <span>{{ definition.type }}{{ definition.required ? ' · 必填' : '' }}</span>
+      <span>{{ declarationLabel(definition.type) }}{{ definition.required ? ' · 必填' : '' }}</span>
       <el-checkbox v-if="!itemMode" :model-value="modelValue !== undefined" @change="toggle"
         >填写</el-checkbox
       >
     </div>
     <p class="hint">
-      {{ definition.description }}
+      {{ strategyText(definition.description) }}
       <span v-if="modelValue === undefined">未填写；{{ missingLabel }}</span>
     </p>
     <template v-if="modelValue !== undefined">
@@ -65,11 +65,7 @@
       <template v-else>
         <el-input
           :model-value="String(modelValue)"
-          :placeholder="
-            definition.type === 'DECIMAL'
-              ? '精确十进制文本，例如 0.25'
-              : '填写文本（允许显式空串时可留空）'
-          "
+          :placeholder="definition.type === 'DECIMAL' ? '例如 0.25' : '输入文本；允许空值时可留空'"
           @update:model-value="emit('update:modelValue', $event)"
         />
         <template v-if="metricField"
@@ -95,6 +91,8 @@
 </template>
 
 <script setup lang="ts">
+import { strategyText } from './strategyWording';
+import { declarationLabel } from './implementationPresentation';
 import { computed, ref } from 'vue';
 import MetricSelector from '/@/components/common/MetricSelector.vue';
 import TargetSearchBox from '/@/components/common/TargetSearchBox.vue';
@@ -123,9 +121,9 @@ const listValue = computed(() => (Array.isArray(props.modelValue) ? props.modelV
 const metricField = computed(() => ['metric-code', 'basis-metric'].includes(props.definition.code));
 const missingLabel = computed(() =>
   props.definition.missingPolicy === 'DEFAULT'
-    ? `默认值 ${JSON.stringify(props.definition.defaultValue)}（原始草稿不填入）`
+    ? `默认值 ${JSON.stringify(props.definition.defaultValue)}（不写入草稿）`
     : props.definition.missingPolicy === 'OMIT'
-    ? '按定义省略'
+    ? '不设置此项'
     : '保存时提示缺失',
 );
 

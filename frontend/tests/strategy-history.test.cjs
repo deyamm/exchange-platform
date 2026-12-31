@@ -41,6 +41,15 @@ function harness(api = {}, dialogs = {}) {
         (...args) =>
           events.push(args),
       require(name) {
+        if (name === './strategyWording') {
+          const compiled = ts.transpileModule(
+            readFileSync(`${__dirname}/../src/views/strategy/strategyWording.ts`, 'utf8'),
+            { compilerOptions: { module: ts.ModuleKind.CommonJS } },
+          ).outputText;
+          const module = { exports: {} };
+          vm.runInNewContext(compiled, { module, exports: module.exports });
+          return module.exports;
+        }
         if (name === 'vue') return { ...vue, onBeforeUnmount: (fn) => exits.push(fn) };
         if (name === 'element-plus')
           return { ElMessageBox: { confirm: async () => {}, ...dialogs } };

@@ -248,3 +248,6 @@ docs/文档
 
 # Strategy template list/detail navigation and responsive layout regression
 !frontend/tests/strategy-template-layout.browser.cjs
+
+# Strategy list / draft route and layout regression
+!frontend/tests/strategy-draft-layout.browser.cjs

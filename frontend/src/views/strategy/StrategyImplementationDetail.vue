@@ -83,7 +83,9 @@
           stripe
           empty-text="此版本无需配置参数"
         >
-          <el-table-column prop="name" label="参数名称" min-width="160" />
+          <el-table-column label="参数名称" min-width="160">
+            <template #default="{ row }">{{ strategyText(row.name) }}</template>
+          </el-table-column>
           <el-table-column prop="code" label="编码" min-width="170" show-overflow-tooltip />
           <el-table-column label="类型" width="100"
             ><template #default="{ row }">{{
@@ -249,6 +251,7 @@
 </template>
 
 <script setup lang="ts">
+import { strategyText } from './strategyWording';
 import { onBeforeUnmount, ref, watch } from 'vue';
 import {
   checkStrategyImplementation,

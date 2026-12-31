@@ -18,7 +18,7 @@ test('策略草稿选择固定模板、保存并刷新原读', { timeout: 90000 
   const entry = path.join(directory, 'entry.js');
   await fs.writeFile(
     entry,
-    `import {createApp} from 'vue';import {createRouter,createWebHistory} from 'vue-router';import ElementPlus from 'element-plus';import 'element-plus/dist/index.css';import Page from '${frontend}/src/views/strategy/StrategyPage.vue';const router=createRouter({history:createWebHistory(),routes:[{path:'/:pathMatch(.*)*',component:Page}]});createApp({template:'<router-view />'}).use(ElementPlus).use(router).mount('#app');`,
+    `import {createApp} from 'vue';import {createRouter,createWebHistory} from 'vue-router';import ElementPlus from 'element-plus';import 'element-plus/dist/index.css';import Page from '${frontend}/src/views/strategy/StrategyPage.vue';import DraftPage from '${frontend}/src/views/strategy/StrategyDraftPage.vue';const router=createRouter({history:createWebHistory(),routes:[{path:'/strategies',component:Page},{path:'/strategies/draft',component:DraftPage},{path:'/:pathMatch(.*)*',component:Page}]});createApp({template:'<router-view />'}).use(ElementPlus).use(router).mount('#app');`,
   );
   let server;
   let chrome;
@@ -36,7 +36,11 @@ test('策略草稿选择固定模板、保存并刷新原读', { timeout: 90000 
           name: 's03-test-page',
           configureServer(vite) {
             vite.middlewares.use((req, res, next) => {
-              if (!req.url.startsWith('/__strategy_test.html')) return next();
+              if (
+                !req.url.startsWith('/__strategy_test.html') &&
+                !req.url.startsWith('/strategies')
+              )
+                return next();
               res.setHeader('Content-Type', 'text/html');
               res.end(
                 `<html><body><div id="app"></div><script type="module" src="/@fs${entry}"></script></body></html>`,
@@ -153,7 +157,7 @@ test('策略草稿选择固定模板、保存并刷新原读', { timeout: 90000 
       });
     };
     const fill = async (label, value) => {
-      const selector = `[...document.querySelectorAll('.editor .el-form-item')].find(el=>el.querySelector('.el-form-item__label')?.textContent===${JSON.stringify(
+      const selector = `[...document.querySelectorAll('.draft-form .el-form-item')].find(el=>el.querySelector('.el-form-item__label')?.textContent===${JSON.stringify(
         label,
       )}).querySelector('input,textarea')`;
       await evaluate(
@@ -224,7 +228,7 @@ test('策略草稿选择固定模板、保存并刷新原读', { timeout: 90000 
       `document.querySelector('[data-event="EXIT_RISK"] input[type="checkbox"]').click()`,
     );
     await click('保存草稿');
-    await waitFor(`document.body.innerText.includes('browser-stage · 草稿修订 0')`);
+    await waitFor(`document.body.innerText.includes('browser-stage · 草稿修订号 0')`);
     const staged = await evaluate(
       `(async()=>{const r=await(await fetch('/api/v1/research/strategies?keyword=browser-stage')).json();return r.data.records[0]})()`,
     );
@@ -236,23 +240,23 @@ test('策略草稿选择固定模板、保存并刷新原读', { timeout: 90000 
     assert.equal(staged.draft.events.EXIT_RISK.interval, 1);
     await reload();
     await waitFor(
-      `document.body.innerText.includes('browser-stage · 草稿修订 0') && document.querySelector('[data-parameter="include-suspended"] input[type="checkbox"]')?.checked`,
+      `document.body.innerText.includes('browser-stage · 草稿修订号 0') && document.querySelector('[data-parameter="include-suspended"] input[type="checkbox"]')?.checked`,
     );
     await fill('名称', 'Browser stage edited');
     await click('保存草稿');
-    await waitFor(`document.body.innerText.includes('草稿修订 1')`);
-    await click('关闭编辑');
+    await waitFor(`document.body.innerText.includes('草稿修订号 1')`);
+    await click('返回列表');
     await click('新建策略');
     await fill('策略编码', 'browser-complete');
     await fill('名称', 'Browser complete');
     await evaluate(
-      `[...document.querySelectorAll('.editor .el-radio')].find(el=>el.textContent.includes('完整模板')).click()`,
+      `[...document.querySelectorAll('.draft-form .el-radio')].find(el=>el.textContent.includes('完整模板')).click()`,
     );
     await waitFor(`document.querySelectorAll('.template-slot').length===1`);
     await selectTemplate('COMPLETE', '内置完整策略模板');
     await waitFor(`document.querySelector('[data-parameter="universe"]')`);
     await click('保存草稿');
-    await waitFor(`document.body.innerText.includes('browser-complete · 草稿修订 0')`);
+    await waitFor(`document.body.innerText.includes('browser-complete · 草稿修订号 0')`);
     const persisted = await evaluate(
       `(async()=>{const r=await(await fetch('/api/v1/research/strategies?keyword=browser-complete')).json();return r.data.records[0]})()`,
     );
@@ -263,7 +267,7 @@ test('策略草稿选择固定模板、保存并刷新原读', { timeout: 90000 
     assert.ok(persisted.validation.includes('COMPLETE.universe'));
     await reload();
     await waitFor(
-      `document.body.innerText.includes('browser-complete · 草稿修订 0') && document.querySelectorAll('.template-slot').length===1`,
+      `document.body.innerText.includes('browser-complete · 草稿修订号 0') && document.querySelectorAll('.template-slot').length===1`,
     );
     const copied = await evaluate(
       `(async()=>{const r=await(await fetch('/api/v1/research/strategies/${persisted.id}/copies',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:'browser-copy',name:'Browser copy'})})).json();return r.data})()`,
@@ -294,7 +298,7 @@ test('策略草稿选择固定模板、保存并刷新原读', { timeout: 90000 
     await evaluate(
       `(()=>{const el=document.querySelector('.history input[placeholder="例如 1.0.0"]');el.value='1.0.0';el.dispatchEvent(new Event('input',{bubbles:true}));})()`,
     );
-    await click('发布固定版本');
+    await click('发布版本');
     await waitFor(`document.querySelector('.el-message-box')?.textContent.includes('发布确认')`);
     await click('确定', "document.querySelector('.el-message-box')");
     await waitFor(`document.querySelector('.history .el-table')?.innerText.includes('1.0.0')`);
@@ -309,13 +313,13 @@ test('策略草稿选择固定模板、保存并刷新原读', { timeout: 90000 
       `document.querySelector('.history pre')?.textContent.includes('AND_BEFORE_OR_V1')`,
     );
     await click('复查可用性');
-    await waitFor(`document.querySelector('.history')?.textContent.includes('本次可用性观测')`);
-    await click('建立草稿');
+    await waitFor(`document.querySelector('.history')?.textContent.includes('本次检查结果')`);
+    await click('恢复为草稿');
     await waitFor(
-      `document.querySelector('.el-message-box')?.textContent.includes('历史建立草稿')`,
+      `document.querySelector('.el-message-box')?.textContent.includes('从历史版本恢复')`,
     );
     await click('确定', "document.querySelector('.el-message-box')");
-    await waitFor(`document.body.innerText.includes('browser-complete · 草稿修订 2')`);
+    await waitFor(`document.body.innerText.includes('browser-complete · 草稿修订号 2')`);
     await reload();
     await waitFor(`document.querySelector('.history .el-table')?.innerText.includes('1.0.0')`);
     await fs.writeFile(

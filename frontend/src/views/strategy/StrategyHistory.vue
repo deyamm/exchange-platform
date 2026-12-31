@@ -1,41 +1,59 @@
 <template>
   <el-card shadow="never" class="history">
-    <template #header
-      ><strong>{{ strategy.code }} · 发布与历史版本</strong></template
-    >
-    <p>发布当前已保存草稿修订 {{ strategy.revision }}。未保存的编辑内容不进入版本。</p>
-    <el-input v-model="newVersion" placeholder="例如 1.0.0" style="width: 180px" />
-    <el-button type="primary" :loading="busy" @click="publish">发布固定版本</el-button>
-    <el-button :disabled="busy" @click="load">刷新历史</el-button>
+    <template #header><h2>发布与历史版本</h2></template>
+    <section class="publish-panel">
+      <div>
+        <h3>发布草稿</h3>
+        <p>发布已保存的草稿修订号 {{ strategy.revision }}，不包含尚未保存的编辑。</p>
+      </div>
+      <div class="publish-actions">
+        <el-input
+          aria-label="发布版本号"
+          v-model="newVersion"
+          placeholder="例如 1.0.0"
+          style="width: 180px"
+        />
+        <el-button type="primary" :loading="busy" @click="publish">发布版本</el-button>
+      </div>
+    </section>
+    <div class="history-heading">
+      <h3>
+        已发布版本 <span>共 {{ total }} 个版本</span>
+      </h3>
+      <el-button :disabled="busy" @click="load">刷新历史</el-button>
+    </div>
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
-    <el-table :data="rows" v-loading="loading" row-key="version">
-      <el-table-column prop="version" label="固定版本" />
-      <el-table-column prop="draftRevision" label="源草稿修订" />
+    <el-table :data="rows" v-loading="loading" row-key="version" empty-text="暂无已发布版本">
+      <el-table-column prop="version" label="版本号" min-width="120" />
+      <el-table-column prop="draftRevision" label="草稿修订号" min-width="120" />
       <el-table-column prop="createdAt" label="发布时间" min-width="180" />
       <el-table-column label="操作" min-width="350">
         <template #default="{ row }">
           <el-button link :disabled="busy" @click="read(row.version)">查看版本</el-button>
           <el-button link :disabled="busy" @click="check(row.version)">复查可用性</el-button>
-          <el-button link :disabled="busy" @click="restore(row.version)">建立草稿</el-button>
+          <el-button link :disabled="busy" @click="restore(row.version)">恢复为草稿</el-button>
           <el-button link :disabled="busy" @click="copy(row.version)">复制新策略</el-button>
         </template>
       </el-table-column>
     </el-table>
-    <el-pagination
-      :current-page="page"
-      :page-size="20"
-      :total="total"
-      layout="prev, pager, next, total"
-      @current-change="changePage"
-    />
+    <div class="history-pagination">
+      <el-pagination
+        :current-page="page"
+        :page-size="20"
+        :total="total"
+        layout="prev, pager, next"
+        :pager-count="5"
+        @current-change="changePage"
+      />
+    </div>
     <el-form inline class="comparison" @submit.prevent="compare">
-      <el-form-item label="原版本"
+      <el-form-item label="版本一"
         ><el-input v-model="left" placeholder="完整版本号"
       /></el-form-item>
-      <el-form-item label="对照版本"
+      <el-form-item label="版本二"
         ><el-input v-model="right" placeholder="完整版本号"
       /></el-form-item>
-      <el-button :disabled="busy || !left || !right" @click="compare">比较原始快照</el-button>
+      <el-button :disabled="busy || !left || !right" @click="compare">比较版本</el-button>
     </el-form>
     <el-collapse>
       <el-collapse-item
@@ -45,7 +63,7 @@
       >
         <pre>{{ JSON.stringify(selected.snapshot, null, 2) }}</pre>
       </el-collapse-item>
-      <el-collapse-item v-if="observation" title="本次可用性观测">
+      <el-collapse-item v-if="observation" title="本次检查结果">
         <pre>{{ JSON.stringify(observation, null, 2) }}</pre>
       </el-collapse-item>
       <el-collapse-item v-if="comparison" title="版本差异">
@@ -57,6 +75,7 @@
 
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue';
+import { strategyText } from './strategyWording';
 import { ElMessageBox } from 'element-plus';
 import type { StrategyView } from '/@/types/strategy';
 import {
@@ -89,7 +108,7 @@ let generation = 0;
 let listGeneration = 0;
 let actionGeneration = 0;
 const message = (failure: unknown) =>
-  failure instanceof Error ? failure.message : '版本操作失败，请重试';
+  failure instanceof Error ? strategyText(failure.message) : '版本操作失败，请重试';
 
 /** An identity change invalidates every pending action and original selection. */
 watch(
@@ -197,8 +216,8 @@ async function restore(version: string): Promise<void> {
   const revision = props.strategy.revision;
   await action(async (id, current) => {
     await ElMessageBox.confirm(
-      `用 ${version} 原填写值替换草稿修订 ${revision}，当前未保存编辑将被替换。`,
-      '历史建立草稿',
+      `用 ${version} 原填写值替换草稿修订号 ${revision}，当前未保存编辑将被替换。`,
+      '从历史版本恢复',
       { confirmButtonText: '确定', cancelButtonText: '取消' },
     );
     if (!current()) return;
@@ -208,7 +227,7 @@ async function restore(version: string): Promise<void> {
 }
 async function copy(version: string): Promise<void> {
   await action(async (id, current) => {
-    const { value: code } = await ElMessageBox.prompt('新策略稳定编码', `复制 ${version}`);
+    const { value: code } = await ElMessageBox.prompt('新策略编码', `复制 ${version}`);
     if (!current()) return;
     const { value: name } = await ElMessageBox.prompt('新策略名称', '复制新策略');
     if (!current()) return;
@@ -222,12 +241,89 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.history,
+.history {
+  border-radius: 10px;
+  min-width: 0;
+}
+h2 {
+  margin: 0;
+  font-size: 17px;
+}
+h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.publish-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px;
+  border-radius: 8px;
+  background: var(--el-color-primary-light-9);
+  border: 1px solid var(--el-color-primary-light-8);
+}
+.publish-panel p {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
+  line-height: 1.6;
+}
+.publish-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.history-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 22px 0 12px;
+}
+.history-heading span {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  margin-left: 10px;
+  font-weight: 400;
+}
+.history-pagination {
+  display: flex;
+  justify-content: flex-end;
+  overflow-x: auto;
+  padding-top: 16px;
+}
 .comparison {
-  margin-top: 20px;
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--el-border-color-lighter);
+}
+.comparison :deep(.el-form-item) {
+  margin: 0;
+  max-width: 100%;
+}
+.comparison :deep(.el-form-item__content) {
+  min-width: 0;
 }
 pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  line-height: 1.7;
+  background: var(--el-fill-color-light);
+  border-radius: 6px;
+  padding: 14px;
+}
+@media (max-width: 600px) {
+  .history-pagination {
+    justify-content: flex-start;
+  }
+  .publish-panel {
+    padding: 12px;
+  }
 }
 </style>

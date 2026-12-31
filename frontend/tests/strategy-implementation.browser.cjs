@@ -25,12 +25,13 @@ test('受信内置登记、只读定义、显式检查及刷新原身份', { tim
     import 'element-plus/dist/index.css';
     import Page from '${frontend}/src/views/strategy/StrategyImplementationPage.vue';
     import DetailPage from '${frontend}/src/views/strategy/StrategyImplementationDetailPage.vue';
+    import DraftPage from '${frontend}/src/views/strategy/StrategyDraftPage.vue';
     import StrategyPage from '${frontend}/src/views/strategy/StrategyPage.vue';
     import TemplatePage from '${frontend}/src/views/strategy/StrategyTemplatePage.vue';
     import TemplateDetailPage from '${frontend}/src/views/strategy/StrategyTemplateDetailPage.vue';
     const page=new URLSearchParams(location.search).get('page');
     const selectedPage=page==='strategy'?StrategyPage:page==='templates'?TemplatePage:Page;
-    const router=createRouter({history:createWebHistory(), routes:[{path:'/strategy-templates',component:TemplatePage},{path:'/strategy-templates/detail',component:TemplateDetailPage},{path:'/strategy-implementations',component:Page},{path:'/strategy-implementations/detail',component:DetailPage},{path:'/:pathMatch(.*)*', component:selectedPage}]});
+    const router=createRouter({history:createWebHistory(), routes:[{path:'/strategies',component:StrategyPage},{path:'/strategies/draft',component:DraftPage},{path:'/strategy-templates',component:TemplatePage},{path:'/strategy-templates/detail',component:TemplateDetailPage},{path:'/strategy-implementations',component:Page},{path:'/strategy-implementations/detail',component:DetailPage},{path:'/:pathMatch(.*)*', component:selectedPage}]});
     createApp({template:'<router-view />'}).use(ElementPlus).use(router).mount('#app');
   `,
   );
@@ -51,7 +52,8 @@ test('受信内置登记、只读定义、显式检查及刷新原身份', { tim
             vite.middlewares.use((req, res, next) => {
               if (
                 !req.url.startsWith('/__strategy_test.html') &&
-                !req.url.startsWith('/strategy-implementations')
+                !req.url.startsWith('/strategy-implementations') &&
+                !req.url.startsWith('/strategies')
               )
                 return next();
               res.setHeader('Content-Type', 'text/html');
@@ -312,13 +314,13 @@ test('受信内置登记、只读定义、显式检查及刷新原身份', { tim
     await call('Page.navigate', {
       url: `http://127.0.0.1:${frontendPort}/__strategy_test.html?page=strategy`,
     });
-    await waitFor(`document.body.innerText.includes('策略身份与草稿')`);
+    await waitFor(`document.body.innerText.includes('策略列表')`);
     await fill('操作密钥', capability);
     await click('新建策略');
     await fill('策略编码', 'browser-custom-published');
     await fill('名称', 'Browser custom publication');
     await evaluate(
-      `[...document.querySelectorAll('.editor .el-radio')].find(el=>el.textContent.includes('完整模板')).click()`,
+      `[...document.querySelectorAll('.draft-form .el-radio')].find(el=>el.textContent.includes('完整模板')).click()`,
     );
     await waitFor(`document.querySelectorAll('.template-slot').length===1`);
     await clickElement(`document.querySelector('[data-stage="COMPLETE"] .el-select')`);
@@ -336,11 +338,12 @@ test('受信内置登记、只读定义、显式检查及刷新原身份', { tim
       `document.querySelector('[data-event="EXIT_RISK"] input[type="checkbox"]').click()`,
     );
     await click('保存草稿');
-    await waitFor(`document.body.innerText.includes('browser-custom-published · 草稿修订 0')`);
+    await waitFor(`document.body.innerText.includes('browser-custom-published · 草稿修订号 0')`);
     await evaluate(
       `(()=>{const input=document.querySelector('.history input[placeholder="例如 1.0.0"]');input.value='1.0.0';input.dispatchEvent(new Event('input',{bubbles:true}))})()`,
     );
-    await click('发布固定版本');
+    await fill('操作密钥', capability);
+    await click('发布版本');
     await waitFor(`!!document.querySelector('.el-message-box')`);
     await click('确定');
     await waitFor(

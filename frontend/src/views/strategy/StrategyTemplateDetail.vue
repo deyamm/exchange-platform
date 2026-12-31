@@ -89,7 +89,7 @@
         <el-table :data="detail.parameters" row-key="code" empty-text="此模板无需配置参数">
           <el-table-column label="参数" min-width="200">
             <template #default="{ row }">
-              <div class="parameter-name">{{ row.name }}</div>
+              <div class="parameter-name">{{ strategyText(row.name) }}</div>
               <div class="secondary-text">{{ row.code }}</div>
             </template>
           </el-table-column>
@@ -107,7 +107,9 @@
               ><code>{{ defaultValue(row) }}</code></template
             >
           </el-table-column>
-          <el-table-column prop="description" label="说明" min-width="250" />
+          <el-table-column label="说明" min-width="250">
+            <template #default="{ row }">{{ strategyText(row.description) }}</template>
+          </el-table-column>
         </el-table>
         <el-collapse class="technical-details">
           <el-collapse-item title="完整参数规则" name="parameters">
@@ -151,6 +153,7 @@
 </template>
 
 <script setup lang="ts">
+import { strategyText } from './strategyWording';
 import { onBeforeUnmount, ref, watch } from 'vue';
 import { checkStrategyTemplate, getStrategyTemplate } from '/@/api/strategy/templateApi';
 import type { StrategyTemplateView } from '/@/types/strategyTemplate';

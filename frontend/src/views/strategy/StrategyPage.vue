@@ -1,38 +1,30 @@
 <template>
   <div class="strategies layout-padding">
-    <el-card shadow="never" class="strategy-list">
-      <template #header>
-        <div class="list-header">
-          <h2>策略身份与草稿</h2>
-          <el-button type="primary" :disabled="saving" @click="startNew">新建策略</el-button>
-        </div>
-      </template>
-
-      <div class="capability-panel">
-        <el-form label-position="top">
-          <el-form-item label="操作密钥">
-            <el-input
-              v-model="capability"
-              type="password"
-              autocomplete="off"
-              placeholder="引用自定义模板时需要；仅保存在本页内存"
-            />
-          </el-form-item>
-        </el-form>
+    <header class="list-header">
+      <div>
+        <h1>策略列表</h1>
+        <p>管理策略草稿，查看配置并维护发布版本。</p>
       </div>
-
+      <el-button type="primary" :disabled="saving" @click="startNew">新建策略</el-button>
+    </header>
+    <el-card shadow="never" class="filters-card">
       <el-form class="filter-form" label-position="top" @submit.prevent="search">
         <el-form-item label="关键词" class="filter-field filter-field--keyword">
-          <el-input v-model="filters.keyword" maxlength="100" />
+          <el-input
+            v-model="filters.keyword"
+            maxlength="100"
+            placeholder="策略编码或名称"
+            clearable
+          />
         </el-form-item>
         <el-form-item label="状态" class="filter-field filter-field--status">
-          <el-select v-model="filters.status" clearable>
+          <el-select v-model="filters.status" clearable placeholder="全部状态">
             <el-option label="启用" value="ACTIVE" />
             <el-option label="停用" value="INACTIVE" />
           </el-select>
         </el-form-item>
-        <el-form-item label="模式" class="filter-field filter-field--mode">
-          <el-select v-model="filters.mode" clearable>
+        <el-form-item label="配置方式" class="filter-field filter-field--mode">
+          <el-select v-model="filters.mode" clearable placeholder="全部方式">
             <el-option label="阶段组合" value="STAGE" />
             <el-option label="完整模板" value="COMPLETE" />
           </el-select>
@@ -50,28 +42,55 @@
           <el-button type="primary" :loading="loading" native-type="submit">查询</el-button>
         </div>
       </el-form>
-
-      <el-alert v-if="listError" :title="listError" type="error" :closable="false" class="list-error" />
-      <el-table :data="rows" row-key="id" v-loading="loading" stripe class="strategy-table">
-        <el-table-column prop="code" label="稳定编码" min-width="150" />
+    </el-card>
+    <el-card shadow="never" class="strategy-list">
+      <template #header
+        ><div class="section-heading">
+          <h2>
+            全部策略 <span>共 {{ total }} 项</span>
+          </h2>
+        </div></template
+      >
+      <el-alert
+        v-if="listError"
+        :title="listError"
+        type="error"
+        :closable="false"
+        class="list-error"
+      />
+      <el-table
+        :data="rows"
+        row-key="id"
+        v-loading="loading"
+        stripe
+        class="strategy-table"
+        empty-text="暂无符合条件的策略"
+      >
+        <el-table-column prop="code" label="策略编码" min-width="150" />
         <el-table-column prop="name" label="名称" min-width="160" />
-        <el-table-column label="模式" width="130">
+        <el-table-column label="配置方式" width="130">
           <template #default="{ row }">
-            {{ row.mode === 'STAGE' ? '四阶段组合' : '完整型' }}
+            {{ row.mode === 'STAGE' ? '四阶段组合' : '完整模板' }}
           </template>
         </el-table-column>
         <el-table-column label="状态" width="100">
           <template #default="{ row }">
-            <el-tag :type="row.status === 'ACTIVE' ? 'success' : 'info'" effect="light" size="small">
+            <el-tag
+              :type="row.status === 'ACTIVE' ? 'success' : 'info'"
+              effect="light"
+              size="small"
+            >
               {{ row.status === 'ACTIVE' ? '启用' : '停用' }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="revision" label="草稿修订" width="100" />
-        <el-table-column label="操作" width="240">
+        <el-table-column prop="revision" label="草稿修订号" width="110" />
+        <el-table-column label="操作" width="240" fixed="right">
           <template #default="{ row }">
             <div class="row-actions">
-              <el-button link type="primary" :disabled="saving" @click="open(row.id)">编辑草稿</el-button>
+              <el-button link type="primary" :disabled="saving" @click="open(row.id)"
+                >编辑草稿</el-button
+              >
               <el-button link :disabled="saving" @click="copy(row)">复制</el-button>
               <el-button link :disabled="saving" @click="toggle(row)">
                 {{ row.status === 'ACTIVE' ? '停用' : '启用' }}
@@ -80,215 +99,78 @@
           </template>
         </el-table-column>
       </el-table>
+      <div class="capability-panel">
+        <el-form label-position="top">
+          <el-form-item label="操作密钥">
+            <el-input
+              v-model="capability"
+              type="password"
+              autocomplete="off"
+              placeholder="复制自定义策略时填写；仅在本页临时使用"
+            />
+          </el-form-item>
+        </el-form>
+      </div>
+
       <div class="pagination-wrap">
         <el-pagination
           :current-page="pageNo"
           :page-size="20"
           :total="total"
-          layout="prev, pager, next, total"
+          layout="prev, pager, next"
+          :pager-count="5"
           @current-change="changePage"
         />
       </div>
     </el-card>
 
-    <el-alert v-if="catalogError" :title="catalogError" type="warning" :closable="false">
-      <el-button @click="loadTemplates">重新加载模板</el-button>
-    </el-alert>
-    <el-alert v-if="detailError" :title="detailError" type="error" :closable="false" />
-
-    <StrategyDraftDialog
-      v-if="editing"
-      :modal="creating"
-      :source="source"
-      :form="form"
-      :draft="draft"
-      v-model:style-text="styleText"
-      v-model:method-text="methodText"
-      v-model:capability="capability"
-      :slots="slots"
-      :stage-names="stageNames"
-      :supported-events="supportedEvents"
-      :ref-key="refKey"
-      :reference="reference"
-      :selected-template="selectedTemplate"
-      :choices="choices"
-      :template-key="key"
-      :validation="validation"
-      :action-error="actionError"
-      :catalog-error="catalogError"
-      :saving="saving"
-      :detail-loading="detailLoading"
-      @update:form="Object.assign(form, $event)"
-      @change-mode="changeMode"
-      @choose-template="chooseTemplate"
-      @set-value="setValue"
-      @set-event="setEvent"
-      @set-event-interval="setEventInterval"
-      @reload-templates="loadTemplates"
-      @save="save"
-      @cancel="cancel"
+    <el-alert v-if="actionError" :title="actionError" type="error" :closable="false" show-icon />
+    <StrategyDraftEditor
+      v-if="creating"
+      modal
+      :initial-capability="capability"
+      @saved="created"
+      @cancel="creating = false"
     />
-    <StrategyHistory
-      v-if="source && editing && !detailLoading && !creating"
-      :key="source.id"
-      :strategy="source"
-      :capability="capability"
-      @restored="loadDetail"
-    />
-    <el-alert v-if="!editing && actionError" :title="actionError" type="error" :closable="false" />
   </div>
 </template>
 
 <script setup lang="ts" name="strategies">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { strategyText } from './strategyWording';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessageBox } from 'element-plus';
-import {
-  createStrategy,
-  copyStrategy,
-  getStrategy,
-  listStrategies,
-  setStrategyActive,
-  updateStrategy,
-} from '/@/api/strategy/strategyApi';
-import { queryStrategyTemplates } from '/@/api/strategy/templateApi';
-import StrategyDraftDialog from './StrategyDraftDialog.vue';
-import StrategyHistory from './StrategyHistory.vue';
-import type { StrategyDraft, StrategyDraftReference, StrategyView } from '/@/types/strategy';
-import type { StrategyTemplateView } from '/@/types/strategyTemplate';
+import { copyStrategy, listStrategies, setStrategyActive } from '/@/api/strategy/strategyApi';
+import StrategyDraftEditor from './StrategyDraftEditor.vue';
+import type { StrategyView } from '/@/types/strategy';
 
 const capability = ref('');
 const route = useRoute();
 const router = useRouter();
-const stageKeys = ['SELECTION', 'TIMING', 'POSITION', 'EXIT_RISK'];
-const stageNames: Record<string, string> = {
-  SELECTION: '标的选择',
-  TIMING: '择时',
-  POSITION: '仓位管理',
-  EXIT_RISK: '退出风控',
-  COMPLETE: '完整模板',
-};
 const rows = ref<StrategyView[]>([]);
-const templates = ref<StrategyTemplateView[]>([]);
 const loading = ref(false);
 const saving = ref(false);
-const editing = ref(false);
 const creating = ref(false);
-const detailLoading = ref(false);
-const source = ref<StrategyView | null>(null);
-const draft = ref<StrategyDraft>(emptyDraft('STAGE'));
 const listError = ref('');
-const catalogError = ref('');
-const detailError = ref('');
 const actionError = ref('');
-const validation = ref<string[]>([]);
-const pageNo = ref(1);
+const pageNo = ref(Math.max(1, Math.floor(Number(route.query.pageNo) || 1)));
 const total = ref(0);
 const filters = reactive({
-  keyword: '',
-  status: '',
-  mode: '',
-  styleTag: '',
-  methodTag: '',
-  templateCode: '',
+  keyword: typeof route.query.keyword === 'string' ? route.query.keyword : '',
+  status: typeof route.query.status === 'string' ? route.query.status : '',
+  mode: typeof route.query.mode === 'string' ? route.query.mode : '',
+  styleTag: typeof route.query.styleTag === 'string' ? route.query.styleTag : '',
+  methodTag: typeof route.query.methodTag === 'string' ? route.query.methodTag : '',
+  templateCode: typeof route.query.templateCode === 'string' ? route.query.templateCode : '',
 });
-const styleText = ref('');
-const methodText = ref('');
-const form = reactive({ code: '', name: '', description: '' });
-const slots = computed(() => (draft.value.mode === 'STAGE' ? stageKeys : ['COMPLETE']));
-const supportedEvents = computed(() =>
-  [
-    ...new Set(
-      slots.value.flatMap(
-        (slot) => (selectedTemplate(slot)?.capabilities.events as string[]) || [],
-      ),
-    ),
-  ].sort(),
-);
 let alive = true;
 let listEpoch = 0;
-let detailEpoch = 0;
-let catalogEpoch = 0;
-
-/** Fixed versions and user values are independent; new identities start without implicit defaults. */
-function emptyReference(): StrategyDraftReference {
-  return { templateCode: '', version: '', values: {} };
-}
-function emptyDraft(mode: 'STAGE' | 'COMPLETE'): StrategyDraft {
-  return mode === 'STAGE'
-    ? {
-        mode,
-        stages: Object.fromEntries(stageKeys.map((stage) => [stage, emptyReference()])),
-        events: {},
-      }
-    : { mode, template: emptyReference(), events: {} };
-}
-function key(item: { templateCode: string; version: string }): string {
-  return `${item.templateCode}@${item.version}`;
-}
-function reference(slot: string): StrategyDraftReference {
-  return draft.value.mode === 'STAGE' ? draft.value.stages[slot] : draft.value.template;
-}
-function refKey(slot: string): string {
-  const item = reference(slot);
-  return item.templateCode ? key(item) : '';
-}
-function selectedTemplate(slot: string): StrategyTemplateView | undefined {
-  const selected = templates.value.find((item) => key(item) === refKey(slot));
-  return (
-    selected ||
-    Object.values(source.value?.references || {}).find((item) => key(item) === refKey(slot))
-  );
-}
-function choices(slot: string): StrategyTemplateView[] {
-  const available = templates.value.filter((item) =>
-    slot === 'COMPLETE' ? item.kind === 'COMPLETE' : item.stage === slot,
-  );
-  const original = selectedTemplate(slot);
-  return original && !available.some((item) => key(item) === key(original))
-    ? [original, ...available]
-    : available;
-}
-function chooseTemplate(slot: string, identity: string): void {
-  if (refKey(slot) === identity) return;
-  const template = templates.value.find((item) => key(item) === identity);
-  if (!template || template.availability !== 'REFERENCEABLE') return;
-  const next = { templateCode: template.templateCode, version: template.version, values: {} };
-  if (draft.value.mode === 'STAGE') draft.value.stages[slot] = next;
-  else draft.value.template = next;
-  pruneEvents();
-}
-function setValue(slot: string, code: string, value: unknown): void {
-  const values = reference(slot).values;
-  if (value === undefined) delete values[code];
-  else values[code] = value;
-}
-function setEvent(event: string, filled: boolean): void {
-  if (!draft.value.events) draft.value.events = {};
-  if (filled) draft.value.events[event] = { unit: 'TRADING_DAY', interval: 1 };
-  else delete draft.value.events[event];
-}
-function setEventInterval(event: string, interval: number | undefined): void {
-  // Element Plus may emit undefined when its input is cleared, just as the original v-model did.
-  if (draft.value.events?.[event]) {
-    const entry = draft.value.events[event];
-    Object.assign(entry, { interval });
-  }
-}
-function pruneEvents(): void {
-  for (const event of Object.keys(draft.value.events || {}))
-    if (!supportedEvents.value.includes(event)) delete draft.value.events![event];
-}
-function changeMode(value: 'STAGE' | 'COMPLETE'): void {
-  if (draft.value.mode !== value) {
-    draft.value = emptyDraft(value);
-    validation.value = [];
-  }
-}
 function message(failure: unknown): string {
-  return typeof failure === 'object' && failure !== null && 'message' in failure
-    ? String(failure.message)
-    : String(failure);
+  return strategyText(
+    typeof failure === 'object' && failure !== null && 'message' in failure
+      ? String(failure.message)
+      : String(failure),
+  );
 }
 /** List responses cannot overwrite a newer filter request. */
 async function load(): Promise<void> {
@@ -313,131 +195,40 @@ async function load(): Promise<void> {
 }
 function search(): void {
   pageNo.value = 1;
+  void router.replace({ query: listQuery() });
   void load();
 }
 function changePage(page: number): void {
   pageNo.value = page;
+  void router.replace({ query: listQuery() });
   void load();
 }
-/** All registered fixed versions are retrieved in bounded pages; failed catalog loading leaves existing draft intact. */
-async function loadTemplates(): Promise<void> {
-  const epoch = ++catalogEpoch;
-  catalogError.value = '';
-  try {
-    const result: StrategyTemplateView[] = [];
-    for (let page = 1; ; page++) {
-      const batch = await queryStrategyTemplates({ pageNo: page, pageSize: 100 });
-      result.push(...batch.records);
-      if (result.length >= batch.total || !batch.records.length) break;
-    }
-    if (alive && epoch === catalogEpoch) templates.value = result;
-  } catch (failure) {
-    if (alive && epoch === catalogEpoch)
-      catalogError.value = `模板目录加载失败：${message(failure)}`;
-  }
-}
-function resetEditor(): void {
-  source.value = null;
-  form.code = '';
-  form.name = '';
-  form.description = '';
-  styleText.value = '';
-  methodText.value = '';
-  draft.value = emptyDraft('STAGE');
-  validation.value = [];
-  actionError.value = '';
-  detailError.value = '';
-}
-async function startNew(): Promise<void> {
-  ++detailEpoch;
-  resetEditor();
-  creating.value = true;
-  detailLoading.value = false;
-  editing.value = true;
-  const { id, ...query } = route.query;
-  await router.replace({ query });
+/** Keep non-sensitive filters in the URL so returning from a draft restores the list. */
+function listQuery() {
+  return {
+    ...Object.fromEntries(Object.entries(filters).filter(([, value]) => value)),
+    pageNo: String(pageNo.value),
+  };
 }
 async function open(id: string): Promise<void> {
-  await router.replace({ query: { ...route.query, id } });
+  await router.push({ path: '/strategies/draft', query: { ...listQuery(), id } });
 }
-/** Detail identity is anchored in the URL so a full reload reads the same raw draft. */
-async function loadDetail(): Promise<void> {
-  const epoch = ++detailEpoch;
-  resetEditor();
-  const id = typeof route.query.id === 'string' ? route.query.id : '';
-  if (!id) {
-    detailLoading.value = false;
-    return;
-  }
-  creating.value = false;
-  editing.value = true;
-  detailLoading.value = true;
-  try {
-    const result = await getStrategy(id);
-    if (!alive || epoch !== detailEpoch) return;
-    source.value = result;
-    Object.assign(form, { code: result.code, name: result.name, description: result.description });
-    styleText.value = result.styleTags.join(',');
-    methodText.value = result.methodTags.join(',');
-    draft.value = JSON.parse(JSON.stringify(result.draft));
-    validation.value = result.validation;
-  } catch (failure) {
-    if (alive && epoch === detailEpoch) detailError.value = message(failure);
-  } finally {
-    if (alive && epoch === detailEpoch) detailLoading.value = false;
-  }
-}
-async function cancel(): Promise<void> {
-  ++detailEpoch;
-  editing.value = false;
-  creating.value = false;
-  const { id, ...query } = route.query;
-  await router.replace({ query });
-}
-function tags(text: string): string[] {
-  return text
-    .split(/[,，]/)
-    .map((tag) => tag.trim())
-    .filter(Boolean);
-}
-/** Mutations capture both epoch and identity; late responses never replace a newer edit session. */
-async function save(): Promise<void> {
-  if (saving.value) return;
-  const epoch = detailEpoch;
-  const id = source.value?.id;
-  const payload = {
-    ...form,
-    styleTags: tags(styleText.value),
-    methodTags: tags(methodText.value),
-    draft: JSON.parse(JSON.stringify(draft.value)),
-    expectedRevision: source.value?.revision,
-  };
-  saving.value = true;
+function startNew(): void {
+  creating.value = true;
   actionError.value = '';
-  try {
-    const result = id
-      ? await updateStrategy(id, payload, capability.value)
-      : await createStrategy(payload, capability.value);
-    if (!alive || epoch !== detailEpoch) return;
-    source.value = result;
-    validation.value = result.validation;
-    if (!id) await open(result.id);
-    await load();
-  } catch (failure) {
-    if (alive && epoch === detailEpoch) actionError.value = message(failure);
-  } finally {
-    if (alive) saving.value = false;
-  }
+}
+async function created(result: StrategyView): Promise<void> {
+  creating.value = false;
+  await open(result.id);
 }
 async function copy(item: StrategyView): Promise<void> {
-  const epoch = detailEpoch;
   let submitted = false;
   try {
     const { value } = await ElMessageBox.prompt('为副本填写新策略编码', '复制当前草稿', {
       inputPattern: /^[a-z][a-z0-9-]{0,63}$/,
       inputErrorMessage: '小写字母开头，最多64个字母、数字或连字符',
     });
-    if (saving.value || !alive || epoch !== detailEpoch) return;
+    if (saving.value || !alive) return;
     saving.value = true;
     submitted = true;
     actionError.value = '';
@@ -449,13 +240,11 @@ async function copy(item: StrategyView): Promise<void> {
       },
       capability.value,
     );
-    if (alive && epoch === detailEpoch) {
+    if (alive) {
       await open(result.id);
-      await load();
     }
   } catch (failure) {
-    if (alive && epoch === detailEpoch && failure !== 'cancel' && failure !== 'close')
-      actionError.value = message(failure);
+    if (alive && failure !== 'cancel' && failure !== 'close') actionError.value = message(failure);
   } finally {
     if (alive && submitted) saving.value = false;
   }
@@ -463,39 +252,61 @@ async function copy(item: StrategyView): Promise<void> {
 async function toggle(item: StrategyView): Promise<void> {
   if (saving.value) return;
   saving.value = true;
-  const epoch = detailEpoch;
   actionError.value = '';
   try {
-    const result = await setStrategyActive(item.id, item.status !== 'ACTIVE');
-    if (alive && epoch === detailEpoch && source.value?.id === item.id)
-      source.value = { ...source.value, status: result.status };
+    await setStrategyActive(item.id, item.status !== 'ACTIVE');
     if (alive) await load();
   } catch (failure) {
-    if (alive && epoch === detailEpoch) actionError.value = message(failure);
+    if (alive) actionError.value = message(failure);
   } finally {
     if (alive) saving.value = false;
   }
 }
-watch(() => route.query.id, loadDetail, { immediate: true });
+/** Restore browser / menu navigation as well as older draft bookmarks. */
+watch(
+  () => route.query,
+  (query) => {
+    if (route.path === '/strategies/draft') return;
+    if (typeof query.id === 'string' && query.id) {
+      void router.replace({ path: '/strategies/draft', query: { ...query } });
+      return;
+    }
+    if (route.path !== '/strategies') return;
+    let changed = false;
+    for (const field of Object.keys(filters) as (keyof typeof filters)[]) {
+      const value = typeof query[field] === 'string' ? String(query[field]) : '';
+      if (filters[field] !== value) changed = true;
+      filters[field] = value;
+    }
+    const page = Math.max(1, Math.floor(Number(query.pageNo) || 1));
+    if (pageNo.value !== page) changed = true;
+    pageNo.value = page;
+    if (changed) void load();
+  },
+  { immediate: true },
+);
 onMounted(() => {
-  void load();
-  void loadTemplates();
+  if (!route.query.id) void load();
 });
 onBeforeUnmount(() => {
   alive = false;
-  ++detailEpoch;
   ++listEpoch;
-  ++catalogEpoch;
 });
 </script>
 
 <style scoped>
-.strategies {
+.strategies.layout-padding {
+  overflow-y: auto;
+  overflow-x: hidden;
   display: flex;
   flex-direction: column;
   gap: 16px;
   min-width: 0;
 }
+.strategies > * {
+  flex-shrink: 0;
+}
+.filters-card,
 .strategy-list {
   border-radius: 10px;
 }
@@ -505,15 +316,15 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: 12px;
 }
-.list-header h2 {
+.list-header h1 {
   margin: 0;
-  font-size: 17px;
+  font-size: 24px;
   font-weight: 600;
   color: var(--el-text-color-primary);
 }
 .capability-panel {
   padding: 14px 16px;
-  margin-bottom: 20px;
+  margin-top: 20px;
   border: 1px solid var(--el-border-color-lighter);
   border-radius: 8px;
   background: var(--el-fill-color-light);
@@ -528,7 +339,7 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 12px 10px;
-  margin-bottom: 20px;
+  margin-bottom: 0;
 }
 .filter-form :deep(.filter-field) {
   flex: 0 1 var(--filter-width, 112px);
@@ -588,7 +399,30 @@ onBeforeUnmount(() => {
   padding-top: 18px;
   overflow-x: auto;
 }
+.list-header p {
+  margin: 8px 0 0;
+  color: var(--el-text-color-secondary);
+  line-height: 1.6;
+}
+.section-heading h2 {
+  margin: 0;
+  font-size: 16px;
+}
+.section-heading span {
+  margin-left: 12px;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+  font-weight: 400;
+}
 @media (max-width: 600px) {
-  .pagination-wrap { justify-content: flex-start; }
+  .list-header {
+    align-items: flex-start;
+  }
+  .filter-form :deep(.filter-field) {
+    flex: 1 1 140px;
+  }
+  .pagination-wrap {
+    justify-content: flex-start;
+  }
 }
 </style>

@@ -1,11 +1,15 @@
 <template>
-  <component
-    :is="modal ? ElDialog : ElCard"
-    v-bind="containerProps"
-    class="draft-shell"
-  >
+  <component :is="modal ? ElDialog : ElCard" v-bind="containerProps" class="draft-shell">
     <template #header="header">
-      <h2 :id="modal ? header?.titleId : undefined" class="draft-title">{{ title }}</h2>
+      <div class="draft-heading">
+        <div>
+          <h2 :id="modal ? header?.titleId : undefined" class="draft-title">{{ title }}</h2>
+          <p v-if="source" class="draft-name">{{ source.name }}</p>
+        </div>
+        <el-tag v-if="source" :type="source.status === 'ACTIVE' ? 'success' : 'info'">{{
+          source.status === 'ACTIVE' ? '启用' : '停用'
+        }}</el-tag>
+      </div>
     </template>
 
     <el-form
@@ -17,13 +21,13 @@
       @submit.prevent
     >
       <div class="draft-content">
-        <div v-if="modal" class="credential-panel">
+        <div class="credential-panel">
           <el-form-item label="操作密钥">
             <el-input
               :model-value="capability"
               type="password"
               autocomplete="off"
-              placeholder="引用自定义模板时需要；仅保存在本页内存"
+              placeholder="使用自定义模板时填写；仅在本页临时使用"
               @update:model-value="emit('update:capability', $event)"
             />
           </el-form-item>
@@ -39,7 +43,7 @@
         </el-alert>
 
         <section class="draft-section">
-          <h3>基本信息</h3>
+          <h3><span class="section-number">01</span>基本信息</h3>
           <div class="identity-grid">
             <el-form-item label="策略编码">
               <el-input
@@ -83,82 +87,86 @@
         </section>
 
         <section class="draft-section configuration-section">
-          <h3>策略配置</h3>
-          <el-form-item label="配置模式">
+          <h3><span class="section-number">02</span>策略配置</h3>
+          <el-form-item label="配置方式">
             <el-radio-group :model-value="draft.mode" @update:model-value="onModeChange">
               <el-radio label="STAGE">四阶段组合</el-radio>
               <el-radio label="COMPLETE">完整模板</el-radio>
             </el-radio-group>
           </el-form-item>
-          <section
-            v-for="slot in slots"
-            :key="`${draft.mode}:${slot}`"
-            class="template-slot"
-            :data-stage="slot"
-          >
-            <el-form-item :label="stageNames[slot]">
-              <el-select
-                :model-value="refKey(slot)"
-                filterable
-                placeholder="选择已登记明确版本"
-                @update:model-value="(value: string) => emit('choose-template', slot, value)"
-              >
-                <el-option
-                  v-for="item in choices(slot)"
-                  :key="templateKey(item)"
-                  :label="`${item.name} @ ${item.version}${
-                    item.availability === 'UNAVAILABLE' ? '（不可用，原读）' : ''
-                  }`"
-                  :value="templateKey(item)"
-                  :disabled="item.availability !== 'REFERENCEABLE'"
+          <div class="template-grid">
+            <section
+              v-for="slot in slots"
+              :key="`${draft.mode}:${slot}`"
+              class="template-slot"
+              :data-stage="slot"
+            >
+              <el-form-item :label="stageNames[slot]">
+                <el-select
+                  :model-value="refKey(slot)"
+                  filterable
+                  placeholder="选择模板及版本"
+                  @update:model-value="(value: string) => emit('choose-template', slot, value)"
+                >
+                  <el-option
+                    v-for="item in choices(slot)"
+                    :key="templateKey(item)"
+                    :label="`${item.name} @ ${item.version}${
+                      item.availability === 'UNAVAILABLE' ? '（不可用，仅供查看）' : ''
+                    }`"
+                    :value="templateKey(item)"
+                    :disabled="item.availability !== 'REFERENCEABLE'"
+                  />
+                </el-select>
+              </el-form-item>
+              <template v-if="selectedTemplate(slot)">
+                <p class="fixed-reference">
+                  模板版本 {{ refKey(slot) }} · 关联实现
+                  {{ selectedTemplate(slot)?.implementationCode }}@{{
+                    selectedTemplate(slot)?.implementationVersion
+                  }}<br />文件摘要 {{ selectedTemplate(slot)?.implementationDigest }}
+                </p>
+                <el-alert
+                  v-if="selectedTemplate(slot)?.availability !== 'REFERENCEABLE'"
+                  :title="selectedTemplate(slot)?.diagnostic || '引用不可用；原草稿可读'"
+                  type="warning"
+                  :closable="false"
+                  class="section-alert"
                 />
-              </el-select>
-            </el-form-item>
-            <template v-if="selectedTemplate(slot)">
-              <p class="fixed-reference">
-                固定模板 {{ refKey(slot) }} · 实现 {{ selectedTemplate(slot)?.implementationCode }}@{{
-                  selectedTemplate(slot)?.implementationVersion
-                }}<br />摘要 {{ selectedTemplate(slot)?.implementationDigest }}
-              </p>
-              <el-alert
-                v-if="selectedTemplate(slot)?.availability !== 'REFERENCEABLE'"
-                :title="selectedTemplate(slot)?.diagnostic || '引用不可用；原草稿可读'"
-                type="warning"
-                :closable="false"
-                class="section-alert"
-              />
-              <StrategyParameterField
-                v-for="definition in selectedTemplate(slot)?.parameters"
-                :key="`${refKey(slot)}:${definition.code}`"
-                :definition="definition"
-                :model-value="reference(slot).values[definition.code]"
-                @update:model-value="(value) => emit('set-value', slot, definition.code, value)"
-              />
-              <el-collapse>
-                <el-collapse-item title="查看完整只读定义及能力">
-                  <pre>{{ JSON.stringify(selectedTemplate(slot), null, 2) }}</pre>
-                </el-collapse-item>
-              </el-collapse>
-            </template>
-          </section>
+                <StrategyParameterField
+                  v-for="definition in selectedTemplate(slot)?.parameters"
+                  :key="`${refKey(slot)}:${definition.code}`"
+                  :definition="definition"
+                  :model-value="reference(slot).values[definition.code]"
+                  @update:model-value="(value) => emit('set-value', slot, definition.code, value)"
+                />
+                <el-collapse>
+                  <el-collapse-item title="查看模板定义">
+                    <pre>{{ JSON.stringify(selectedTemplate(slot), null, 2) }}</pre>
+                  </el-collapse-item>
+                </el-collapse>
+              </template>
+            </section>
+          </div>
         </section>
 
         <section class="draft-section">
-          <h3>事件周期</h3>
+          <h3><span class="section-number">03</span>决策周期</h3>
           <p class="section-description">
-            按交易日间隔配置逻辑周期，运行对象和执行安排在后续运行管理中配置。
+            设置每隔多少个交易日触发决策；运行对象和执行安排在运行管理中设置。
           </p>
           <el-form-item
             v-for="event in supportedEvents"
             :key="event"
-            :label="event === 'DECISION' ? '普通决策周期' : '退出风控周期'"
+            :label="event === 'DECISION' ? '常规决策周期' : '退出风控周期'"
             :data-event="event"
           >
             <div class="event-controls">
               <el-checkbox
                 :model-value="!!draft.events?.[event]"
                 @change="(filled: boolean) => emit('set-event', event, Boolean(filled))"
-              >填写</el-checkbox>
+                >填写</el-checkbox
+              >
               <template v-if="draft.events?.[event]">
                 <el-input-number
                   :model-value="draft.events[event].interval"
@@ -185,13 +193,12 @@
       </div>
 
       <div class="draft-actions">
-        <el-button :disabled="saving || detailLoading" @click="emit('cancel')">关闭编辑</el-button>
-        <el-button
-          type="primary"
-          :loading="saving"
-          :disabled="detailLoading"
-          @click="emit('save')"
-        >保存草稿</el-button>
+        <el-button :disabled="saving || detailLoading" @click="emit('cancel')">{{
+          modal ? '取消' : '返回列表'
+        }}</el-button>
+        <el-button type="primary" :loading="saving" :disabled="detailLoading" @click="emit('save')"
+          >保存草稿</el-button
+        >
       </div>
     </el-form>
   </component>
@@ -245,10 +252,10 @@ const emit = defineEmits<{
 }>();
 
 const title = computed(() =>
-  props.source ? `${props.source.code} · 草稿修订 ${props.source.revision}` : '新建策略草稿',
+  props.source ? `${props.source.code} · 草稿修订号 ${props.source.revision}` : '新建策略草稿',
 );
 
-// New drafts open in a dialog; editing an existing draft keeps the original inline placement.
+// Creation uses a dialog; existing drafts use the same form on their own page.
 const containerProps = computed(() =>
   props.modal
     ? {
@@ -279,6 +286,18 @@ function onModeChange(value: string | number | boolean | undefined): void {
 <style scoped>
 .draft-shell {
   border-radius: 10px;
+}
+.draft-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.draft-name {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
+  overflow-wrap: anywhere;
 }
 .draft-title {
   font-size: 17px;
@@ -314,10 +333,26 @@ function onModeChange(value: string | number | boolean | undefined): void {
   padding-top: 20px;
 }
 .draft-section h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   font-size: 15px;
   font-weight: 600;
   color: var(--el-text-color-primary);
   margin: 0 0 16px;
+}
+.section-number {
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+  border-radius: 6px;
+  padding: 4px 7px;
+  font-size: 12px;
+}
+.template-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: 16px;
+  align-items: start;
 }
 .identity-grid {
   display: grid;
@@ -336,7 +371,6 @@ function onModeChange(value: string | number | boolean | undefined): void {
   background: var(--el-fill-color-blank);
   padding: 16px;
   border-radius: 8px;
-  margin-top: 12px;
   min-width: 0;
 }
 .template-slot :deep(.el-select) {
@@ -390,6 +424,11 @@ pre {
   display: flex;
   justify-content: flex-end;
   gap: 12px;
+  position: sticky;
+  bottom: -20px;
+  z-index: 2;
+  background: var(--el-bg-color);
+  padding-bottom: 16px;
   margin-top: 18px;
   border-top: 1px solid var(--el-border-color-lighter);
   padding-top: 16px;
@@ -398,6 +437,19 @@ pre {
   margin-left: 0;
 }
 @media (max-width: 600px) {
+  .section-number {
+    color: var(--el-color-primary);
+    background: var(--el-color-primary-light-9);
+    border-radius: 6px;
+    padding: 4px 7px;
+    font-size: 12px;
+  }
+  .template-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+    gap: 16px;
+    align-items: start;
+  }
   .identity-grid {
     grid-template-columns: minmax(0, 1fr);
   }

@@ -19,15 +19,23 @@ const deferred = () => {
 };
 
 /** Runs the actual setup script with isolated HTTP dependencies and a reactive route. */
-function harness(api = {}) {
+function harness(api = {}, list = false) {
   const route = vue.reactive({ query: {} });
   const exits = [];
   const source = parse(
-    readFileSync(path.join(__dirname, '../src/views/strategy/StrategyPage.vue'), 'utf8'),
+    readFileSync(
+      path.join(
+        __dirname,
+        `../src/views/strategy/${list ? 'StrategyPage' : 'StrategyDraftEditor'}.vue`,
+      ),
+      'utf8',
+    ),
   ).descriptor.scriptSetup.content;
   const script = ts.transpileModule(
     source +
-      '\nmodule.exports={loadDetail,source,draft,form,save,load,rows,listError,actionError,startNew,setValue,changeMode,reference,validation};',
+      (list
+        ? '\nmodule.exports={load,rows,listError,open};'
+        : '\nmodule.exports={loadDetail,source,draft,form,save,actionError,setValue,changeMode,reference,validation};'),
     { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } },
   ).outputText;
   const module = { exports: {} };
@@ -36,6 +44,15 @@ function harness(api = {}) {
     vm.runInNewContext(script, {
       module,
       exports: module.exports,
+      defineProps: () => ({
+        get strategyId() {
+          return route.query.id || '';
+        },
+        modal: false,
+        initialCapability: '',
+      }),
+      withDefaults: (props) => props,
+      defineEmits: () => () => {},
       require(name) {
         if (name === 'vue')
           return {
@@ -56,6 +73,15 @@ function harness(api = {}) {
             }),
           };
         if (name === 'element-plus') return { ElMessageBox: {} };
+        if (name === './strategyWording') {
+          const compiled = ts.transpileModule(
+            readFileSync(path.join(__dirname, '../src/views/strategy/strategyWording.ts'), 'utf8'),
+            { compilerOptions: { module: ts.ModuleKind.CommonJS } },
+          ).outputText;
+          const module = { exports: {} };
+          vm.runInNewContext(compiled, { module, exports: module.exports });
+          return module.exports;
+        }
         if (name.endsWith('.vue')) return {};
         if (name.includes('templateApi'))
           return { queryStrategyTemplates: async () => ({ records: [], total: 0 }) };
@@ -171,7 +197,7 @@ test('late catalog result cannot replace a more recent filter query', async () =
   const a = deferred();
   const b = deferred();
   let calls = 0;
-  const h = harness({ listStrategies: () => (++calls === 1 ? a.promise : b.promise) });
+  const h = harness({ listStrategies: () => (++calls === 1 ? a.promise : b.promise) }, true);
   try {
     const first = h.s.load();
     const second = h.s.load();

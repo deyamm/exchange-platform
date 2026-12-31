@@ -153,7 +153,7 @@
             >重试事件</el-button
           >
         </div>
-        <p v-else>此实例仅供原读；历史实例由所属受信任务控制。</p>
+        <p v-else>此实例仅供查看；历史实例由所属任务管理。</p>
         <template v-if="selected.result">
           <p>
             原输出：{{ statusLabel(String(selected.result.status || 'UNKNOWN')) }}；{{
