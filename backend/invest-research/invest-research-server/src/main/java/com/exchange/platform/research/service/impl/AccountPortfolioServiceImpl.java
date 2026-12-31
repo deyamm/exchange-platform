@@ -79,7 +79,7 @@ public class AccountPortfolioServiceImpl implements AccountPortfolioService {
     public List<AccountPortfolioView> slice(String keyword, String type, MarketAssetType assetType,
             String status, long offset, int limit) {
         if (offset < 0 || limit < 1 || limit > 100) {
-            throw new BusinessException(40001, "账户投影分页超出范围");
+            throw new BusinessException(40001, "账户组合分页超出范围");
         }
         return accounts.selectList(query(keyword, type, assetType, status)
             .orderByDesc("created_at", "id").last("LIMIT " + offset + "," + limit))
@@ -112,9 +112,9 @@ public class AccountPortfolioServiceImpl implements AccountPortfolioService {
             && latest.accountVersion() == source.account().version();
         boolean cashOnly = source.memberCount() == 0;
         String total = cashOnly ? source.account().cash() : matched ? latest.totalAssets() : null;
-        String diagnostic = cashOnly ? "当前纯现金账务；日终及净值另按原日期展示"
-            : matched ? "当前账务修订与原日终一致；市值及权重沿该日终价格"
-            : "当前数量/成本可读；缺少同修订有效日终，当前市值/权重未知，请到H显式处理";
+        String diagnostic = cashOnly ? "当前仅持有现金，日终及净值按各自日期展示"
+            : matched ? "市值与持仓占比按所示日终价格计算"
+            : "账务已变更或缺少有效日终，市值与占比暂不可用，请在账户页面更新日终";
         Map<String, AccountSnapshotView.Position> original = latest == null ? Map.of()
             : latest.positions().stream().collect(Collectors.toMap(AccountSnapshotView.Position::assetCode, Function.identity()));
         List<AccountPortfolioView.Position> rows = page.getRecords().stream().map(position -> {
@@ -159,13 +159,13 @@ public class AccountPortfolioServiceImpl implements AccountPortfolioService {
             if (!"CNY".equals(current.currency())) {
                 reason = "币种不一致，仅支持人民币原值汇总，不自动换汇";
             } else if (snapshot == null) {
-                reason = "所选日期没有H原日终；不会回退其他日期";
+                reason = "所选日期暂无日终记录";
             } else if (!"VALID".equals(snapshot.status())) {
-                reason = "H原日终已失效";
+                reason = "日终记录已失效";
             } else if (snapshot.accountVersion() > current.version()) {
-                reason = "H原日终账务水位超出当前账务";
+                reason = "日终账务版本超出当前版本";
             } else if (snapshot.totalAssets() == null || snapshot.cash() == null || snapshot.marketValue() == null) {
-                reason = "H原日终缺少完整资产金额";
+                reason = "日终资产金额不完整";
             }
             if (reason != null) {
                 complete = false;
@@ -187,7 +187,7 @@ public class AccountPortfolioServiceImpl implements AccountPortfolioService {
             if (accountTotal.signum() < 0 || accountCash.signum() < 0 || accountSecurities.signum() < 0
                     || accountCash.add(accountSecurities).compareTo(accountTotal) != 0
                     || detailMarket.compareTo(accountSecurities) != 0) {
-                throw new BusinessException(50301, "H原快照主明细金额不一致");
+                throw new BusinessException(50301, "日终总额与明细金额不一致");
             }
             total = total.add(accountTotal);
             cashTotal = cashTotal.add(accountCash);
@@ -204,10 +204,10 @@ public class AccountPortfolioServiceImpl implements AccountPortfolioService {
                     }
                 }
             }
-            String returnDiagnostic = nav == null ? "无匹配日终的当前H原收益；不自动生成收益" :
-                "收益起点与原基准各按原收益展示；不平均账户比率";
+            String returnDiagnostic = nav == null ? "暂无与所选日终匹配的有效收益记录" :
+                "收益区间与基准沿用所选记录，不计算平均收益率";
             String revisionDiagnostic = snapshot.accountVersion() != current.version()
-                ? "按所选历史日终原水位展示；当前账务修订不同，不混入当前现金/持仓" : null;
+                ? "按所选日终展示，与当前账务版本不同" : null;
             accountRows.add(new DailyAccountSummaryView.Account(id, source.getCode(), source.getName(),
                 snapshot.status(), snapshot.id(), snapshot.revision(), Long.toString(snapshot.accountVersion()),
                 snapshot.totalAssets(), snapshot.cash(), snapshot.marketValue(), revisionDiagnostic, current.currency(),
@@ -231,7 +231,7 @@ public class AccountPortfolioServiceImpl implements AccountPortfolioService {
             row.accountId(), row.accountCode(), row.accountName(), row.status(), row.snapshotId(), row.revision(), row.accountVersion(),
             row.totalAssets(), row.cash(), row.marketValue(), row.diagnostic(), row.currency(), row.valuationDate(), row.currentVersion(),
             ratio(row.totalAssets(), denominator), row.returnId(), row.returnStartDate(), row.returnEndDate(), row.netValue(), row.intervalReturn(), row.returnDiagnostic())).toList();
-        diagnostics.add("仅合计同日人民币资产；收益按各自原区间/原份额展示，不计算汇总收益率或平均比率");
+        diagnostics.add("仅汇总同日人民币资产；各账户收益按所选记录展示，不计算汇总收益率");
         return new DailyAccountSummaryView(tradeDate.toString(), "CNY", complete ? total.toPlainString() : null,
             complete ? cashTotal.toPlainString() : null, complete ? securitiesTotal.toPlainString() : null,
             complete, unique.size(), weighted, positionRows, diagnostics);
@@ -265,7 +265,7 @@ public class AccountPortfolioServiceImpl implements AccountPortfolioService {
     /** 逐账户读取原事实，任何持久化/依赖错误原样失败，不伪装无账户或零资产。 */
     private AccountPortfolioView view(Account account) {
         if (!List.of("CUSTOM", "STRATEGY").contains(account.getManagementMode())) {
-            throw new BusinessException(50301, "日常账户管理方式无法投影");
+            throw new BusinessException(50301, "无法读取日常账户的管理方式");
         }
         AccountView current = funds.get(account.getId());
         DailyStrategyBinding binding = "STRATEGY".equals(current.managementMode()) ? bindings.active(account.getId()) : null;
@@ -276,8 +276,8 @@ public class AccountPortfolioServiceImpl implements AccountPortfolioService {
         String nav = null;
         String rate = null;
         String returnId = null;
-        String diagnostic = latest == null ? "尚无H原日终快照"
-            : !"VALID".equals(latest.status()) ? "最新H原日终已失效，保留原ID/日期及金额" : "尚无匹配原快照的已保存H收益净值";
+        String diagnostic = latest == null ? "暂无日终记录"
+            : !"VALID".equals(latest.status()) ? "最新日终记录已失效，历史记录仍可查看" : "暂无与最新日终匹配的收益净值";
         if (saved != null && latest != null && "VALID".equals(latest.status())) {
             AccountReturnView result = performance.get(account.getId(), saved.getId());
             if ("CURRENT".equals(result.status())) {
@@ -294,7 +294,7 @@ public class AccountPortfolioServiceImpl implements AccountPortfolioService {
             }
         }
         if ("STRATEGY".equals(current.managementMode()) && binding == null) {
-            diagnostic = "日常账户缺少当前固定策略绑定；" + (diagnostic == null ? "原资产仍可读" : diagnostic);
+            diagnostic = "日常账户缺少当前固定策略绑定；" + (diagnostic == null ? "账户资产仍可查看" : diagnostic);
         }
         return new AccountPortfolioView(current, binding == null ? null : binding.getStrategyId(),
             binding == null ? null : binding.getVersion(), binding == null ? null : binding.getVersionId(),
@@ -320,7 +320,7 @@ public class AccountPortfolioServiceImpl implements AccountPortfolioService {
         try {
             return json.readTree(text);
         } catch (java.io.IOException failure) {
-            throw new IllegalStateException("H原收益结果无法读取", failure);
+            throw new IllegalStateException("账户收益结果无法读取", failure);
         }
     }
 }

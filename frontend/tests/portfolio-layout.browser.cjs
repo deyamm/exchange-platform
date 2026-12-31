@@ -9,7 +9,7 @@ const { test } = require('node:test');
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 test(
-  'portfolio layout: 1430px search row, dialog draft retention, drawer history and structure tabs',
+  'portfolio layout: independent draft retention and account holdings, snapshots, analysis tabs and history',
   { timeout: 60000 },
   async () => {
     const { createServer } = require('vite');
@@ -20,7 +20,10 @@ test(
     const entry = path.join(directory, 'entry.js');
     await fs.writeFile(
       mock,
-      `export async function createAccountAnalysis(...args){return window.fixture.api('createAccountAnalysis',args);}
+      `export async function getAccountSnapshots(...args){return window.fixture.api('getAccountSnapshots',args);}
+export async function getAccountSnapshot(...args){return window.fixture.api('getAccountSnapshot',args);}
+export async function getAccountReturns(...args){return window.fixture.api('getAccountReturns',args);}
+export async function createAccountAnalysis(...args){return window.fixture.api('createAccountAnalysis',args);}
 export async function getAccountAnalysis(...args){return window.fixture.api('getAccountAnalysis',args);}
 export async function pageAccountAnalyses(...args){return window.fixture.api('pageAccountAnalyses',args);}
 export async function getPortfolioStructure(...args){return window.fixture.api('getPortfolioStructure',args);}
@@ -63,10 +66,21 @@ export async function searchMarketTargets(){return [];}`,
         const member={assetType:'STOCK',assetCode:'600000.SH',assetName:'浦发银行',weightPercent:'50.123456789012',orderIndex:0};
         const metric={value:'0.5',reason:null};
         const structure={asOfDate:'2026-12-17',fromDate:'2026-12-17',toDate:'2026-12-18',configurationId:'C1',effectiveDate:'2026-12-17',snapshotId:'V1',snapshotRevision:1,weightBasis:'TOTAL',rules:{countDenominator:1,configuredDenominator:'1',currentDenominator:'1'},cash:{configuredWeight:'0.5',currentWeight:metric},diagnostics:[],distributions:{assetType:[],market:[],industry:[],board:[]},concentration:{topN:5,topWeight:metric,rankedMembers:[],industries:[]},members:[],correlation:{pairs:[],expectedDates:[],missingSnapshotDates:[],snapshots:[]}};
-        window.fixture={api(name){
+        const account={id:'H1',businessTime:'2026-12-18 09:15:00',version:3,cash:'5000',available:'4800',frozen:'200',shares:'10000',managementMode:'CUSTOM'};
+        const position={assetCode:'600000.SH',assetName:'浦发银行',quantity:'100',frozenQuantity:'0',averageCost:'10.1234',remainingCost:'1012.34',marketValue:'1000',weight:'0.166666666666666667'};
+        const snapshot={id:'SNAP1',tradeDate:'2026-12-18',revision:1,status:'VALID',totalAssets:'6000',marketValue:'1000',cash:'5000',accountVersion:3,formedAt:'2026-12-18 16:00:00',positions:[{...position,price:'10',sourceDate:'2026-12-18'}]};
+        const report={id:'ANALYSIS1',returnId:'RETURN1',portfolioId:'ACCOUNT:H1',fromDate:'2026-12-17',toDate:'2026-12-18',createdAt:'2026-12-18 17:00:00',result:{sourceStatus:'CURRENT',sourceDiagnostic:null,metrics:{intervalReturn:metric,maxDrawdown:metric,annualizedVolatility:metric,sharpe:{value:'1.5'}},summary:{intervalInvestmentPnl:'100',intervalNetFlow:'0'},points:[{tradeDate:'2026-12-17',nav:'1',dailyReturn:null,status:'VALID',snapshotId:'SNAP0'},{tradeDate:'2026-12-18',nav:'1.01',dailyReturn:'0.01',status:'VALID',snapshotId:'SNAP1'}],benchmark:{code:null,status:'NOT_CONFIGURED',diagnostic:null,commonDates:[],accountReturn:null,benchmarkReturn:null,excessReturn:null},structure:{tradeDate:'2026-12-18',snapshotId:'SNAP1',revision:1,accountVersion:3,cash:'5000',cashWeight:metric,topWeight:metric,members:[{...position,weight:metric}],distributions:{assetType:[{label:'STOCK',count:1,marketValue:'1000',weight:metric}],market:[{label:'SSE',count:1,marketValue:'1000',weight:metric}],industry:[{label:'UNKNOWN',count:1,marketValue:'1000',weight:metric}],board:[]}},contributions:{contributionSum:'100',investmentPnl:'100',reconciliationDifference:'0',feeTreatment:'费用已计入',members:[],assetTypes:[{label:'STOCK',contribution:'100'}],industries:[]},componentMarketPerformance:{diagnostic:'成分股行情',daily:[],correlation:{reason:null,pairs:[]}}}};
+        window.fixture={accountMode:false,creates:0,failCreate:false,api(name){
           if(name==='queryPortfolioCapabilities')return [{assetType:'STOCK',displayName:'股票',portfolioSupported:true}];
           if(name==='queryPortfolioPage')return {records:[row],total:1};
-          if(name==='getPortfolio')return structuredClone(row);
+          if(name==='getPortfolio')return structuredClone(window.fixture.accountMode?{...row,id:'ACCOUNT:H1',name:'账户布局回归',source:'ACCOUNT',accountId:'H1',status:'ENABLED',capabilities:{canEdit:false}}:row);
+          if(name==='getAccountPortfolio')return {source:{account,netValue:'1.01',latestSnapshot:snapshot,strategyVersion:null},positions:{records:[position],total:21},currentTotalAssets:null,currentCashWeight:null,valuationDate:null,diagnostic:'缺少有效日终估值'};
+          if(name==='getAccountSnapshots')return {records:[snapshot],total:21};
+          if(name==='getAccountSnapshot')return structuredClone(snapshot);
+          if(name==='getAccountReturns')return {records:[{id:'RETURN1',startDate:'2026-12-17',endDate:'2026-12-18',status:'STALE',createdAt:'2026-12-18 17:00:00'}],total:21};
+          if(name==='pageAccountAnalyses')return {records:[report],total:21};
+          if(name==='getAccountAnalysis')return structuredClone(report);
+          if(name==='createAccountAnalysis'){window.fixture.creates++;if(window.fixture.failCreate)throw Error('分析服务暂不可用');return structuredClone(report);}
           if(name==='getPortfolioDraft')return {version:3,members:[member],totalWeightPercent:'50.123456789012',cashWeightPercent:'49.876543210988',validForSubmission:true,validationErrors:[]};
           if(name==='getPortfolioConfigurations')return {version:3,fixedAssetType:'STOCK',initialNetValue:'1.0',pending:[],effective:null,history:[],historyTotal:0};
           if(name==='getPortfolioValuations')return {latest:null,lastAttempt:null,history:{records:[],total:0}};
@@ -76,6 +90,7 @@ export async function searchMarketTargets(){return [];}`,
           throw Error('Unexpected API '+name);
         }};
         const router=createRouter({history:createMemoryHistory(),routes:[{path:'/portfolio',component:List},{path:'/portfolio/:id',component:Detail}]});
+        window.testRouter=router;
         await router.push('/portfolio'); await router.isReady();
         createApp({template:'<div style="margin-left:220px;padding:16px"><router-view /></div>'}).use(router).use(ElementPlus).mount('#app');
 `,
@@ -107,6 +122,7 @@ export async function searchMarketTargets(){return [];}`,
           alias: [
             { find: '/@/api/commonSelectorApi', replacement: mock },
             { find: '/@/api/portfolio/portfolioApi', replacement: mock },
+            { find: '/@/api/account/accountApi', replacement: mock },
             { find: 'vue-router', replacement: path.join(frontend, 'node_modules/vue-router') },
             { find: '/@', replacement: path.join(frontend, 'src') },
             {
@@ -277,7 +293,9 @@ export async function searchMarketTargets(){return [];}`,
         await evaluate(`document.querySelector('.el-drawer').innerText.includes('暂无配置历史')`),
         true,
       );
-      await evaluate(`document.querySelector('.el-drawer__close-btn').click()`);
+      await evaluate(
+        `[...document.querySelectorAll('.el-drawer__close-btn')].find(el=>el.offsetParent!==null).click()`,
+      );
       await pause(350);
       await evaluate(`document.querySelector('[data-testid="structure-query"]').click()`);
       await waitFor(`document.querySelectorAll('.portfolio-structure .el-tabs__item').length===3`);
@@ -285,6 +303,143 @@ export async function searchMarketTargets(){return [];}`,
         `[...document.querySelectorAll('.portfolio-structure .el-tabs__item')].map(el=>el.textContent.trim())`,
       );
       assert.deepEqual(sectionTabs, ['集中度与权重偏离', '行业集中度', '标的收益相关性']);
+      // The account workspace keeps one analysis instance across all five tabs.
+      await evaluate(
+        `window.fixture.accountMode=true;window.testRouter.push('/portfolio/ACCOUNT:H1')`,
+      );
+      await waitFor(
+        `document.querySelector('.account-meta') && document.body.innerText.includes('浦发银行')`,
+      );
+      const accountTab = async (name) => {
+        await evaluate(`document.querySelector('.account-tabs #tab-${name}').click()`);
+        await waitFor(
+          `document.querySelector('.account-tabs #tab-${name}').getAttribute('aria-selected')==='true'`,
+        );
+      };
+      assert.deepEqual(
+        await evaluate(
+          `[...document.querySelectorAll('.account-tabs > .el-tabs__header .el-tabs__item')].map(el=>el.textContent.trim())`,
+        ),
+        ['股票持仓', '日终历史', '组合结构', '组合表现', '分析历史'],
+      );
+      assert.equal(
+        await evaluate(
+          `document.querySelector('.asset-summary .featured strong').textContent.trim()`,
+        ),
+        '—',
+      );
+      assert.equal(
+        await evaluate(
+          `document.querySelector('.asset-summary').innerText.includes('缺少有效日终估值')`,
+        ),
+        true,
+      );
+      assert.equal(
+        await evaluate(
+          `document.querySelector('.account-tabs #pane-positions').innerText.includes('21')`,
+        ),
+        true,
+      );
+      await accountTab('snapshots');
+      await click('查看详情');
+      await waitFor(
+        `document.querySelector('[data-testid="account-portfolio-original"]')?.textContent.includes('SNAP1')`,
+      );
+      await evaluate(
+        `[...document.querySelectorAll('.el-drawer__close-btn')].find(el=>el.offsetParent!==null).click()`,
+      );
+      await pause(350);
+      await accountTab('structure');
+      await click('选择收益区间');
+      await waitFor(`document.querySelector('.el-dialog')?.innerText.includes('待重算')`);
+      await click('分析此区间');
+      await waitFor(
+        `document.querySelector('[data-testid="account-structure"]')?.innerText.includes('上交所')`,
+      );
+      assert.equal(
+        await evaluate(
+          `document.querySelector('.account-tabs #tab-structure').getAttribute('aria-selected')`,
+        ),
+        'true',
+      );
+      assert.equal(
+        await evaluate(
+          `document.querySelector('[data-testid="account-structure"]').innerText.includes('未分类')`,
+        ),
+        true,
+      );
+      await pause(350);
+      await accountTab('performance');
+      await waitFor(
+        `document.querySelector('[data-testid="account-analysis"]')?.innerText.includes('50.00%')`,
+      );
+      await pause(200);
+      await fs.writeFile(
+        '/tmp/account-portfolio-performance.png',
+        Buffer.from((await call('Page.captureScreenshot', { format: 'png' })).data, 'base64'),
+      );
+      await click('选择收益区间');
+      await waitFor(`document.querySelector('.el-dialog')?.getBoundingClientRect().width>0`);
+      await evaluate(`window.fixture.failCreate=true`);
+      await click('分析此区间');
+      await waitFor(`document.querySelector('.el-dialog')?.innerText.includes('保留上次成功结果')`);
+      assert.equal(
+        await evaluate(`window.testRouter.currentRoute.value.query.accountAnalysis`),
+        'ANALYSIS1',
+      );
+      await evaluate(`document.querySelector('.el-dialog__headerbtn').click()`);
+      await pause(350);
+      await accountTab('analysis-history');
+      await click('查看结果');
+      await waitFor(
+        `document.querySelector('.account-tabs #tab-performance').getAttribute('aria-selected')==='true'`,
+      );
+      assert.equal(
+        await evaluate(`window.fixture.creates`),
+        2,
+        'switching tabs and reading history never creates an analysis',
+      );
+      await accountTab('positions');
+      await fs.writeFile(
+        '/tmp/account-portfolio-desktop.png',
+        Buffer.from((await call('Page.captureScreenshot', { format: 'png' })).data, 'base64'),
+      );
+      await call('Emulation.setDeviceMetricsOverride', {
+        width: 780,
+        height: 1100,
+        deviceScaleFactor: 1,
+        mobile: false,
+      });
+      await pause(150);
+      assert.equal(
+        await evaluate(`document.documentElement.scrollWidth<=window.innerWidth`),
+        true,
+        'account layout must stay within the viewport',
+      );
+      const cardTops = await evaluate(
+        `[...document.querySelectorAll('.asset-summary .metric-card')].map(el=>Math.round(el.getBoundingClientRect().top))`,
+      );
+      assert.equal(new Set(cardTops).size, 2, 'summary adapts to two columns at tablet width');
+      await fs.writeFile(
+        '/tmp/account-portfolio-tablet.png',
+        Buffer.from((await call('Page.captureScreenshot', { format: 'png' })).data, 'base64'),
+      );
+      await evaluate(`window.testRouter.push('/portfolio')`);
+      await waitFor(`document.querySelector('.portfolio-page')`);
+      await evaluate(
+        `window.testRouter.push({path:'/portfolio/ACCOUNT:H1',query:{accountAnalysis:'ANALYSIS1'}})`,
+      );
+      await waitFor(
+        `document.querySelector('.account-tabs #tab-performance')?.getAttribute('aria-selected')==='true'`,
+      );
+      await waitFor(
+        `document.querySelector('[data-testid="account-analysis"]')?.innerText.includes('50.00%')`,
+      );
+      assert.equal(
+        await evaluate(`window.fixture.creates`),
+        2,
+        'URL restores the saved report without calculating again',
+      );
       assert.deepEqual(errors, []);
     } finally {
       if (ws) ws.close();

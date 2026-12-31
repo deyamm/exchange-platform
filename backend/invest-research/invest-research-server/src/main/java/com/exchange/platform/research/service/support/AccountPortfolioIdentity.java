@@ -31,7 +31,7 @@ public final class AccountPortfolioIdentity {
     /** 服务层拒绝伪造HTTP及进程内对派生身份的独立组合操作。 */
     public static void requireIndependent(String id) {
         if (isAccount(id)) {
-            throw new BusinessException(40001, "账户组合只读，请通过H账户处理原业务");
+            throw new BusinessException(40001, "账户组合只读，请到账户页面操作");
         }
     }
 }

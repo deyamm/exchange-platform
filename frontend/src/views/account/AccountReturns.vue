@@ -275,8 +275,8 @@
         empty-text="暂无已保存收益记录"
         @row-click="open"
       >
-        <el-table-column prop="startDate" label="起点日终" width="120" />
-        <el-table-column prop="endDate" label="终点日终" width="120" />
+        <el-table-column prop="startDate" label="开始日期" width="120" />
+        <el-table-column prop="endDate" label="结束日期" width="120" />
         <el-table-column prop="createdAt" label="计算时间" min-width="200" />
         <el-table-column label="依据状态" min-width="140">
           <template #default="s">{{
@@ -340,7 +340,7 @@ function pointStatus(point: AccountReturnPoint) {
       VALID: '有效',
       MISSING: '缺少快照',
       INVALIDATED: '快照待复核',
-      INCONSISTENT: '原账未核对',
+      INCONSISTENT: '账务未核对',
       SEGMENT_ENDED: '净值段结束',
     }[point.status]
   );

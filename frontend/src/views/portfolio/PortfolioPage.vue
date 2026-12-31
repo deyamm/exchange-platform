@@ -4,7 +4,6 @@
       <div class="toolbar">
         <div>
           <h2>组合</h2>
-          <p>统一查询独立组合与日常账户组合；账户来源只读，资产及日终事实由H账户提供。</p>
         </div>
         <el-button type="primary" @click="openCreate">新建组合</el-button>
       </div>
@@ -54,7 +53,7 @@
         >
         <el-table-column label="来源" width="130">
           <template #default="{ row }">{{
-            row.source === 'ACCOUNT' ? 'H账户 · 只读' : '独立'
+            row.source === 'ACCOUNT' ? '账户' : '独立'
           }}</template>
         </el-table-column>
         <el-table-column label="资产类别" min-width="140">

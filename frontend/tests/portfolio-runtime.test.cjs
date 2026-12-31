@@ -224,7 +224,8 @@ function accountProjectionHarness(overrides = {}) {
       require(name) {
         if (name.includes('investmentDisplay')) return require('./investment-display-loader.cjs')();
         if (name === 'vue') return { ...vue, onBeforeUnmount: (exit) => exits.push(exit) };
-        if (name === 'vue-router') return { useRouter: () => ({ push: async () => {} }) };
+        if (name === 'vue-router')
+          return { useRoute: () => ({ query: {} }), useRouter: () => ({ push: async () => {} }) };
         if (name.includes('portfolioApi'))
           return { getAccountPortfolio: async (id) => ({ id }), ...overrides };
         if (name.includes('accountApi'))
@@ -439,6 +440,7 @@ function accountAnalysisHarness(overrides = {}) {
       Math,
       Error,
       defineProps: () => props,
+      defineEmits: () => () => {},
       require(name) {
         if (name.includes('investmentDisplay')) return require('./investment-display-loader.cjs')();
         if (name === 'vue') return { ...vue, onBeforeUnmount: (fn) => exits.push(fn) };
@@ -453,6 +455,15 @@ function accountAnalysisHarness(overrides = {}) {
             }),
           };
         if (name.includes('portfolioValuation')) return { valuationPercent: (v) => v };
+        if (name === './accountPortfolioDisplay') {
+          const helper = { exports: {} };
+          const code = ts.transpileModule(
+            readFileSync(`${__dirname}/../src/views/portfolio/accountPortfolioDisplay.ts`, 'utf8'),
+            { compilerOptions: { module: ts.ModuleKind.CommonJS } },
+          ).outputText;
+          vm.runInNewContext(code, { module: helper, exports: helper.exports });
+          return helper.exports;
+        }
         return {
           getAccountReturns: async () => ({ records: [], total: 0 }),
           pageAccountAnalyses: async () => ({ records: [], total: 0 }),
@@ -499,7 +510,7 @@ test('ACCOUNT late create/read cannot cross identity or unmount; failed create k
     pending[2].resolve(Promise.reject(new Error('unavailable')));
     await failed;
     assert.equal(h.report.value.id, 'NEW');
-    assert.match(h.error.value, /保留上次成功原件/);
+    assert.match(h.error.value, /保留上次成功结果/);
     const late = h.analyze('R4');
     h.close();
     pending[3].resolve({ id: 'UNMOUNTED' });

@@ -258,10 +258,12 @@ test(
       });
 
       if (spec.accountAnalysis) {
-        await waitFor(`!!document.querySelector('[data-testid="account-analysis"]')`);
-        await click('读取此原收益');
+        await waitFor(`document.querySelector('.account-tabs #tab-performance')`);
+        await evaluate(`document.querySelector('.account-tabs #tab-performance').click()`);
+        await click('选择收益区间');
+        await click('分析此区间');
         await waitFor(
-          `document.querySelector('[data-testid="account-analysis-basis"]')?.innerText.includes(${JSON.stringify(
+          `document.querySelector('[data-testid="account-analysis"]')?.textContent.includes(${JSON.stringify(
             spec.returnId,
           )})`,
         );
@@ -275,7 +277,7 @@ test(
         await evaluate(`sessionStorage.setItem('h08-report',${JSON.stringify(reportId)})`);
         await call('Page.reload', { ignoreCache: true });
         await waitFor(
-          `document.querySelector('[data-testid="account-analysis-basis"]')?.innerText.includes(${JSON.stringify(
+          `document.querySelector('[data-testid="account-analysis"]')?.textContent.includes(${JSON.stringify(
             reportId,
           )})`,
         );
@@ -471,6 +473,25 @@ test(
       if (spec.account) {
         const derived = 'ACCOUNT:' + spec.accountId;
         const section = '[data-testid="account-portfolio"]';
+        const showSnapshots = async () => {
+          await evaluate(`document.querySelector('.account-tabs #tab-snapshots').click()`);
+          await rowClick(spec.date, '查看详情');
+        };
+        const checkSnapshot = async () => {
+          await waitFor(
+            `document.querySelector('[data-testid="account-portfolio-original"]')?.textContent.includes(${JSON.stringify(
+              spec.snapshotId,
+            )})`,
+          );
+          await evaluate(
+            `[...document.querySelectorAll('.el-drawer__close-btn')].find(el=>el.offsetParent!==null).click()`,
+          );
+          await pause(350);
+        };
+        const showAccountDetails = async () => {
+          await waitFor(`document.querySelector('.account-details')`);
+          await evaluate(`document.querySelector('.account-details').open=true`);
+        };
         const signal = async (phase) => {
           await fs.writeFile(`${resultFile}.${phase}`, phase);
           for (let i = 0; i < 400; i++) {
@@ -514,18 +535,18 @@ test(
           );
         };
         await waitFor(
-          `document.querySelector('${section}') && ${contains(spec.accountId)} && ${contains(
-            '500.00',
-          )}`,
+          `document.querySelector('${section}') && document.querySelector('${section}').textContent.includes(${JSON.stringify(
+            spec.accountId,
+          )}) && ${contains('500.00')}`,
         );
         await waitFor(contains('50.00%'));
         assert.equal(
           await evaluate(`!!document.querySelector('.valuations,.draft-editor,.runtime-card')`),
           false,
         );
-        await rowClick(spec.date, '查看快照');
-        await waitFor(contains(spec.snapshotId));
-        await click('查看H原账户');
+        await showSnapshots();
+        await checkSnapshot();
+        await click('查看账户');
         await waitFor(
           `document.querySelector('.account-page .detail h3')?.textContent.trim()==='P01-ACCOUNT-BROWSER' && document.querySelector('.account-page .detail')?.innerText.includes('500.00')`,
         );
@@ -537,15 +558,19 @@ test(
         await waitFor(`document.querySelector('${section}') && ${contains('500.00')}`);
         await call('Page.reload');
         await waitFor(`document.querySelector('${section}') && ${contains('500.00')}`);
-        await rowClick(spec.date, '查看快照');
-        await waitFor(contains(spec.snapshotId));
+        await showSnapshots();
+        await checkSnapshot();
 
         // Hold the completed original H response, then move to another P account identity.
         holdWhen = (url) => url.pathname.endsWith('/snapshots/' + spec.snapshotId);
-        await rowClick(spec.date, '查看快照');
+        await showSnapshots();
         await waitHeld();
         await evaluate(`window.testRouter.push('/portfolio/ACCOUNT:${spec.otherAccountId}')`);
-        await waitFor(contains(spec.otherAccountId));
+        await waitFor(
+          `document.querySelector('${section}')?.textContent.includes(${JSON.stringify(
+            spec.otherAccountId,
+          )})`,
+        );
         await releaseHeld();
         assert.equal(
           await evaluate(
@@ -554,10 +579,16 @@ test(
           false,
         );
         await evaluate(`window.testRouter.push('/portfolio/${derived}')`);
-        await waitFor(contains(spec.accountId));
+        await waitFor(
+          `document.querySelector('${section}')?.textContent.includes(${JSON.stringify(
+            spec.accountId,
+          )})`,
+        );
         await signal('rebind');
         await click('刷新记录');
-        await waitFor(contains('STRATEGY / 1.0.0'));
+        await showAccountDetails();
+        await waitFor(contains('策略管理'));
+        await waitFor(contains('1.0.0'));
         await waitFor(
           `document.querySelector('.heading h2')?.textContent.trim()==='P01-ACCOUNT-UPDATED'`,
         );
@@ -566,8 +597,8 @@ test(
         // Current market input is unavailable; original H snapshots still load by their own ID.
         await signal('offline');
         await click('刷新记录');
-        await rowClick(spec.date, '查看快照');
-        await waitFor(contains(spec.snapshotId));
+        await showSnapshots();
+        await checkSnapshot();
         await waitFor(contains('500.00'));
         await evaluate(`window.testRouter.push('/portfolio')`);
         await waitFor(
@@ -603,7 +634,7 @@ test(
         );
         assert.equal(
           await evaluate(
-            `document.querySelector('.el-table__body-wrapper').innerText.includes('H账户')`,
+            `document.querySelector('.el-table__body-wrapper').innerText.includes('账户')`,
           ),
           false,
         );
@@ -625,9 +656,13 @@ test(
           )} && !document.querySelector('.el-loading-mask')`,
         );
         await rowClick('P01-ACCOUNT-BROWSER', '详情');
-        await waitFor(`document.querySelector('${section}') && ${contains(spec.accountId)}`);
-        await rowClick(spec.date, '查看快照');
-        await waitFor(contains(spec.snapshotId));
+        await waitFor(
+          `document.querySelector('${section}') && document.querySelector('${section}').textContent.includes(${JSON.stringify(
+            spec.accountId,
+          )})`,
+        );
+        await showSnapshots();
+        await checkSnapshot();
         await fs.writeFile(
           resultFile,
           JSON.stringify({ id: derived, snapshotId: spec.snapshotId }),

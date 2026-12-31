@@ -2129,7 +2129,7 @@ class PortfolioApiIntegrationTest {
         com.fasterxml.jackson.databind.JsonNode unavailable = objectMapper.valueToTree(incomplete.getBody().data());
         assertThat(unavailable.path("complete").asBoolean()).isFalse();
         assertThat(unavailable.path("totalAssets").isNull()).isTrue();
-        assertThat(unavailable.path("diagnostics").toString()).contains("H08-FIRST", "H08-SECOND", "没有H原日终");
+        assertThat(unavailable.path("diagnostics").toString()).contains("H08-FIRST", "H08-SECOND", "暂无日终记录");
         assertThat(SERVICES.portfolioJdbc().queryForObject("SELECT COUNT(*) FROM research_account_snapshot", Integer.class))
             .isEqualTo(2);
     }
@@ -2515,7 +2515,7 @@ class PortfolioApiIntegrationTest {
         }
     }
 
-    /** 原快照修订让旧收益STALE；缺失/失效不跨点，显式重算保留旧版。 */
+    /** 日终修订让旧收益STALE；缺失/失效不跨点，显式重算保留旧版。 */
     @Test
     void accountReturnsSnapshotCorrectionsInvalidateOldResultAndRecalculateExplicitly() throws Exception {
         String id = snapshotPendingAccount("returns-correction");

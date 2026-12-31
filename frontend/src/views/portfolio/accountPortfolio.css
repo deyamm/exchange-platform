@@ -1,0 +1,253 @@
+.account-portfolio {
+  margin-top: 24px;
+  color: var(--el-text-color-primary);
+}
+
+.account-portfolio .section-toolbar,
+.account-portfolio-snapshot .section-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.account-portfolio h3,
+.account-portfolio h4,
+.account-portfolio-snapshot h3 {
+  margin: 0;
+  font-weight: 600;
+}
+
+.account-portfolio h3 {
+  font-size: 16px;
+}
+
+.account-portfolio h4 {
+  margin-bottom: 16px;
+  font-size: 14px;
+}
+
+.account-portfolio .compact {
+  margin-bottom: 12px;
+}
+
+.account-portfolio .compact h4 {
+  margin: 0;
+}
+
+.account-portfolio .toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.account-portfolio .toolbar-actions .el-button + .el-button {
+  margin-left: 0;
+}
+
+.account-portfolio .asset-summary {
+  min-height: 80px;
+}
+
+.account-portfolio .metric-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.account-portfolio .metric-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px 20px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 8px;
+  background: var(--el-fill-color-extra-light);
+  overflow-wrap: anywhere;
+}
+
+.account-portfolio .metric-card > span,
+.account-portfolio .metric-card small,
+.account-portfolio .subtle,
+.account-portfolio .security-cell small,
+.account-portfolio-snapshot .security-cell small {
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.account-portfolio .metric-card strong {
+  font-size: clamp(18px, 1.6vw, 26px);
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+.account-portfolio .metric-card.featured {
+  border-color: var(--el-color-primary-light-7);
+  background: var(--el-color-primary-light-9);
+}
+
+.account-portfolio .metric-card.featured strong {
+  color: var(--el-color-primary);
+}
+
+.account-portfolio .status-note {
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+  margin: 12px 0;
+}
+
+.account-portfolio .basis-details,
+.account-portfolio-snapshot .basis-details {
+  margin-top: 18px;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.account-portfolio .basis-details summary,
+.account-portfolio-snapshot .basis-details summary {
+  cursor: pointer;
+  color: var(--el-color-primary);
+}
+
+.account-portfolio .account-details .el-descriptions {
+  margin-top: 12px;
+}
+
+.account-portfolio .account-tabs {
+  margin-top: 24px;
+}
+
+.account-portfolio .account-tabs > .el-tabs__header .el-tabs__item {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.account-portfolio .el-tabs__content {
+  padding-top: 10px;
+}
+
+.account-portfolio .security-cell,
+.account-portfolio-snapshot .security-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 0;
+}
+
+.account-portfolio .security-cell strong,
+.account-portfolio-snapshot .security-cell strong {
+  font-weight: 500;
+}
+
+.account-portfolio .el-table,
+.account-portfolio-snapshot .el-table {
+  font-variant-numeric: tabular-nums;
+}
+
+.account-portfolio .el-table th.el-table__cell {
+  background: var(--el-fill-color-light);
+  color: var(--el-text-color-regular);
+}
+
+.account-portfolio .el-pagination {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+
+.account-portfolio .count {
+  display: inline-block;
+  margin-left: 6px;
+  color: var(--el-color-primary);
+  font-size: 13px;
+}
+
+.account-portfolio .analysis-toolbar p {
+  margin: 8px 0 0;
+}
+
+.account-portfolio .performance-metrics {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.account-portfolio .structure-metrics {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.account-portfolio .panel-block {
+  min-width: 0;
+  margin-top: 20px;
+  padding: 18px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 8px;
+}
+
+.account-portfolio .distribution-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 18px;
+}
+
+.account-portfolio .comparison-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 36px;
+  font-size: 13px;
+}
+
+.account-portfolio .comparison-row b {
+  margin-left: 8px;
+  font-size: 16px;
+}
+
+.account-portfolio .info-strip {
+  padding: 12px;
+  border-radius: 4px;
+  background: var(--el-fill-color-light);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.account-portfolio .report-details {
+  margin-top: 20px;
+}
+
+.account-portfolio .el-alert {
+  margin-bottom: 14px;
+}
+
+.account-portfolio-snapshot {
+  min-height: 160px;
+}
+
+.account-portfolio-snapshot pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 1100px) {
+  .account-portfolio .metric-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .account-portfolio .distribution-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 600px) {
+  .account-portfolio .metric-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .account-portfolio .metric-card,
+  .account-portfolio .panel-block {
+    padding: 14px;
+  }
+}

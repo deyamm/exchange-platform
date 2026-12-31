@@ -62,7 +62,7 @@
           <el-table-column prop="accountName" label="账户" />
           <el-table-column prop="accountCode" label="编码" />
           <el-table-column prop="status" label="状态" />
-          <el-table-column prop="currency" label="原币种" />
+          <el-table-column prop="currency" label="币种" />
           <el-table-column prop="valuationDate" label="估值日" />
           <el-table-column prop="revision" label="日终修订" />
           <el-table-column prop="totalAssets" label="历史总资产"
@@ -164,7 +164,7 @@ async function load() {
     if (current === serial) result.value = value;
   } catch (failure) {
     if (current === serial)
-      error.value = failure instanceof Error ? failure.message : '多账户原日终汇总失败';
+      error.value = failure instanceof Error ? failure.message : '多账户日终汇总失败';
   } finally {
     if (current === serial) loading.value = false;
   }

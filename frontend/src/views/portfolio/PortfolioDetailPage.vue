@@ -1,6 +1,9 @@
 <template>
   <div class="portfolio-detail">
-    <el-card v-loading="loading">
+    <el-card
+      v-loading="loading"
+      :class="{ 'account-detail-card': portfolio?.source === 'ACCOUNT' }"
+    >
       <template v-if="portfolio">
         <div class="heading">
           <div>
@@ -21,7 +24,6 @@
             </span>
           </div>
           <div class="heading-actions">
-            <el-button v-if="portfolio.capabilities.canEdit" @click="edit">编辑基础信息</el-button>
             <el-button type="primary" @click="router.push('/portfolio')">返回列表</el-button>
             <el-button v-if="manualPortfolio" @click="draftOpen = true">编辑草稿</el-button>
             <el-button v-if="portfolio.source === 'INDEPENDENT'" @click="configurationsOpen = true"
@@ -29,12 +31,27 @@
             >
           </div>
         </div>
-        <el-descriptions :column="3" border>
+        <div v-if="portfolio.source === 'ACCOUNT'" class="account-meta">
+          <el-tag effect="plain">账户组合</el-tag>
+          <span>{{ portfolio.portfolioType === 'STRATEGY' ? '策略管理' : '手动管理' }}</span>
+          <span>股票 · 现金</span>
+          <span>持仓 {{ portfolio.memberCount }} 只</span>
+          <span
+            >基准
+            {{
+              portfolio.benchmark
+                ? `${portfolio.benchmark.targetCode} ${portfolio.benchmark.targetName}`
+                : '未设置'
+            }}</span
+          >
+          <p v-if="portfolio.description">{{ portfolio.description }}</p>
+        </div>
+        <el-descriptions v-else :column="3" border>
           <el-descriptions-item label="组合类型">{{
             portfolio.portfolioType === 'STRATEGY' ? '策略' : '自定义'
           }}</el-descriptions-item>
           <el-descriptions-item label="组合来源">{{
-            portfolio.source === 'ACCOUNT' ? 'H账户 · 只读' : '独立'
+            portfolio.source === 'ACCOUNT' ? '账户' : '独立'
           }}</el-descriptions-item>
           <el-descriptions-item label="资产类别">
             {{ portfolio.assetTypes.map(targetTypeText).join('、') || '不限定' }}
@@ -143,12 +160,6 @@
           :account-id="portfolio.accountId"
           @changed="refreshMaster"
         />
-        <AccountAnalysis
-          v-if="portfolio.source === 'ACCOUNT' && portfolio.accountId"
-          :key="`${portfolio.id}-analysis`"
-          :portfolio-id="portfolio.id"
-          :account-id="portfolio.accountId"
-        />
         <el-alert
           v-if="
             portfolio.source === 'INDEPENDENT' &&
@@ -203,7 +214,6 @@ import { useRoute, useRouter } from 'vue-router';
 import { getPortfolio, getPortfolioStrategy } from '/@/api/portfolio/portfolioApi';
 import type { PortfolioView, PortfolioStrategyView } from '/@/types/portfolio';
 import AccountPortfolio from './AccountPortfolio.vue';
-import AccountAnalysis from './AccountAnalysis.vue';
 import PortfolioDraftEditor from './PortfolioDraftEditor.vue';
 import PortfolioStrategyRuntime from './PortfolioStrategyRuntime.vue';
 import PortfolioConfigurations from './PortfolioConfigurations.vue';
@@ -292,10 +302,6 @@ async function refreshMaster() {
   }
 }
 
-function edit() {
-  void router.push({ path: '/portfolio', query: { edit: String(route.params.id) } });
-}
-
 watch(
   () => route.params.id,
   () => {
@@ -360,5 +366,26 @@ pre {
 .portfolio-tabs :deep(.performance),
 .portfolio-tabs :deep(.valuations) {
   margin-top: 0;
+}
+
+.account-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 22px;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}
+
+.account-meta p {
+  flex-basis: 100%;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.account-detail-card .heading {
+  align-items: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
 }
 </style>

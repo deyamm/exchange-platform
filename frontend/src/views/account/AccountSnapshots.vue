@@ -84,7 +84,7 @@
       <div v-if="detail" data-testid="snapshot-detail" class="snapshot-detail">
         <el-alert v-if="error" :title="error" type="error" :closable="false" />
         <h4>
-          {{ detail.tradeDate }} · 原快照修订 {{ detail.revision }} ·
+          {{ detail.tradeDate }} · 修订号 {{ detail.revision }} ·
           {{ statusLabel(detail.status) }}
         </h4>
         <el-alert
@@ -116,7 +116,7 @@
         <h4>当时持仓与估值</h4>
         <el-table :data="detail.positions" max-height="440" row-key="assetCode" size="small">
           <el-table-column prop="assetCode" label="股票" width="120" />
-          <el-table-column prop="quantity" label="原持仓数量" min-width="150"
+          <el-table-column prop="quantity" label="持仓数量" min-width="150"
             ><template #default="{ row }">{{
               formatQuantity(row.quantity)
             }}</template></el-table-column
@@ -137,7 +137,7 @@
           >
         </el-table>
         <details>
-          <summary>查看原输入和价格依据</summary>
+          <summary>查看输入与价格依据</summary>
           <pre>{{ detail.basisJson }}</pre>
           <pre v-for="position in detail.positions" :key="position.assetCode"
             >{{ position.assetCode }}：{{ position.evidenceJson }}</pre

@@ -95,7 +95,7 @@ public class AccountPortfolioAnalysisServiceImpl implements AccountPortfolioAnal
                 ObjectNode returned = result.path("points").get(i).deepCopy();
                 returned.remove("drawdown");
                 if (!original.equals(returned)) {
-                    throw new IllegalArgumentException("H原收益点被修改");
+                    throw new IllegalArgumentException("账户收益记录被修改");
                 }
             }
         } catch (RuntimeException failure) {
@@ -130,7 +130,7 @@ public class AccountPortfolioAnalysisServiceImpl implements AccountPortfolioAnal
         authorize(id);
         PortfolioPerformanceReport row = reports.selectById(reportId);
         if (row == null || !id.equals(row.getPortfolioId())) {
-            throw new BusinessException(40401, "账户分析原件不存在");
+            throw new BusinessException(40401, "账户分析记录不存在");
         }
         return view(row, true);
     }
@@ -174,7 +174,7 @@ public class AccountPortfolioAnalysisServiceImpl implements AccountPortfolioAnal
             try {
                 result.set("result", json.readTree(row.getResultJson()));
             } catch (java.io.IOException failure) {
-                throw new IllegalStateException("P账户分析原件损坏", failure);
+                throw new IllegalStateException("账户分析记录损坏", failure);
             }
         }
         return result;

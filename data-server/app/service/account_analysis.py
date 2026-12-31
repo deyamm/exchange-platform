@@ -69,19 +69,19 @@ def _calculate(plan):
         points.append(value)
     result["points"] = points
     metrics = {"intervalReturn": metric(number(saved.summary["intervalReturn"])) if valid
-               else metric(reason="H原收益区间不完整")}
+               else metric(reason="账户收益区间不完整")}
     if valid:
         metrics.update(risk_metrics(daily, number(saved.points[-1]["nav"]) / number(saved.points[0]["nav"]),
                                     plan.risk_free_daily, plan.risk_free_config_id))
         metrics["maxDrawdown"] = metric(maximum)
     else:
         for key in ("maxDrawdown", "annualizedReturn", "annualizedVolatility", "sharpe"):
-            metrics[key] = metric(reason="H原收益区间不完整")
+            metrics[key] = metric(reason="账户收益区间不完整")
     result["metrics"] = metrics
     endpoint = original.snapshots[-1] if original.snapshots and original.snapshots[-1].trade_date == original.end_date else None
     checked = {point["tradeDate"]: point["status"] for point in saved.points}
     if endpoint is not None and checked.get(endpoint.trade_date.isoformat()) not in {"VALID", "SEGMENT_ENDED"}:
-        result["structure"] = dict(status="UNAVAILABLE", reason="终点H原日终未通过账务/份额核对", members=[], distributions={})
+        result["structure"] = dict(status="UNAVAILABLE", reason="期末日终的账务或份额未通过核对", members=[], distributions={})
     else:
         result["structure"] = structure(endpoint, snapshots)
     result["contributions"] = contributions(plan, valid)
@@ -93,7 +93,7 @@ def _calculate(plan):
 def structure(snapshot, originals):
     """仅用H实际市值分母；无目标配置，因此不制造配置权重/偏离。"""
     if snapshot is None or snapshot.status != "VALID":
-        return dict(status="UNAVAILABLE", reason="终点缺少有效H原日终", members=[], distributions={})
+        return dict(status="UNAVAILABLE", reason="期末缺少有效日终记录", members=[], distributions={})
     total = number(snapshot.total_assets)
     positions = snapshot.positions
     names = {p["assetCode"]: p["assetName"] for p in originals[snapshot.snapshot_id]["positions"]}
@@ -120,13 +120,13 @@ def structure(snapshot, originals):
                 members=ranked, distributions=distributions, topN=5,
                 topWeight=metric(sum((number(p["marketValue"]) for p in ranked[:5]), ZERO) / total)
                     if total > 0 and ranked else metric(reason="无有效证券集中度"),
-                classificationDiagnostic="交易所来自原证券身份；历史行业/板块未覆盖，保留UNKNOWN")
+                classificationDiagnostic="交易所按证券代码分类；缺少历史行业或板块数据时列为未分类")
 
 
 def contributions(plan, valid):
     """实际标的贡献=期末市值-期初市值+期间成交/权益净现金。费用已在净现金中。"""
     if not valid:
-        return dict(status="UNAVAILABLE", reason="H原收益区间不完整", members=[])
+        return dict(status="UNAVAILABLE", reason="账户收益区间不完整", members=[])
     first, last = plan.return_plan.snapshots[0], plan.return_plan.snapshots[-1]
     events = {e.id: e for e in plan.return_plan.events}
     movements = {m.event_id: m for m in plan.movements}
@@ -212,7 +212,7 @@ def market_performance(plan, originals, checked):
         values = [(p, series.get(p.asset_code, {}).get(day)) for p in snapshot.positions]
         available = bool(values) and all(r is not None for _, r in values)
         value = sum((number(p.market_value) / total * r for p, r in values), ZERO) if available else None
-        weighted.append(dict(tradeDate=day, value=metric(value, None if available else "原行情样本不足")))
+        weighted.append(dict(tradeDate=day, value=metric(value, None if available else "行情样本不足")))
     return dict(basis="H_ORIGINAL_MARKET_EVIDENCE_END_VALUE_WEIGHTS", diagnostic="日终资产权重的成分行情展示，非账户实际收益；缺证据不补造", daily=weighted,
                 correlation=dict(pairs=pairs, status="AVAILABLE" if pairs else "UNAVAILABLE",
-                                 reason=None if pairs else "原行情标的超过50个，相关性未裁剪计算" if len(codes) > 50 else "少于两个有原行情证据的标的"))
+                                 reason=None if pairs else "股票超过50只，暂不计算相关性" if len(codes) > 50 else "有行情数据的股票不足两只"))
