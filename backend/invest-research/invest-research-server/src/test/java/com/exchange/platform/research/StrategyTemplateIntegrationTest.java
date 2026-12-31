@@ -4127,6 +4127,7 @@ class StrategyTemplateIntegrationTest {
                 "INSERT INTO md_market_asset_index(asset_code,asset_name,launch_date,end_date) VALUES('B01.TEST','Historical benchmark','2020-01-01','2026-12-24')");
         sql.update(
                 "INSERT INTO md_sync_batch(master_data_type,dataset_code,sync_type,status,published_at) VALUES('MARKET_ASSET_INDEX','B01_ISOLATED','FULL','PUBLISHED',NOW())");
+        byte[] coverage = Files.readAllBytes(directory.resolve("runner-coverage.json"));
         Files.deleteIfExists(directory.resolve("runner-coverage.json"));
         ObjectNode request = b01Request(publication, "b01-benchmark-key").put("benchmarkCode", "B01.TEST");
         request.put("startDate", "2026-12-19");
@@ -4135,6 +4136,10 @@ class StrategyTemplateIntegrationTest {
         assertThat(preview.at("/observation/configurationValid").asBoolean()).isTrue();
         assertThat(preview.at("/observation/dependenciesAvailable").asBoolean()).isFalse();
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_task", Integer.class)).isZero();
+        assertThat(b01Http("", request).path("code").asInt()).isEqualTo(50301);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_task", Integer.class)).isZero();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_artifact_reference", Integer.class)).isZero();
+        Files.write(directory.resolve("runner-coverage.json"), coverage);
         com.exchange.platform.research.api.response.BacktestTaskView task = backtests().create(request);
         assertThat(task.plan().at("/environment/benchmark/targetCode").asText()).isEqualTo("B01.TEST");
         assertThat(task.plan().at("/environment/startDate").asText()).isEqualTo("2026-12-19");

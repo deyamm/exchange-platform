@@ -1,206 +1,422 @@
 <template>
   <div class="result-page">
-    <h2>回测原结果</h2>
-    <router-link to="/backtest-tasks">创建任务与执行进度</router-link>
-    <el-alert v-if="error" :title="error" type="error" :closable="false" />
-    <el-form inline @submit.prevent="filter">
-      <el-form-item label="原任务"><el-input v-model="draft.taskId" /></el-form-item>
-      <el-form-item label="策略身份"><el-input v-model="draft.strategyId" /></el-form-item>
-      <el-form-item label="固定版本身份"><el-input v-model="draft.versionId" /></el-form-item>
-      <el-form-item label="自动标签原文"
-        ><el-input v-model="draft.automaticLabel" placeholder="可复制下方自动标签"
-      /></el-form-item>
-      <el-form-item label="用户标签"><el-input v-model="draft.label" /></el-form-item>
-      <el-form-item label="状态">
-        <el-select v-model="draft.status" clearable>
-          <el-option label="执行成功" value="SUCCEEDED" />
-          <el-option label="失败诊断" value="FAILED" />
-          <el-option label="取消诊断" value="CANCELLED" />
-        </el-select>
-      </el-form-item>
-      <el-button :loading="loading" data-testid="filter-results" @click="filter"
-        >筛选原结果</el-button
-      >
-    </el-form>
-    <el-table :data="rows" row-key="attemptId" empty-text="暂无匹配的终结尝试">
-      <el-table-column prop="taskId" label="原任务" min-width="200" />
-      <el-table-column prop="attemptNo" label="尝试" width="70" />
-      <el-table-column prop="status" label="原执行状态" />
-      <el-table-column label="固定配置">
-        <template #default="{ row }"
-          >{{ row.request.version }} · {{ row.request.startDate }}～{{
-            row.request.endDate
-          }}</template
-        >
-      </el-table-column>
-      <el-table-column label="用户标签">
-        <template #default="{ row }">{{ row.userLabels.join('、') || '未设置' }}</template>
-      </el-table-column>
-      <el-table-column label="原结果操作" min-width="190">
-        <template #default="{ row }">
-          <el-button :data-testid="`open-${row.attemptId}`" @click="open(row)">回看</el-button>
-          <el-button
-            v-if="row.analysisId && row.status === 'SUCCEEDED'"
-            :data-testid="`pick-${row.attemptId}`"
-            @click="pick(row)"
-          >
-            {{
-              selected.some((item) => item.attemptId === row.attemptId) ? '移出比较' : '加入比较'
-            }}
-          </el-button>
-          <span v-else>无正式绩效</span>
-        </template>
-      </el-table-column>
-    </el-table>
-    <el-pagination
-      :current-page="page"
-      :page-size="20"
-      :total="total"
-      layout="prev, pager, next, total"
-      @current-change="loadList"
-    />
-
-    <el-card
-      v-if="detail"
-      header="原任务 / 尝试回看"
-      data-testid="result-detail"
-      :key="detail.attemptId"
-    >
-      <p data-testid="result-identity">{{ detail.taskId }} / {{ detail.attemptId }}</p>
-      <el-button @click="loadDetail(detail.taskId, detail.attemptId)"
-        >重新读取原结果与标签</el-button
-      >
-      <p>{{ detail.notice }}</p>
-      <p>
-        自动标签：<el-tag v-for="tag in detail.automaticLabels" :key="tag">{{ tag }}</el-tag>
-      </p>
-      <p>用户标签（每行一个，最多20个）：</p>
-      <el-input
-        v-model="labelDraft"
-        type="textarea"
-        :rows="3"
-        data-testid="result-labels"
-        :disabled="writing"
-      />
-      <el-button data-testid="save-result-labels" :loading="writing" @click="saveLabels"
-        >保存用户标签</el-button
-      >
-      <p v-if="labelMessage" data-testid="label-message">{{ labelMessage }}</p>
-      <el-alert
-        v-if="detail.analysis.status !== 'SUCCEEDED'"
-        title="此尝试没有正式成功绩效；以下原记录仅供诊断。"
-        type="warning"
-        :closable="false"
-      />
-      <p v-if="detail.analysis.id">
-        原分析：<span data-testid="result-analysis-id">{{ detail.analysis.id }}</span>
-      </p>
-      <p>
-        原H账户：{{ detail.attempt.accountId || '未创建' }}；原收益：{{
-          detail.attempt.returnId || '未形成'
-        }}
-      </p>
-      <router-link
-        :to="{
-          path: '/backtest-tasks',
-          query: { taskId: detail.taskId, attemptId: detail.attemptId },
-        }"
-        >查看原曲线、成交、资金及持仓</router-link
-      >
+    <header class="page-heading">
+      <h2>回测结果</h2>
+      <el-button @click="router.push('/backtest-tasks')">回测任务</el-button>
+    </header>
+    <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
+    <section class="surface">
+      <el-form label-position="top" @submit.prevent="filter">
+        <div class="result-filters">
+          <el-form-item label="任务编号"
+            ><el-input v-model="draft.taskId" clearable placeholder="全部任务"
+          /></el-form-item>
+          <el-form-item label="用户标签"
+            ><el-input v-model="draft.label" clearable placeholder="输入标签"
+          /></el-form-item>
+          <el-form-item label="执行状态">
+            <el-select v-model="draft.status" clearable placeholder="全部状态">
+              <el-option label="已完成" value="SUCCEEDED" /><el-option
+                label="执行失败"
+                value="FAILED"
+              /><el-option label="已取消" value="CANCELLED" />
+            </el-select>
+          </el-form-item>
+          <div class="filter-actions actions">
+            <el-button
+              type="primary"
+              :loading="loading"
+              data-testid="filter-results"
+              @click="filter"
+              >查询</el-button
+            >
+            <el-button @click="resetFilters">重置</el-button>
+            <el-button link type="primary" @click="advanced = !advanced">{{
+              advanced ? '收起筛选' : '更多筛选'
+            }}</el-button>
+          </div>
+        </div>
+        <div v-if="advanced" class="result-filters">
+          <el-form-item label="策略编号"
+            ><el-input v-model="draft.strategyId" clearable
+          /></el-form-item>
+          <el-form-item label="版本编号"
+            ><el-input v-model="draft.versionId" clearable
+          /></el-form-item>
+          <el-form-item label="系统标签"
+            ><el-input v-model="draft.automaticLabel" clearable placeholder="输入完整标签"
+          /></el-form-item>
+        </div>
+      </el-form>
+      <div class="section-heading">
+        <h3>
+          结果列表 <span class="muted">{{ total }} 条记录</span>
+        </h3>
+        <el-button :loading="loading" @click="loadList(page)">刷新</el-button>
+      </div>
       <el-table
-        v-if="detail.analysis.result"
-        :data="
-          Object.entries(detail.analysis.result.metrics).map(([name, value]) => ({
-            name,
-            ...value,
-          }))
-        "
+        :data="rows"
+        v-loading="loading"
+        row-key="attemptId"
+        empty-text="暂无匹配结果"
+        @row-click="open"
       >
-        <el-table-column prop="name" label="指标" />
-        <el-table-column label="数值 / 不可用原因">
-          <template #default="{ row }">{{ metricText(row, row.name) }}</template>
+        <el-table-column label="任务 / 执行记录" min-width="235"
+          ><template #default="{ row }"
+            ><el-button
+              link
+              type="primary"
+              :data-testid="`open-${row.attemptId}`"
+              @click.stop="open(row)"
+              >{{ row.taskId }}</el-button
+            >
+            <div class="subline">
+              第 {{ row.attemptNo }} 次执行 · {{ row.request.strategyId }}
+            </div></template
+          ></el-table-column
+        >
+        <el-table-column label="策略版本" min-width="90"
+          ><template #default="{ row }">v{{ row.request.version }}</template></el-table-column
+        >
+        <el-table-column label="回测区间" min-width="210"
+          ><template #default="{ row }"
+            >{{ row.request.startDate }} ～ {{ row.request.endDate }}</template
+          ></el-table-column
+        >
+        <el-table-column label="状态" min-width="110"
+          ><template #default="{ row }"
+            ><el-tag :type="statusType(row.status)">{{ statusText(row.status) }}</el-tag>
+            <div v-if="row.status === 'SUCCEEDED' && !row.analysisId" class="subline">
+              待生成分析
+            </div></template
+          ></el-table-column
+        >
+        <el-table-column label="用户标签" min-width="150"
+          ><template #default="{ row }"
+            ><div v-if="row.userLabels.length" class="tags">
+              <el-tag v-for="tag in row.userLabels" :key="tag" size="small" type="info">{{
+                tag
+              }}</el-tag>
+            </div>
+            <span v-else class="muted">—</span></template
+          ></el-table-column
+        >
+        <el-table-column label="操作" min-width="190" fixed="right">
+          <template #default="{ row }">
+            <el-button link type="primary" @click.stop="open(row)">查看结果</el-button>
+            <el-button
+              v-if="row.analysisId && row.status === 'SUCCEEDED'"
+              link
+              type="primary"
+              :disabled="
+                selected.length >= 4 && !selected.some((item) => item.attemptId === row.attemptId)
+              "
+              :data-testid="`pick-${row.attemptId}`"
+              @click.stop="pick(row)"
+              >{{
+                selected.some((item) => item.attemptId === row.attemptId) ? '取消比较' : '加入比较'
+              }}</el-button
+            >
+          </template>
         </el-table-column>
       </el-table>
-      <el-collapse>
-        <el-collapse-item title="固定版本、原参数、环境、日历与数据依据" name="configuration">
-          <pre>{{ pretty(detail.configuration) }}</pre>
-        </el-collapse-item>
-        <el-collapse-item title="执行原状态、异常及S/H引用" name="attempt">
-          <pre>{{ pretty(detail.attempt) }}</pre>
-        </el-collapse-item>
-      </el-collapse>
-      <h4>原执行事件与数据依据</h4>
-      <el-button :loading="eventsLoading" @click="loadEvents(eventPage)">刷新原事件</el-button>
-      <pre data-testid="result-events">{{ pretty(events) }}</pre>
       <el-pagination
-        :current-page="eventPage"
+        class="pagination"
+        :current-page="page"
         :page-size="20"
-        :total="eventTotal"
-        layout="prev, pager, next, total"
-        @current-change="loadEvents"
+        :total="total"
+        :pager-count="5"
+        layout="total, prev, pager, next"
+        @current-change="loadList"
       />
-    </el-card>
+    </section>
 
-    <el-card header="已选原结果比较">
-      <p>已选 {{ selected.length }} / 4；翻页或编辑筛选不会改变已选原身份。</p>
-      <p v-for="item in selected" :key="item.attemptId">
-        {{ item.taskId }} / {{ item.attemptId }}
-        <el-button @click="remove(item.attemptId)">移出</el-button>
-      </p>
+    <section v-if="selected.length" class="surface compare-bar">
+      <div>
+        <b>已选 {{ selected.length }} / 4</b>
+        <div class="tags">
+          <el-tag
+            v-for="item in selected"
+            :key="item.attemptId"
+            closable
+            @close="remove(item.attemptId)"
+            >{{ item.taskId }} / {{ item.attemptId }}</el-tag
+          >
+        </div>
+      </div>
       <el-button
         data-testid="compare-results"
+        type="primary"
         :disabled="selected.length < 2"
         :loading="comparing"
         @click="compare"
-        >读取原比较矩阵</el-button
+        >比较结果</el-button
       >
+    </section>
+
+    <el-drawer
+      :model-value="detailVisible"
+      title="回测结果"
+      size="min(1180px, 100vw)"
+      destroy-on-close
+      @update:model-value="closeDetail"
+    >
+      <el-skeleton v-if="detailLoading" :rows="8" animated />
+      <el-alert
+        v-else-if="!detail"
+        :title="error || '结果未能加载'"
+        type="error"
+        :closable="false"
+      />
+      <div v-if="detail" :key="detail.attemptId" class="detail-stack" data-testid="result-detail">
+        <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
+        <section class="detail-section">
+          <div class="section-heading">
+            <div>
+              <h3>第 {{ detail.attempt.attemptNo }} 次执行</h3>
+              <div class="subline" data-testid="result-identity">
+                {{ detail.taskId }} / {{ detail.attemptId }}
+              </div>
+            </div>
+            <div class="actions">
+              <el-tag :type="statusType(detail.attempt.status)">{{
+                statusText(detail.attempt.status)
+              }}</el-tag
+              ><el-button
+                :loading="detailLoading"
+                @click="loadDetail(detail.taskId, detail.attemptId)"
+                >刷新结果</el-button
+              >
+            </div>
+          </div>
+          <div class="summary-grid">
+            <div class="summary-item">
+              <span>策略版本</span><strong>v{{ detail.configuration.request.version }}</strong>
+            </div>
+            <div class="summary-item">
+              <span>回测区间</span><b>{{ detail.configuration.request.startDate }}</b>
+              <div class="subline">至 {{ detail.configuration.request.endDate }}</div>
+            </div>
+            <div class="summary-item">
+              <span>初始资金（元）</span
+              ><strong>{{ formatMoney(detail.configuration.request.initialCapital) }}</strong>
+            </div>
+          </div>
+          <div class="toolbar labels-heading">
+            <span class="muted">用户标签</span
+            ><el-button link type="primary" @click="editLabels">编辑标签</el-button>
+          </div>
+          <div class="tags">
+            <el-tag v-for="tag in detail.annotation.labels" :key="tag">{{ tag }}</el-tag
+            ><span v-if="!detail.annotation.labels.length" class="muted">未设置</span>
+          </div>
+        </section>
+        <el-alert
+          v-if="detail.attempt.status !== 'SUCCEEDED'"
+          title="执行未完成，以下保留排错记录。"
+          type="warning"
+          :closable="false"
+          show-icon
+        />
+        <el-alert
+          v-else-if="detail.analysis.status !== 'SUCCEEDED'"
+          title="尚未生成绩效分析，可前往任务详情生成。"
+          type="info"
+          :closable="false"
+        />
+        <el-button v-if="detail.analysis.status !== 'SUCCEEDED'" @click="openExecution"
+          >查看执行详情</el-button
+        >
+        <el-tabs v-model="detailTab">
+          <el-tab-pane
+            v-if="detail.analysis.status === 'SUCCEEDED'"
+            label="绩效与明细"
+            name="analysis"
+          >
+            <BacktestAnalysisPanel
+              v-if="detailTab === 'analysis'"
+              :task-id="detail.taskId"
+              :attempt-id="detail.attemptId"
+              :analysis-id="detail.analysis.id"
+              read-only
+            />
+          </el-tab-pane>
+          <el-tab-pane label="执行日志" name="events">
+            <div class="section-heading">
+              <h4>执行日志</h4>
+              <el-button :loading="eventsLoading" @click="loadEvents(eventPage)"
+                >刷新日志</el-button
+              >
+            </div>
+            <div data-testid="result-events">
+              <el-table :data="events" v-loading="eventsLoading" empty-text="暂无日志">
+                <el-table-column prop="sequenceNo" label="序号" width="70" />
+                <el-table-column label="回测时点" min-width="165"
+                  ><template #default="{ row }">{{
+                    row.logicalTime?.replace('T', ' ')
+                  }}</template></el-table-column
+                >
+                <el-table-column label="环节" min-width="100"
+                  ><template #default="{ row }">{{
+                    phaseText(row.phase)
+                  }}</template></el-table-column
+                >
+                <el-table-column label="状态" min-width="100"
+                  ><template #default="{ row }">{{
+                    statusText(row.status)
+                  }}</template></el-table-column
+                >
+                <el-table-column label="数据依据" min-width="120"
+                  ><template #default="{ row }"
+                    ><details>
+                      <summary>查看</summary>
+                      <pre>{{ pretty(row) }}</pre>
+                    </details></template
+                  ></el-table-column
+                >
+              </el-table>
+            </div>
+            <el-pagination
+              class="pagination"
+              :current-page="eventPage"
+              :page-size="20"
+              :total="eventTotal"
+              :pager-count="5"
+              layout="total, prev, pager, next"
+              @current-change="loadEvents"
+            />
+          </el-tab-pane>
+          <el-tab-pane label="配置与依据" name="configuration">
+            <el-descriptions :column="1" border>
+              <el-descriptions-item label="分析编号"
+                ><span data-testid="result-analysis-id">{{
+                  detail.analysis.id || '尚未生成'
+                }}</span></el-descriptions-item
+              >
+              <el-descriptions-item label="回测账户">{{
+                detail.attempt.accountId || '未创建'
+              }}</el-descriptions-item>
+              <el-descriptions-item label="收益编号">{{
+                detail.attempt.returnId || '尚未生成'
+              }}</el-descriptions-item>
+            </el-descriptions>
+            <div class="tags">
+              <el-tag v-for="tag in detail.automaticLabels" :key="tag" type="info">{{
+                tag
+              }}</el-tag>
+            </div>
+            <el-collapse>
+              <el-collapse-item title="任务配置与交易规则" name="configuration">
+                <pre>{{ pretty(detail.configuration) }}</pre>
+              </el-collapse-item>
+              <el-collapse-item title="执行诊断与关联信息" name="attempt">
+                <pre>{{ pretty(detail.attempt) }}</pre>
+              </el-collapse-item>
+            </el-collapse>
+          </el-tab-pane>
+        </el-tabs>
+      </div>
+    </el-drawer>
+
+    <el-dialog
+      v-model="labelsVisible"
+      title="编辑标签"
+      width="480px"
+      :style="{ maxWidth: 'calc(100vw - 24px)' }"
+      :close-on-click-modal="false"
+      :close-on-press-escape="!writing"
+      :show-close="!writing"
+      append-to-body
+    >
+      <el-form label-position="top"
+        ><el-form-item label="用户标签（每行一个，最多 20 个）"
+          ><el-input
+            v-model="labelDraft"
+            type="textarea"
+            :rows="5"
+            data-testid="result-labels"
+            :disabled="writing" /></el-form-item
+      ></el-form>
+      <p v-if="labelMessage" data-testid="label-message">{{ labelMessage }}</p>
+      <template #footer
+        ><el-button :disabled="writing" @click="labelsVisible = false">取消</el-button
+        ><el-button
+          data-testid="save-result-labels"
+          type="primary"
+          :loading="writing"
+          @click="saveLabels"
+          >保存标签</el-button
+        ></template
+      >
+    </el-dialog>
+
+    <el-dialog
+      v-model="comparisonVisible"
+      title="结果比较"
+      width="1200px"
+      :style="{ maxWidth: 'calc(100vw - 24px)' }"
+      append-to-body
+    >
+      <el-alert v-if="error" :title="error" type="error" :closable="false" />
+      <el-skeleton v-if="comparing" :rows="6" animated />
       <div v-if="comparison" data-testid="comparison">
-        <p>{{ comparison.notice }}</p>
-        <p>
-          差异：{{
+        <el-alert
+          v-if="comparison.differences.some((item) => item.different)"
+          :title="
+            '比较口径存在差异：' +
             comparison.differences
               .filter((item) => item.different)
               .map((item) => dimensionName(item.dimension))
-              .join('、') || '所列维度相同'
-          }}
-        </p>
+              .join('、')
+          "
+          type="warning"
+          :closable="false"
+          show-icon
+        />
         <el-table :data="metricNames.map((name) => ({ name }))">
-          <el-table-column prop="name" label="指标（小数）" />
+          <el-table-column label="指标" min-width="120"
+            ><template #default="{ row }">{{
+              metricLabels[row.name] || row.name
+            }}</template></el-table-column
+          >
           <el-table-column
             v-for="column in comparison.columns"
             :key="column.identity.attemptId"
-            :label="column.identity.taskId"
+            :label="`${column.identity.taskId} / ${column.identity.attemptId}`"
             min-width="220"
-          >
-            <template #default="{ row }">{{
+            ><template #default="{ row }">{{
               metricText(column.metrics[row.name], row.name)
-            }}</template>
-          </el-table-column>
-        </el-table>
-        <el-table :data="comparison.differences">
-          <el-table-column label="口径维度"
-            ><template #default="{ row }"
-              >{{ dimensionName(row.dimension) }}{{ row.different ? '（不同）' : '' }}</template
-            ></el-table-column
+            }}</template></el-table-column
           >
-          <el-table-column
-            v-for="column in comparison.columns"
-            :key="column.identity.attemptId"
-            :label="column.identity.analysisId"
-            min-width="240"
-          >
-            <template #default="{ row }">
-              <pre>{{ pretty(column.basis[row.dimension]) }}</pre>
-            </template>
-          </el-table-column>
         </el-table>
+        <details>
+          <summary>查看比较口径</summary>
+          <el-table :data="comparison.differences">
+            <el-table-column label="比较项" min-width="140"
+              ><template #default="{ row }"
+                >{{ dimensionName(row.dimension) }}{{ row.different ? '（不同）' : '' }}</template
+              ></el-table-column
+            >
+            <el-table-column
+              v-for="column in comparison.columns"
+              :key="column.identity.attemptId"
+              :label="column.identity.attemptId"
+              min-width="220"
+              ><template #default="{ row }">
+                <pre>{{ pretty(column.basis[row.dimension]) }}</pre>
+              </template></el-table-column
+            >
+          </el-table>
+        </details>
       </div>
-    </el-card>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { formatDecimal, formatRatio } from '/@/utils/investmentDisplay';
+import BacktestAnalysisPanel from './BacktestAnalysisPanel.vue';
+import { statusText, statusType, phaseText, metricLabels, requestMessage } from './backtestDisplay';
+import { formatMoney, formatDecimal, formatRatio } from '/@/utils/investmentDisplay';
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
@@ -222,15 +438,27 @@ import type {
 
 const route = useRoute();
 const router = useRouter();
+const advanced = ref(false);
+const detailLoading = ref(false);
+const detailVisible = computed(
+  () => typeof route.query.taskId === 'string' && typeof route.query.attemptId === 'string',
+);
+const detailTab = ref('analysis');
+const labelsVisible = ref(false);
+const comparisonVisible = ref(false);
 const draft = reactive({
-  taskId: '',
+  taskId: typeof route.query.taskId === 'string' ? route.query.taskId : '',
   strategyId: '',
   versionId: '',
   label: '',
   automaticLabel: '',
   status: '',
 });
-const committed = ref<BacktestResultFilter>({ pageNo: 1, pageSize: 20 });
+const committed = ref<BacktestResultFilter>({
+  pageNo: 1,
+  pageSize: 20,
+  ...(draft.taskId ? { taskId: draft.taskId } : {}),
+});
 const rows = ref<BacktestResultSummary[]>([]);
 const page = ref(1);
 const total = ref(0);
@@ -267,7 +495,7 @@ function metricText(metric?: BacktestMetric, key = ''): string {
       : key === 'sharpe'
       ? formatDecimal(metric.value)
       : formatRatio(metric.value)
-    : `不可用：${metric?.reason || '无原指标'}`;
+    : `不可用：${metric?.reason || '暂无指标'}`;
 }
 /** Friendly dimension names; the original basis itself remains unmodified. */
 function dimensionName(name: string): string {
@@ -276,9 +504,9 @@ function dimensionName(name: string): string {
       {
         interval: '区间',
         version: '固定版本',
-        parameters: '原参数及模型',
+        parameters: '策略参数',
         capital: '初始资金',
-        benchmark: '原基准',
+        benchmark: '比较基准',
         dailyRules: '日级交易规则',
         calculationVersion: '计算版本',
         metricRules: '绩效规则',
@@ -294,7 +522,36 @@ function pretty(value: unknown): string {
 }
 /** Error messages are scoped by the caller's request generation. */
 function message(cause: unknown): string {
-  return cause instanceof Error ? cause.message : '原结果请求失败';
+  return requestMessage(cause);
+}
+/** 标签采用编辑副本，取消不修改列表或保存记录。 */
+function editLabels(): void {
+  if (!detail.value) return;
+  labelDraft.value = detail.value.annotation.labels.join('\n');
+  labelMessage.value = '';
+  labelsVisible.value = true;
+}
+function resetFilters(): void {
+  Object.assign(draft, {
+    taskId: '',
+    strategyId: '',
+    versionId: '',
+    label: '',
+    automaticLabel: '',
+    status: '',
+  });
+  filter();
+}
+async function closeDetail(visible: boolean): Promise<void> {
+  if (visible) return;
+  await router.replace({ query: { ...route.query, taskId: undefined, attemptId: undefined } });
+}
+function openExecution(): void {
+  if (!detail.value) return;
+  void router.push({
+    path: '/backtest-tasks',
+    query: { taskId: detail.value.taskId, attemptId: detail.value.attemptId },
+  });
 }
 /** Commit a copy of filters; later draft edits cannot mutate displayed result context. */
 function filter(): void {
@@ -329,6 +586,8 @@ async function open(row: Pick<BacktestResultSummary, 'taskId' | 'attemptId'>): P
 /** A new detail invalidates pending writes and event reads before network work. */
 async function loadDetail(task: string, attempt: string): Promise<void> {
   const token = ++detailEpoch;
+  detailLoading.value = true;
+  labelsVisible.value = false;
   ++labelEpoch;
   ++eventEpoch;
   writing.value = false;
@@ -342,10 +601,13 @@ async function loadDetail(task: string, attempt: string): Promise<void> {
     const result = await getBacktestResult(task, attempt);
     if (!active || token !== detailEpoch) return;
     detail.value = result;
+    detailTab.value = result.analysis.status === 'SUCCEEDED' ? 'analysis' : 'events';
     labelDraft.value = result.annotation.labels.join('\n');
     void loadEvents(1);
   } catch (cause) {
     if (active && token === detailEpoch) error.value = message(cause);
+  } finally {
+    if (active && token === detailEpoch) detailLoading.value = false;
   }
 }
 /** Annotation failure keeps the editable draft; a conflict requires an explicit reread. */
@@ -365,7 +627,8 @@ async function saveLabels(): Promise<void> {
     if (!active || generation !== detailEpoch || token !== labelEpoch) return;
     original.annotation = result;
     labelDraft.value = result.labels.join('\n');
-    labelMessage.value = '用户标签已保存，原配置与绩效保持原值。';
+    labelMessage.value = '标签已保存';
+    labelsVisible.value = false;
     void loadList(page.value);
   } catch (cause) {
     if (active && generation === detailEpoch && token === labelEpoch)
@@ -387,7 +650,7 @@ async function loadEvents(next: number): Promise<void> {
     eventTotal.value = result.total;
     eventPage.value = next;
   } catch (cause) {
-    if (active && token === eventEpoch) error.value = `原事件未更新：${message(cause)}`;
+    if (active && token === eventEpoch) error.value = `日志未更新：${message(cause)}`;
   } finally {
     if (active && token === eventEpoch) eventsLoading.value = false;
   }
@@ -418,13 +681,14 @@ function invalidateComparison(): void {
 async function compare(): Promise<void> {
   if (selected.value.length < 2) return;
   const token = ++comparisonEpoch;
+  comparisonVisible.value = true;
   comparing.value = true;
   error.value = '';
   try {
     const result = await compareBacktestResults(selected.value.map((item) => ({ ...item })));
     if (active && token === comparisonEpoch) comparison.value = result;
   } catch (cause) {
-    if (active && token === comparisonEpoch) error.value = `矩阵未更新：${message(cause)}`;
+    if (active && token === comparisonEpoch) error.value = `比较结果未更新：${message(cause)}`;
   } finally {
     if (active && token === comparisonEpoch) comparing.value = false;
   }
@@ -446,7 +710,7 @@ watch(
             ),
         )
       )
-        throw new Error('无效原身份');
+        throw new Error('无效记录编号');
       if (JSON.stringify(parsed) === JSON.stringify(selected.value)) return;
       ++comparisonEpoch;
       comparing.value = false;
@@ -458,7 +722,7 @@ watch(
       comparing.value = false;
       comparison.value = undefined;
       selected.value = [];
-      error.value = '比较原身份不合法，请重新选择。';
+      error.value = '比较记录编号不合法，请重新选择。';
     }
   },
   { immediate: true },
@@ -472,6 +736,8 @@ watch(
       ++labelEpoch;
       ++eventEpoch;
       detail.value = undefined;
+      labelsVisible.value = false;
+      detailLoading.value = false;
       writing.value = false;
       eventsLoading.value = false;
     }
@@ -489,22 +755,48 @@ onBeforeUnmount(() => {
 });
 </script>
 
+<style scoped src="./backtest.css"></style>
 <style scoped>
-.result-page {
-  padding: 20px;
+.result-filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(140px, 1fr)) auto;
+  gap: 16px;
 }
-.el-card,
-.el-form,
-.el-pagination {
+.result-filters :deep(.el-select) {
+  width: 100%;
+}
+.filter-actions {
+  padding-top: 28px;
+  align-self: start;
+}
+.compare-bar {
+  position: sticky;
+  bottom: 16px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  box-shadow: var(--el-box-shadow-light);
+}
+.labels-heading {
   margin-top: 16px;
 }
-.el-tag {
-  margin: 4px;
+@media (max-width: 1050px) {
+  .result-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .filter-actions {
+    padding-top: 0;
+  }
 }
-pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  max-height: 480px;
-  overflow: auto;
+@media (max-width: 600px) {
+  .result-filters {
+    grid-template-columns: 1fr;
+  }
+  .compare-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
 }
 </style>

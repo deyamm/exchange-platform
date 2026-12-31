@@ -1,99 +1,161 @@
 <template>
-  <section data-testid="backtest-execution">
-    <h3>历史执行</h3>
-    <el-alert v-if="error" type="error" :title="error" :closable="false" />
-    <el-button
-      data-testid="start-backtest"
-      type="primary"
-      :loading="writing"
-      :disabled="writing || loading || !canStart"
-      @click="start"
-    >
-      {{ latest ? '从头重试' : '启动回测' }}
-    </el-button>
-    <el-button :loading="loading" :disabled="writing" @click="refresh">刷新进度</el-button>
-    <p v-if="ready && !latest && !loading">尚无执行尝试。</p>
-    <p v-if="latest">最新尝试：{{ latest.attemptNo }} · {{ statusText(latest.status) }}</p>
-    <el-table :data="attempts" row-key="id" empty-text="暂无执行尝试" @row-click="select">
-      <el-table-column prop="attemptNo" label="尝试" width="80" />
-      <el-table-column label="状态"
-        ><template #default="scope">{{ statusText(scope.row.status) }}</template></el-table-column
-      >
-      <el-table-column label="已完成交易日"
-        ><template #default="scope"
-          >{{ scope.row.completedDays }} / {{ scope.row.totalDays }}</template
-        ></el-table-column
-      >
-      <el-table-column prop="logicalTime" label="历史时点（上海）" min-width="190" />
-      <el-table-column prop="phase" label="当前环节" />
-      <el-table-column label="操作"
-        ><template #default="scope"
-          ><el-button @click.stop="select(scope.row)">查看尝试</el-button></template
-        ></el-table-column
-      >
-    </el-table>
-    <el-pagination
-      v-model:current-page="attemptPage"
-      :page-size="20"
-      :total="attemptTotal"
-      layout="prev, pager, next"
-      @current-change="refresh"
-    />
-    <div v-if="selected" data-testid="backtest-attempt">
-      <p>
-        尝试身份：{{ selected.id }}；{{ statusText(selected.status) }}；完成
-        {{ selected.completedDays }} / {{ selected.totalDays }} 个交易日
-      </p>
-      <p>历史时点：{{ selected.logicalTime }}；环节：{{ selected.phase }}</p>
-      <p>
-        历史账户：{{ selected.accountId || '尚未初始化' }}；策略实例：{{
-          selected.instanceId || '尚未初始化'
-        }}
-      </p>
-      <el-button
-        v-if="['QUEUED', 'RUNNING', 'CANCEL_REQUESTED'].includes(selected.status)"
-        data-testid="cancel-backtest"
-        :disabled="writing"
-        :loading="writing"
-        @click="cancel"
-        >取消执行</el-button
-      >
-      <p v-if="selected.status === 'SUCCEEDED'">历史执行已完成。</p>
-      <BacktestAnalysisPanel
-        v-if="selected.status === 'SUCCEEDED'"
-        :task-id="taskId"
-        :attempt-id="selected.id"
-      />
-      <p v-if="['FAILED', 'CANCELLED'].includes(selected.status)">
-        本次尝试的中间事实保留供排查；重试从起始日期创建新账户和策略状态。
-      </p>
-      <pre v-if="Object.keys(selected.diagnostic).length">{{ pretty(selected.diagnostic) }}</pre>
-      <h4>原事件与事实引用</h4>
-      <p v-if="!events.length">当前页暂无事件。</p>
-      <div v-for="event in events" :key="event.id" class="receipt">
-        <p>
-          {{ event.sequenceNo }} · {{ event.logicalTime }} · {{ event.phase }} · {{ event.status }}
-        </p>
-        <details>
-          <summary>查看原证据引用</summary>
-          <pre>{{ pretty(event.evidence) }}</pre>
-        </details>
+  <section class="detail-stack" data-testid="backtest-execution">
+    <div class="section-heading">
+      <h3>执行记录</h3>
+      <div class="actions">
+        <el-button :loading="loading" :disabled="writing" @click="refresh">刷新进度</el-button>
+        <el-button
+          v-if="canStart"
+          data-testid="start-backtest"
+          type="primary"
+          :loading="writing"
+          :disabled="writing || loading"
+          @click="start"
+          >{{ latest ? '重新执行' : '启动回测' }}</el-button
+        >
       </div>
+    </div>
+    <el-alert v-if="error" type="error" :title="error" :closable="false" show-icon />
+    <div>
+      <el-table
+        :data="attempts"
+        v-loading="loading"
+        row-key="id"
+        empty-text="尚未执行，点击“启动回测”开始"
+        highlight-current-row
+        :current-row-key="selected?.id"
+        @row-click="select"
+      >
+        <el-table-column label="执行记录" width="100"
+          ><template #default="{ row }">第 {{ row.attemptNo }} 次</template></el-table-column
+        >
+        <el-table-column label="状态" width="110"
+          ><template #default="{ row }"
+            ><el-tag :type="statusType(row.status)">{{ statusText(row.status) }}</el-tag></template
+          ></el-table-column
+        >
+        <el-table-column label="交易日进度" min-width="150"
+          ><template #default="{ row }"
+            ><el-progress :percentage="progress(row)" :show-text="false" />
+            <div class="subline">{{ row.completedDays }} / {{ row.totalDays }} 天</div></template
+          ></el-table-column
+        >
+        <el-table-column label="回测时点" min-width="165"
+          ><template #default="{ row }">{{
+            row.logicalTime?.replace('T', ' ') || '—'
+          }}</template></el-table-column
+        >
+        <el-table-column label="环节" min-width="100"
+          ><template #default="{ row }">{{ phaseText(row.phase) }}</template></el-table-column
+        >
+        <el-table-column label="操作" width="100" fixed="right"
+          ><template #default="{ row }"
+            ><el-button link type="primary" @click.stop="select(row)">查看详情</el-button></template
+          ></el-table-column
+        >
+      </el-table>
       <el-pagination
-        v-model:current-page="eventPage"
+        class="pagination"
+        v-model:current-page="attemptPage"
         :page-size="20"
-        :total="eventTotal"
-        layout="prev, pager, next"
-        @current-change="loadEvents"
+        :total="attemptTotal"
+        :pager-count="5"
+        layout="total, prev, pager, next"
+        @current-change="refresh"
       />
+    </div>
+    <div v-if="selected" class="detail-section" data-testid="backtest-attempt">
+      <div class="section-heading">
+        <div>
+          <h4>第 {{ selected.attemptNo }} 次执行</h4>
+          <div class="subline">
+            {{ statusText(selected.status) }} · {{ selected.completedDays }} /
+            {{ selected.totalDays }} 个交易日
+          </div>
+        </div>
+        <div class="actions">
+          <el-button
+            v-if="['QUEUED', 'RUNNING', 'CANCEL_REQUESTED'].includes(selected.status)"
+            data-testid="cancel-backtest"
+            type="danger"
+            plain
+            :disabled="writing || selected.status === 'CANCEL_REQUESTED'"
+            :loading="writing"
+            @click="cancel"
+            >取消执行</el-button
+          >
+          <el-button
+            v-if="['SUCCEEDED', 'FAILED', 'CANCELLED'].includes(selected.status)"
+            type="primary"
+            plain
+            @click="
+              router.push({ path: '/backtest-results', query: { taskId, attemptId: selected.id } })
+            "
+            >查看结果</el-button
+          >
+        </div>
+      </div>
+      <el-alert
+        v-if="['FAILED', 'CANCELLED'].includes(selected.status)"
+        title="重新执行将从起始日期开始。"
+        type="info"
+        :closable="false"
+      />
+      <pre v-if="Object.keys(selected.diagnostic).length">{{ pretty(selected.diagnostic) }}</pre>
+      <el-tabs v-model="activeTab" class="panel-tabs">
+        <el-tab-pane v-if="selected.status === 'SUCCEEDED'" label="绩效分析" name="analysis">
+          <BacktestAnalysisPanel
+            v-if="activeTab === 'analysis'"
+            :task-id="taskId"
+            :attempt-id="selected.id"
+          />
+        </el-tab-pane>
+        <el-tab-pane label="执行日志" name="events">
+          <el-empty v-if="!events.length" description="暂无日志" :image-size="64" />
+          <div v-for="event in events" :key="event.id" class="receipt">
+            <div class="toolbar">
+              <b>{{ event.sequenceNo }} · {{ phaseText(event.phase) }}</b
+              ><span class="muted"
+                >{{ event.logicalTime?.replace('T', ' ') }} · {{ statusText(event.status) }}</span
+              >
+            </div>
+            <details>
+              <summary>数据依据</summary>
+              <pre>{{ pretty(event.evidence) }}</pre>
+            </details>
+          </div>
+          <el-pagination
+            class="pagination"
+            v-model:current-page="eventPage"
+            :page-size="20"
+            :total="eventTotal"
+            :pager-count="5"
+            layout="total, prev, pager, next"
+            @current-change="loadEvents"
+          />
+        </el-tab-pane>
+        <el-tab-pane label="关联信息" name="references">
+          <el-descriptions :column="1" border>
+            <el-descriptions-item label="执行编号">{{ selected.id }}</el-descriptions-item>
+            <el-descriptions-item label="回测账户">{{
+              selected.accountId || '尚未初始化'
+            }}</el-descriptions-item>
+            <el-descriptions-item label="策略实例">{{
+              selected.instanceId || '尚未初始化'
+            }}</el-descriptions-item>
+          </el-descriptions>
+        </el-tab-pane>
+      </el-tabs>
     </div>
   </section>
 </template>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
+import { statusText, statusType, phaseText, requestMessage } from './backtestDisplay';
 import BacktestAnalysisPanel from './BacktestAnalysisPanel.vue';
-import type { BacktestAttempt, BacktestAttemptStatus, BacktestEvent } from '/@/types/backtest';
+import type { BacktestAttempt, BacktestEvent } from '/@/types/backtest';
 import {
   startBacktestAttempt,
   cancelBacktestAttempt,
@@ -102,8 +164,17 @@ import {
   listBacktestEvents,
 } from '/@/api/backtest/taskApi';
 
+const router = useRouter();
+const activeTab = ref('events');
+const progress = (attempt: BacktestAttempt) =>
+  attempt.totalDays
+    ? Math.min(100, Math.round((attempt.completedDays / attempt.totalDays) * 100))
+    : 0;
 const props = defineProps<{ taskId: string; attemptId?: string }>();
-const emit = defineEmits<{ (event: 'select-attempt', id: string): void }>();
+const emit = defineEmits<{
+  (event: 'select-attempt', id: string): void;
+  (event: 'status-change', status: BacktestAttempt['status']): void;
+}>();
 const attempts = ref<BacktestAttempt[]>([]);
 const latest = ref<BacktestAttempt | null>(null);
 const selected = ref<BacktestAttempt | null>(null);
@@ -127,18 +198,13 @@ const pretty = (value: unknown) => JSON.stringify(value, null, 2);
 const canStart = computed(
   () => ready.value && (!latest.value || ['FAILED', 'CANCELLED'].includes(latest.value.status)),
 );
-const labels: Record<BacktestAttemptStatus, string> = {
-  QUEUED: '排队中',
-  RUNNING: '执行中',
-  CANCEL_REQUESTED: '取消中',
-  TERMINATING: '终结处理中',
-  SUCCEEDED: '执行完成',
-  FAILED: '执行失败',
-  CANCELLED: '已取消',
-};
-const statusText = (status: BacktestAttemptStatus) => labels[status] || status;
-const message = (failure: unknown) =>
-  failure instanceof Error ? failure.message : '回测执行请求失败';
+const message = requestMessage;
+watch(
+  () => latest.value?.status,
+  (status) => {
+    if (status) emit('status-change', status);
+  },
+);
 
 /** A read captures both task generation and page; old responses cannot replace a new selection. */
 async function refresh(): Promise<void> {
@@ -190,6 +256,7 @@ async function refresh(): Promise<void> {
 /** Original attempts remain independently selectable after retry. */
 async function select(row: BacktestAttempt): Promise<void> {
   ++selectionEpoch;
+  activeTab.value = row.status === 'SUCCEEDED' ? 'analysis' : 'events';
   selected.value = row;
   eventPage.value = 1;
   events.value = [];
@@ -341,15 +408,10 @@ onBeforeUnmount(() => {
 });
 </script>
 
+<style scoped src="./backtest.css"></style>
 <style scoped>
 .receipt {
-  border-bottom: 1px solid var(--el-border-color);
-  padding: 8px 0;
-}
-pre {
-  max-height: 400px;
-  overflow: auto;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+  padding: 12px 0;
 }
 </style>

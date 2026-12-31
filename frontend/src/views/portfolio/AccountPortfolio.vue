@@ -1,20 +1,20 @@
 <template>
   <section data-testid="account-portfolio">
     <el-divider content-position="left">H账户资产（只读）</el-divider>
-    <p>当前账务、原日终与原收益各按自身日期展示；配置权重及偏离无账户配置依据。</p>
+    <p>当前账务、日终与收益各按各自日期展示；配置权重及偏离无账户配置依据。</p>
     <el-button @click="refreshAll">刷新记录</el-button>
     <el-button
       link
       type="primary"
       @click="router.push({ path: '/account', query: { account: accountId } })"
     >
-      查看H原账户
+      查看账户
     </el-button>
     <el-alert v-if="error" type="error" :title="error" :closable="false" />
     <template v-if="detail">
       <el-alert type="info" :title="detail.diagnostic" :closable="false" />
       <el-descriptions :column="2" border v-loading="loading">
-        <el-descriptions-item label="H原账户ID">{{ accountId }}</el-descriptions-item>
+        <el-descriptions-item label="账户编号">{{ accountId }}</el-descriptions-item>
         <el-descriptions-item label="账务时点 / 修订"
           >{{ detail.source.account.businessTime }} /
           {{ detail.source.account.version }}</el-descriptions-item
@@ -41,7 +41,7 @@
           >{{ detail.source.account.managementMode }} /
           {{ detail.source.strategyVersion || '未关联' }}</el-descriptions-item
         >
-        <el-descriptions-item label="原策略ID">{{
+        <el-descriptions-item label="策略编号">{{
           detail.source.strategyId || '未关联'
         }}</el-descriptions-item>
         <el-descriptions-item label="固定版本ID">{{
@@ -84,24 +84,24 @@
         {{ detail.source.valuationUnavailableReason }}
       </p>
       <p v-else>
-        H原净值：{{ formatNav(detail.source.netValue) }} · 原日终：{{
+        历史净值：{{ formatNav(detail.source.netValue) }} · 日终记录：{{
           detail.source.latestSnapshot?.tradeDate
         }}
-        · 原收益ID：{{ detail.source.returnId }}
+        · 收益编号：{{ detail.source.returnId }}
       </p>
     </template>
-    <h3>H原日终历史</h3>
+    <h3>日终历史</h3>
     <el-alert v-if="historyError" type="error" :title="historyError" :closable="false" />
     <el-table :data="history" row-key="id" v-loading="historyLoading">
       <el-table-column prop="tradeDate" label="交易日" width="120" />
-      <el-table-column prop="revision" label="原修订" width="80" />
+      <el-table-column prop="revision" label="修订号" width="80" />
       <el-table-column prop="status" label="有效性" min-width="120" />
-      <el-table-column prop="totalAssets" label="原总资产（元）" min-width="140"
+      <el-table-column prop="totalAssets" label="历史总资产（元）" min-width="140"
         ><template #default="{ row }">{{ formatMoney(row.totalAssets) }}</template></el-table-column
       >
       <el-table-column label="快照详情" min-width="150"
         ><template #default="s"
-          ><el-button link @click="openSnapshot(s.row.id)">查看原快照</el-button></template
+          ><el-button link @click="openSnapshot(s.row.id)">查看快照</el-button></template
         ></el-table-column
       >
     </el-table>
@@ -116,7 +116,7 @@
     <div v-if="original" data-testid="account-portfolio-original" v-loading="originalLoading">
       <h4>{{ original.tradeDate }} · 修订 {{ original.revision }} · {{ original.status }}</h4>
       <p>
-        原快照ID：{{ original.id }} · 原账务修订：{{ original.accountVersion }} · 形成于
+        快照编号：{{ original.id }} · 账务修订号：{{ original.accountVersion }} · 形成于
         {{ original.formedAt }}
       </p>
       <p>
@@ -125,23 +125,23 @@
       </p>
       <el-table :data="original.positions" row-key="assetCode">
         <el-table-column prop="assetCode" label="股票" />
-        <el-table-column prop="quantity" label="原数量"
+        <el-table-column prop="quantity" label="持仓数量"
           ><template #default="{ row }">{{
             formatQuantity(row.quantity)
           }}</template></el-table-column
         >
-        <el-table-column prop="price" label="原价格"
+        <el-table-column prop="price" label="估值价格"
           ><template #default="{ row }">{{ formatPrice(row.price) }}</template></el-table-column
         >
-        <el-table-column prop="sourceDate" label="原价格日期" />
-        <el-table-column prop="marketValue" label="原市值（元）"
+        <el-table-column prop="sourceDate" label="价格日期" />
+        <el-table-column prop="marketValue" label="历史市值（元）"
           ><template #default="{ row }">{{
             formatMoney(row.marketValue)
           }}</template></el-table-column
         >
       </el-table>
       <details>
-        <summary>H原输入与依据</summary>
+        <summary>输入与依据</summary>
         <pre>{{ original.basisJson }}</pre>
       </details>
     </div>

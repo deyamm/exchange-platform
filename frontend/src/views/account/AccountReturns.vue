@@ -29,7 +29,7 @@
       </div>
       <div class="control-actions">
         <el-button type="primary" :loading="busy" @click="calculate">计算并保存收益</el-button
-        ><el-button :disabled="busy || loading" @click="reload">重载原收益</el-button>
+        ><el-button :disabled="busy || loading" @click="reload">刷新收益</el-button>
       </div>
     </div>
     <el-alert
@@ -43,7 +43,7 @@
       <div class="result-heading">
         <div>
           <span class="eyebrow">已保存分析结果</span>
-          <h4>{{ detail.startDate }} 至 {{ detail.endDate }} · 原账户收益</h4>
+          <h4>{{ detail.startDate }} 至 {{ detail.endDate }} · 账户收益</h4>
           <p>计算时间 {{ detail.createdAt }} · 日期输入仅用于新计算</p>
         </div>
         <el-tag :type="detail.status === 'STALE' || error ? 'warning' : 'info'">{{
@@ -90,7 +90,7 @@
         <div class="result-meta">
           <span
             >有效净值样本 <strong>{{ result.summary.validSamples }}</strong></span
-          ><span>日终原快照 / 份额法 / CNY</span><span>费用已包含在成本及已实现盈亏中</span>
+          ><span>日终快照 / 份额法 / CNY</span><span>费用已包含在成本及已实现盈亏中</span>
         </div>
         <AccountReturnCharts :result="result" />
         <div class="daily-region">
@@ -235,7 +235,7 @@
             <el-table-column
               v-if="dailyGroup === 'basis'"
               prop="shares"
-              label="原资金份额"
+              label="资金份额"
               min-width="180"
               ><template #default="{ row }">{{
                 formatQuantity(row.shares)
@@ -246,12 +246,12 @@
       </template>
       <el-alert
         v-else
-        title="已保存结果格式不可识别，完整原计算依据仍可查看"
+        title="已保存结果格式不可识别，计算依据仍可查看"
         type="error"
         :closable="false"
       />
       <details class="evidence">
-        <summary>查看原计算依据</summary>
+        <summary>查看计算依据</summary>
         <h4>原始输入</h4>
         <pre>{{ detail.inputJson }}</pre>
         <h4>保存结果</h4>
@@ -280,13 +280,13 @@
         <el-table-column prop="createdAt" label="计算时间" min-width="200" />
         <el-table-column label="依据状态" min-width="140">
           <template #default="s">{{
-            s.row.status === 'STALE' ? '源已变化，待重算' : '原结果可查'
+            s.row.status === 'STALE' ? '源已变化，待重算' : '历史结果可查'
           }}</template>
         </el-table-column>
         <el-table-column label="操作" width="110">
           <template #default="s"
             ><el-button link type="primary" :disabled="busy" @click.stop="open(s.row)"
-              >查看原收益</el-button
+              >查看收益</el-button
             ></template
           >
         </el-table-column>

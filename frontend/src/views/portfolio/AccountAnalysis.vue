@@ -2,15 +2,15 @@
   <section data-testid="account-analysis">
     <h3>账户结构、实际表现与贡献</h3>
     <p>
-      选择已保存的H原收益区间；本页读取原事实并保存P分析，不生成H收益。实际收益与成分行情表现分别展示。
+      选择已保存的账户收益区间，生成组合分析。实际收益与成分行情表现分别展示。
     </p>
     <el-table :data="returns" row-key="id">
       <el-table-column prop="startDate" label="起点日终" />
       <el-table-column prop="endDate" label="终点日终" />
-      <el-table-column prop="status" label="H原依据状态" />
+      <el-table-column prop="status" label="收益状态" />
       <el-table-column label="分析"
         ><template #default="s"
-          ><el-button :disabled="busy" @click="analyze(s.row.id)">读取此原收益</el-button></template
+          ><el-button :disabled="busy" @click="analyze(s.row.id)">分析此收益</el-button></template
         ></el-table-column
       >
     </el-table>
@@ -24,7 +24,7 @@
     <el-alert v-if="error" type="error" :title="error" :closable="false" />
     <div v-if="report?.result" v-loading="busy">
       <p data-testid="account-analysis-basis">
-        P原件 {{ report.id }} · H原收益 {{ report.returnId }} · {{ report.fromDate }} 至
+        分析记录 {{ report.id }} · 账户收益 {{ report.returnId }} · {{ report.fromDate }} 至
         {{ report.toDate }} · {{ report.result.sourceStatus }}
       </p>
       <el-alert
@@ -66,10 +66,10 @@
         {{ ratio(report.result.benchmark.excessReturn) }}
       </p>
       <el-table :data="report.result.points" row-key="tradeDate">
-        <el-table-column prop="tradeDate" label="原日期" />
-        <el-table-column prop="snapshotId" label="H原日终ID" />
-        <el-table-column prop="status" label="原状态" />
-        <el-table-column prop="nav" label="原净值"
+        <el-table-column prop="tradeDate" label="日期" />
+        <el-table-column prop="snapshotId" label="日终快照编号" />
+        <el-table-column prop="status" label="保存时状态" />
+        <el-table-column prop="nav" label="历史净值"
           ><template #default="{ row }">{{ formatNav(row.nav) }}</template></el-table-column
         >
         <el-table-column label="实际日收益"
@@ -80,7 +80,7 @@
       <p>
         {{
           report.result.structure.reason || report.result.structure.classificationDiagnostic
-        }}；原日终 {{ report.result.structure.snapshotId }} / 修订
+        }}；日终记录 {{ report.result.structure.snapshotId }} / 修订
         {{ report.result.structure.revision }} / 账务 {{ report.result.structure.accountVersion }}
       </p>
       <p>
@@ -95,7 +95,7 @@
             formatQuantity(row.quantity)
           }}</template></el-table-column
         >
-        <el-table-column prop="marketValue" label="原市值"
+        <el-table-column prop="marketValue" label="历史市值"
           ><template #default="{ row }">{{
             formatMoney(row.marketValue)
           }}</template></el-table-column
@@ -107,9 +107,9 @@
       <div v-for="(rows, key) in report.result.structure.distributions" :key="key">
         <p>{{ key }}</p>
         <el-table :data="rows" row-key="label"
-          ><el-table-column prop="label" label="原分类" /><el-table-column
+          ><el-table-column prop="label" label="分类" /><el-table-column
             prop="marketValue"
-            label="原市值"
+            label="历史市值"
             ><template #default="{ row }">{{
               formatMoney(row.marketValue)
             }}</template></el-table-column
@@ -150,11 +150,11 @@
         >
       </el-table>
       <h4>资产类别及行业贡献（原币种金额）</h4>
-      <p>行业缺少历史依据时单列UNKNOWN；旧原件未保存分类汇总时不补算。</p>
+      <p>行业缺少历史依据时单列UNKNOWN；历史记录未保存分类汇总时不补算。</p>
       <el-table
         :data="report.result.contributions.assetTypes || []"
         row-key="label"
-        empty-text="原件未提供资产类别汇总"
+        empty-text="记录未提供资产类别汇总"
       >
         <el-table-column prop="label" label="资产类别" /><el-table-column
           prop="contribution"
@@ -167,9 +167,9 @@
       <el-table
         :data="report.result.contributions.industries || []"
         row-key="label"
-        empty-text="原件未提供行业汇总"
+        empty-text="记录未提供行业汇总"
       >
-        <el-table-column prop="label" label="原行业" /><el-table-column
+        <el-table-column prop="label" label="历史行业" /><el-table-column
           prop="contribution"
           label="贡献"
           ><template #default="{ row }">{{
@@ -180,7 +180,7 @@
       <h4>成分行情表现与相关性</h4>
       <p>{{ report.result.componentMarketPerformance.diagnostic }}</p>
       <el-table :data="report.result.componentMarketPerformance.daily" row-key="tradeDate"
-        ><el-table-column prop="tradeDate" label="原日期" /><el-table-column
+        ><el-table-column prop="tradeDate" label="日期" /><el-table-column
           label="成分行情加权表现"
           ><template #default="s">{{ percent(s.row.value) }}</template></el-table-column
         ></el-table
@@ -199,13 +199,13 @@
         ></el-table
       >
     </div>
-    <h4>P账户分析原件</h4>
+    <h4>账户分析历史</h4>
     <el-table :data="history" row-key="id" @row-click="open"
-      ><el-table-column prop="id" label="原件ID" /><el-table-column
+      ><el-table-column prop="id" label="记录编号" /><el-table-column
         prop="fromDate"
         label="起始日" /><el-table-column prop="toDate" label="终止日" /><el-table-column
         prop="returnId"
-        label="H原收益"
+        label="账户收益"
     /></el-table>
     <el-pagination
       v-model:current-page="historyPage"

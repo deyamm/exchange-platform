@@ -295,7 +295,7 @@ test(
       await pause(100);
       assert.equal(await evaluate(`document.querySelector('.identity').textContent`), 'beta@2.0.0');
       await evaluate(`window.fixture.holdContent=true`);
-      await click('button', '查看原文件');
+      await click('button', '查看源文件');
       await waitFor(`!!window.fixture.releaseContent`);
       await navigate({ code: 'alpha', version: '1.0.0' });
       await waitFor(bodyContains('alpha@1.0.0'));
@@ -321,20 +321,20 @@ test(
       await click('button', '重新检查');
       await waitFor(`!document.body.innerText.includes('尚未进行重新检查')`);
       await input('.capability-form input', 'test-key');
-      await click('button', '查看原文件');
+      await click('button', '查看源文件');
       await waitFor(bodyContains('ORIGINAL_SOURCE_beta'));
       // Cleaning invalidates the displayed source and disables later reads/checks.
       await click('.cleanup-section .el-collapse-item__header', '代码文件清理');
       await click('button', '查看清理影响');
-      await waitFor(bodyContains('确认清理原代码'));
-      await click('button', '确认清理原代码');
+      await waitFor(bodyContains('确认清理源代码'));
+      await click('button', '确认清理源代码');
       await waitFor(`!!document.querySelector('.el-message-box')`);
       await click('.el-message-box button', '永久清理');
       await waitFor(bodyContains('代码已清理，不可执行'));
       assert.equal(await evaluate(`!!document.querySelector('.source-content')`), false);
       assert.equal(
         await evaluate(
-          `[...document.querySelectorAll('button')].find(e=>e.textContent.trim()==='查看原文件').disabled`,
+          `[...document.querySelectorAll('button')].find(e=>e.textContent.trim()==='查看源文件').disabled`,
         ),
         true,
       );

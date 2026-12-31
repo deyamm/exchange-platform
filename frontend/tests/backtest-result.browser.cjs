@@ -177,16 +177,21 @@ test('原结果标签、矩阵与清理制品停Python后的Chrome重载', { tim
     await waitFor(
       `document.querySelector('[data-testid="result-events"]').textContent.includes('planId')`,
     );
+    await click('编辑标签');
     await evaluate(
       `(()=>{const input=document.querySelector('[data-testid="result-labels"] textarea')||document.querySelector('textarea[data-testid="result-labels"]');input.value=['Chrome研究','独立标签'].join(String.fromCharCode(10));input.dispatchEvent(new Event('input',{bubbles:true}));})()`,
     );
-    await click('保存用户标签');
+    await click('保存标签');
     await waitFor(
-      `document.querySelector('[data-testid="label-message"]').textContent.includes('已保存')`,
+      `document.querySelector('[data-testid="result-detail"]').textContent.includes('独立标签')`,
     );
+    await click('编辑标签');
     await evaluate(
       `(()=>{const input=document.querySelector('[data-testid="result-labels"] textarea')||document.querySelector('textarea[data-testid="result-labels"]');input.value='未保存草稿';input.dispatchEvent(new Event('input',{bubbles:true}));const filter=document.querySelector('.result-page .el-form input');filter.value='未提交筛选';filter.dispatchEvent(new Event('input',{bubbles:true}));})()`,
     );
+    await click('取消');
+    await evaluate(`document.querySelector('.el-drawer__close-btn').click()`);
+    await click('重置');
     for (const identity of identities) {
       await evaluate(
         `document.querySelector('[data-testid="pick-${identity.attemptId}"]').click()`,
@@ -205,11 +210,8 @@ test('原结果标签、矩阵与清理制品停Python后的Chrome重载', { tim
       ),
       '未保存草稿',
     );
-    assert.equal(
-      await evaluate(`document.querySelector('.result-page .el-form input').value`),
-      '未提交筛选',
-    );
-    await click('读取原比较矩阵');
+    assert.equal(await evaluate(`document.querySelector('.result-page .el-form input').value`), '');
+    await click('比较结果');
     await waitFor(
       `document.querySelector('[data-testid="comparison"]')?.textContent.includes('不可用')`,
     );
@@ -224,6 +226,9 @@ test('原结果标签、矩阵与清理制品停Python后的Chrome重载', { tim
     );
     assert.equal(matrix.columns.length, 2);
     assert.equal(matrix.columns[1].metrics.annualizedReturn.status, 'UNAVAILABLE');
+    await evaluate(
+      `document.querySelector('[aria-label="结果比较"] .el-dialog__headerbtn').click()`,
+    );
     // Hold a real old-detail HTTP response, then switch identities before releasing it.
     await call('Fetch.enable', {
       patterns: [{ urlPattern: '*backtest-results*', requestStage: 'Response' }],
@@ -259,7 +264,7 @@ test('原结果标签、矩阵与清理制品停Python后的Chrome重载', { tim
       `document.querySelector('[data-testid="comparison"]')?.textContent.includes('不可用')`,
     );
     await waitFor(
-      `(document.querySelector('[data-testid="result-labels"] textarea')||document.querySelector('textarea[data-testid="result-labels"]')).value.includes('独立标签')`,
+      `document.querySelector('[data-testid="result-detail"]').textContent.includes('独立标签')`,
     );
     const reloaded = await evaluate(
       `fetch('/api/v1/research/backtest-results/${one.taskId}/${one.attemptId}').then(r=>r.json()).then(r=>r.data)`,

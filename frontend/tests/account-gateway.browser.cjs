@@ -683,7 +683,7 @@ test(
       assert.equal(revisions.data.records[0].reason, '浏览器复核日线修订');
       assert.equal(revisions.data.records[1].totalAssets, '910.00');
       persisted.snapshots = revisions.data.records;
-      await click('查看原收益');
+      await click('查看收益');
       await waitFor(
         `document.querySelector('[data-testid="return-detail"]')?.innerText.includes('源快照或账户基准已变化')`,
       );

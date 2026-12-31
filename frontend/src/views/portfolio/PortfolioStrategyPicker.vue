@@ -1,6 +1,6 @@
 <template>
   <section class="strategy-picker">
-    <el-form-item label="策略身份">
+    <el-form-item label="策略">
       <el-select v-model="strategyId" placeholder="选择已发布策略" @change="selectStrategy">
         <el-option
           v-for="item in strategies"
@@ -45,7 +45,7 @@
     <template v-if="selected">
       <p>继承类别：{{ selected.snapshot.assetTypes }}；构建模式：{{ selectedMode }}</p>
       <el-collapse>
-        <el-collapse-item title="固定策略原配置（只读）" name="fixed">
+        <el-collapse-item title="策略配置（只读）" name="fixed">
           <pre>{{ JSON.stringify(selected.snapshot, null, 2) }}</pre>
         </el-collapse-item>
       </el-collapse>
@@ -138,7 +138,7 @@ async function selectVersion() {
     emit('selected', result);
   } catch (failure) {
     if (token === epoch)
-      error.value = failure instanceof Error ? failure.message : '原版本加载失败';
+      error.value = failure instanceof Error ? failure.message : '发布版本加载失败';
   } finally {
     if (token === epoch) loading.value = false;
   }

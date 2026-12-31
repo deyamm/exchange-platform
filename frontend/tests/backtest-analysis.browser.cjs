@@ -183,7 +183,7 @@ test('正式分析精确文本、原曲线与停Python后的Chrome重载', { tim
     await waitFor(
       `document.querySelector('[data-testid="form-analysis"]') && !document.querySelector('[data-testid="form-analysis"]').disabled`,
     );
-    await click('计算并保存正式分析');
+    await click('生成分析');
     await waitFor(`document.querySelector('[data-testid="analysis-id"]')?.textContent`);
     const analysisId = await evaluate(
       `document.querySelector('[data-testid="analysis-id"]').textContent`,

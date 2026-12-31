@@ -1,151 +1,213 @@
 <template>
-  <section data-testid="backtest-analysis">
-    <h3>原绩效与交易持仓分析</h3>
-    <p>仅完整成功尝试形成正式分析。回看和筛选读取已保存原结果。</p>
-    <el-alert v-if="error" :title="error" type="error" :closable="false" />
-    <el-button :loading="loading" :disabled="writing" @click="reload">重载原分析</el-button>
-    <el-button
-      v-if="analysis?.status !== 'SUCCEEDED'"
-      data-testid="form-analysis"
-      type="primary"
-      :loading="writing"
-      :disabled="loading || writing"
-      @click="form"
-      >计算并保存正式分析</el-button
-    >
-    <p v-if="analysis?.status === 'NOT_FORMED'">尚未形成原分析。</p>
+  <section class="detail-stack" data-testid="backtest-analysis">
+    <div class="section-heading">
+      <h3>绩效分析</h3>
+      <div class="actions">
+        <el-button :loading="loading" :disabled="writing" @click="reload">刷新分析</el-button>
+        <el-button
+          v-if="!readOnly && analysis?.status !== 'SUCCEEDED'"
+          data-testid="form-analysis"
+          type="primary"
+          :loading="writing"
+          :disabled="loading || writing"
+          @click="form"
+          >生成分析</el-button
+        >
+      </div>
+    </div>
+    <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
+    <el-empty
+      v-if="analysis?.status === 'NOT_FORMED'"
+      description="尚未生成分析"
+      :image-size="64"
+    />
     <el-alert
       v-if="analysis?.diagnostic"
       :title="analysis.diagnostic"
       type="warning"
       :closable="false"
+      show-icon
     />
-    <div v-if="analysis?.result" data-testid="analysis-result">
-      <p>
-        原分析身份：<span data-testid="analysis-id">{{ analysis.id }}</span> ·
-        {{ analysis.calculationVersion }} · {{ analysis.createdAt }}
+    <div v-if="analysis?.result" class="analysis-content" data-testid="analysis-result">
+      <div class="summary-grid">
+        <div v-for="metric in metricRows" :key="metric.key" class="summary-item">
+          <span>{{ metric.label }}</span>
+          <strong :data-testid="`metric-${metric.key}`">{{
+            metricText(metric, metric.key)
+          }}</strong>
+        </div>
+      </div>
+      <section>
+        <h4>净值与收益走势</h4>
+        <div ref="curve" class="chart" data-testid="analysis-chart" />
+      </section>
+      <section v-if="analysis.result.benchmark.status === 'AVAILABLE'">
+        <h4>基准比较</h4>
+        <div class="summary-grid">
+          <div class="summary-item">
+            <span>同期策略收益</span
+            ><strong>{{ formatRatio(analysis.result.benchmark.accountReturn) }}</strong>
+          </div>
+          <div class="summary-item">
+            <span>基准收益</span
+            ><strong>{{ formatRatio(analysis.result.benchmark.benchmarkReturn) }}</strong>
+          </div>
+          <div class="summary-item">
+            <span>超额收益</span
+            ><strong>{{ formatRatio(analysis.result.benchmark.excessReturn) }}</strong>
+          </div>
+        </div>
+        <div ref="benchmarkCurve" class="chart" />
+      </section>
+      <p v-else class="muted">
+        基准比较：{{ analysis.result.benchmark.diagnostic || '未配置或暂无数据' }}
       </p>
-      <p>
-        原H账户 {{ analysis.accountId }}；原收益 {{ analysis.returnId }}；输入摘要
-        {{ analysis.inputDigest }}
-      </p>
-      <p>
-        计算区间：原INITIAL（净值1）至 {{ resultPoints.at(-1)?.tradeDate }}；有效日收益样本
-        {{ resultPoints.length }}
-        个。年化252交易日，样本标准差；年化及风险指标至少两个有效日收益。金额CNY，收益及权重为小数比率。
-      </p>
-      <p>
-        无风险日收益配置：{{ analysis.result.rules.riskFreeConfigId || '未配置' }}；{{
-          analysis.result.rules.riskFreeDaily || '不可用'
-        }}
-      </p>
-      <el-table :data="metricRows" row-key="key">
-        <el-table-column prop="label" label="指标" />
-        <el-table-column label="数值"
-          ><template #default="s"
-            ><span :data-testid="`metric-${s.row.key}`">{{
-              metricText(s.row, s.row.key)
-            }}</span></template
-          ></el-table-column
+      <section>
+        <h4>交易与盈亏 <span class="muted">金额单位：元</span></h4>
+        <el-descriptions :column="2" border data-testid="analysis-statistics">
+          <el-descriptions-item label="成交次数">{{
+            analysis.result.statistics.fillCount
+          }}</el-descriptions-item>
+          <el-descriptions-item label="成交额">{{
+            formatMoney(analysis.result.statistics.grossAmount)
+          }}</el-descriptions-item>
+          <el-descriptions-item label="交易费用">{{
+            formatMoney(analysis.result.statistics.fees)
+          }}</el-descriptions-item>
+          <el-descriptions-item label="分红">{{
+            formatMoney(analysis.result.statistics.dividends)
+          }}</el-descriptions-item>
+          <el-descriptions-item label="已实现盈亏">{{
+            formatMoney(analysis.result.statistics.realizedPnl)
+          }}</el-descriptions-item>
+          <el-descriptions-item label="未实现盈亏">{{
+            formatMoney(analysis.result.statistics.unrealizedPnl)
+          }}</el-descriptions-item>
+          <el-descriptions-item label="投资盈亏">{{
+            formatMoney(analysis.result.statistics.investmentPnl)
+          }}</el-descriptions-item>
+          <el-descriptions-item label="核对差额">{{
+            formatMoney(analysis.result.statistics.reconciliationDifference)
+          }}</el-descriptions-item>
+          <el-descriptions-item label="卖出胜率">{{
+            metricText(analysis.result.statistics.winRate)
+          }}</el-descriptions-item>
+          <el-descriptions-item label="盈亏比">{{
+            metricText(analysis.result.statistics.profitLossRatio, 'profitLossRatio')
+          }}</el-descriptions-item>
+        </el-descriptions>
+      </section>
+      <section class="detail-section">
+        <h4>交易与持仓明细</h4>
+        <el-form label-position="top" class="filter-grid" @submit.prevent="filter">
+          <el-form-item label="记录类型"
+            ><el-select v-model="draft.kind"
+              ><el-option
+                v-for="(label, key) in factLabels"
+                :key="key"
+                :value="key"
+                :label="label" /></el-select
+          ></el-form-item>
+          <el-form-item label="标的代码"
+            ><el-input v-model="draft.assetCode" placeholder="请输入完整代码" clearable
+          /></el-form-item>
+          <el-form-item label="交易日期"
+            ><el-date-picker
+              v-model="draft.tradeDate"
+              type="date"
+              value-format="YYYY-MM-DD"
+              placeholder="选择日期"
+              clearable
+          /></el-form-item>
+          <el-form-item label="买卖方向"
+            ><el-select v-model="draft.side" clearable placeholder="全部"
+              ><el-option value="BUY" label="买入" /><el-option
+                value="SELL"
+                label="卖出" /></el-select
+          ></el-form-item>
+          <div class="actions wide-field">
+            <el-button type="primary" :loading="factsLoading" @click="filter">查询</el-button>
+          </div>
+        </el-form>
+        <el-alert v-if="factsError" :title="factsError" type="error" :closable="false" show-icon />
+        <p class="muted">{{ factLabels[committed.kind] }} · 共 {{ total }} 条</p>
+        <el-table
+          :data="rows"
+          v-loading="factsLoading"
+          empty-text="暂无匹配记录"
+          data-testid="analysis-facts"
         >
-        <el-table-column prop="reason" label="计算条件与不可用原因" min-width="220" />
-      </el-table>
-      <div ref="curve" class="chart" data-testid="analysis-chart" />
-      <p>
-        净值/收益/回撤包含真实INITIAL基线，横轴标明日期；基准另以共同首日归一，不能与INITIAL曲线混用起点。
-      </p>
-      <p>
-        基准：{{ analysis.result.benchmark.status }} · {{ analysis.result.benchmark.seriesType }} /
-        {{ analysis.result.benchmark.returnBasis }} · {{ analysis.result.benchmark.diagnostic }}
-      </p>
-      <p v-if="analysis.result.benchmark.status === 'AVAILABLE'">
-        共同日期 {{ analysis.result.benchmark.commonDates.join('、') }}；账户
-        {{ formatRatio(analysis.result.benchmark.accountReturn) }}；基准
-        {{ formatRatio(analysis.result.benchmark.benchmarkReturn) }}；超额
-        {{ formatRatio(analysis.result.benchmark.excessReturn) }}
-      </p>
-      <div
-        v-if="analysis.result.benchmark.status === 'AVAILABLE'"
-        ref="benchmarkCurve"
-        class="chart"
-      />
-      <h4>实际成交及盈亏</h4>
-      <p data-testid="analysis-statistics">
-        成交 {{ analysis.result.statistics.fillCount }} 次，成交额
-        {{ formatMoney(analysis.result.statistics.grossAmount) }}，费用
-        {{ formatMoney(analysis.result.statistics.fees) }}；已实现
-        {{ formatMoney(analysis.result.statistics.realizedPnl) }}，未实现
-        {{ formatMoney(analysis.result.statistics.unrealizedPnl) }}，分红
-        {{ formatMoney(analysis.result.statistics.dividends) }}；投资盈亏
-        {{ formatMoney(analysis.result.statistics.investmentPnl) }}，构成核对差额
-        {{ formatMoney(analysis.result.statistics.reconciliationDifference) }}。
-      </p>
-      <p>
-        卖出样本 {{ analysis.result.statistics.sellSampleCount }}；胜率
-        {{ metricText(analysis.result.statistics.winRate) }}；盈亏比
-        {{
-          metricText(analysis.result.statistics.profitLossRatio, 'profitLossRatio')
-        }}。每笔实际卖出按H移动平均成本确认，未售数量不进入已实现样本，费用不重复扣减。
-      </p>
-      <el-form inline @submit.prevent="filter">
-        <el-form-item label="原事实"
-          ><el-select v-model="draft.kind"
-            ><el-option
-              v-for="(label, key) in factLabels"
-              :key="key"
-              :value="key"
-              :label="label" /></el-select
-        ></el-form-item>
-        <el-form-item label="标的"
-          ><el-input v-model="draft.assetCode" placeholder="完整标的编码"
-        /></el-form-item>
-        <el-form-item label="日期"
-          ><el-input v-model="draft.tradeDate" placeholder="YYYY-MM-DD"
-        /></el-form-item>
-        <el-form-item label="方向"
-          ><el-select v-model="draft.side" clearable
-            ><el-option value="BUY" label="买入" /><el-option
-              value="SELL"
-              label="卖出" /></el-select
-        ></el-form-item>
-        <el-button :disabled="factsLoading" @click="filter">查询原事实</el-button>
-      </el-form>
-      <el-alert v-if="factsError" :title="factsError" type="error" :closable="false" />
-      <p>{{ factLabels[committed.kind] }} · 共 {{ total }} 行</p>
-      <el-table :data="rows" v-loading="factsLoading" data-testid="analysis-facts">
-        <el-table-column
-          v-for="column in columns"
-          :key="column.key"
-          :prop="column.key"
-          :formatter="(_row, _column, value) => factText(column.key, value)"
-          :label="column.label"
-          min-width="140"
+          <el-table-column
+            v-for="column in columns"
+            :key="column.key"
+            :prop="column.key"
+            :formatter="(_row, _column, value) => factText(column.key, value)"
+            :label="column.label"
+            min-width="140"
+          />
+          <el-table-column label="数据详情" min-width="120"
+            ><template #default="s"
+              ><details>
+                <summary>查看</summary>
+                <pre>{{ pretty(s.row) }}</pre>
+              </details></template
+            ></el-table-column
+          >
+        </el-table>
+        <el-pagination
+          class="pagination"
+          v-model:current-page="page"
+          :total="total"
+          :page-size="20"
+          :pager-count="5"
+          layout="total, prev, pager, next"
+          @current-change="loadFacts"
         />
-        <el-table-column label="原行依据" min-width="160"
-          ><template #default="s"
-            ><details>
-              <summary>查看原行</summary>
-              <pre>{{ pretty(s.row) }}</pre>
-            </details></template
-          ></el-table-column
-        >
-      </el-table>
-      <el-pagination
-        v-model:current-page="page"
-        :total="total"
-        :page-size="20"
-        layout="prev, pager, next"
-        @current-change="loadFacts"
-      />
+      </section>
       <details>
-        <summary>原规则及成交环境</summary>
+        <summary>计算口径与数据依据</summary>
+        <p class="muted">
+          收益从期初净值 1 计算，年化按
+          {{ analysis.result.rules.annualTradingDays }} 个交易日；风险指标使用样本标准差，至少需要
+          {{ analysis.result.rules.minimumReturns }} 个日收益。基准曲线按共同首日归一。
+        </p>
+        <p class="muted">
+          胜率与盈亏比使用
+          {{ analysis.result.statistics.sellSampleCount }} 笔卖出，成本按移动平均法计算。
+        </p>
+        <el-descriptions :column="1" border>
+          <el-descriptions-item label="分析编号"
+            ><span data-testid="analysis-id">{{ analysis.id }}</span></el-descriptions-item
+          >
+          <el-descriptions-item label="计算版本">{{
+            analysis.calculationVersion
+          }}</el-descriptions-item>
+          <el-descriptions-item label="生成时间">{{
+            analysis.createdAt?.replace('T', ' ')
+          }}</el-descriptions-item>
+          <el-descriptions-item label="日收益样本"
+            >{{ resultPoints.length }} 个</el-descriptions-item
+          >
+          <el-descriptions-item label="无风险日收益">{{
+            analysis.result.rules.riskFreeDaily ?? '未配置'
+          }}</el-descriptions-item>
+          <el-descriptions-item label="数据摘要">{{ analysis.inputDigest }}</el-descriptions-item>
+        </el-descriptions>
         <pre>{{ pretty(analysis.result.rules) }}</pre>
+        <p
+          v-for="metric in metricRows.filter((item) => item.reason)"
+          :key="metric.key"
+          class="muted"
+        >
+          {{ metric.label }}：{{ metric.reason }}
+        </p>
       </details>
     </div>
   </section>
 </template>
 
 <script setup lang="ts">
+import { metricLabels, requestMessage } from './backtestDisplay';
 import {
   formatMoney,
   formatNav,
@@ -168,7 +230,12 @@ import {
   listBacktestAnalysisFacts,
 } from '/@/api/backtest/taskApi';
 
-const props = defineProps<{ taskId: string; attemptId: string }>();
+const props = defineProps<{
+  taskId: string;
+  attemptId: string;
+  analysisId?: string;
+  readOnly?: boolean;
+}>();
 const analysis = ref<BacktestAnalysis | null>(null);
 const loading = ref(false);
 const writing = ref(false);
@@ -194,8 +261,7 @@ let generation = 0;
 let readEpoch = 0;
 let factsEpoch = 0;
 const pretty = (value: unknown) => JSON.stringify(value, null, 2);
-const message = (failure: unknown) =>
-  failure instanceof Error ? failure.message : '原分析请求失败';
+const message = requestMessage;
 const metricText = (metric: BacktestMetric, key = '') =>
   metric.value == null
     ? `不可用：${metric.reason}`
@@ -203,14 +269,6 @@ const metricText = (metric: BacktestMetric, key = '') =>
     ? formatDecimal(metric.value)
     : formatRatio(metric.value);
 const resultPoints = computed(() => analysis.value?.result?.points || []);
-const metricLabels: Record<string, string> = {
-  cumulativeReturn: '累计收益',
-  intervalReturn: 'INITIAL区间收益',
-  annualizedReturn: '年化收益',
-  maxDrawdown: '最大回撤',
-  annualizedVolatility: '年化波动率',
-  sharpe: 'Sharpe',
-};
 const metricRows = computed(() =>
   Object.entries(analysis.value?.result?.metrics || {}).map(([key, value]) => ({
     key,
@@ -219,11 +277,11 @@ const metricRows = computed(() =>
   })),
 );
 const factLabels: Record<BacktestFactKind, string> = {
-  orders: '原委托',
+  orders: '委托记录',
   fills: '实际成交',
-  ledger: '原资金',
+  ledger: '资金流水',
   positions: '历史持仓',
-  assets: '原日终资产',
+  assets: '日终资产',
 };
 const columns = computed(() => {
   const fields: Record<BacktestFactKind, string[]> = {
@@ -280,9 +338,9 @@ const columns = computed(() => {
     ],
   };
   const labels: Record<string, string> = {
-    id: '原身份',
-    orderId: '原委托',
-    snapshotId: '原快照',
+    id: '编号',
+    orderId: '委托记录',
+    snapshotId: '快照编号',
     tradeDate: '交易日',
     businessTime: '业务时点',
     assetCode: '标的',
@@ -290,7 +348,7 @@ const columns = computed(() => {
     status: '状态',
     quantity: '数量',
     effectiveDate: '生效日',
-    referencePrice: '原参考价',
+    referencePrice: '参考价',
     fee: '费用',
     price: '价格',
     grossAmount: '成交额',
@@ -315,6 +373,7 @@ const columns = computed(() => {
 
 /** 按事实字段的单位格式化，不更改保存的证据。 */
 function factText(key: string, value: string | null): string {
+  if (key === 'side') return value === 'BUY' ? '买入' : value === 'SELL' ? '卖出' : value ?? '—';
   if (['referencePrice', 'price', 'averageCost'].includes(key)) return formatPrice(value);
   if (['quantity', 'availableQuantity', 'shares'].includes(key)) return formatQuantity(value);
   if (['nav', 'netValue'].includes(key)) return formatNav(value);
@@ -354,7 +413,7 @@ async function renderCharts(current: number): Promise<void> {
   chart.setOption({
     tooltip: { trigger: 'axis', valueFormatter: (value: unknown) => formatNav(String(value)) },
     legend: { data: ['净值', '区间收益', '回撤'] },
-    xAxis: { type: 'category', data: ['INITIAL', ...points.map((point) => point.tradeDate)] },
+    xAxis: { type: 'category', data: ['期初', ...points.map((point) => point.tradeDate)] },
     yAxis: [
       {
         type: 'value',
@@ -425,7 +484,7 @@ async function load(forming: boolean): Promise<void> {
   try {
     const result = forming
       ? await formBacktestAnalysis(task, attempt)
-      : await getBacktestAnalysis(task, attempt);
+      : await getBacktestAnalysis(task, attempt, props.analysisId);
     if (!active || current !== generation || epoch !== readEpoch) return;
     analysis.value = result;
     rows.value = [];
@@ -447,7 +506,7 @@ function reload(): Promise<void> {
   return load(false);
 }
 function form(): Promise<void> {
-  if (writing.value || loading.value) return Promise.resolve();
+  if (props.readOnly || writing.value || loading.value) return Promise.resolve();
   return load(true);
 }
 
@@ -525,15 +584,19 @@ onBeforeUnmount(() => {
 });
 </script>
 
+<style scoped src="./backtest.css"></style>
 <style scoped>
 .chart {
   width: 100%;
-  height: 320px;
+  height: 340px;
 }
-pre {
-  max-height: 360px;
-  overflow: auto;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+h4 {
+  margin: 0 0 16px;
+}
+.filter-grid {
+  margin-top: 16px;
+}
+.summary-item > strong {
+  font-size: 21px;
 }
 </style>

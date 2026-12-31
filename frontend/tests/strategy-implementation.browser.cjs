@@ -304,12 +304,12 @@ test('受信内置登记、只读定义、显式检查及刷新原身份', { tim
     await waitFor(`document.querySelector('.detail')?.innerText.includes('custom-complete@1.0.0')`);
     await waitFor(`document.querySelector('.detail')?.innerText.includes('文件上传')`);
     await fill('操作密钥', capability);
-    await click('查看原文件');
+    await click('查看源文件');
     await waitFor(
       `document.querySelector('.detail .source-content')?.textContent.includes('STRATEGY_DECLARATION')`,
     );
     await call('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: directory });
-    await click('下载原文件');
+    await click('下载源文件');
     const download = path.join(directory, 'custom-complete@1.0.0.py');
     for (let i = 0; i < 100; i++) {
       if (await fs.stat(download).catch(() => null)) break;

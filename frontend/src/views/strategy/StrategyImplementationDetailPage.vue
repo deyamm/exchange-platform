@@ -4,7 +4,7 @@
       <el-button @click="backToList">返回列表</el-button>
       <div>
         <h1>实现详情</h1>
-        <p>查看指定版本的定义、检查记录与原文件。</p>
+        <p>查看指定版本的定义、检查记录与源文件。</p>
       </div>
     </header>
     <StrategyImplementationDetail :implementation-code="implementationCode" :version="version" />

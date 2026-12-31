@@ -8,7 +8,7 @@
 
 | 方法 / 路径 | 行为 |
 | --- | --- |
-| POST 根 | 同创建身份及相同内容返回原任务，异内容40901；一次保存固定计划和全部摘要引用 |
+| POST 根 | 同创建身份及相同内容返回原任务，异内容40901；新任务先校验配置及必要依赖，通过后一次保存固定计划和全部摘要引用，失败返回具体原因且不写入任务或引用 |
 | POST `/validate` | 同输入静态预览；不保存B任务/引用、不执行策略 |
 | GET 根 | pageNo≥1、pageSize 1～100，默认1/20；按createdAt、id倒序；仅id/status/request/createdAt摘要，不批量加载闭包/日历 |
 | GET `/{id}` | 只读原配置、原固定闭包/日历/规则及创建时观测；无远程调用 |
@@ -30,7 +30,9 @@ plan schemaVersion=1保存root及全部传递版本原snapshot（含构建模式
 
 规则 `backtest-daily-v1` 固定Asia/Shanghai、09:15、前收盘/除权除息参考价、初始空持仓、零佣金/税/滑点及有效全额成交假设；策略参数和周期只从原版本来。当前H部署`account.trade.fee`须为零，非零时新增配置/校验明确拒绝；已有任务的GET及同请求身份创建重放仍读原事实，显式check报告不兼容，不修改原计划。启动及重试在任何H/S初始化写入前复核部署费用与原`rules.commission`相等，见[账户初始化契约](backtest-account-v1.md)。可选基准经已发布完整指数身份及所选历史期间解析；无基准不查指数身份/行情。生产收益口径未证实则UNVERIFIED，不默认价格/全收益口径。
 
-observation分开表示configurationValid、dependenciesAvailable、historicalExecutionReady（静态观测恒false；运行结果另见attempt）、实际checkedAt、来源覆盖声明、warmupCoverage/historicalContentCoverage及diagnostics。来源端点日期声明存在仅为DECLARED_ONLY；真实事件水位留G3复核，不能将日初水位当收盘可用证明。声明缺失/不足为UNAVAILABLE、dependenciesAvailable=false并保留具体原因，可保存不可启动任务；绝不据此宣称整段历史已验。check返回当次观测，不把依赖故障抹去原依据，也不写失败回测尝试。
+observation分开表示configurationValid、dependenciesAvailable、historicalExecutionReady（静态观测恒false；运行结果另见attempt）、实际checkedAt、来源覆盖声明、warmupCoverage/historicalContentCoverage及diagnostics。来源端点日期声明存在仅为DECLARED_ONLY；真实事件水位留G3复核，不能将日初水位当收盘可用证明。声明缺失/不足为UNAVAILABLE、dependenciesAvailable=false并保留具体原因；新增任务在保存前返回50301及具体原因，不保存任务或引用，修复后可用同一requestKey重试。已有任务的同键重放和GET仍只读保存记录，不因当前依赖故障拒绝。绝不据此宣称整段历史已验。check返回当次观测，不把依赖故障抹去原依据，也不写失败回测尝试。
+
+2026-12-31交互调整：任务列表通过“创建回测”打开弹窗，“保存任务”直接调用POST根路径完成校验和保存，不再显示独立的“检查配置”按钮；`/validate`保留兼容预览能力。保存成功回到列表第一页并打开任务详情，列表显示中文状态；详情以taskId/attemptId保留执行记录定位。策略及发布版本候选每页20条，使用标准分页，不改变已选版本。结果详情、标签编辑及比较各有独立入口。
 
 ## B持久引用与S清理
 

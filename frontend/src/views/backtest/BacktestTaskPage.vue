@@ -1,181 +1,324 @@
 <template>
   <div class="backtest-page">
-    <h2>回测任务配置</h2>
+    <header class="page-heading">
+      <h2>回测任务</h2>
+      <div class="actions">
+        <el-button @click="router.push('/backtest-results')">回测结果</el-button>
+        <el-button type="primary" data-testid="create-task" @click="openCreate">创建回测</el-button>
+      </div>
+    </header>
     <el-alert
-      title="保存固定任务后可启动历史执行。执行时逐日检查必要数据，缺失会终止并保留诊断。"
-      type="warning"
+      v-if="error && !createVisible"
+      :title="error"
+      type="error"
       :closable="false"
+      show-icon
     />
-    <el-alert v-if="error" :title="error" type="error" :closable="false" />
-    <el-card header="创建固定任务">
-      <el-form label-width="110px" :disabled="busy">
-        <el-form-item label="策略身份">
-          <el-select
-            v-model="form.strategyId"
-            placeholder="选择策略，再选择已发布版本"
-            @change="selectStrategy"
+    <el-alert
+      v-if="savedMessage"
+      :title="savedMessage"
+      type="success"
+      closable
+      @close="savedMessage = ''"
+    />
+    <section class="surface">
+      <div class="section-heading">
+        <h3>
+          任务列表 <span class="muted">{{ total }} 个任务</span>
+        </h3>
+        <el-button :loading="listLoading" @click="loadTasks">刷新</el-button>
+      </div>
+      <el-table
+        :data="tasks"
+        v-loading="listLoading"
+        row-key="id"
+        empty-text="暂无任务，点击右上角创建回测"
+        @row-click="openTask"
+      >
+        <el-table-column label="任务 / 策略" min-width="240">
+          <template #default="{ row }">
+            <el-button link type="primary" @click.stop="openTask(row)">{{ row.id }}</el-button>
+            <div class="subline">{{ row.request.strategyId }} · v{{ row.request.version }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column label="回测区间" min-width="210">
+          <template #default="{ row }"
+            >{{ row.request.startDate }} ～ {{ row.request.endDate }}</template
           >
-            <el-option
-              v-for="item in strategies"
-              :key="item.id"
-              :label="`${item.code} · ${item.name}`"
-              :value="item.id"
+        </el-table-column>
+        <el-table-column label="初始资金（元）" min-width="165" align="right">
+          <template #default="{ row }">{{ formatMoney(row.request.initialCapital) }}</template>
+        </el-table-column>
+        <el-table-column label="状态" width="110">
+          <template #default="{ row }"
+            ><el-tag :type="statusType(row.status)" effect="light">{{
+              statusText(row.status)
+            }}</el-tag></template
+          >
+        </el-table-column>
+        <el-table-column label="创建时间" min-width="170">
+          <template #default="{ row }">{{ row.createdAt?.replace('T', ' ') }}</template>
+        </el-table-column>
+        <el-table-column label="操作" min-width="150" fixed="right">
+          <template #default="{ row }">
+            <el-button link type="primary" @click.stop="openTask(row)">查看详情</el-button>
+            <el-button
+              v-if="['SUCCEEDED', 'FAILED', 'CANCELLED'].includes(row.status)"
+              link
+              type="primary"
+              @click.stop="router.push({ path: '/backtest-results', query: { taskId: row.id } })"
+              >查看结果</el-button
+            >
+          </template>
+        </el-table-column>
+      </el-table>
+      <el-pagination
+        class="pagination"
+        :current-page="pageNo"
+        :page-size="20"
+        :total="total"
+        layout="total, prev, pager, next"
+        :pager-count="5"
+        @current-change="changePage"
+      />
+    </section>
+
+    <el-dialog
+      v-model="createVisible"
+      title="创建回测"
+      width="720px"
+      class="backtest-create-dialog"
+      :style="{ maxWidth: 'calc(100vw - 24px)' }"
+      :close-on-click-modal="false"
+      :close-on-press-escape="!busy"
+      :show-close="!busy"
+      :before-close="closeCreate"
+      append-to-body
+    >
+      <el-alert
+        v-if="error"
+        :title="error"
+        type="error"
+        :closable="false"
+        show-icon
+        class="form-error"
+      />
+      <el-form label-position="top" :disabled="busy" @submit.prevent="create">
+        <div class="form-grid">
+          <el-form-item label="策略" required>
+            <div class="field-control">
+              <el-select
+                v-model="form.strategyId"
+                filterable
+                placeholder="请选择策略"
+                @change="selectStrategy"
+              >
+                <el-option
+                  v-if="
+                    selectedStrategy && !strategies.some((item) => item.id === selectedStrategy?.id)
+                  "
+                  :key="selectedStrategy.id"
+                  :label="`${selectedStrategy.code} · ${selectedStrategy.name}`"
+                  :value="selectedStrategy.id"
+                />
+                <el-option
+                  v-for="item in strategies"
+                  :key="item.id"
+                  :label="`${item.code} · ${item.name}`"
+                  :value="item.id"
+                />
+              </el-select>
+              <el-pagination
+                v-if="strategyTotal > 20"
+                small
+                :current-page="strategyPage"
+                :page-size="20"
+                :total="strategyTotal"
+                layout="total, prev, next"
+                aria-label="策略分页"
+                @current-change="loadStrategies"
+              />
+            </div>
+          </el-form-item>
+          <el-form-item label="发布版本" required>
+            <div class="field-control">
+              <el-select
+                v-model="form.version"
+                :disabled="!form.strategyId || versionsLoading"
+                placeholder="请选择已发布版本"
+                @change="selectVersion"
+              >
+                <el-option
+                  v-if="
+                    selectedVersion &&
+                    !versions.some((item) => item.version === selectedVersion?.version)
+                  "
+                  :label="selectedVersion.version"
+                  :value="selectedVersion.version"
+                />
+                <el-option
+                  v-for="item in versions"
+                  :key="item.id"
+                  :label="item.version"
+                  :value="item.version"
+                />
+              </el-select>
+              <el-pagination
+                v-if="versionTotal > 20"
+                small
+                :current-page="versionPage"
+                :page-size="20"
+                :total="versionTotal"
+                :disabled="versionsLoading"
+                layout="total, prev, next"
+                aria-label="版本分页"
+                @current-change="loadVersions"
+              />
+            </div>
+          </el-form-item>
+          <el-form-item label="回测区间" required class="wide-field">
+            <div class="date-range">
+              <el-date-picker
+                v-model="form.startDate"
+                type="date"
+                value-format="YYYY-MM-DD"
+                placeholder="开始日期"
+              />
+              <span class="muted">至</span>
+              <el-date-picker
+                v-model="form.endDate"
+                type="date"
+                value-format="YYYY-MM-DD"
+                placeholder="结束日期"
+              />
+            </div>
+          </el-form-item>
+          <el-form-item label="初始资金（元）" required>
+            <el-input
+              v-model="form.initialCapital"
+              inputmode="decimal"
+              placeholder="请输入金额，最多两位小数"
             />
-          </el-select>
-          <el-button :disabled="strategyPage === 1" @click="loadStrategies(strategyPage - 1)"
-            >上一页策略</el-button
-          >
-          <el-button
-            :disabled="strategyPage * 20 >= strategyTotal"
-            @click="loadStrategies(strategyPage + 1)"
-            >下一页策略</el-button
-          >
-        </el-form-item>
-        <el-form-item label="固定发布版本">
-          <el-select
-            v-model="form.version"
-            :disabled="versionsLoading"
-            placeholder="只允许明确发布版本"
-            @change="selectVersion"
-          >
-            <el-option
-              v-for="item in versions"
-              :key="item.id"
-              :label="item.version"
-              :value="item.version"
-            />
-          </el-select>
-          <el-button
-            :disabled="versionsLoading || versionPage === 1"
-            @click="loadVersions(versionPage - 1)"
-            >上一页版本</el-button
-          >
-          <el-button
-            :disabled="versionsLoading || versionPage * 20 >= versionTotal"
-            @click="loadVersions(versionPage + 1)"
-            >下一页版本</el-button
-          >
-        </el-form-item>
-        <el-form-item label="历史起止日期">
-          <el-date-picker
-            v-model="form.startDate"
-            type="date"
-            value-format="YYYY-MM-DD"
-            placeholder="开始日期"
-          />
-          <span> 至 </span>
-          <el-date-picker
-            v-model="form.endDate"
-            type="date"
-            value-format="YYYY-MM-DD"
-            placeholder="结束日期"
-          />
-        </el-form-item>
-        <el-form-item label="初始资金">
-          <el-input
-            v-model="form.initialCapital"
-            inputmode="decimal"
-            placeholder="人民币精确金额，最多两位小数"
-          />
-        </el-form-item>
-        <el-form-item label="可选基准">
-          <el-input v-model="form.benchmarkCode" placeholder="完整指数编码；留空不配置基准" />
-        </el-form-item>
-        <el-button :loading="busy" :disabled="busy || !selectedVersion" @click="validate"
-          >检查配置</el-button
-        >
-        <el-button
-          type="primary"
-          :loading="busy"
-          :disabled="busy || !selectedVersion"
-          @click="create"
-          >保存固定任务</el-button
-        >
+          </el-form-item>
+          <el-form-item label="比较基准">
+            <el-input v-model="form.benchmarkCode" placeholder="指数代码，可留空" />
+          </el-form-item>
+        </div>
       </el-form>
       <el-collapse v-if="selectedVersion">
-        <el-collapse-item title="所选发布版本原配置（只读）" name="selected">
+        <el-collapse-item title="版本配置" name="selected">
           <pre>{{ pretty(selectedVersion.snapshot) }}</pre>
         </el-collapse-item>
       </el-collapse>
-      <div v-if="validation" data-testid="validation">
-        <p>
-          配置有效：{{ validation.observation.configurationValid ? '是' : '否' }}；依赖可用：{{
-            validation.observation.dependenciesAvailable ? '是' : '否'
-          }}；历史执行就绪：未验证
-        </p>
-        <p v-for="item in validation.observation.diagnostics" :key="item">{{ item }}</p>
-      </div>
-    </el-card>
-    <el-card header="已保存任务">
-      <el-button :loading="listLoading" @click="loadTasks">刷新任务</el-button>
-      <el-table :data="tasks" empty-text="暂无任务" @row-click="openTask">
-        <el-table-column prop="id" label="任务身份" min-width="230" />
-        <el-table-column prop="request.version" label="固定版本" />
-        <el-table-column prop="request.startDate" label="开始日期" />
-        <el-table-column prop="request.endDate" label="结束日期" />
-        <el-table-column label="初始资金（元）"
-          ><template #default="{ row }">{{
-            formatMoney(row.request.initialCapital)
-          }}</template></el-table-column
+      <template #footer>
+        <el-button :disabled="busy" @click="createVisible = false">取消</el-button>
+        <el-button
+          type="primary"
+          data-testid="save-task"
+          :loading="busy"
+          :disabled="busy || !selectedVersion"
+          @click="create"
+          >保存任务</el-button
         >
-        <el-table-column prop="status" label="状态" />
-        <el-table-column label="操作"
-          ><template #default="scope"
-            ><el-button @click.stop="openTask(scope.row)">查看</el-button></template
-          ></el-table-column
-        >
-      </el-table>
-      <el-pagination
-        v-model:current-page="pageNo"
-        :page-size="20"
-        :total="total"
-        layout="prev, pager, next"
-        @current-change="loadTasks"
+      </template>
+    </el-dialog>
+
+    <el-drawer
+      :model-value="detailVisible"
+      title="任务详情"
+      size="min(1100px, 100vw)"
+      destroy-on-close
+      @update:model-value="closeDetail"
+    >
+      <el-skeleton v-if="detailLoading" :rows="8" animated />
+      <el-alert
+        v-else-if="!detail"
+        :title="error || '任务未能加载'"
+        type="error"
+        :closable="false"
       />
-    </el-card>
-    <el-card v-if="detail" header="原任务与依赖（不可编辑）" data-testid="task-detail">
-      <p>
-        任务身份：<strong data-testid="task-id">{{ detail.id }}</strong
-        >；保存于 {{ detail.createdAt }}（Asia/Shanghai）
-      </p>
-      <p>
-        初始资金：{{ formatMoney(detail.request.initialCapital) }} 元；固定版本：{{
-          detail.request.version
-        }}
-      </p>
-      <p>创建时历史执行就绪状态：未验证。实际执行逐事件核验必要数据。</p>
-      <BacktestExecutionPanel
-        :key="detail.id"
-        :task-id="detail.id"
-        :attempt-id="typeof route.query.attemptId === 'string' ? route.query.attemptId : ''"
-        @select-attempt="selectAttempt"
-      />
-      <el-button :loading="checking" :disabled="checking" @click="check">复查当前依赖</el-button>
-      <div v-if="currentObservation">
-        <h4>当前观测（不改变原依据）</h4>
-        <p>
-          依赖可用：{{
-            currentObservation.dependenciesAvailable ? '是' : '否'
-          }}；历史执行就绪：未验证
-        </p>
-        <p v-for="item in currentObservation.diagnostics" :key="item">{{ item }}</p>
+      <div v-if="detail" class="detail-stack" data-testid="task-detail">
+        <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
+        <section class="detail-section">
+          <div class="section-heading">
+            <div>
+              <h3>任务概览</h3>
+              <div class="subline" data-testid="task-id">{{ detail.id }}</div>
+            </div>
+            <el-tag :type="statusType(detail.status)">{{ statusText(detail.status) }}</el-tag>
+          </div>
+          <div class="summary-grid">
+            <div class="summary-item">
+              <span>策略版本</span><strong>v{{ detail.request.version }}</strong>
+              <div class="subline">{{ detail.request.strategyId }}</div>
+            </div>
+            <div class="summary-item">
+              <span>回测区间</span><b>{{ detail.request.startDate }}</b>
+              <div class="subline">至 {{ detail.request.endDate }}</div>
+            </div>
+            <div class="summary-item">
+              <span>初始资金（元）</span
+              ><strong>{{ formatMoney(detail.request.initialCapital) }}</strong>
+            </div>
+          </div>
+          <div class="subline">
+            创建于 {{ detail.createdAt?.replace('T', ' ') }} · 基准
+            {{ detail.request.benchmarkCode || '未设置' }}
+          </div>
+        </section>
+        <el-tabs v-model="detailTab" class="detail-tabs">
+          <el-tab-pane label="执行记录" name="execution">
+            <BacktestExecutionPanel
+              v-if="detailTab === 'execution'"
+              :key="detail.id"
+              :task-id="detail.id"
+              :attempt-id="typeof route.query.attemptId === 'string' ? route.query.attemptId : ''"
+              @select-attempt="selectAttempt"
+              @status-change="updateStatus"
+            />
+          </el-tab-pane>
+          <el-tab-pane label="任务配置" name="configuration">
+            <div class="detail-stack">
+              <div class="toolbar">
+                <h3>依赖检查</h3>
+                <el-button :loading="checking" :disabled="checking" @click="check"
+                  >复查依赖</el-button
+                >
+              </div>
+              <el-alert
+                v-if="currentObservation"
+                :title="
+                  currentObservation.dependenciesAvailable ? '当前依赖可用' : '当前依赖不可用'
+                "
+                :type="currentObservation.dependenciesAvailable ? 'success' : 'warning'"
+                :closable="false"
+              />
+              <div v-if="currentObservation">
+                <p v-for="item in currentObservation.diagnostics" :key="item" class="muted">
+                  {{ item }}
+                </p>
+              </div>
+              <el-collapse>
+                <el-collapse-item title="策略配置与交易规则" name="plan">
+                  <pre>{{ pretty(detail.plan) }}</pre>
+                </el-collapse-item>
+                <el-collapse-item title="创建时校验记录" name="observation">
+                  <pre>{{ pretty(detail.observation) }}</pre>
+                </el-collapse-item>
+              </el-collapse>
+            </div>
+          </el-tab-pane>
+        </el-tabs>
       </div>
-      <el-collapse>
-        <el-collapse-item title="原配置、全部固定版本与参数、日历及规则" name="plan">
-          <pre>{{ pretty(detail.plan) }}</pre>
-        </el-collapse-item>
-        <el-collapse-item title="创建时校验依据与未验证项" name="observation">
-          <pre>{{ pretty(detail.observation) }}</pre>
-        </el-collapse-item>
-      </el-collapse>
-    </el-card>
+    </el-drawer>
   </div>
 </template>
 
 <script setup lang="ts" name="backtestTasks">
 import { formatMoney } from '/@/utils/investmentDisplay';
-import { onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { statusText, statusType, requestMessage } from './backtestDisplay';
 import BacktestExecutionPanel from './BacktestExecutionPanel.vue';
 import { listStrategies } from '/@/api/strategy/strategyApi';
 import { getStrategyVersion, listStrategyVersions } from '/@/api/strategy/versionApi';
@@ -185,18 +328,23 @@ import type {
   BacktestTaskRequest,
   BacktestTaskSummaryView,
   BacktestTaskView,
-  BacktestValidation,
   BacktestObservation,
 } from '/@/types/backtest';
 import {
   createBacktestTask,
-  validateBacktestTask,
   getBacktestTask,
   listBacktestTasks,
   checkBacktestTask,
 } from '/@/api/backtest/taskApi';
 
+const createVisible = ref(false);
+const savedMessage = ref('');
+const detailLoading = ref(false);
+const detailTab = ref('execution');
 const route = useRoute();
+const detailVisible = computed(
+  () => typeof route.query.taskId === 'string' && !!route.query.taskId,
+);
 const router = useRouter();
 const form = reactive({
   strategyId: '',
@@ -207,6 +355,7 @@ const form = reactive({
   benchmarkCode: '',
 });
 const strategies = ref<StrategyView[]>([]);
+const selectedStrategy = ref<StrategyView | null>(null);
 const strategyPage = ref(1);
 const strategyTotal = ref(0);
 const versions = ref<StrategyVersionView[]>([]);
@@ -214,7 +363,6 @@ const versionPage = ref(1);
 const versionTotal = ref(0);
 const versionsLoading = ref(false);
 const selectedVersion = ref<StrategyVersionView | null>(null);
-const validation = ref<BacktestValidation | null>(null);
 const tasks = ref<BacktestTaskSummaryView[]>([]);
 const detail = ref<BacktestTaskView | null>(null);
 const currentObservation = ref<BacktestObservation | null>(null);
@@ -234,8 +382,7 @@ let checkEpoch = 0;
 let formEpoch = 0;
 let requestKey = newKey();
 const pretty = (value: unknown) => JSON.stringify(value, null, 2);
-const message = (failure: unknown) =>
-  failure instanceof Error ? failure.message : '回测配置请求失败';
+const message = requestMessage;
 
 /** A failed/uncertain write retains its key. A genuine input edit starts a different creation request. */
 function newKey(): string {
@@ -246,7 +393,6 @@ watch(
   () => {
     requestKey = newKey();
     formEpoch++;
-    validation.value = null;
   },
   { flush: 'sync' },
 );
@@ -265,6 +411,8 @@ async function loadStrategies(page = 1): Promise<void> {
   }
 }
 async function selectStrategy(): Promise<void> {
+  selectedStrategy.value = strategies.value.find((item) => item.id === form.strategyId) || null;
+  versionPage.value = 1;
   ++versionDetailEpoch;
   form.version = '';
   selectedVersion.value = null;
@@ -321,8 +469,8 @@ function request(): BacktestTaskRequest {
   const { benchmarkCode, ...required } = form;
   return { ...required, requestKey, ...(benchmarkCode ? { benchmarkCode } : {}) };
 }
-/** Capture the exact request; disabled form and generation prevent a late reply from another edit. */
-async function submit(save: boolean): Promise<void> {
+/** 保存时由后端完成全部校验；失败保留输入及幂等键。 */
+async function create(): Promise<void> {
   if (busy.value) return;
   busy.value = true;
   error.value = '';
@@ -330,25 +478,64 @@ async function submit(save: boolean): Promise<void> {
   const selection = detailEpoch;
   const captured = request();
   try {
-    const result = save ? await createBacktestTask(captured) : await validateBacktestTask(captured);
+    const result = await createBacktestTask(captured);
     if (!active || epoch !== formEpoch) return;
-    validation.value = result;
-    if (save && 'id' in result) {
-      if (selection === detailEpoch) {
-        await router.replace({
-          query: { ...route.query, taskId: result.id, attemptId: undefined },
-        });
-      }
-      await loadTasks();
+    createVisible.value = false;
+    savedMessage.value = '任务已保存，可在详情中启动回测。';
+    pageNo.value = 1;
+    if (selection === detailEpoch) {
+      detailTab.value = 'execution';
+      await router.replace({ query: { ...route.query, taskId: result.id, attemptId: undefined } });
     }
+    await loadTasks();
   } catch (failure) {
     if (active && epoch === formEpoch) error.value = message(failure);
   } finally {
     if (active) busy.value = false;
   }
 }
-const validate = () => submit(false);
-const create = () => submit(true);
+/** 每次主动创建使用新表单；关闭失败弹窗不会提交任务。 */
+function openCreate(): void {
+  error.value = '';
+  savedMessage.value = '';
+  ++versionDetailEpoch;
+  ++versionListEpoch;
+  selectedVersion.value = null;
+  selectedStrategy.value = null;
+  versions.value = [];
+  versionsLoading.value = false;
+  versionPage.value = 1;
+  versionTotal.value = 0;
+  Object.assign(form, {
+    strategyId: '',
+    version: '',
+    startDate: '',
+    endDate: '',
+    initialCapital: '',
+    benchmarkCode: '',
+  });
+  requestKey = newKey();
+  createVisible.value = true;
+  void loadStrategies(1);
+}
+function closeCreate(done: () => void): void {
+  if (!busy.value) done();
+}
+function changePage(page: number): void {
+  pageNo.value = page;
+  void loadTasks();
+}
+async function closeDetail(visible: boolean): Promise<void> {
+  if (visible) return;
+  await router.replace({ query: { ...route.query, taskId: undefined, attemptId: undefined } });
+}
+/** 只更新执行状态摘要，不重载并打断正在操作的详情。 */
+function updateStatus(status: BacktestTaskView['status']): void {
+  if (!detail.value) return;
+  detail.value.status = status;
+  const row = tasks.value.find((item) => item.id === detail.value?.id);
+  if (row) row.status = status;
+}
 async function loadTasks(): Promise<void> {
   const epoch = ++listEpoch;
   listLoading.value = true;
@@ -364,6 +551,8 @@ async function loadTasks(): Promise<void> {
   }
 }
 async function openTask(row: BacktestTaskSummaryView): Promise<void> {
+  detailTab.value = 'execution';
+  error.value = '';
   await router.replace({ query: { ...route.query, taskId: row.id, attemptId: undefined } });
 }
 /** Preserve the original attempt on direct links and browser reload. */
@@ -377,12 +566,15 @@ async function loadDetail(id: string): Promise<void> {
   checking.value = false;
   currentObservation.value = null;
   detail.value = null;
+  detailLoading.value = !!id;
   if (!id) return;
   try {
     const result = await getBacktestTask(id);
     if (active && epoch === detailEpoch) detail.value = result;
   } catch (failure) {
     if (active && epoch === detailEpoch) error.value = message(failure);
+  } finally {
+    if (active && epoch === detailEpoch) detailLoading.value = false;
   }
 }
 async function check(): Promise<void> {
@@ -406,7 +598,6 @@ watch(
   { immediate: true },
 );
 onMounted(() => {
-  loadStrategies();
   loadTasks();
 });
 onBeforeUnmount(() => {
@@ -414,19 +605,9 @@ onBeforeUnmount(() => {
 });
 </script>
 
+<style scoped src="./backtest.css"></style>
 <style scoped>
-.backtest-page {
-  display: grid;
-  gap: 16px;
-  padding: 16px;
-}
-.el-input {
-  max-width: 460px;
-}
-pre {
-  max-height: 440px;
-  overflow: auto;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+.form-error {
+  margin-bottom: 20px;
 }
 </style>

@@ -36,7 +36,7 @@ function harness(api = {}) {
     vm.runInNewContext(
       ts.transpileModule(
         source +
-          '\nmodule.exports={form,create,validate,loadDetail,check,selectedVersion,detail,currentObservation,error,busy,request,selectVersion,selectStrategy,loadVersions,versions,versionPage,versionsLoading};',
+          '\nmodule.exports={form,create,openCreate,createVisible,savedMessage,pageNo,tasks,closeDetail,loadDetail,check,selectedVersion,detail,currentObservation,error,busy,request,selectVersion,selectStrategy,loadVersions,versions,versionPage,versionsLoading};',
         {
           compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
         },
@@ -47,6 +47,8 @@ function harness(api = {}) {
         crypto: { randomUUID },
         Error,
         require(name) {
+          if (name === './backtestDisplay')
+            return require('./investment-display-loader.cjs')('../views/backtest/backtestDisplay');
           if (name.includes('investmentDisplay'))
             return require('./investment-display-loader.cjs')();
           if (name === 'vue')
@@ -291,6 +293,49 @@ test('creating a different task clears the original attempt from the URL', async
     await h.create();
     assert.equal(h.route.query.taskId, 'new-task');
     assert.equal(h.route.query.attemptId, undefined);
+  } finally {
+    h.close();
+  }
+});
+
+test('save uses one create request, preserves backend errors and draft, then opens the saved task', async () => {
+  let calls = 0;
+  let previews = 0;
+  const h = harness({
+    validateBacktestTask: async () => {
+      previews++;
+    },
+    createBacktestTask: async (request) => {
+      calls++;
+      if (calls === 1) throw { code: 40001, message: '初始资金须大于0' };
+      return { id: 'saved', request, status: 'CONFIGURED' };
+    },
+    getBacktestTask: async (id) => ({ id, status: 'CONFIGURED' }),
+    listBacktestTasks: async () => ({ records: [{ id: 'saved', status: 'CONFIGURED' }], total: 1 }),
+  });
+  try {
+    h.openCreate();
+    h.form.initialCapital = '0';
+    const key = h.request().requestKey;
+    await h.create();
+    assert.equal(h.createVisible.value, true);
+    assert.equal(h.error.value, '初始资金须大于0');
+    assert.equal(h.form.initialCapital, '0');
+    assert.equal(h.request().requestKey, key);
+    assert.equal(h.navigations.length, 0);
+    h.form.initialCapital = '1000.00';
+    h.pageNo.value = 3;
+    await h.create();
+    await settle();
+    assert.equal(previews, 0);
+    assert.equal(calls, 2);
+    assert.equal(h.createVisible.value, false);
+    assert.equal(h.pageNo.value, 1);
+    assert.equal(h.tasks.value[0].id, 'saved');
+    assert.equal(h.route.query.taskId, 'saved');
+    assert.equal(h.detail.value.id, 'saved');
+    await h.closeDetail(false);
+    assert.equal(h.route.query.taskId, undefined);
   } finally {
     h.close();
   }

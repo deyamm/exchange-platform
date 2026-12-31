@@ -2,16 +2,16 @@
   <div class="cleanup">
     <h3>代码文件清理</h3>
     <el-alert
-      title="清理会永久移除共享此摘要的原代码。原身份、定义、依赖和历史结果保留；原文件将不可下载或执行。"
+      title="清理会永久移除共享此摘要的源代码。记录标识、定义、依赖和历史结果保留；源文件将不可下载或执行。"
       type="warning"
       :closable="false"
     />
     <el-button :loading="busy" :disabled="!capability || identity.artifactStatus === 'CLEANED'" @click="preview">查看清理影响</el-button>
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <template v-if="impact">
-      <p>原版本：{{ impact.code }}@{{ impact.version }}；共享制品摘要：{{ impact.digest }}</p>
+      <p>实现版本：{{ impact.code }}@{{ impact.version }}；共享制品摘要：{{ impact.digest }}</p>
       <el-table :data="impact.impact.implementations" empty-text="无实现引用">
-        <el-table-column prop="code" label="共享原代码的实现" />
+        <el-table-column prop="code" label="共享源文件的实现" />
         <el-table-column prop="version" label="版本" />
         <el-table-column prop="source" label="来源" />
       </el-table>
@@ -28,12 +28,12 @@
       </el-descriptions>
       <el-table :data="impact.impact.versions" empty-text="无策略版本引用">
         <el-table-column prop="code" label="受影响策略（含综合父策略）" />
-        <el-table-column prop="version" label="原版本" />
+        <el-table-column prop="version" label="发布版本" />
         <el-table-column prop="status" label="状态" />
       </el-table>
       <el-alert v-for="reason in impact.impact.blockers" :key="reason" :title="blockerLabel(reason)" type="error" :closable="false" />
-      <el-button type="danger" :disabled="busy || !impact.impact.canClean || !!impact.confirmedAt" @click="confirm">确认清理原代码</el-button>
-      <p v-if="impact.confirmedAt">已清理；历史定义及结果仍按原身份保留。</p>
+      <el-button type="danger" :disabled="busy || !impact.impact.canClean || !!impact.confirmedAt" @click="confirm">确认清理源代码</el-button>
+      <p v-if="impact.confirmedAt">已清理；历史定义及结果仍按记录标识保留。</p>
     </template>
   </div>
 </template>
@@ -90,7 +90,7 @@ async function confirm(): Promise<void> {
   busy.value = true;
   error.value = '';
   try {
-    await ElMessageBox.confirm(`永久清理 ${original.code}@${original.version} 及共享摘要的原代码；无法恢复或下载。历史定义和结果保留。`, '确认清理影响', { type: 'warning', confirmButtonText: '永久清理', cancelButtonText: '保留代码' });
+    await ElMessageBox.confirm(`永久清理 ${original.code}@${original.version} 及共享摘要的源代码；无法恢复或下载。历史定义和结果保留。`, '确认清理影响', { type: 'warning', confirmButtonText: '永久清理', cancelButtonText: '保留代码' });
     if (!active || token !== generation) return;
     submitted = true;
     const result = await confirmStrategyCleanup(identity, original.id, capability);
@@ -109,7 +109,7 @@ async function confirm(): Promise<void> {
 function blockerLabel(reason: string): string {
   const [kind, id] = reason.split(':');
   const labels: Record<string, string> = {
-    ARTIFACT_MISSING_OR_CORRUPT: '原代码缺失或内容不符，无法安全清理',
+    ARTIFACT_MISSING_OR_CORRUPT: '源代码缺失或内容不符，无法安全清理',
     BUILTIN_DEPLOYMENT_COPY_PRESENT: '内置代码仍有部署副本，禁止清理',
     ACTIVE_STRATEGY: '仍有启用策略直接或传递引用',
     RECOVERABLE_PORTFOLIO: '仍有可恢复的未归档策略组合',

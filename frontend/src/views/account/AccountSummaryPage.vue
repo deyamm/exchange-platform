@@ -2,9 +2,9 @@
   <div class="summary-page" data-testid="account-summary">
     <el-card shadow="never">
       <h2>日常账户资产汇总</h2>
-      <p>按选定日期的H原日终快照汇总DAILY账户。历史账务水位单独标注；缺失或失效日终不填零。</p>
+      <p>按选定日期的账户日终快照汇总DAILY账户。历史账务水位单独标注；缺失或失效日终不填零。</p>
       <el-form inline>
-        <el-form-item label="原日终日期"
+        <el-form-item label="日终日期"
           ><el-date-picker v-model="tradeDate" type="date" value-format="YYYY-MM-DD"
         /></el-form-item>
         <el-form-item label="账户"
@@ -57,15 +57,15 @@
             {{ formatMoney(result.securitiesValue) }}</el-descriptions-item
           >
         </el-descriptions>
-        <h3>账户原事实</h3>
+        <h3>账户记录</h3>
         <el-table :data="result.accounts" row-key="accountId">
           <el-table-column prop="accountName" label="账户" />
           <el-table-column prop="accountCode" label="编码" />
           <el-table-column prop="status" label="状态" />
           <el-table-column prop="currency" label="原币种" />
-          <el-table-column prop="valuationDate" label="原估值日" />
+          <el-table-column prop="valuationDate" label="估值日" />
           <el-table-column prop="revision" label="日终修订" />
-          <el-table-column prop="totalAssets" label="原总资产"
+          <el-table-column prop="totalAssets" label="历史总资产"
             ><template #default="{ row }">{{
               formatMoney(row.totalAssets)
             }}</template></el-table-column
@@ -73,20 +73,20 @@
           <el-table-column label="账户占比"
             ><template #default="s">{{ percent(s.row.weight) }}</template></el-table-column
           >
-          <el-table-column prop="accountVersion" label="原账务修订" />
+          <el-table-column prop="accountVersion" label="账务修订号" />
           <el-table-column prop="currentVersion" label="当前修订" />
           <el-table-column prop="diagnostic" label="诊断" />
         </el-table>
-        <h3>账户原收益比较</h3>
-        <p>起点、净值段、基准按H原收益各自展示；不同起点的比率不求平均。</p>
+        <h3>账户收益比较</h3>
+        <p>起点、净值段、基准按账户收益各自展示；不同起点的比率不求平均。</p>
         <el-table :data="result.accounts" row-key="accountId">
           <el-table-column prop="accountName" label="账户" />
           <el-table-column prop="returnStartDate" label="收益起点" />
           <el-table-column prop="returnEndDate" label="收益终点" />
-          <el-table-column prop="netValue" label="H原净值"
+          <el-table-column prop="netValue" label="历史净值"
             ><template #default="{ row }">{{ formatNav(row.netValue) }}</template></el-table-column
           >
-          <el-table-column label="原区间收益"
+          <el-table-column label="区间收益"
             ><template #default="s">{{ percent(s.row.intervalReturn) }}</template></el-table-column
           >
           <el-table-column prop="returnDiagnostic" label="口径提示" />
@@ -103,7 +103,7 @@
           <el-table-column prop="assetCode" label="标的" />
           <el-table-column prop="assetName" label="名称" />
           <el-table-column prop="accountCount" label="账户数" />
-          <el-table-column prop="marketValue" label="原市值"
+          <el-table-column prop="marketValue" label="历史市值"
             ><template #default="{ row }">{{
               formatMoney(row.marketValue)
             }}</template></el-table-column

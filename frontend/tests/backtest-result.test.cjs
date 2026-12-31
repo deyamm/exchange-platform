@@ -66,6 +66,8 @@ function harness(api = {}, query = { taskId: 'task', attemptId: 'one' }) {
         exports: module.exports,
         Error,
         require(name) {
+          if (name === './backtestDisplay')
+            return require('./investment-display-loader.cjs')('../views/backtest/backtestDisplay');
           if (name.includes('investmentDisplay'))
             return require('./investment-display-loader.cjs')();
           if (name === 'vue') return { ...vue, onBeforeUnmount: (fn) => exits.push(fn) };

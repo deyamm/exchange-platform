@@ -4,12 +4,17 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import com.exchange.platform.common.core.exception.BusinessException;
 import com.fasterxml.jackson.databind.JsonNode;
 
 /** Strict business input; original date/decimal text is preserved rather than normalized. */
 public final class BacktestTaskRules {
+    private static final Map<String, String> FIELD_LABELS = Map.of(
+            "requestKey", "请求标识", "strategyId", "策略", "version", "发布版本",
+            "startDate", "开始日期", "endDate", "结束日期", "initialCapital", "初始资金", "benchmarkCode", "基准代码");
+
     /** Stateless input rules have no instances. */
     private BacktestTaskRules() {
     }
@@ -28,17 +33,17 @@ public final class BacktestTaskRules {
         }
         for (String key : keys) {
             if (!request.path(key).isTextual() || request.path(key).asText().isBlank()) {
-                throw invalid(key + "必须为非空文本");
+                throw invalid(FIELD_LABELS.getOrDefault(key, key) + "不能为空，且须为文本");
             }
         }
         if (!request.path("requestKey").asText().matches("[A-Za-z0-9-]{8,64}")) {
-            throw invalid("requestKey格式非法");
+            throw invalid("请求标识格式无效");
         }
         if (!request.path("strategyId").asText().matches("[A-Za-z0-9-]{1,40}")) {
-            throw invalid("strategyId格式非法");
+            throw invalid("策略编号格式无效");
         }
         if (!request.path("version").asText().matches("[0-9]{1,5}\\.[0-9]{1,5}\\.[0-9]{1,5}")) {
-            throw invalid("version须为固定三段版本");
+            throw invalid("请选择已发布的三段版本号");
         }
         LocalDate start = date(request, "startDate");
         LocalDate end = date(request, "endDate");
@@ -50,10 +55,10 @@ public final class BacktestTaskRules {
         }
         String money = request.path("initialCapital").asText();
         if (!money.matches("(0|[1-9][0-9]{0,15})(\\.[0-9]{1,2})?") || new BigDecimal(money).signum() <= 0) {
-            throw invalid("initialCapital须为正十进制文本，最多16位整数及2位小数（统一H资金精度）");
+            throw invalid("初始资金须大于0，最多16位整数和2位小数");
         }
         if (request.has("benchmarkCode") && request.path("benchmarkCode").asText().length() > 64) {
-            throw invalid("benchmarkCode过长");
+            throw invalid("基准代码过长");
         }
     }
 
@@ -62,11 +67,11 @@ public final class BacktestTaskRules {
         String value = request.path(key).asText();
         try {
             if (!value.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}")) {
-                throw invalid(key + "须为ISO日期");
+                throw invalid(FIELD_LABELS.getOrDefault(key, key) + "格式须为YYYY-MM-DD");
             }
             return LocalDate.parse(value);
         } catch (DateTimeParseException invalid) {
-            throw invalid(key + "日期非法");
+            throw invalid(FIELD_LABELS.getOrDefault(key, key) + "无效");
         }
     }
 

@@ -50,6 +50,9 @@ function harness(api = {}, initial = {}) {
         defineProps: () => props,
         defineEmits: () => (event, id) => emitted.push({ event, id }),
         require(name) {
+          if (name === './backtestDisplay')
+            return require('./investment-display-loader.cjs')('../views/backtest/backtestDisplay');
+          if (name === 'vue-router') return { useRouter: () => ({ push() {} }) };
           return name === 'vue' ? { ...vue, onBeforeUnmount: (fn) => exits.push(fn) } : mocks;
         },
       },

@@ -523,7 +523,7 @@ test(
           await evaluate(`!!document.querySelector('.valuations,.draft-editor,.runtime-card')`),
           false,
         );
-        await rowClick(spec.date, '查看原快照');
+        await rowClick(spec.date, '查看快照');
         await waitFor(contains(spec.snapshotId));
         await click('查看H原账户');
         await waitFor(
@@ -537,12 +537,12 @@ test(
         await waitFor(`document.querySelector('${section}') && ${contains('500.00')}`);
         await call('Page.reload');
         await waitFor(`document.querySelector('${section}') && ${contains('500.00')}`);
-        await rowClick(spec.date, '查看原快照');
+        await rowClick(spec.date, '查看快照');
         await waitFor(contains(spec.snapshotId));
 
         // Hold the completed original H response, then move to another P account identity.
         holdWhen = (url) => url.pathname.endsWith('/snapshots/' + spec.snapshotId);
-        await rowClick(spec.date, '查看原快照');
+        await rowClick(spec.date, '查看快照');
         await waitHeld();
         await evaluate(`window.testRouter.push('/portfolio/ACCOUNT:${spec.otherAccountId}')`);
         await waitFor(contains(spec.otherAccountId));
@@ -566,7 +566,7 @@ test(
         // Current market input is unavailable; original H snapshots still load by their own ID.
         await signal('offline');
         await click('刷新记录');
-        await rowClick(spec.date, '查看原快照');
+        await rowClick(spec.date, '查看快照');
         await waitFor(contains(spec.snapshotId));
         await waitFor(contains('500.00'));
         await evaluate(`window.testRouter.push('/portfolio')`);
@@ -626,7 +626,7 @@ test(
         );
         await rowClick('P01-ACCOUNT-BROWSER', '详情');
         await waitFor(`document.querySelector('${section}') && ${contains(spec.accountId)}`);
-        await rowClick(spec.date, '查看原快照');
+        await rowClick(spec.date, '查看快照');
         await waitFor(contains(spec.snapshotId));
         await fs.writeFile(
           resultFile,

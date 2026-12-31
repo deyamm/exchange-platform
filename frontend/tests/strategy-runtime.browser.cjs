@@ -642,7 +642,7 @@ test('原运行两模式/综合/异常、记录编号刷新、分页筛选及受
         );
         assert.ok(
           await evaluate(
-            `Array.from(document.querySelectorAll('.detail button')).find(b=>b.textContent.includes('下载原文件'))?.disabled`,
+            `Array.from(document.querySelectorAll('.detail button')).find(b=>b.textContent.includes('下载源文件'))?.disabled`,
           ),
         );
         assert.ok(
@@ -652,7 +652,7 @@ test('原运行两模式/综合/异常、记录编号刷新、分页筛选及受
         );
         assert.ok(
           await evaluate(
-            `document.querySelector('.detail')?.textContent.includes('原代码已清理') || document.querySelector('.detail')?.textContent.includes('代码已清理，不可执行')`,
+            `document.querySelector('.detail')?.textContent.includes('源代码已清理') || document.querySelector('.detail')?.textContent.includes('代码已清理，不可执行')`,
           ),
         );
         assert.ok(

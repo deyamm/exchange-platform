@@ -130,7 +130,7 @@
         <el-collapse class="results-collapse">
           <el-collapse-item
             v-if="selected"
-            :title="`原版本 ${selected.version}（只读）`"
+            :title="`发布版本 ${selected.version}（只读）`"
             name="original"
           >
             <pre>{{ JSON.stringify(selected.snapshot, null, 2) }}</pre>

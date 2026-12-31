@@ -219,12 +219,12 @@
             :loading="contentLoading"
             :disabled="detail.artifactStatus === 'CLEANED'"
             @click="readContent(false)"
-            >查看原文件</el-button
+            >查看源文件</el-button
           >
           <el-button
             :disabled="contentLoading || detail.artifactStatus === 'CLEANED'"
             @click="readContent(true)"
-            >下载原文件</el-button
+            >下载源文件</el-button
           >
         </div>
         <el-alert

@@ -198,9 +198,9 @@ test('真实回测启动、运行中取消、全新重试、进度与重载原�
     assert.equal(original.status, 'CANCELLED');
     await click('刷新进度');
     await waitFor(
-      `document.querySelector('[data-testid="start-backtest"]').textContent.trim()==='从头重试' && !document.querySelector('[data-testid="start-backtest"]').disabled`,
+      `document.querySelector('[data-testid="start-backtest"]').textContent.trim()==='重新执行' && !document.querySelector('[data-testid="start-backtest"]').disabled`,
     );
-    await click('从头重试');
+    await click('重新执行');
     let done;
     for (let i = 0; i < 500; i++) {
       done = await read();
@@ -214,14 +214,14 @@ test('真实回测启动、运行中取消、全新重试、进度与重载原�
     assert.ok(done.returnId);
     await click('刷新进度');
     await waitFor(
-      `document.querySelector('[data-testid="backtest-attempt"]').textContent.includes('历史执行已完成')`,
+      `document.querySelector('[data-testid="backtest-attempt"]').textContent.includes('已完成')`,
     );
     await evaluate('window.__backtestBeforeReload=true');
     await call('Page.reload');
     await waitFor(
       `window.__backtestBeforeReload===undefined && document.querySelector('[data-testid="backtest-attempt"]')?.textContent.includes(${JSON.stringify(
         done.id,
-      )}) && document.body.innerText.includes('历史执行已完成')`,
+      )}) && document.body.innerText.includes('已完成')`,
     );
 
     // The failed original remains addressable after a successful retry and a full app reload.

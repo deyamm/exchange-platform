@@ -83,6 +83,11 @@ public class BacktestTaskServiceImpl implements BacktestTaskService {
             return replay(existing, request);
         }
         Prepared prepared = prepare(request);
+        // A new task is admitted only after all save-time checks; replay above remains an offline read.
+        if (!prepared.observation().path("dependenciesAvailable").asBoolean()) {
+            throw new BusinessException(50301,
+                    prepared.observation().path("diagnostics").path(0).asText("回测依赖不可用，请稍后重试"));
+        }
         return transaction.execute(status -> {
             tasks.lockArtifactGate();
             BacktestTask duplicate = tasks.byRequest(key);

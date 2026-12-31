@@ -300,7 +300,7 @@ test(
       await click('#pane-returns button', '历史计算记录');
       await waitFor(visibleText('.el-drawer', '历史收益计算记录'));
       const before = await evaluate(`window.fixture.writes.length`);
-      await click('.el-drawer button', '查看原收益');
+      await click('.el-drawer button', '查看收益');
       await waitFor(
         `!document.querySelector('.el-drawer__wrapper')||![...document.querySelectorAll('.el-drawer')].some(e=>e.getClientRects().length)`,
       );
@@ -343,7 +343,7 @@ test(
       await click('#pane-returns button', '计算并保存收益');
       await waitFor(visibleText('[data-testid=return-detail]', '2026-12-21 至 2026-12-22'));
       const writesAfterCalculation = await evaluate(`window.fixture.writes.length`);
-      await click('#pane-returns button', '重载原收益');
+      await click('#pane-returns button', '刷新收益');
       await pause(100);
       assert.equal(await evaluate(`window.fixture.writes.length`), writesAfterCalculation);
       await tab('资金管理');
