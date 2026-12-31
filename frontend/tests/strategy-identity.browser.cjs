@@ -130,7 +130,14 @@ test('策略草稿选择固定模板、保存并刷新原读', { timeout: 90000 
         } catch {}
         await pause(50);
       }
-      throw Error(`timeout: ${expression}\n${await evaluate('document.body.innerText')}`);
+      const selects = await evaluate(
+        `(()=>({selects:[...document.querySelectorAll('.template-picker input')].map(el=>({disabled:el.disabled,readonly:el.readOnly,value:el.value})),options:[...document.querySelectorAll('.el-select-dropdown__item')].map(el=>({text:el.textContent,visible:el.offsetParent!==null}))}))()`,
+      );
+      throw Error(
+        `timeout: ${expression}\n${await evaluate(
+          'document.body.innerText',
+        )}\nselect state: ${JSON.stringify(selects)}`,
+      );
     };
     const click = async (label, within = 'document') => {
       const expression = `[...${within}.querySelectorAll('button')].find(el=>el.offsetParent!==null && !el.disabled && el.textContent.trim()===${JSON.stringify(
@@ -140,9 +147,17 @@ test('策略草稿选择固定模板、保存并刷新原读', { timeout: 90000 
       await evaluate(`(${expression}).click()`);
     };
     const clickElement = async (expression) => {
-      const point = await evaluate(
-        `(()=>{const el=${expression};el.scrollIntoView({block:'center'});const rect=el.getBoundingClientRect();return {x:rect.x+rect.width/2,y:rect.y+rect.height/2}})()`,
+      await evaluate(`(${expression}).scrollIntoView({block:'center'})`);
+      await waitFor(
+        `(()=>{const el=${expression};const rect=el.getBoundingClientRect();return el.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2))})()`,
       );
+      // Leave the previous pointer target, including a control replaced during route navigation.
+      await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 });
+      const point = await evaluate(
+        `(()=>{const rect=(${expression}).getBoundingClientRect();return {x:rect.x+rect.width/2,y:rect.y+rect.height/2}})()`,
+      );
+      // Element Plus guards menu clicks with mouseenter, just as an actual pointer interaction does.
+      await call('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
       await call('Input.dispatchMouseEvent', {
         type: 'mousePressed',
         button: 'left',
@@ -168,7 +183,10 @@ test('策略草稿选择固定模板、保存并刷新原读', { timeout: 90000 
     };
     const selectTemplate = async (slot, code) => {
       const base = `document.querySelector('[data-stage="${slot}"]')`;
-      await clickElement(`${base}.querySelector('.el-select')`);
+      await waitFor(
+        `!!${base}.querySelector('.el-select input') && !document.querySelector('.el-overlay.is-drawer')`,
+      );
+      await clickElement(`${base}.querySelector('.el-select input')`);
       await waitFor(
         `[...document.querySelectorAll('.el-select-dropdown__item')].some(el=>el.offsetParent!==null && el.textContent.includes(${JSON.stringify(
           code,
@@ -204,34 +222,53 @@ test('策略草稿选择固定模板、保存并刷新原读', { timeout: 90000 
     await waitFor(
       `!![...document.querySelectorAll('button')].find(el=>el.textContent.includes('新建策略'))`,
     );
+    console.log('create identity');
     await click('新建策略');
-    await waitFor(`document.querySelectorAll('.template-slot').length===4`);
+    await waitFor(`!!document.querySelector('.el-dialog')`);
     await fill('策略编码', 'browser-stage');
     await fill('名称', 'Browser stage');
-    await fill('投资风格标签', 'value');
-    await fill('投资方法标签', 'trend');
+    await fill('投资风格', 'value');
+    await fill('投资方法', 'trend');
+    assert.equal(
+      await evaluate(`document.querySelectorAll('.el-dialog .template-slot').length`),
+      0,
+    );
+    await click('保存草稿');
+    await waitFor(
+      `document.body.innerText.includes('browser-stage · 草稿修订号 0') && !document.querySelector('.el-dialog')`,
+    );
     for (const [slot, name] of Object.entries({
       SELECTION: '内置标的选择模板',
       TIMING: '内置择时模板',
       POSITION: '内置仓位管理模板',
       EXIT_RISK: '内置退出风控模板',
-    }))
+    })) {
+      await evaluate(`document.querySelector('#tab-${slot}').click()`);
+      console.log('configure stage', slot);
       await selectTemplate(slot, name);
-    await waitFor(`document.querySelector('[data-parameter="include-suspended"]')`);
-    await evaluate(
-      `document.querySelector('[data-parameter="include-suspended"] input[type="checkbox"]').click()`,
+    }
+    await evaluate(`document.querySelector('#tab-SELECTION').click()`);
+    await waitFor(`document.querySelector('[data-parameter="include-suspended"] .el-select')`);
+    await clickElement(
+      `document.querySelector('[data-parameter="include-suspended"] .el-select input')`,
+    );
+    await waitFor(
+      `[...document.querySelectorAll('.el-select-dropdown__item')].some(el=>el.offsetParent!==null && el.textContent.trim()==='否')`,
     );
     await evaluate(
-      `document.querySelector('[data-event="DECISION"] input[type="checkbox"]').click()`,
+      `[...document.querySelectorAll('.el-select-dropdown__item')].find(el=>el.offsetParent!==null && el.textContent.trim()==='否').click()`,
     );
-    await evaluate(
-      `document.querySelector('[data-event="EXIT_RISK"] input[type="checkbox"]').click()`,
-    );
+    for (const event of ['DECISION', 'EXIT_RISK']) {
+      await evaluate(
+        `(()=>{const el=document.querySelector('[data-event="${event}"] input');el.value='1';el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));el.blur()})()`,
+      );
+    }
     await click('保存草稿');
-    await waitFor(`document.body.innerText.includes('browser-stage · 草稿修订号 0')`);
+    await waitFor(`document.body.innerText.includes('browser-stage · 草稿修订号 1')`);
     const staged = await evaluate(
       `(async()=>{const r=await(await fetch('/api/v1/research/strategies?keyword=browser-stage')).json();return r.data.records[0]})()`,
     );
+    assert.equal(staged.status, 'INACTIVE');
     assert.equal(staged.draft.mode, 'STAGE');
     assert.equal(Object.keys(staged.draft.stages).length, 4);
     assert.equal(staged.draft.stages.SELECTION.values['include-suspended'], false);
@@ -240,23 +277,28 @@ test('策略草稿选择固定模板、保存并刷新原读', { timeout: 90000 
     assert.equal(staged.draft.events.EXIT_RISK.interval, 1);
     await reload();
     await waitFor(
-      `document.body.innerText.includes('browser-stage · 草稿修订号 0') && document.querySelector('[data-parameter="include-suspended"] input[type="checkbox"]')?.checked`,
+      `document.body.innerText.includes('browser-stage · 草稿修订号 1') && document.querySelector('[data-parameter="include-suspended"] .el-select input')?.value==='否'`,
     );
     await fill('名称', 'Browser stage edited');
     await click('保存草稿');
-    await waitFor(`document.body.innerText.includes('草稿修订号 1')`);
+    await waitFor(`document.body.innerText.includes('草稿修订号 2')`);
     await click('返回列表');
+    console.log('create identity');
     await click('新建策略');
     await fill('策略编码', 'browser-complete');
     await fill('名称', 'Browser complete');
     await evaluate(
-      `[...document.querySelectorAll('.draft-form .el-radio')].find(el=>el.textContent.includes('完整模板')).click()`,
+      `[...document.querySelectorAll('.el-dialog .el-radio')].find(el=>el.textContent.includes('完整模板')).click()`,
     );
-    await waitFor(`document.querySelectorAll('.template-slot').length===1`);
+    await click('保存草稿');
+    await waitFor(
+      `document.body.innerText.includes('browser-complete · 草稿修订号 0') && !document.querySelector('.el-dialog')`,
+    );
+    console.log('configure complete');
     await selectTemplate('COMPLETE', '内置完整策略模板');
     await waitFor(`document.querySelector('[data-parameter="universe"]')`);
     await click('保存草稿');
-    await waitFor(`document.body.innerText.includes('browser-complete · 草稿修订号 0')`);
+    await waitFor(`document.body.innerText.includes('browser-complete · 草稿修订号 1')`);
     const persisted = await evaluate(
       `(async()=>{const r=await(await fetch('/api/v1/research/strategies?keyword=browser-complete')).json();return r.data.records[0]})()`,
     );
@@ -267,7 +309,7 @@ test('策略草稿选择固定模板、保存并刷新原读', { timeout: 90000 
     assert.ok(persisted.validation.includes('COMPLETE.universe'));
     await reload();
     await waitFor(
-      `document.body.innerText.includes('browser-complete · 草稿修订号 0') && document.querySelectorAll('.template-slot').length===1`,
+      `document.body.innerText.includes('browser-complete · 草稿修订号 1') && document.querySelectorAll('.template-slot').length===1`,
     );
     const copied = await evaluate(
       `(async()=>{const r=await(await fetch('/api/v1/research/strategies/${persisted.id}/copies',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:'browser-copy',name:'Browser copy'})})).json();return r.data})()`,
@@ -294,11 +336,12 @@ test('策略草稿选择固定模板、保存并刷新原读', { timeout: 90000 
       if(r.code!==0)throw Error(JSON.stringify(r));
     })()`);
     await reload();
+    await click('发布版本');
     await waitFor(`document.querySelector('.history input[placeholder="例如 1.0.0"]')`);
     await evaluate(
       `(()=>{const el=document.querySelector('.history input[placeholder="例如 1.0.0"]');el.value='1.0.0';el.dispatchEvent(new Event('input',{bubbles:true}));})()`,
     );
-    await click('发布版本');
+    await click('发布版本', "document.querySelector('.history')");
     await waitFor(`document.querySelector('.el-message-box')?.textContent.includes('发布确认')`);
     await click('确定', "document.querySelector('.el-message-box')");
     await waitFor(`document.querySelector('.history .el-table')?.innerText.includes('1.0.0')`);
@@ -319,8 +362,9 @@ test('策略草稿选择固定模板、保存并刷新原读', { timeout: 90000 
       `document.querySelector('.el-message-box')?.textContent.includes('从历史版本恢复')`,
     );
     await click('确定', "document.querySelector('.el-message-box')");
-    await waitFor(`document.body.innerText.includes('browser-complete · 草稿修订号 2')`);
+    await waitFor(`document.body.innerText.includes('browser-complete · 草稿修订号 3')`);
     await reload();
+    await click('历史版本');
     await waitFor(`document.querySelector('.history .el-table')?.innerText.includes('1.0.0')`);
     await fs.writeFile(
       resultFile,

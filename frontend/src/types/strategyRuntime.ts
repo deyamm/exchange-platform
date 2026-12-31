@@ -45,14 +45,14 @@ export interface RuntimeDetail {
   record: RuntimeRow;
   instance: RuntimeInstance;
   productControlsSupported: boolean;
-  publication: Record<string, unknown> | null;
-  identity: Record<string, unknown> | null;
-  event: Record<string, unknown> | null;
-  investmentState: Record<string, unknown> | null;
-  priorState: Record<string, unknown> | null;
-  plan: Record<string, unknown> | null;
-  result: Record<string, unknown> | null;
-  diagnostic: unknown;
+  publication: Record<string, any> | null;
+  identity: Record<string, any> | null;
+  event: Record<string, any> | null;
+  investmentState: Record<string, any> | null;
+  priorState: Record<string, any> | null;
+  plan: Record<string, any> | null;
+  result: Record<string, any> | null;
+  diagnostic: any;
   planAvailability: 'RETAINED' | 'NOT_RETAINED';
   resultAvailability: 'RETAINED' | 'NOT_RETAINED';
 }

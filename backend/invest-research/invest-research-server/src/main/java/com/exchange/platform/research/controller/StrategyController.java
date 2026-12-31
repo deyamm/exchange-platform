@@ -42,9 +42,9 @@ public class StrategyController {
     public ApiResponse<PageResult<StrategyView>> list(@RequestParam(required = false) String keyword,
             @RequestParam(required = false) String status, @RequestParam(required = false) String mode,
             @RequestParam(required = false) String styleTag, @RequestParam(required = false) String methodTag,
-            @RequestParam(required = false) String templateCode, @RequestParam(defaultValue = "1") int pageNo,
+            @RequestParam(defaultValue = "1") int pageNo,
             @RequestParam(defaultValue = "20") int pageSize, HttpServletRequest http) {
-        return ApiResponse.success(service.list(keyword, status, mode, styleTag, methodTag, templateCode, pageNo, pageSize), RequestIdHolder.getRequestId(http));
+        return ApiResponse.success(service.list(keyword, status, mode, styleTag, methodTag, pageNo, pageSize), RequestIdHolder.getRequestId(http));
     }
 
     /** Returns the stored original draft and revision. */

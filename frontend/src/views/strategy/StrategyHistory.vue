@@ -1,7 +1,20 @@
 <template>
   <el-card shadow="never" class="history">
-    <template #header><h2>发布与历史版本</h2></template>
-    <section class="publish-panel">
+    <el-alert
+      v-if="dirty"
+      title="有未保存修改，发布仅使用已保存的草稿。请先保存再发布。"
+      type="warning"
+      :closable="false"
+      class="drawer-notice"
+    />
+    <el-alert
+      v-if="strategy.status !== 'ACTIVE' && mode === 'publish'"
+      title="策略当前停用，请先在草稿页启用策略再发布。"
+      type="info"
+      :closable="false"
+      class="drawer-notice"
+    />
+    <section v-if="mode === 'publish'" class="publish-panel">
       <div>
         <h3>发布草稿</h3>
         <p>发布已保存的草稿修订号 {{ strategy.revision }}，不包含尚未保存的编辑。</p>
@@ -13,7 +26,13 @@
           placeholder="例如 1.0.0"
           style="width: 180px"
         />
-        <el-button type="primary" :loading="busy" @click="publish">发布版本</el-button>
+        <el-button
+          type="primary"
+          :loading="busy"
+          :disabled="dirty || editorBusy || strategy.status !== 'ACTIVE'"
+          @click="publish"
+          >发布版本</el-button
+        >
       </div>
     </section>
     <div class="history-heading">
@@ -89,8 +108,20 @@ import {
 } from '/@/api/strategy/versionApi';
 import type { StrategyVersionView } from '/@/api/strategy/versionApi';
 
-const props = defineProps<{ strategy: StrategyView; capability?: string }>();
-const emit = defineEmits<{ (event: 'restored', value: StrategyView): void }>();
+const props = withDefaults(
+  defineProps<{
+    strategy: StrategyView;
+    capability?: string;
+    mode?: 'publish' | 'history';
+    dirty?: boolean;
+    editorBusy?: boolean;
+  }>(),
+  { mode: 'history', dirty: false, editorBusy: false },
+);
+const emit = defineEmits<{
+  (event: 'restored', value: StrategyView): void;
+  (event: 'busy', value: boolean): void;
+}>();
 const rows = ref<StrategyVersionView[]>([]);
 const selected = ref<StrategyVersionView>();
 const observation = ref<Record<string, unknown>>();
@@ -156,22 +187,31 @@ function changePage(value: number): void {
 
 /** Every action captures its identity before dialogs/network waits; failures preserve the previous result. */
 async function action(work: (id: string, current: () => boolean) => Promise<void>): Promise<void> {
-  if (busy.value) return;
+  if (busy.value || props.editorBusy) return;
   const context = generation;
   const epoch = ++actionGeneration;
   const id = props.strategy.id;
   const current = () => alive && context === generation && epoch === actionGeneration;
   busy.value = true;
+  emit('busy', true);
   error.value = '';
   try {
     await work(id, current);
   } catch (failure) {
     if (current() && failure !== 'cancel' && failure !== 'close') error.value = message(failure);
   } finally {
-    if (current()) busy.value = false;
+    if (current()) {
+      busy.value = false;
+      emit('busy', false);
+    }
   }
 }
 async function publish(): Promise<void> {
+  if (props.dirty || props.editorBusy || props.strategy.status !== 'ACTIVE') return;
+  if (!/^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$/.test(newVersion.value)) {
+    error.value = '请填写固定版本号，例如 1.0.0';
+    return;
+  }
   const version = newVersion.value;
   const revision = props.strategy.revision;
   await action(async (id, current) => {
@@ -180,7 +220,8 @@ async function publish(): Promise<void> {
       '发布确认',
       { confirmButtonText: '确定', cancelButtonText: '取消' },
     );
-    if (!current()) return;
+    if (!current() || props.dirty || props.editorBusy || props.strategy.revision !== revision)
+      return;
     const result = await publishStrategy(id, version, revision, props.capability);
     if (current()) {
       selected.value = result;
@@ -216,11 +257,11 @@ async function restore(version: string): Promise<void> {
   const revision = props.strategy.revision;
   await action(async (id, current) => {
     await ElMessageBox.confirm(
-      `用 ${version} 原填写值替换草稿修订号 ${revision}，当前未保存编辑将被替换。`,
+      `用 ${version} 的构建模式和原填写值替换草稿修订号 ${revision}，当前未保存编辑将被替换。`,
       '从历史版本恢复',
       { confirmButtonText: '确定', cancelButtonText: '取消' },
     );
-    if (!current()) return;
+    if (!current() || props.editorBusy || props.strategy.revision !== revision) return;
     const result = await restoreStrategyVersion(id, version, revision, props.capability);
     if (current()) emit('restored', result);
   });
@@ -241,6 +282,15 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.drawer-notice {
+  margin-bottom: 16px;
+}
+.history {
+  border: 0;
+}
+.history :deep(.el-card__body) {
+  padding: 0;
+}
 .history {
   border-radius: 10px;
   min-width: 0;

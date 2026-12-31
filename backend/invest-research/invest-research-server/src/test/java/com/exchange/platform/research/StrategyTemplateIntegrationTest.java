@@ -431,6 +431,39 @@ class StrategyTemplateIntegrationTest {
         assertThat(reread.path("data").path("status").asText()).isEqualTo("INACTIVE");
     }
 
+    /** Pending drafts round-trip through real HTTP/SQL; publication and immutable-mode boundaries remain strict. */
+    @Test
+    void lightweightPendingDraftModeLockAndPublicationGates() throws Exception {
+        ObjectNode request = strategyRequest("lightweight");
+        ObjectNode draft = json.createObjectNode().put("mode", "STAGE");
+        ObjectNode stages = draft.putObject("stages");
+        for (String stage : List.of("SELECTION", "TIMING", "POSITION", "EXIT_RISK")) stages.putNull(stage);
+        draft.putObject("events");
+        request.set("draft", draft);
+        JsonNode created = strategyHttp("", HttpMethod.POST, request);
+        assertThat(created.path("code").asInt()).as(created.toString()).isZero();
+        String id = created.at("/data/id").asText();
+        assertThat(created.at("/data/status").asText()).isEqualTo("INACTIVE");
+        assertThat(created.at("/data/references")).isEmpty();
+        assertThat(created.at("/data/validation")).hasSize(4);
+        assertThat(strategyHttp("/" + id, HttpMethod.GET, null).at("/data/draft")).isEqualTo(draft);
+        assertThat(strategyHttp("/" + id + "/versions", HttpMethod.POST, Map.of("version", "1.0.0", "expectedRevision", 0)).path("code").asInt()).isEqualTo(40001);
+        assertThat(strategyHttp("/" + id + "/status", HttpMethod.POST, Map.of("active", true)).path("code").asInt()).isZero();
+        JsonNode missing = strategyHttp("/" + id + "/versions", HttpMethod.POST, Map.of("version", "1.0.0", "expectedRevision", 0));
+        assertThat(missing.path("code").asInt()).as(missing.toString()).isEqualTo(40001);
+        assertThat(missing.path("message").asText()).contains("模板");
+        ObjectNode changed = request.deepCopy().put("expectedRevision", 0);
+        changed.set("draft", json.createObjectNode().put("mode", "COMPLETE").putNull("template"));
+        assertThat(strategyHttp("/" + id, HttpMethod.PUT, changed).path("code").asInt()).isEqualTo(40901);
+        assertThat(strategyHttp("/" + id, HttpMethod.GET, null).at("/data/revision").asInt()).isZero();
+        assertThat(strategyHttp("?templateCode=nonexistent", HttpMethod.GET, null).at("/data/total").asInt()).isEqualTo(1);
+        JsonNode copy = strategyHttp("/" + id + "/copies", HttpMethod.POST, Map.of("code", "lightweight-copy", "name", "Copy"));
+        assertThat(copy.path("code").asInt()).as(copy.toString()).isZero();
+        assertThat(copy.at("/data/status").asText()).isEqualTo("INACTIVE");
+        assertThat(copy.at("/data/draft")).isEqualTo(draft);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_version", Integer.class)).isZero();
+    }
+
     /** Chrome loads the G3 page through the production Gateway and verifies fixed template choices. */
     @Test
     void browserLoadsStrategyPageAndReadsDraftThroughGateway() throws Exception {
@@ -559,7 +592,7 @@ class StrategyTemplateIntegrationTest {
         assertThat(saved.path("references").size()).isEqualTo(4);
         assertThat(strategyHttp("?styleTag=value&methodTag=trend&mode=STAGE&templateCode=template-selection", HttpMethod.GET, null)
             .path("data").path("total").asInt()).isEqualTo(1);
-        assertThat(strategyHttp("?status=INACTIVE", HttpMethod.GET, null).path("data").path("total").asInt()).isZero();
+        assertThat(strategyHttp("?status=INACTIVE", HttpMethod.GET, null).path("data").path("total").asInt()).isEqualTo(1);
         ObjectNode invalid = create.deepCopy();
         invalid.put("owner", "client-owner");
         assertThat(strategyHttp("", HttpMethod.POST, invalid).path("code").asInt()).isEqualTo(40001);
@@ -1034,8 +1067,19 @@ class StrategyTemplateIntegrationTest {
         catch (org.springframework.web.client.HttpStatusCodeException failure) { return json.readTree(failure.getResponseBodyAsString()); }
     }
     private JsonNode strategyGet(String suffix) throws Exception { return json.readTree(http.getForObject(strategiesRoot()+suffix, String.class)); }
+    /** Execution-oriented fixtures explicitly activate newly created inactive drafts. */
+    private JsonNode createActiveStrategy(Object body) throws Exception {
+        JsonNode response = strategyPost("", body);
+        if (response.path("code").asInt() == 0) {
+            String id = response.path("data").path("id").asText();
+            JsonNode activated = strategyPost("/" + id + "/status", Map.of("active", true));
+            assertThat(activated.path("code").asInt()).as(activated.toString()).isZero();
+            ((ObjectNode) response).set("data", activated.path("data"));
+        }
+        return response;
+    }
     private JsonNode createComplete(String code, String template, Object values) throws Exception {
-        JsonNode response = strategyPost("", Map.of("code",code,"name",code,"styleTags",List.of(),"draft",Map.of("mode","COMPLETE",
+        JsonNode response = createActiveStrategy( Map.of("code",code,"name",code,"styleTags",List.of(),"draft",Map.of("mode","COMPLETE",
             "template",Map.of("templateCode",template,"version","1.0.0","values",values),
             "events",Map.of("DECISION",Map.of("unit","TRADING_DAY","interval",1),"EXIT_RISK",Map.of("unit","TRADING_DAY","interval",1)))));
         assertThat(response.path("code").asInt()).as(response.toString()).isZero();
@@ -1114,7 +1158,7 @@ class StrategyTemplateIntegrationTest {
         // G4 rejects absent/cleaned fixed children at draft admission, before publication.
         ObjectNode selfDraft = (ObjectNode) grand.path("draft").deepCopy();
         ((ObjectNode) selfDraft.at("/template/values/children/0")).put("strategy-code", "self-fixed");
-        JsonNode self = strategyPost("", Map.of("code", "self-fixed", "name", "self-fixed",
+        JsonNode self = createActiveStrategy( Map.of("code", "self-fixed", "name", "self-fixed",
             "styleTags", List.of(), "draft", selfDraft));
         assertThat(self.path("code").asInt()).as(self.toString()).isEqualTo(40901);
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy WHERE code='self-fixed'", Integer.class)).isZero();
@@ -1140,7 +1184,7 @@ class StrategyTemplateIntegrationTest {
         for (String stage : List.of("SELECTION","TIMING","POSITION","EXIT_RISK")) {
             stages.put(stage,Map.of("templateCode","template-"+stage.toLowerCase().replace('_','-'),"version","1.0.0","values",Map.of()));
         }
-        JsonNode created = strategyPost("",Map.of("code","stage-release","name","Stage","styleTags",List.of(),"draft",Map.of("mode","STAGE","stages",stages,
+        JsonNode created = createActiveStrategy(Map.of("code","stage-release","name","Stage","styleTags",List.of(),"draft",Map.of("mode","STAGE","stages",stages,
             "events",Map.of("DECISION",Map.of("unit","TRADING_DAY","interval",1),"EXIT_RISK",Map.of("unit","TRADING_DAY","interval",2)))));
         String id = created.path("data").path("id").asText();
         assertThat(created.path("code").asInt()).as(created.toString()).isZero();
@@ -1194,7 +1238,7 @@ class StrategyTemplateIntegrationTest {
         draft.set("stages", stages);
         draft.set("events", json.valueToTree(Map.of("DECISION", Map.of("unit", "TRADING_DAY", "interval", 1),
             "EXIT_RISK", Map.of("unit", "TRADING_DAY", "interval", 1))));
-        JsonNode created = strategyPost("", Map.of("code", "runner-stages", "name", "Runner stages", "styleTags", List.of(), "draft", draft));
+        JsonNode created = createActiveStrategy( Map.of("code", "runner-stages", "name", "Runner stages", "styleTags", List.of(), "draft", draft));
         assertThat(created.path("code").asInt()).as(created.toString()).isZero();
         String strategyId = created.path("data").path("id").asText();
         JsonNode published = release(strategyId, "1.0.0", 0);
@@ -1350,7 +1394,7 @@ class StrategyTemplateIntegrationTest {
 
     /** Creates and publishes a real complete strategy with exact executable template references. */
     private JsonNode executableComplete(String code, String template, Object values) throws Exception {
-        JsonNode created = strategyPost("", Map.of("code", code, "name", code, "styleTags", List.of(), "draft", Map.of(
+        JsonNode created = createActiveStrategy( Map.of("code", code, "name", code, "styleTags", List.of(), "draft", Map.of(
             "mode", "COMPLETE", "template", Map.of("templateCode", template, "version", "2.0.1", "values", values),
             "events", Map.of("DECISION", Map.of("unit", "TRADING_DAY", "interval", 1),
                 "EXIT_RISK", Map.of("unit", "TRADING_DAY", "interval", 1)))));
@@ -1470,7 +1514,7 @@ class StrategyTemplateIntegrationTest {
             stages.putObject(stage).put("templateCode", "template-" + stage.toLowerCase().replace('_', '-')).put("version", "2.0.1")
                 .set("values", json.valueToTree(values.getOrDefault(stage, Map.of())));
         }
-        JsonNode created = strategyPost("", Map.of("code", code, "name", code, "styleTags", List.of(), "draft", Map.of(
+        JsonNode created = createActiveStrategy( Map.of("code", code, "name", code, "styleTags", List.of(), "draft", Map.of(
             "mode", "STAGE", "stages", stages, "events", Map.of("DECISION", Map.of("unit", "TRADING_DAY", "interval", 1),
                 "EXIT_RISK", Map.of("unit", "TRADING_DAY", "interval", 1)))));
         assertThat(created.path("code").asInt()).as(created.toString()).isZero();
@@ -2008,7 +2052,7 @@ class StrategyTemplateIntegrationTest {
         seedRunnerInputs();
         registerExecutableTemplates();
         writeRunnerCoverage(null);
-        JsonNode created = strategyPost("", Map.of("code", "runtime-period", "name", "runtime-period", "styleTags", List.of(), "draft", Map.of(
+        JsonNode created = createActiveStrategy( Map.of("code", "runtime-period", "name", "runtime-period", "styleTags", List.of(), "draft", Map.of(
             "mode", "COMPLETE", "template", Map.of("templateCode", "template-complete", "version", "2.0.1", "values",
                 Map.of("universe", List.of("000001.SZ"), "target-exposure", "0.5")),
             "events", Map.of("DECISION", Map.of("unit", "TRADING_DAY", "interval", 2),
@@ -3146,7 +3190,7 @@ class StrategyTemplateIntegrationTest {
         ObjectNode events = draft.putObject("events");
         events.putObject("DECISION").put("unit", "TRADING_DAY").put("interval", 1);
         events.putObject("EXIT_RISK").put("unit", "TRADING_DAY").put("interval", 1);
-        JsonNode created = strategyPost("", Map.of("code", code, "name", code, "styleTags", List.of(), "methodTags", List.of(), "draft", draft));
+        JsonNode created = createActiveStrategy( Map.of("code", code, "name", code, "styleTags", List.of(), "methodTags", List.of(), "draft", draft));
         assertThat(created.path("code").asInt()).as(created.toString()).isZero();
         JsonNode published = release(created.path("data").path("id").asText(), "1.0.0", 0);
         assertThat(published.path("code").asInt()).as(published.toString()).isZero();
@@ -3238,7 +3282,7 @@ class StrategyTemplateIntegrationTest {
 
     /** Publish a fixed draft through the actual HTTP product API, retaining normal capability checks. */
     private JsonNode g3Publish(String code, JsonNode draft) throws Exception {
-        JsonNode created = strategyPost("", Map.of("code", code, "name", code, "styleTags", List.of(), "methodTags", List.of(), "draft", draft));
+        JsonNode created = createActiveStrategy( Map.of("code", code, "name", code, "styleTags", List.of(), "methodTags", List.of(), "draft", draft));
         assertThat(created.path("code").asInt()).as(created.toString()).isZero();
         JsonNode publication = release(created.path("data").path("id").asText(), "1.0.0", 0);
         assertThat(publication.path("code").asInt()).as(publication.toString()).isZero();
@@ -3560,7 +3604,7 @@ class StrategyTemplateIntegrationTest {
         ObjectNode events = draft.putObject("events");
         events.putObject("DECISION").put("unit", "TRADING_DAY").put("interval", 1);
         events.putObject("EXIT_RISK").put("unit", "TRADING_DAY").put("interval", 1);
-        JsonNode createdParent = strategyPost("", Map.of("code", "g4-parent", "name", "g4-parent", "styleTags", List.of(), "draft", draft));
+        JsonNode createdParent = createActiveStrategy( Map.of("code", "g4-parent", "name", "g4-parent", "styleTags", List.of(), "draft", draft));
         assertThat(createdParent.path("code").asInt()).as(createdParent.toString()).isZero();
         identities().setActive(child.path("strategyId").asText(), false);
         JsonNode draftImpact = cleanup().preview("custom-complete", "1.0.0");

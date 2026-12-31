@@ -154,6 +154,9 @@ public class StrategyVersionServiceImpl implements StrategyVersionService {
         while (refs.hasNext()) {
             Map.Entry<String, JsonNode> entry = refs.next();
             JsonNode ref = entry.getValue();
+            if (!ref.isObject()) {
+                throw new BusinessException(40001, "发布前须选择全部固定模板版本");
+            }
             StrategyTemplateView template = templates.check(ref.path("templateCode").asText(), ref.path("version").asText());
             if (!"REFERENCEABLE".equals(template.availability())
                     || "STAGE".equals(original.mode()) && !entry.getKey().equals(template.stage())
@@ -363,7 +366,7 @@ public class StrategyVersionServiceImpl implements StrategyVersionService {
     public StrategyView restore(String id, String version, long revision) {
         StrategyView current = strategies.get(id);
         JsonNode fixed = get(id, version).snapshot();
-        return strategies.update(id, new StrategySaveRequest(current.code(), current.name(), current.description(),
+        return strategies.restoreDraft(id, new StrategySaveRequest(current.code(), current.name(), current.description(),
             current.styleTags(), current.methodTags(), fixed.path("raw").deepCopy(), revision));
     }
 

@@ -40,7 +40,7 @@ test(
       window.fixture={calls:[],writes:[],data:{alpha:strategy('alpha'),beta:strategy('beta')},versions:[],failSave:false,failDetail:false,hold:null,release:null,
         async get(url,config){
           this.calls.push({url,params:config?.params});
-          if(url==='/api/v1/research/strategy-templates')return {records:[template],total:1};
+          if(url==='/api/v1/research/strategy-templates')return {records:[template,...['SELECTION','TIMING','POSITION','EXIT_RISK'].map(stage=>({...template,kind:'STAGE',stage,templateCode:'template-'+stage,parameters:[]}))],total:5};
           if(url==='/api/v1/research/strategies')return {records:Object.values(this.data),total:41};
           if(url.endsWith('/versions'))return {records:structuredClone(this.versions),total:this.versions.length};
           const id=decodeURIComponent(url.split('/')[5]);
@@ -61,7 +61,7 @@ test(
           if(url.endsWith('/draft')){this.data[id].revision++;return structuredClone(this.data[id]);}
           if(url.endsWith('/status')){this.data[id].status=body.active?'ACTIVE':'INACTIVE';return structuredClone(this.data[id]);}
           if(url.endsWith('/copies')){const value={...structuredClone(this.data[id]),id:body.code,code:body.code,name:body.name};return this.data[value.id]=value;}
-          const value={...strategy(body.code),...structuredClone(body),id:body.code,mode:body.draft.mode};
+          const value={...strategy(body.code),...structuredClone(body),id:body.code,mode:body.draft.mode,status:'INACTIVE',references:{},validation:['SELECTION.template','TIMING.template','POSITION.template','EXIT_RISK.template']};
           return this.data[value.id]=value;
         }
       };
@@ -215,7 +215,7 @@ test(
       };
       const bodyContains = (text) => `document.body.innerText.includes(${JSON.stringify(text)})`;
       const shot = async (name) => {
-        await pause(150);
+        await pause(400);
         const result = await call('Page.captureScreenshot', {
           format: 'png',
           captureBeyondViewport: false,
@@ -235,6 +235,13 @@ test(
         'list loads no draft or template catalog',
       );
       await shot('list');
+      assert.equal(await evaluate(`!!document.querySelector('.filter-field--template')`), false);
+      assert.equal(
+        await evaluate(
+          `new Set([...document.querySelectorAll('.filter-field')].map(el=>Math.round(el.getBoundingClientRect().top))).size`,
+        ),
+        1,
+      );
       await input('.filter-field--keyword input', '趋势');
       await click('button', '查询');
       await click('.el-pagination button.btn-next', '');
@@ -245,13 +252,11 @@ test(
       assert.equal(await evaluate(`!!document.querySelector('.strategy-list')`), false);
       assert.equal(await evaluate(`document.querySelectorAll('.template-slot').length`), 1);
       await waitFor(
-        `document.querySelector('[data-parameter="enabled"] input[type=checkbox]')?.checked`,
+        `document.querySelector('[data-parameter="enabled"] .el-select input')?.value==='否'`,
       );
       assert.equal(
-        await evaluate(
-          `document.querySelector('[data-parameter="enabled"] .el-switch').classList.contains('is-checked')`,
-        ),
-        false,
+        await evaluate(`document.querySelectorAll('.parameter input[type=checkbox]').length`),
+        0,
       );
       assert.equal(
         await evaluate(
@@ -294,8 +299,10 @@ test(
         'temporary-key',
       );
       assert.equal(await evaluate(`location.search.includes('temporary-key')`), false);
+      await click('.heading-actions button', '发布版本');
+      await waitFor(`!!document.querySelector('.el-drawer .history')`);
       await input('.history input[placeholder="例如 1.0.0"]', '1.0.0');
-      await click('button', '发布版本');
+      await click('.el-drawer button', '发布版本');
       await waitFor(`document.querySelector('.el-message-box')?.textContent.includes('发布确认')`);
       await click('.el-message-box button', '确定');
       await waitFor(`document.querySelector('.history .el-table').innerText.includes('1.0.0')`);
@@ -360,12 +367,48 @@ test(
       await click('button', '新建策略');
       await waitFor(`!!document.querySelector('.el-dialog')`);
       await shot('create');
+      assert.equal(
+        await evaluate(
+          `document.querySelector('.el-dialog').getBoundingClientRect().bottom <= innerHeight`,
+        ),
+        true,
+      );
+      assert.equal(
+        await evaluate(`!!document.querySelector('.el-dialog .configuration-workspace')`),
+        false,
+      );
+      assert.equal(
+        await evaluate(`document.querySelectorAll('.el-dialog .el-form-item.is-required').length`),
+        3,
+      );
+      assert.ok(
+        await evaluate(
+          `document.querySelector('.el-dialog .identity-grid input').placeholder.includes('64')`,
+        ),
+      );
       await input('.el-dialog .identity-grid input', 'new-strategy');
       await input('.el-dialog .identity-grid .el-form-item:nth-child(2) input', '新建策略');
       await click('.el-dialog button', '保存草稿');
       await waitFor(bodyContains('new-strategy · 草稿修订号 0'));
       assert.equal(await evaluate('location.pathname'), '/strategies/draft');
-      assert.equal(await evaluate(`!!document.querySelector('.el-dialog')`), false);
+      await waitFor(`!document.querySelector('.el-dialog')`);
+      assert.equal(
+        await evaluate(`document.querySelectorAll('.stage-tabs .el-tabs__item').length`),
+        4,
+      );
+      assert.equal(
+        await evaluate(`document.querySelector('.identity-badges').innerText.includes('停用')`),
+        true,
+      );
+      assert.equal(
+        await evaluate(`window.fixture.writes.at(-1).body.draft.stages.SELECTION`),
+        null,
+      );
+      assert.equal(
+        await evaluate(`!!document.querySelector('.configuration-section .el-radio-group')`),
+        false,
+      );
+      await shot('stage-tabs');
       await evaluate(`window.fixture.router.push('/strategies/draft')`);
       await waitFor(bodyContains('缺少策略编号'));
       assert.equal(await evaluate(`!!document.querySelector('.draft-form')`), false);

@@ -4,7 +4,7 @@
 
 ## 发布与存储
 
-`POST /api/v1/research/strategies/{id}/versions`严格接收`{version,expectedRevision}`。版本为明确三段数字；不接受latest、客户端快照、SQL或物理绑定。仅发布启用策略的已保存修订，未保存页面编辑不参与发布。
+`POST /api/v1/research/strategies/{id}/versions`严格接收`{version,expectedRevision}`。版本为明确三段数字；不接受latest、客户端快照、SQL或物理绑定。仅发布启用策略的已保存修订，未保存页面编辑不参与发布。未选择模板的null槽位明确拒绝；轻量创建默认停用，须显式启用后发布。
 
 V12的`research_strategy_version`保存唯一`(strategy_id,version)`和不可变`snapshot_json`；`research_strategy_dependency`保存可查询的直接/传递子版本边。没有业务更新或删除版本接口。发布不覆盖草稿、不增加其修订；不同版本号可从同一已保存修订发布，同版本重试返回40901而不覆盖。
 
@@ -38,8 +38,8 @@ M的`MetricDatasetExecutionView.definitionIdentity`为兼容新增字段，含�
 | GET `/{version}` | 原快照详情，无A/M/Python调用；来源或制品失效仍可读 |
 | GET `/compare?left=…&right=…` | 两份原快照的JSON指针差异，含原填写/生效值及定义依赖 |
 | POST `/{version}/check?environment=…&asOf=…` | 显式复查原依赖、可选环境/本地ISO时点，返回当前观测，不修改版本 |
-| POST `/{version}/draft` | `{expectedRevision}`，用历史raw建立同身份草稿，沿G3修订/准入保护 |
-| POST `/{version}/copies` | `{code,name}`，从历史身份描述/raw创建新身份；不复制历史集合、运行或账户事实 |
+| POST `/{version}/draft` | `{expectedRevision}`，用服务端读取的历史raw恢复同身份草稿（含旧历史构建模式），沿G3修订/准入保护 |
+| POST `/{version}/copies` | `{code,name}`，从历史身份描述/raw创建默认停用的新身份；不复制历史集合、运行或账户事实 |
 
 停用不改历史。失效固定模板不能新建草稿/复制引用，但不影响原版本查看和比较。`dependenciesComplete`只表示此次原依赖复查通过，`environmentCompatible`只表示声明兼容；本依赖检查未证明执行就绪，仍返回`runnable=false`；Runner按固定执行制品、事件、指定时点覆盖及实际状态单独准入，不能把发布成功当可执行。
 

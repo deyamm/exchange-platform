@@ -10,6 +10,8 @@ public interface StrategyIdentityService {
     StrategyView create(StrategySaveRequest request);
     /** Updates identity and raw draft if the expected revision is current. */
     StrategyView update(String id, StrategySaveRequest request);
+    /** Trusted historical restoration may restore the original construction mode. */
+    StrategyView restoreDraft(String id, StrategySaveRequest request);
     /** Creates a new identity and independent copy of a source draft. */
     StrategyView copy(String id, String code, String name);
     /** Retains all draft data while changing active status. */
@@ -18,5 +20,5 @@ public interface StrategyIdentityService {
     StrategyView get(String id);
     /** Returns a bounded strategy catalog filtered by status and keyword. */
     PageResult<StrategyView> list(String keyword, String status, String mode, String styleTag, String methodTag,
-        String templateCode, int pageNo, int pageSize);
+        int pageNo, int pageSize);
 }

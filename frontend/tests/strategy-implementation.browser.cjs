@@ -155,8 +155,8 @@ test('受信内置登记、只读定义、显式检查及刷新原身份', { tim
         )}`,
       );
     };
-    const click = async (label) => {
-      const expression = `[...document.querySelectorAll('button')].find(el=>el.offsetParent!==null && !el.disabled && el.textContent.trim()===${JSON.stringify(
+    const click = async (label, within = 'document') => {
+      const expression = `[...${within}.querySelectorAll('button')].find(el=>el.offsetParent!==null && !el.disabled && el.textContent.trim()===${JSON.stringify(
         label,
       )})`;
       await waitFor(`!!(${expression})`);
@@ -164,9 +164,15 @@ test('受信内置登记、只读定义、显式检查及刷新原身份', { tim
     };
     const contains = (text) => `document.body.innerText.includes(${JSON.stringify(text)})`;
     const clickElement = async (expression) => {
-      const point = await evaluate(
-        `(()=>{const el=${expression};el.scrollIntoView({block:'center'});const r=el.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`,
+      await evaluate(`(${expression}).scrollIntoView({block:'center'})`);
+      await waitFor(
+        `(()=>{const el=${expression};const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))})()`,
       );
+      await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 });
+      const point = await evaluate(
+        `(()=>{const r=(${expression}).getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`,
+      );
+      await call('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
       await call('Input.dispatchMouseEvent', {
         type: 'mousePressed',
         button: 'left',
@@ -203,6 +209,14 @@ test('受信内置登记、只读定义、显式检查及刷新原身份', { tim
       `[...document.querySelectorAll('.el-select-dropdown__item')].find(el=>el.offsetParent!==null && el.textContent.trim()==='builtin-selection@1.0.0').click()`,
     );
     await click('登记所选版本');
+    // Admission currently returns to the list; use its explicit detail entry.
+    await waitFor(
+      `document.querySelector('.versions-card .el-table__body')?.innerText.includes('builtin-selection')`,
+    );
+    await click(
+      '详情',
+      `[...document.querySelectorAll('.versions-card .el-table__row')].find(el=>el.innerText.includes('builtin-selection'))`,
+    );
     await waitFor(
       `document.querySelector('.detail')?.innerText.includes('builtin-selection@1.0.0')`,
     );
@@ -280,6 +294,13 @@ test('受信内置登记、只读定义、显式检查及刷新原身份', { tim
     await fill('实现编码', 'custom-complete');
     await fill('模板编码', 'template-browser-custom');
     await click('检查并登记实现及模板');
+    await waitFor(
+      `document.querySelector('.versions-card .el-table__body')?.innerText.includes('custom-complete')`,
+    );
+    await click(
+      '详情',
+      `[...document.querySelectorAll('.versions-card .el-table__row')].find(el=>el.innerText.includes('custom-complete'))`,
+    );
     await waitFor(`document.querySelector('.detail')?.innerText.includes('custom-complete@1.0.0')`);
     await waitFor(`document.querySelector('.detail')?.innerText.includes('文件上传')`);
     await fill('操作密钥', capability);
@@ -322,28 +343,43 @@ test('受信内置登记、只读定义、显式检查及刷新原身份', { tim
     await evaluate(
       `[...document.querySelectorAll('.draft-form .el-radio')].find(el=>el.textContent.includes('完整模板')).click()`,
     );
+    assert.equal(
+      await evaluate(`document.querySelectorAll('.el-dialog .template-slot').length`),
+      0,
+    );
+    await click('保存草稿');
+    await waitFor(
+      `document.body.innerText.includes('browser-custom-published · 草稿修订号 0') && !document.querySelector('.el-dialog')`,
+    );
     await waitFor(`document.querySelectorAll('.template-slot').length===1`);
-    await clickElement(`document.querySelector('[data-stage="COMPLETE"] .el-select')`);
+    await clickElement(`document.querySelector('[data-stage="COMPLETE"] .el-select input')`);
     await waitFor(
       `[...document.querySelectorAll('.el-select-dropdown__item')].some(el=>el.offsetParent!==null && el.textContent.includes('complete开发骨架'))`,
     );
     await evaluate(
       `[...document.querySelectorAll('.el-select-dropdown__item')].find(el=>el.offsetParent!==null && el.textContent.includes('complete开发骨架')).click()`,
     );
-    await waitFor(`document.querySelector('[data-event="DECISION"] input[type="checkbox"]')`);
+    for (const event of ['DECISION', 'EXIT_RISK']) {
+      await waitFor(`document.querySelector('[data-event="${event}"] input')`);
+      await evaluate(
+        `(()=>{const el=document.querySelector('[data-event="${event}"] input');el.value='1';el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));el.blur()})()`,
+      );
+    }
     await evaluate(
-      `document.querySelector('[data-event="DECISION"] input[type="checkbox"]').click()`,
-    );
-    await evaluate(
-      `document.querySelector('[data-event="EXIT_RISK"] input[type="checkbox"]').click()`,
+      `(()=>{const el=document.querySelector('.credential-panel input');el.value=${JSON.stringify(
+        capability,
+      )};el.dispatchEvent(new Event('input',{bubbles:true}))})()`,
     );
     await click('保存草稿');
-    await waitFor(`document.body.innerText.includes('browser-custom-published · 草稿修订号 0')`);
+    await waitFor(`document.body.innerText.includes('browser-custom-published · 草稿修订号 1')`);
+    await click('启用策略');
+    await waitFor(`document.querySelector('.identity-badges')?.innerText.includes('启用')`);
+    await click('发布版本');
+    await waitFor(`document.querySelector('.history input[placeholder="例如 1.0.0"]')`);
     await evaluate(
       `(()=>{const input=document.querySelector('.history input[placeholder="例如 1.0.0"]');input.value='1.0.0';input.dispatchEvent(new Event('input',{bubbles:true}))})()`,
     );
-    await fill('操作密钥', capability);
-    await click('发布版本');
+    await click('发布版本', "document.querySelector('.history')");
     await waitFor(`!!document.querySelector('.el-message-box')`);
     await click('确定');
     await waitFor(

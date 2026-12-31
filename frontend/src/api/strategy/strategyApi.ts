@@ -9,7 +9,6 @@ export function listStrategies(params: {
   mode?: string;
   styleTag?: string;
   methodTag?: string;
-  templateCode?: string;
   pageNo: number;
   pageSize: number;
 }): Promise<PageResult<StrategyView>> {

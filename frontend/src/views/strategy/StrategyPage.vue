@@ -8,40 +8,39 @@
       <el-button type="primary" :disabled="saving" @click="startNew">新建策略</el-button>
     </header>
     <el-card shadow="never" class="filters-card">
-      <el-form class="filter-form" label-position="top" @submit.prevent="search">
-        <el-form-item label="关键词" class="filter-field filter-field--keyword">
-          <el-input
-            v-model="filters.keyword"
-            maxlength="100"
-            placeholder="策略编码或名称"
-            clearable
-          />
-        </el-form-item>
-        <el-form-item label="状态" class="filter-field filter-field--status">
-          <el-select v-model="filters.status" clearable placeholder="全部状态">
-            <el-option label="启用" value="ACTIVE" />
-            <el-option label="停用" value="INACTIVE" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="配置方式" class="filter-field filter-field--mode">
-          <el-select v-model="filters.mode" clearable placeholder="全部方式">
-            <el-option label="阶段组合" value="STAGE" />
-            <el-option label="完整模板" value="COMPLETE" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="风格标签" class="filter-field filter-field--tag">
-          <el-input v-model="filters.styleTag" maxlength="40" />
-        </el-form-item>
-        <el-form-item label="方法标签" class="filter-field filter-field--tag">
-          <el-input v-model="filters.methodTag" maxlength="40" />
-        </el-form-item>
-        <el-form-item label="模板编码" class="filter-field filter-field--template">
-          <el-input v-model="filters.templateCode" maxlength="64" />
-        </el-form-item>
-        <div class="filter-actions">
-          <el-button type="primary" :loading="loading" native-type="submit">查询</el-button>
-        </div>
-      </el-form>
+      <div class="filter-scroll">
+        <el-form class="filter-form" label-position="top" @submit.prevent="search">
+          <el-form-item label="关键词" class="filter-field filter-field--keyword">
+            <el-input
+              v-model="filters.keyword"
+              maxlength="100"
+              placeholder="策略编码或名称"
+              clearable
+            />
+          </el-form-item>
+          <el-form-item label="状态" class="filter-field filter-field--status">
+            <el-select v-model="filters.status" clearable placeholder="全部状态">
+              <el-option label="启用" value="ACTIVE" />
+              <el-option label="停用" value="INACTIVE" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="配置方式" class="filter-field filter-field--mode">
+            <el-select v-model="filters.mode" clearable placeholder="全部方式">
+              <el-option label="阶段组合" value="STAGE" />
+              <el-option label="完整模板" value="COMPLETE" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="风格标签" class="filter-field filter-field--tag">
+            <el-input v-model="filters.styleTag" maxlength="40" />
+          </el-form-item>
+          <el-form-item label="方法标签" class="filter-field filter-field--tag">
+            <el-input v-model="filters.methodTag" maxlength="40" />
+          </el-form-item>
+          <div class="filter-actions">
+            <el-button type="primary" :loading="loading" native-type="submit">查询</el-button>
+          </div>
+        </el-form>
+      </div>
     </el-card>
     <el-card shadow="never" class="strategy-list">
       <template #header
@@ -67,7 +66,12 @@
         empty-text="暂无符合条件的策略"
       >
         <el-table-column prop="code" label="策略编码" min-width="150" />
-        <el-table-column prop="name" label="名称" min-width="160" />
+        <el-table-column label="策略" min-width="220">
+          <template #default="{ row }">
+            <div class="strategy-name">{{ row.name }}</div>
+            <div class="strategy-description">{{ row.description || '暂无说明' }}</div>
+          </template>
+        </el-table-column>
         <el-table-column label="配置方式" width="130">
           <template #default="{ row }">
             {{ row.mode === 'STAGE' ? '四阶段组合' : '完整模板' }}
@@ -84,7 +88,14 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="revision" label="草稿修订号" width="110" />
+        <el-table-column label="草稿" min-width="130">
+          <template #default="{ row }">
+            <span class="draft-progress" :class="{ 'is-pending': row.validation.length }">
+              {{ row.validation.length ? `待配置 · ${row.validation.length} 项` : '配置已补齐' }}
+            </span>
+            <div class="strategy-description">修订 {{ row.revision }}</div>
+          </template>
+        </el-table-column>
         <el-table-column label="操作" width="240" fixed="right">
           <template #default="{ row }">
             <div class="row-actions">
@@ -161,7 +172,6 @@ const filters = reactive({
   mode: typeof route.query.mode === 'string' ? route.query.mode : '',
   styleTag: typeof route.query.styleTag === 'string' ? route.query.styleTag : '',
   methodTag: typeof route.query.methodTag === 'string' ? route.query.methodTag : '',
-  templateCode: typeof route.query.templateCode === 'string' ? route.query.templateCode : '',
 });
 let alive = true;
 let listEpoch = 0;
@@ -333,35 +343,54 @@ onBeforeUnmount(() => {
   max-width: 580px;
   margin-bottom: 0;
 }
-/* Compact filters: wrap according to actual card width rather than viewport width. */
+/* Keep usable control widths; only the filter region scrolls on narrow screens. */
+.filter-scroll {
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+.strategy-name {
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+}
+.strategy-description {
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+.draft-progress {
+  color: var(--el-color-success);
+  font-size: 13px;
+}
+.draft-progress.is-pending {
+  color: var(--el-color-warning-dark-2);
+}
 .filter-form {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  min-width: 870px;
   align-items: flex-end;
-  gap: 12px 10px;
+  gap: 20px;
   margin-bottom: 0;
 }
 .filter-form :deep(.filter-field) {
-  flex: 0 1 var(--filter-width, 112px);
+  flex: 1 0 var(--filter-width, 112px);
   width: var(--filter-width, 112px);
   max-width: 100%;
   min-width: 0;
   margin: 0;
 }
 .filter-field--keyword {
-  --filter-width: 200px;
+  --filter-width: 220px;
 }
 .filter-field--status {
-  --filter-width: 150px;
+  --filter-width: 120px;
 }
 .filter-field--mode {
-  --filter-width: 150px;
+  --filter-width: 120px;
 }
 .filter-field--tag {
-  --filter-width: 150px;
-}
-.filter-field--template {
-  --filter-width: 150px;
+  --filter-width: 120px;
 }
 .filter-form :deep(.el-form-item__content) {
   min-width: 0;
@@ -417,9 +446,6 @@ onBeforeUnmount(() => {
 @media (max-width: 600px) {
   .list-header {
     align-items: flex-start;
-  }
-  .filter-form :deep(.filter-field) {
-    flex: 1 1 140px;
   }
   .pagination-wrap {
     justify-content: flex-start;

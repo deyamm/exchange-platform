@@ -37,6 +37,7 @@
 | ISSUE-029 | DEFECT | MEDIUM | B-01列表与详情共享请求世代导致慢详情翻页丢失，已由FIX-003修复并经REV-010独立通过 | 解除本问题对G1的阻塞，完整B-01/D6剩余范围保留 | CLOSED | [TASK-REV-009](tasks/integration/TASK-REV-009.md#findings)、[TASK-FIX-003](tasks/B/TASK-FIX-003.md#verification)、[TASK-REV-010](tasks/integration/TASK-REV-010.md#verification) | 2026-12-26真实21版本Chrome/Element Plus→Gateway→隔离SQL，详情延迟/翻页/返回及三种交叉过期场景通过，原快照、按钮恢复、明确1.0.20提交/精确金额/原ID重载一致；Node9项、共享S三文件及构建通过。REV-009历史FAILED保留，最终R1复验PASSED；原G1和FIX已DONE，非整个B/D6完成 |
 | ISSUE-030 | DEFECT | HIGH | P合法全仓原快照权重舍入合计微大于1，后续Runner准备误拒绝 | 原持续理论闭环阻塞已解除；原估值/权重不改 | CLOSED | [TASK-REV-012 R1及复验](tasks/integration/TASK-REV-012.md#verification) | P适配从原endValue/netValue以DOWN18投影、现金取精确余数并核价值合计；原HALF_EVEN快照保留。五成员NAV1.2、原权重和1.000000000000000001经次日收盘/开盘真实Runner通过，P lens独立复核无剩余阻塞。 |
 | ISSUE-031 | DEFECT | MEDIUM | H“查看 S 原运行”跳转未注册路径 | 原日常H→S入口失效已解除 | CLOSED | [TASK-REV-012 R2及复验](tasks/integration/TASK-REV-012.md#verification) | 路径修正为/strategy-runtime并保留原instanceId；生产dynamicRoutes解析回归、前端lens独立复跑及完整main/App/router/菜单→Gateway实际点击/整页重载通过。 |
+| ISSUE-032 | TEST_GAP | MEDIUM | S实现接入自动跳转断言与既有页面行为不一致 | 完整strategy-identity.test.cjs已知失败；不阻塞OPT-003已验证的列表/草稿/发布范围 | OPEN | [TASK-OPT-003验证](tasks/optimization/TASK-OPT-003.md#verification)；修复任务未立项 | HEAD原测试复现expected uploaded/actual initial；StrategyImplementationPage.admitted中的openDetail原已注释。本次未修改该生产逻辑，未将整文件报绿；后续明确接入后是否自动跳转的预期，再同步实现/测试并关闭。 |
 
 ## 2. 重要事项处理边界
 

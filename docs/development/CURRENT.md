@@ -1,5 +1,5 @@
 # 当前工作指针
 
-当前无活动开发任务。上一任务：[TASK-OPT-002](tasks/optimization/TASK-OPT-002.md#handoff)，DONE（仅账户详情P0/P1实施、布局美化及自检，P2未实施）。[第8节](tasks/optimization/TASK-OPT-002.md#verification)记录修改、影响范围和验证边界；未执行本轮独立审查/真实后端集成/业务验收，不提升H模块状态。
+当前无活动开发任务。上一任务：[TASK-OPT-003](tasks/optimization/TASK-OPT-003.md#handoff)，本次策略页面优化实施与自检DONE；详细结果、验证边界及后续归属见任务交接。独立审查及全域/业务验收未执行，不自动启动下一任务。
 
-代码基线仍为master@2192f54；源码、测试、知识及起始未跟踪的需求文件均未提交，未暂存/推送，下一窗口须保护。GitNexus已index-only/PDG刷新并核验，剩余漂移仅收尾Markdown；图误连限制见任务。无本任务遗留运行进程；后续任务需用户授权，不自动扩展P2。
+实际基线master@ce8fd97；本次源码、测试、契约/知识及管理记录未暂存/提交/推送，新增strategyParameters.ts待随实现保留。用户已有`frontend/src/types/strategyRuntime.ts`修改保持；完整身份测试的既有接入导航差异见[ISSUE-032](ISSUES.md)。后续获授权后先核对工作区和任务证据。

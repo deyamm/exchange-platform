@@ -658,11 +658,15 @@ class StrategyImplementationIntegrationTest {
         return input;
     }
 
-    /** Successful actual strategy creation is asserted separately from template admission. */
+    /** Publication fixtures explicitly activate the new identity after asserting its default state. */
     private JsonNode createCustomStrategy(String code, JsonNode draft) throws Exception {
         JsonNode result = authorizedUrl(strategyRoot(), strategyRequest(code, draft));
         assertThat(result.path("code").asInt()).as(result.toString()).isZero();
-        return result.path("data");
+        assertThat(result.at("/data/status").asText()).isEqualTo("INACTIVE");
+        JsonNode active = authorizedUrl(strategyRoot() + "/" + result.at("/data/id").asText() + "/status", Map.of("active", true));
+        assertThat(active.path("code").asInt()).as(active.toString()).isZero();
+        assertThat(active.at("/data/status").asText()).isEqualTo("ACTIVE");
+        return active.path("data");
     }
 
     /** Concrete strategy product root, independent of implementation admission routes. */

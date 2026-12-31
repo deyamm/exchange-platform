@@ -15,7 +15,9 @@ const deferred = () => {
   return { promise, resolve };
 };
 function harness(api = {}, dialogs = {}) {
-  const props = vue.reactive({ strategy: { id: 'one', code: 'one', revision: 0 } });
+  const props = vue.reactive({
+    strategy: { id: 'one', code: 'one', revision: 0, status: 'ACTIVE' },
+  });
   const scope = vue.effectScope();
   const exits = [];
   const events = [];
@@ -36,6 +38,7 @@ function harness(api = {}, dialogs = {}) {
       Error,
       exports: module.exports,
       defineProps: () => props,
+      withDefaults: (value) => value,
       defineEmits:
         () =>
         (...args) =>
@@ -119,6 +122,31 @@ test('failed reads preserve the last original and a stale confirmation cannot re
   dialog.resolve();
   await pending;
   assert.equal(restores, 0);
-  assert.equal(h.events.length, 0);
+  assert.equal(h.events.filter(([name]) => name === 'restored').length, 0);
+  h.close();
+});
+
+test('publication cannot submit unsaved content or a revision changed during confirmation', async () => {
+  let published = 0;
+  const confirmation = deferred();
+  const h = harness(
+    {
+      publishStrategy: async () => {
+        published++;
+        return {};
+      },
+    },
+    { confirm: () => confirmation.promise },
+  );
+  h.newVersion.value = '1.0.0';
+  h.props.dirty = true;
+  await h.publish();
+  assert.equal(published, 0);
+  h.props.dirty = false;
+  const pending = h.publish();
+  h.props.strategy.revision++;
+  confirmation.resolve();
+  await pending;
+  assert.equal(published, 0);
   h.close();
 });

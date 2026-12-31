@@ -1,14 +1,5 @@
 <template>
   <div class="strategy-draft-editor">
-    <el-alert
-      v-if="catalogError && !modal"
-      :title="catalogError"
-      type="warning"
-      :closable="false"
-      show-icon
-    >
-      <el-button @click="loadTemplates">重新加载模板</el-button>
-    </el-alert>
     <el-alert v-if="detailError" :title="detailError" type="error" :closable="false" show-icon>
       <el-button @click="loadDetail">重新加载</el-button>
     </el-alert>
@@ -30,6 +21,9 @@
       :choices="choices"
       :template-key="key"
       :validation="validation"
+      :issues="issues"
+      :show-validation="showValidation"
+      :dirty="dirty"
       :action-error="actionError"
       :catalog-error="catalogError"
       :saving="saving"
@@ -38,26 +32,47 @@
       @change-mode="changeMode"
       @choose-template="chooseTemplate"
       @set-value="setValue"
-      @set-event="setEvent"
       @set-event-interval="setEventInterval"
       @reload-templates="loadTemplates"
       @save="save"
+      @toggle-active="toggleActive"
+      @open-history="openHistory"
       @cancel="emit('cancel')"
     />
-    <StrategyHistory
-      v-if="source && !detailLoading && !modal"
-      :key="source.id"
-      :strategy="source"
-      :capability="capability"
-      @restored="loadDetail"
-    />
+    <el-drawer
+      v-model="historyOpen"
+      :title="historyMode === 'publish' ? '发布策略版本' : '历史版本'"
+      direction="rtl"
+      size="min(900px, 100vw)"
+      append-to-body
+      :close-on-click-modal="false"
+      :before-close="closeHistory"
+    >
+      <StrategyHistory
+        v-if="source && historyOpen"
+        :key="source.id"
+        :strategy="source"
+        :capability="capability"
+        :mode="historyMode"
+        :dirty="dirty"
+        :editor-busy="saving"
+        @restored="restored"
+        @busy="historyBusy = $event"
+      />
+    </el-drawer>
   </div>
 </template>
 
 <script setup lang="ts">
 import { strategyText } from './strategyWording';
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
-import { createStrategy, getStrategy, updateStrategy } from '/@/api/strategy/strategyApi';
+import {
+  createStrategy,
+  getStrategy,
+  updateStrategy,
+  setStrategyActive,
+} from '/@/api/strategy/strategyApi';
+import { parameterIssues } from './strategyParameters';
 import { queryStrategyTemplates } from '/@/api/strategy/templateApi';
 import StrategyDraftDialog from './StrategyDraftDialog.vue';
 import StrategyHistory from './StrategyHistory.vue';
@@ -95,6 +110,11 @@ const catalogError = ref('');
 const detailError = ref('');
 const actionError = ref('');
 const validation = ref<string[]>([]);
+const showValidation = ref(false);
+const historyOpen = ref(false);
+const historyMode = ref<'publish' | 'history'>('history');
+const historyBusy = ref(false);
+const savedSignature = ref('');
 const styleText = ref('');
 const methodText = ref('');
 const form = reactive({ code: '', name: '', description: '' });
@@ -108,32 +128,49 @@ const supportedEvents = computed(() =>
     ),
   ].sort(),
 );
+const issues = computed(() =>
+  slots.value.flatMap((slot) => {
+    const selected = selectedTemplate(slot);
+    const ref = reference(slot);
+    return selected && ref
+      ? selected.parameters.flatMap((definition) =>
+          parameterIssues(ref.values[definition.code], definition, `${slot}.${definition.code}`),
+        )
+      : [];
+  }),
+);
+const dirty = computed(() => !!source.value && signature() !== savedSignature.value);
+function signature(): string {
+  return JSON.stringify({
+    ...form,
+    styleTags: tags(styleText.value),
+    methodTags: tags(methodText.value),
+    draft: draft.value,
+  });
+}
 let alive = true;
 let detailEpoch = 0;
 let catalogEpoch = 0;
 
 /** Fixed versions and user values are independent; new identities start without implicit defaults. */
-function emptyReference(): StrategyDraftReference {
-  return { templateCode: '', version: '', values: {} };
-}
 function emptyDraft(mode: 'STAGE' | 'COMPLETE'): StrategyDraft {
   return mode === 'STAGE'
     ? {
         mode,
-        stages: Object.fromEntries(stageKeys.map((stage) => [stage, emptyReference()])),
+        stages: Object.fromEntries(stageKeys.map((stage) => [stage, null])),
         events: {},
       }
-    : { mode, template: emptyReference(), events: {} };
+    : { mode, template: null, events: {} };
 }
 function key(item: { templateCode: string; version: string }): string {
   return `${item.templateCode}@${item.version}`;
 }
-function reference(slot: string): StrategyDraftReference {
+function reference(slot: string): StrategyDraftReference | null {
   return draft.value.mode === 'STAGE' ? draft.value.stages[slot] : draft.value.template;
 }
 function refKey(slot: string): string {
   const item = reference(slot);
-  return item.templateCode ? key(item) : '';
+  return item?.templateCode ? key(item) : '';
 }
 function selectedTemplate(slot: string): StrategyTemplateView | undefined {
   const selected = templates.value.find((item) => key(item) === refKey(slot));
@@ -161,28 +198,23 @@ function chooseTemplate(slot: string, identity: string): void {
   pruneEvents();
 }
 function setValue(slot: string, code: string, value: unknown): void {
-  const values = reference(slot).values;
+  const values = reference(slot)?.values;
+  if (!values) return;
   if (value === undefined) delete values[code];
   else values[code] = value;
 }
-function setEvent(event: string, filled: boolean): void {
-  if (!draft.value.events) draft.value.events = {};
-  if (filled) draft.value.events[event] = { unit: 'TRADING_DAY', interval: 1 };
-  else delete draft.value.events[event];
-}
+/** Clearing a cadence removes the event rather than serializing an invalid undefined interval. */
 function setEventInterval(event: string, interval: number | undefined): void {
-  // Element Plus may emit undefined when its input is cleared, just as the original v-model did.
-  if (draft.value.events?.[event]) {
-    const entry = draft.value.events[event];
-    Object.assign(entry, { interval });
-  }
+  if (!draft.value.events) draft.value.events = {};
+  if (interval === undefined || interval === null) delete draft.value.events[event];
+  else draft.value.events[event] = { unit: 'TRADING_DAY', interval };
 }
 function pruneEvents(): void {
   for (const event of Object.keys(draft.value.events || {}))
     if (!supportedEvents.value.includes(event)) delete draft.value.events![event];
 }
 function changeMode(value: 'STAGE' | 'COMPLETE'): void {
-  if (draft.value.mode !== value) {
+  if (!source.value && draft.value.mode !== value) {
     draft.value = emptyDraft(value);
     validation.value = [];
   }
@@ -220,6 +252,10 @@ function resetEditor(): void {
   methodText.value = '';
   draft.value = emptyDraft('STAGE');
   validation.value = [];
+  showValidation.value = false;
+  historyOpen.value = false;
+  historyBusy.value = false;
+  savedSignature.value = '';
   actionError.value = '';
   detailError.value = '';
 }
@@ -243,6 +279,7 @@ async function loadDetail(): Promise<void> {
     methodText.value = result.methodTags.join(',');
     draft.value = JSON.parse(JSON.stringify(result.draft));
     validation.value = result.validation;
+    savedSignature.value = signature();
   } catch (failure) {
     if (alive && epoch === detailEpoch) detailError.value = message(failure);
   } finally {
@@ -257,7 +294,16 @@ function tags(text: string): string[] {
 }
 /** Mutations capture both epoch and identity; late responses never replace a newer edit session. */
 async function save(): Promise<void> {
-  if (saving.value) return;
+  if (saving.value || historyBusy.value) return;
+  showValidation.value = true;
+  if (!/^[a-z][a-z0-9-]{0,63}$/.test(form.code) || !form.name.trim()) {
+    actionError.value = '请填写合法的策略编码和名称';
+    return;
+  }
+  if (issues.value.some((issue) => !issue.missing)) {
+    actionError.value = '请修正已填写参数中的错误；未补齐项可暂存草稿';
+    return;
+  }
   const epoch = detailEpoch;
   const id = source.value?.id;
   const payload = {
@@ -276,7 +322,42 @@ async function save(): Promise<void> {
     if (!alive || epoch !== detailEpoch) return;
     source.value = result;
     validation.value = result.validation;
+    savedSignature.value = JSON.stringify({
+      code: payload.code,
+      name: payload.name,
+      description: payload.description,
+      styleTags: payload.styleTags,
+      methodTags: payload.methodTags,
+      draft: payload.draft,
+    });
     emit('saved', result);
+  } catch (failure) {
+    if (alive && epoch === detailEpoch) actionError.value = message(failure);
+  } finally {
+    if (alive && epoch === detailEpoch) saving.value = false;
+  }
+}
+/** Drawer requests operate on saved revisions and cannot race a draft mutation. */
+function openHistory(mode: 'publish' | 'history'): void {
+  historyMode.value = mode;
+  historyOpen.value = true;
+}
+function closeHistory(done: () => void): void {
+  if (!historyBusy.value) done();
+}
+async function restored(): Promise<void> {
+  historyOpen.value = false;
+  await loadDetail();
+}
+async function toggleActive(): Promise<void> {
+  if (!source.value || saving.value || historyBusy.value) return;
+  const epoch = detailEpoch;
+  const id = source.value.id;
+  saving.value = true;
+  actionError.value = '';
+  try {
+    const result = await setStrategyActive(id, source.value.status !== 'ACTIVE');
+    if (alive && epoch === detailEpoch) source.value = result;
   } catch (failure) {
     if (alive && epoch === detailEpoch) actionError.value = message(failure);
   } finally {
@@ -285,7 +366,7 @@ async function save(): Promise<void> {
 }
 watch(() => props.strategyId, loadDetail, { immediate: true });
 onMounted(() => {
-  void loadTemplates();
+  if (!props.modal) void loadTemplates();
 });
 onBeforeUnmount(() => {
   alive = false;

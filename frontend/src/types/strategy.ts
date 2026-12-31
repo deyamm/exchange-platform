@@ -9,8 +9,12 @@ export interface StrategyEvents {
   [event: string]: { unit: 'TRADING_DAY'; interval: number };
 }
 export type StrategyDraft =
-  | { mode: 'STAGE'; stages: Record<string, StrategyDraftReference>; events?: StrategyEvents }
-  | { mode: 'COMPLETE'; template: StrategyDraftReference; events?: StrategyEvents };
+  | {
+      mode: 'STAGE';
+      stages: Record<string, StrategyDraftReference | null>;
+      events?: StrategyEvents;
+    }
+  | { mode: 'COMPLETE'; template: StrategyDraftReference | null; events?: StrategyEvents };
 export interface StrategyView {
   id: string;
   code: string;

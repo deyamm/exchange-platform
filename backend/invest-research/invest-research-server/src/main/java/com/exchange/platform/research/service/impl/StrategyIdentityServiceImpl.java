@@ -71,7 +71,7 @@ public class StrategyIdentityServiceImpl implements StrategyIdentityService {
                 identity.setDescription(request.description() == null ? "" : request.description());
                 identity.setStyleTagsJson(request.styleTags().toString());
                 identity.setMethodTagsJson(tags(request.methodTags()).toString());
-                identity.setStatus("ACTIVE");
+                identity.setStatus("INACTIVE");
                 identity.setMode(request.draft().path("mode").asText());
                 identity.setCreatedAt(now);
                 identity.setUpdatedAt(now);
@@ -96,6 +96,17 @@ public class StrategyIdentityServiceImpl implements StrategyIdentityService {
     /** Replaces editable identity and raw draft under one identity lock and revision check. */
     @Override
     public StrategyView update(String id, StrategySaveRequest request) {
+        return replaceDraft(id, request, false);
+    }
+
+    /** Only fixed, server-read historical snapshots enter this explicit restoration path. */
+    @Override
+    public StrategyView restoreDraft(String id, StrategySaveRequest request) {
+        return replaceDraft(id, request, true);
+    }
+
+    /** Normal edits retain the construction mode; restoration keeps old cross-mode history usable. */
+    private StrategyView replaceDraft(String id, StrategySaveRequest request, boolean historical) {
         validateIdentity(request.code(), request.name(), request.description(), request.styleTags());
         validateTags(request.methodTags());
         Long observedRevision = drafts.revision(id);
@@ -117,6 +128,9 @@ public class StrategyIdentityServiceImpl implements StrategyIdentityService {
             }
             if (request.expectedRevision() == null || !request.expectedRevision().equals(current.getRevision())) {
                 throw new BusinessException(40901, "草稿已被其他请求修改，请刷新后重试");
+            }
+            if (!historical && !identity.getMode().equals(request.draft().path("mode").asText())) {
+                throw new BusinessException(40901, "构建模式创建后不可修改；可复制历史版本建立新策略");
             }
             lockReferences(check.references());
             lockCompositeReferences(request.draft(), check.references());
@@ -191,11 +205,10 @@ public class StrategyIdentityServiceImpl implements StrategyIdentityService {
     @Override
     @org.springframework.transaction.annotation.Transactional(readOnly = true)
     public PageResult<StrategyView> list(String keyword, String status, String mode, String styleTag, String methodTag,
-            String templateCode, int pageNo, int pageSize) {
+            int pageNo, int pageSize) {
         if (keyword != null && keyword.length() > 100 || status != null && !Set.of("ACTIVE", "INACTIVE").contains(status)
                 || mode != null && !Set.of("STAGE", "COMPLETE").contains(mode)
                 || styleTag != null && styleTag.length() > 40 || methodTag != null && methodTag.length() > 40
-                || templateCode != null && !templateCode.matches("[a-z][a-z0-9-]{0,63}")
                 || pageNo < 1 || pageSize < 1 || pageSize > 100) {
             throw new BusinessException(40001, "策略筛选或分页条件不合法");
         }
@@ -207,10 +220,6 @@ public class StrategyIdentityServiceImpl implements StrategyIdentityService {
         }
         if (methodTag != null) {
             query.apply("JSON_CONTAINS(method_tags_json, JSON_QUOTE({0}))", methodTag);
-        }
-        if (templateCode != null) {
-            query.apply("EXISTS (SELECT 1 FROM research_strategy_draft d WHERE d.strategy_id=research_strategy.id "
-                + "AND JSON_SEARCH(d.draft_json,'one',{0},NULL,'$.template.templateCode','$.stages.*.templateCode') IS NOT NULL)", templateCode);
         }
         Page<StrategyIdentity> page = identities.selectPage(new Page<>(pageNo, pageSize), query.orderByDesc("updated_at", "id"));
         return new PageResult<>(pageNo, pageSize, page.getTotal(), page.getRecords().stream()
@@ -231,7 +240,7 @@ public class StrategyIdentityServiceImpl implements StrategyIdentityService {
             if (!keys.equals(STAGES)) {
                 throw new BusinessException(40001, "阶段组合必须恰有四个固定阶段");
             }
-        } else if ("COMPLETE".equals(mode) && draft.path("template").isObject() && StrategyDeclarationRules.keys(draft).stream().allMatch(Set.of("mode", "template", "events")::contains)) {
+        } else if ("COMPLETE".equals(mode) && draft.has("template") && (draft.path("template").isObject() || draft.path("template").isNull()) && StrategyDeclarationRules.keys(draft).stream().allMatch(Set.of("mode", "template", "events")::contains)) {
             references = json.createObjectNode().set("COMPLETE", draft.path("template"));
         } else {
             throw new BusinessException(40001, "草稿必须选择阶段组合或完整模板之一");
@@ -241,6 +250,11 @@ public class StrategyIdentityServiceImpl implements StrategyIdentityService {
         com.fasterxml.jackson.databind.node.ObjectNode snapshots = json.createObjectNode();
         references.fields().forEachRemaining(entry -> {
             JsonNode ref = entry.getValue();
+            // A null slot is an explicit pending selection, never an empty or fabricated fixed identity.
+            if (ref.isNull()) {
+                missing.add(entry.getKey() + ".template");
+                return;
+            }
             if (!ref.isObject() || !ref.path("templateCode").isTextual() || !ref.path("version").isTextual()
                     || !ref.path("values").isObject() || ref.size() != 3) {
                 throw new BusinessException(40001, "模板引用必须包含固定标识和参数对象");

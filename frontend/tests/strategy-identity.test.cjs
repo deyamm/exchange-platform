@@ -73,6 +73,7 @@ function harness(api = {}, list = false) {
             }),
           };
         if (name === 'element-plus') return { ElMessageBox: {} };
+        if (name === './strategyParameters') return { parameterIssues: () => [] };
         if (name === './strategyWording') {
           const compiled = ts.transpileModule(
             readFileSync(path.join(__dirname, '../src/views/strategy/strategyWording.ts'), 'utf8'),
@@ -220,7 +221,20 @@ test('changing mode discards incompatible stage data without fabricating complet
     h.s.changeMode('STAGE');
     assert.equal('template' in h.s.draft.value, false);
     assert.equal(Object.keys(h.s.draft.value.stages).length, 4);
-    assert.deepEqual(plain(h.s.draft.value.stages.SELECTION.values), {});
+    assert.equal(h.s.draft.value.stages.SELECTION, null);
+  } finally {
+    h.close();
+  }
+});
+
+test('persisted construction mode stays fixed while pending templates remain selectable', async () => {
+  const h = harness({ getStrategy: async () => strategy('a') });
+  try {
+    h.route.query = { id: 'a' };
+    await settle();
+    const before = plain(h.s.draft.value);
+    h.s.changeMode('STAGE');
+    assert.deepEqual(plain(h.s.draft.value), before);
   } finally {
     h.close();
   }
@@ -500,5 +514,166 @@ test('changing mode discards incompatible stage data without fabricating complet
     } finally {
       h.close();
     }
+  });
+}
+
+// Recursive parameter editing shares the strategy draft contract.
+{
+  /** Production declaration validation and recursive editor transitions; no HTTP or SQL is mocked as integration. */
+  const assert = require('node:assert/strict');
+  const fs = require('node:fs');
+  const vm = require('node:vm');
+  const ts = require('typescript');
+  const vue = require('vue');
+  const { parse } = require('@vue/compiler-sfc');
+  const { test } = require('node:test');
+  const path = require('node:path');
+  const base = path.join(__dirname, '../src/views/strategy');
+  function compile(source, requireModule, globals = {}) {
+    const module = { exports: {} };
+    vm.runInNewContext(
+      ts.transpileModule(source, {
+        compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+      }).outputText,
+      { module, exports: module.exports, require: requireModule, ...globals },
+    );
+    return module.exports;
+  }
+  const helpers = compile(fs.readFileSync(path.join(base, 'strategyParameters.ts'), 'utf8'), () => {
+    throw Error('unexpected dependency');
+  });
+  const definition = (type, rest = {}) => ({
+    code: 'value',
+    name: 'Value',
+    type,
+    required: false,
+    missingPolicy: 'OMIT',
+    ...rest,
+  });
+  const plain = (value) => JSON.parse(JSON.stringify(value));
+  function editor(definition, modelValue) {
+    const props = vue.reactive({
+      definition,
+      modelValue,
+      issues: [],
+      path: 'test',
+      showValidation: true,
+    });
+    const emitted = [];
+    const script = parse(fs.readFileSync(path.join(base, 'StrategyParameterField.vue'), 'utf8'))
+      .descriptor.scriptSetup.content;
+    const state = compile(
+      script +
+        '\nmodule.exports={setField,setItem,addItem,removeItem,selectValue,numberValue,objectValue,listValue,defaultHint};',
+      (name) => {
+        if (name === 'vue') return vue;
+        if (name === './strategyWording') return { strategyText: (value) => value };
+        if (name === './strategyParameters') return helpers;
+        return {};
+      },
+      {
+        defineProps: () => props,
+        withDefaults: (value) => value,
+        defineEmits: () => (_event, value) => {
+          emitted.push(value);
+          props.modelValue = value;
+        },
+      },
+    );
+    return { ...state, props, emitted };
+  }
+
+  test('missing, explicit false/zero/empty values and precise decimal boundaries stay distinct', () => {
+    assert.equal(
+      helpers.parameterIssues(
+        undefined,
+        definition('DECIMAL', { required: true, missingPolicy: 'DEFAULT', defaultValue: '0' }),
+        'x',
+      ).length,
+      0,
+    );
+    assert.equal(
+      helpers.parameterIssues(
+        undefined,
+        definition('STRING', { required: true, missingPolicy: 'REJECT' }),
+        'x',
+      )[0].missing,
+      true,
+    );
+    for (const [type, value] of [
+      ['BOOLEAN', false],
+      ['INTEGER', 0],
+      ['DECIMAL', '0'],
+      ['STRING', ''],
+      ['LIST', []],
+    ]) {
+      const schema = definition(type, type === 'LIST' ? { items: definition('STRING') } : {});
+      assert.equal(helpers.parameterIssues(value, schema, 'x').length, 0);
+    }
+    const decimal = definition('DECIMAL', { min: '-0.000000000000000001', max: '1' });
+    assert.equal(helpers.parameterIssues('-0.000000000000000001', decimal, 'x').length, 0);
+    assert.equal(helpers.parameterIssues('1.000000000000000001', decimal, 'x')[0].missing, false);
+    assert.equal(helpers.parameterIssues('-0.000000000000000002', decimal, 'x')[0].missing, false);
+  });
+
+  test('nested required paths and list constraints give actionable feedback without inventing defaults', () => {
+    const schema = definition('LIST', {
+      minLength: 1,
+      maxLength: 2,
+      items: definition('OBJECT', {
+        fields: [definition('STRING', { code: 'code', required: true, missingPolicy: 'REJECT' })],
+      }),
+    });
+    const issues = helpers.parameterIssues([{}], schema, 'STAGE.items');
+    assert.equal(issues[0].path, 'STAGE.items[0].code');
+    assert.equal(issues[0].missing, true);
+    assert.equal(helpers.parameterIssues([], schema, 'items')[0].missing, false);
+    assert.equal(helpers.parameterIssues([{ code: false }], schema, 'items')[0].missing, false);
+  });
+
+  test('untouched default containers never emit and the first edit copies all default siblings', () => {
+    const original = { first: 'A', second: false };
+    const state = editor(
+      definition('OBJECT', { missingPolicy: 'DEFAULT', defaultValue: original }),
+      undefined,
+    );
+    assert.equal(state.emitted.length, 0);
+    assert.deepEqual(plain(state.objectValue.value), {});
+    state.setField('first', 'B');
+    assert.deepEqual(plain(state.props.modelValue), { first: 'B', second: false });
+    assert.deepEqual(original, { first: 'A', second: false });
+    state.setField('first', undefined);
+    assert.deepEqual(plain(state.props.modelValue), { second: false });
+  });
+
+  test('default lists are read-only hints; edits and deletion preserve explicit empty lists', () => {
+    const state = editor(
+      definition('LIST', {
+        missingPolicy: 'DEFAULT',
+        defaultValue: ['SSE', 'SZSE'],
+        items: definition('STRING'),
+      }),
+      undefined,
+    );
+    assert.deepEqual(plain(state.listValue.value), []);
+    assert.equal(state.emitted.length, 0);
+    state.addItem();
+    assert.deepEqual(plain(state.props.modelValue), ['SSE', 'SZSE', '']);
+    state.removeItem(2);
+    state.removeItem(1);
+    state.removeItem(0);
+    assert.deepEqual(plain(state.props.modelValue), []);
+  });
+
+  test('clearing boolean/number removes the raw field while false and zero remain explicit', () => {
+    const state = editor(definition('BOOLEAN'), undefined);
+    state.selectValue(false);
+    assert.equal(state.props.modelValue, false);
+    state.selectValue('');
+    assert.equal(state.props.modelValue, undefined);
+    state.numberValue(0);
+    assert.equal(state.props.modelValue, 0);
+    state.numberValue(undefined);
+    assert.equal(state.props.modelValue, undefined);
   });
 }
