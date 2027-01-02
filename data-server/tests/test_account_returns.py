@@ -52,7 +52,10 @@ def base():
               event(3, "SETTLEMENT", "1000.00", "900.00", "-100.00", "-100.00")]
     return dict(schemaVersion=1, startDate=DATES[0], endDate=DATES[0], dates=DATES[:1],
                 snapshots=[snapshot(DATES[0])], events=list(reversed(events)),
-                benchmark=dict(status="NOT_CONFIGURED", diagnostic="未配置基准"))
+                benchmark=dict(status="NOT_CONFIGURED", diagnostic="未配置基准"),
+                baselineDate="2026-12-16",
+                origin=dict(eventId="1", version=1, capital="1000.00", shares="1000", segment=1,
+                            businessTime="2026-12-17T08:00:00+08:00"))
 
 
 def calculate(plan, benchmark=None):
@@ -64,7 +67,7 @@ class AccountReturnsTest(unittest.TestCase):
     """资产/盈亏、原份额、区间端点和异常断段规则。"""
 
     def test_historical_initial_origin_includes_first_day_return(self):
-        """同一个1000→1010原账，历史首日+1%，日常日终区间仍为0。"""
+        """同一个1000→1010原账，日常和历史首日均为+1%。"""
         plan = base()
         plan["origin"] = dict(eventId="1", version=1, capital="1000.00", shares="1000", segment=1,
                               businessTime="2026-12-17T08:00:00+08:00")
@@ -87,7 +90,7 @@ class AccountReturnsTest(unittest.TestCase):
         from datetime import date, timedelta
         plan = base()
         days = [(date(2024, 1, 1) + timedelta(days=n)).isoformat() for n in range(401)]
-        plan.update(startDate=days[0], endDate=days[-1], dates=days,
+        plan.update(historical=True, baselineDate="2023-12-29", startDate=days[0], endDate=days[-1], dates=days,
                     snapshots=[snapshot(day) for day in days])
         plan["origin"] = dict(eventId="1", version=1, capital="1000.00", shares="1000", segment=1,
                               businessTime="2024-01-01T01:14:00Z")
@@ -103,6 +106,7 @@ class AccountReturnsTest(unittest.TestCase):
         self.assertEqual(result.points[370]["status"], "MISSING")
         self.assertEqual(result.summary["status"], "UNAVAILABLE")
         plan.pop("origin")
+        plan["historical"] = False
         with self.assertRaises(ValueError):
             calculate(plan)
 
@@ -113,7 +117,7 @@ class AccountReturnsTest(unittest.TestCase):
         self.assertEqual(point["nav"], "1.010000000000000000")
         self.assertEqual(point["segmentReturn"], "0.010000000000000000")
         self.assertEqual((point["investmentPnl"], point["unrealizedPnl"], point["reconciliationDifference"]), ("10.00", "10.00", "0.00"))
-        self.assertEqual(result.summary["intervalReturn"], "0.000000000000000000")
+        self.assertEqual(result.summary["intervalReturn"], "0.010000000000000000")
         self.assertEqual(result.benchmark["status"], "NOT_CONFIGURED")
 
     def test_deposit_and_withdraw_do_not_create_investment_return(self):
@@ -126,7 +130,7 @@ class AccountReturnsTest(unittest.TestCase):
         result = calculate(plan)
         self.assertEqual([point["nav"] for point in result.points], ["1.010000000000000000"] * 3)
         self.assertEqual([point["investmentPnl"] for point in result.points], ["10.00"] * 3)
-        self.assertEqual((result.summary["intervalNetFlow"], result.summary["intervalInvestmentPnl"], result.summary["intervalReturn"]), ("0.00", "0.00", "0.000000000000000000"))
+        self.assertEqual((result.summary["intervalNetFlow"], result.summary["intervalInvestmentPnl"], result.summary["intervalReturn"]), ("0.00", "10.00", "0.010000000000000000"))
         plan.update(endDate=DATES[1], dates=DATES[:2], snapshots=plan["snapshots"][:2])
         self.assertEqual(calculate(plan).summary["intervalNetFlow"], "101.00")
 
@@ -207,6 +211,7 @@ class AccountReturnsTest(unittest.TestCase):
         """缺估值、错现金/份额、错股数均明确未核对。"""
         for field in ("calculation", "quantity", "cashDelta", "sharesAfter"):
             plan = base()
+            plan["origin"] = None
             if field == "quantity":
                 plan["snapshots"][0]["positions"][0]["quantity"] = "11"
             else:
@@ -231,22 +236,59 @@ class AccountReturnsTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["points"][0]["nav"], "1.010000000000000000")
 
-    def test_benchmark_common_dates_same_origin_and_no_gap_bridge(self):
-        """账户1.01到1.02与基准100到103在共同日期归一比较。"""
+    def test_benchmark_same_baseline_and_no_gap_bridge(self):
+        """账户和基准都从首日前收盘起算，不缩短缺行情区间。"""
         plan = base()
         plan.update(endDate=DATES[2], dates=DATES)
         plan["snapshots"] += [snapshot(DATES[1]), snapshot(DATES[2], market="120.00", assets="1020.00")]
         plan["snapshots"][-1]["positions"][0]["price"] = "12"
         plan["benchmark"] = dict(status="READY", code="000300.SH", name="沪深300")
-        benchmark = dict(status="READY", seriesType="PRICE_INDEX", returnBasis="PRICE_RETURN", values={DATES[0]: "100", DATES[2]: "103"})
+        benchmark = dict(status="READY", seriesType="PRICE_INDEX", returnBasis="PRICE_RETURN",
+                         values={"2026-12-16": "100", DATES[0]: "101", DATES[1]: "102", DATES[2]: "103"})
         result = calculate(plan, benchmark).benchmark
-        self.assertEqual(result["commonDates"], [DATES[0], DATES[2]])
-        self.assertEqual(result["points"][0]["accountNav"], "1.000000000000000000")
+        self.assertEqual(result["commonDates"], DATES)
+        self.assertEqual(result["points"][0]["accountNav"], "1.010000000000000000")
         self.assertEqual(result["benchmarkReturn"], "0.030000000000000000")
-        self.assertEqual(result["accountReturn"], "0.009900990099009901")
-        self.assertEqual(result["excessReturn"], "-0.020099009900990099")
-        plan["snapshots"].pop(1)
+        self.assertEqual(result["accountReturn"], "0.020000000000000000")
+        self.assertEqual(result["excessReturn"], "-0.010000000000000000")
+        del benchmark["values"][DATES[1]]
         self.assertEqual(calculate(plan, benchmark).benchmark["status"], "UNAVAILABLE")
+
+    def test_preceding_close_includes_first_day_and_missing_baseline_is_unavailable(self):
+        """存续账户只选一天也有1%；缺前收不能用净值1补齐。"""
+        plan = base()
+        plan["origin"] = None
+        prior = snapshot("2026-12-16", 1, 1, cash="1000.00", market="0.00", assets="1000.00")
+        prior.update(holdings=[], positions=[])
+        plan["baseline"] = prior
+        result = calculate(plan)
+        self.assertEqual(result.points[0]["dailyReturn"], "0.010000000000000000")
+        self.assertEqual(result.summary["intervalReturn"], "0.010000000000000000")
+        self.assertEqual(result.summary["intervalInvestmentPnl"], "10.00")
+        plan["baseline"] = None
+        self.assertEqual(calculate(plan).summary["status"], "UNAVAILABLE")
+        plan["baseline"] = dict(prior, status="INVALIDATED")
+        self.assertEqual(calculate(plan).summary["status"], "UNAVAILABLE")
+
+    def test_empty_account_and_new_segment_have_real_opening_event(self):
+        """零资产日不伪造净值；随后入金建立新段，可计入首日收益。"""
+        plan = base()
+        plan["origin"] = None
+        zero = flow(1, "INITIAL", "0.00", "0", "0.00", "0.00", "0", segment=0, before_segment=0)
+        plan["events"] = [zero]
+        empty = snapshot(DATES[0], 1, 1, cash="0.00", market="0.00", assets="0.00", shares="0", segment=0)
+        empty.update(holdings=[], positions=[])
+        plan["snapshots"] = [empty]
+        result = calculate(plan)
+        self.assertEqual(result.points[0]["status"], "SEGMENT_ENDED")
+        self.assertIsNone(result.summary["intervalReturn"])
+        plan["events"] += [flow(2, "DEPOSIT", "0.00", "0", "1000.00", "1000.00", "1000", before_segment=0),
+                           event(3, "RESERVE", "1000.00", "1000.00", "0.00", "100.00"),
+                           event(4, "SETTLEMENT", "1000.00", "900.00", "-100.00", "-100.00")]
+        plan["snapshots"] = [snapshot(DATES[0], 4, 4)]
+        plan["origin"] = dict(eventId="2", version=2, capital="1000.00", shares="1000", segment=1,
+                              businessTime="2026-12-17T08:00:00+08:00")
+        self.assertEqual(calculate(plan).summary["intervalReturn"], "0.010000000000000000")
 
 
 class BenchmarkReaderTest(unittest.IsolatedAsyncioTestCase):
@@ -255,6 +297,7 @@ class BenchmarkReaderTest(unittest.IsolatedAsyncioTestCase):
     async def test_known_unknown_duplicate_missing_and_bad_binding(self):
         """只有已确认口径成功；缺行、错绑定/身份和非法价格均有诊断。"""
         plan = base()
+        plan["baselineDate"] = None
         read = dict(targetType="INDEX", datasetCode="DS_INDEX_DAILY_PRICE", storageType="MYSQL",
                     dataSourceCode="fixture", schemaName="fixture", tableName="prices", targetCodeColumn="code", dataTimeColumn="date",
                     fieldCodes=["full_symbol", "trade_date", "close", "series_type", "return_basis"],

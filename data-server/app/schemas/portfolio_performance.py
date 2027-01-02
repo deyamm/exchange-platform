@@ -40,6 +40,12 @@ class PortfolioPerformancePlan(PortfolioModel):
         """共享基准受控reader所需的明确日期序列。"""
         return self.expected_dates
 
+    @property
+    def benchmark_dates(self) -> list[date]:
+        """比较包含首日，补读首日前交易日收盘。"""
+        previous = self.observations[0].result.previous_date if self.observations else None
+        return ([previous] if previous else []) + self.expected_dates
+
     @model_validator(mode="after")
     def validate_interval(self):
         """拒绝重复、错序、范围外、超资源及不匹配的固定末端。"""

@@ -1,30 +1,32 @@
 package com.exchange.platform.research.service.impl;
 
-import java.time.Clock;
-import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
-import java.util.Objects;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Isolation;
-import org.springframework.transaction.annotation.Transactional;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.exchange.platform.common.core.exception.BusinessException;
 import com.exchange.platform.common.core.page.PageResult;
 import com.exchange.platform.common.core.util.IdGenerator;
 import com.exchange.platform.research.entity.PortfolioPerformanceReport;
-import com.exchange.platform.research.mapper.PortfolioPerformanceReportMapper;
 import com.exchange.platform.research.mapper.PortfolioMapper;
-import com.exchange.platform.research.service.PortfolioPerformanceService;
+import com.exchange.platform.research.mapper.PortfolioPerformanceReportMapper;
 import com.exchange.platform.research.service.PortfolioPerformanceReportService;
+import com.exchange.platform.research.service.PortfolioPerformanceService;
 import com.exchange.platform.research.service.support.AccountPortfolioIdentity;
+import com.exchange.platform.research.service.support.ReportResultCheck;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
+import java.util.Objects;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
-/** 原件冻结当次基准证据、P原引用和规则；当前行情变化不改历史。 */
+/** 记录冻结当次基准证据、P引用和规则；当前行情变化不改历史。 */
 @Service
 public class PortfolioPerformanceReportServiceImpl implements PortfolioPerformanceReportService {
     private final PortfolioPerformanceReportMapper reports;
@@ -43,10 +45,10 @@ public class PortfolioPerformanceReportServiceImpl implements PortfolioPerforman
         this.clock = clock;
     }
 
-    /** 主档锁只序列化原件创建，唯一键兜底；只读查询不加锁。 */
+    /** 主档锁只序列化记录创建，唯一键兜底；只读查询不加锁。 */
     @Override
     @Transactional(rollbackFor = Exception.class, isolation = Isolation.REPEATABLE_READ)
-    public JsonNode create(String id, LocalDate from, LocalDate to, String endSnapshotId, String eventId) {
+    public JsonNode create(String id, LocalDate from, LocalDate to, String endSnapshotId, String eventId, JsonNode expectedResult) {
         AccountPortfolioIdentity.requireIndependent(id);
         if (eventId == null || !eventId.matches("[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}")) {
             throw new BusinessException(40001, "分析请求身份非法");
@@ -65,6 +67,7 @@ public class PortfolioPerformanceReportServiceImpl implements PortfolioPerforman
             return view(replay, true);
         }
         JsonNode result = performance.analyze(id, from, to, end);
+        ReportResultCheck.verify(expectedResult, result);
         PortfolioPerformanceReport row = new PortfolioPerformanceReport();
         row.setId(IdGenerator.generate("PPERF"));
         row.setPortfolioId(id);
@@ -73,18 +76,18 @@ public class PortfolioPerformanceReportServiceImpl implements PortfolioPerforman
         row.setToDate(to);
         row.setEndSnapshotId(end);
         row.setResultJson(result.toString());
-        row.setCreatedAt(LocalDateTime.ofInstant(clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MICROS), ZoneOffset.UTC));
+        row.setCreatedAt(LocalDateTime.ofInstant(clock.instant().truncatedTo(ChronoUnit.MICROS), ZoneOffset.UTC));
         reports.insert(row);
         return view(row, true);
     }
 
-    /** 原结果所属校验后原样返回，不调用行情、日历或Python。 */
+    /** 已保存结果所属校验后原样返回，不调用行情、日历或Python。 */
     @Override
     public JsonNode get(String id, String reportId) {
         AccountPortfolioIdentity.requireIndependent(id);
         PortfolioPerformanceReport row = reports.selectById(reportId);
         if (row == null || !id.equals(row.getPortfolioId())) {
-            throw new BusinessException(40401, "分析原结果不存在");
+            throw new BusinessException(40401, "分析已保存结果不存在");
         }
         return view(row, true);
     }
@@ -94,7 +97,7 @@ public class PortfolioPerformanceReportServiceImpl implements PortfolioPerforman
     public PageResult<JsonNode> page(String id, int pageNo, int pageSize) {
         AccountPortfolioIdentity.requireIndependent(id);
         if (pageNo < 1 || pageSize < 1 || pageSize > 100) {
-            throw new BusinessException(40001, "分析原结果分页非法");
+            throw new BusinessException(40001, "分析已保存结果分页非法");
         }
         Page<PortfolioPerformanceReport> page = reports.selectPage(new Page<>(pageNo, pageSize),
             new QueryWrapper<PortfolioPerformanceReport>().select("id", "portfolio_id", "event_id", "from_date",
@@ -113,7 +116,7 @@ public class PortfolioPerformanceReportServiceImpl implements PortfolioPerforman
             try {
                 value.set("result", json.readTree(row.getResultJson()));
             } catch (JsonProcessingException failure) {
-                throw new IllegalStateException("P分析原结果损坏", failure);
+                throw new IllegalStateException("P分析已保存结果损坏", failure);
             }
         }
         return value;

@@ -6,64 +6,66 @@ import com.exchange.platform.common.core.enums.MarketAssetType;
 import com.exchange.platform.common.core.exception.BusinessException;
 import com.exchange.platform.common.core.page.PageResult;
 import com.exchange.platform.research.api.response.AccountPortfolioView;
-import com.exchange.platform.research.api.response.AccountReturnView;
 import com.exchange.platform.research.api.response.AccountSnapshotView;
 import com.exchange.platform.research.api.response.AccountView;
 import com.exchange.platform.research.api.response.DailyAccountSummaryView;
 import com.exchange.platform.research.entity.Account;
+import com.exchange.platform.research.entity.AccountAccountingState;
+import com.exchange.platform.research.entity.AccountDay;
 import com.exchange.platform.research.entity.AccountPosition;
-import com.exchange.platform.research.entity.AccountReturn;
 import com.exchange.platform.research.entity.DailyStrategyBinding;
+import com.exchange.platform.research.mapper.AccountAccountingStateMapper;
+import com.exchange.platform.research.mapper.AccountDayMapper;
 import com.exchange.platform.research.mapper.AccountMapper;
 import com.exchange.platform.research.mapper.AccountPositionMapper;
-import com.exchange.platform.research.mapper.AccountReturnMapper;
 import com.exchange.platform.research.mapper.DailyStrategyBindingMapper;
 import com.exchange.platform.research.service.AccountPortfolioService;
-import com.exchange.platform.research.service.AccountReturnService;
 import com.exchange.platform.research.service.AccountService;
 import com.exchange.platform.research.service.AccountSnapshotService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.time.ZoneOffset;
-import java.util.List;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** H事实的只读适配，无同步/行情/Runner依赖；同事务继承原读和修订诊断。 */
+/** H事实的只读适配，无同步/行情/Runner依赖；同事务继承读取和修订诊断。 */
 @Service
-@Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
 public class AccountPortfolioServiceImpl implements AccountPortfolioService {
+    private final AccountDayMapper days;
     private final AccountMapper accounts;
     private final AccountPositionMapper positions;
     private final DailyStrategyBindingMapper bindings;
-    private final AccountReturnMapper returns;
+    private final AccountAccountingStateMapper accountingStates;
     private final AccountService funds;
     private final AccountSnapshotService snapshots;
-    private final AccountReturnService performance;
     private final ObjectMapper json;
     private final String owner;
 
-    /** 只接H所属原读；owner不接受HTTP覆盖。 */
-    public AccountPortfolioServiceImpl(AccountMapper accounts, AccountPositionMapper positions,
-            DailyStrategyBindingMapper bindings, AccountReturnMapper returns, AccountService funds,
-            AccountSnapshotService snapshots, AccountReturnService performance, ObjectMapper json,
+    /** 只接H所属读取；owner不接受HTTP覆盖。 */
+    public AccountPortfolioServiceImpl(AccountDayMapper days, AccountMapper accounts, AccountPositionMapper positions,
+            DailyStrategyBindingMapper bindings, AccountAccountingStateMapper accountingStates, AccountService funds,
+            AccountSnapshotService snapshots, ObjectMapper json,
             @Value("${account.owner-id:PERSONAL}") String owner) {
+        this.days = days;
         this.accounts = accounts;
         this.positions = positions;
         this.bindings = bindings;
-        this.returns = returns;
+        this.accountingStates = accountingStates;
         this.funds = funds;
         this.snapshots = snapshots;
-        this.performance = performance;
         this.json = json;
         this.owner = owner;
     }
@@ -108,13 +110,16 @@ public class AccountPortfolioServiceImpl implements AccountPortfolioService {
             : snapshots.get(accountId, source.latestSnapshot().id());
         Page<AccountPosition> page = positions.selectPage(new Page<>(pageNo, pageSize),
             holdings(accountId).orderByAsc("asset_code"));
-        boolean matched = latest != null && "VALID".equals(latest.status())
-            && latest.accountVersion() == source.account().version();
+        AccountAccountingState financial = accountingStates.selectOne(
+                new QueryWrapper<AccountAccountingState>()
+                        .eq("account_id", accountId).orderByDesc("account_version").last("LIMIT 1"));
+        boolean matched = latest != null && "VALID".equals(latest.status()) && financial != null
+                && latest.accountVersion() == financial.getAccountVersion();
         boolean cashOnly = source.memberCount() == 0;
         String total = cashOnly ? source.account().cash() : matched ? latest.totalAssets() : null;
         String diagnostic = cashOnly ? "当前仅持有现金，日终及净值按各自日期展示"
             : matched ? "市值与持仓占比按所示日终价格计算"
-            : "账务已变更或缺少有效日终，市值与占比暂不可用，请在账户页面更新日终";
+            : "账务已变更或缺少有效日终，市值与占比暂不可用，等待日终更新";
         Map<String, AccountSnapshotView.Position> original = latest == null ? Map.of()
             : latest.positions().stream().collect(Collectors.toMap(AccountSnapshotView.Position::assetCode, Function.identity()));
         List<AccountPortfolioView.Position> rows = page.getRecords().stream().map(position -> {
@@ -131,7 +136,7 @@ public class AccountPortfolioServiceImpl implements AccountPortfolioService {
             total, ratio(source.account().cash(), total), matched ? latest.tradeDate() : null, diagnostic);
     }
 
-    /** 聚合同交易日VALID原日终；历史水位单独说明，不混入当前账务。 */
+    /** 聚合同交易日VALID日终；历史水位单独说明，不混入当前账务。 */
     @Override
     public DailyAccountSummaryView summarize(List<String> accountIds, LocalDate tradeDate) {
         if (tradeDate == null || accountIds == null || accountIds.isEmpty() || accountIds.size() > 100
@@ -192,28 +197,22 @@ public class AccountPortfolioServiceImpl implements AccountPortfolioService {
             total = total.add(accountTotal);
             cashTotal = cashTotal.add(accountCash);
             securitiesTotal = securitiesTotal.add(accountSecurities);
-            AccountReturn saved = returns.selectOne(new QueryWrapper<AccountReturn>().eq("account_id", id)
-                .eq("end_date", tradeDate).orderByDesc("created_at", "id").last("LIMIT 1"));
-            AccountReturnView originalReturn = saved == null ? null : performance.get(id, saved.getId());
-            JsonNode result = originalReturn == null ? json.nullNode() : parse(originalReturn.resultJson());
-            String nav = null;
-            if (originalReturn != null && "CURRENT".equals(originalReturn.status())) {
-                for (JsonNode point : result.path("points")) {
-                    if (snapshot.id().equals(point.path("snapshotId").asText()) && "VALID".equals(point.path("status").asText())) {
-                        nav = point.path("nav").textValue();
-                    }
-                }
-            }
-            String returnDiagnostic = nav == null ? "暂无与所选日终匹配的有效收益记录" :
-                "收益区间与基准沿用所选记录，不计算平均收益率";
+            AccountDay projected = days.selectOne(
+                    new QueryWrapper<AccountDay>().eq("account_id", id)
+                            .eq("trade_date", tradeDate).eq("snapshot_id", snapshot.id()).eq("status", "COMPLETE"));
+            JsonNode result = projected == null || projected.getResultJson() == null
+                    ? json.nullNode() : parse(projected.getResultJson());
+            JsonNode point = result.path("points").path(0);
+            String nav = snapshot.id().equals(point.path("snapshotId").asText())
+                    && point.path("nav").isTextual() ? point.path("nav").asText() : null;
+            String returnDiagnostic = nav == null ? "日终净值尚未就绪" : null;
             String revisionDiagnostic = snapshot.accountVersion() != current.version()
                 ? "按所选日终展示，与当前账务版本不同" : null;
             accountRows.add(new DailyAccountSummaryView.Account(id, source.getCode(), source.getName(),
                 snapshot.status(), snapshot.id(), snapshot.revision(), Long.toString(snapshot.accountVersion()),
                 snapshot.totalAssets(), snapshot.cash(), snapshot.marketValue(), revisionDiagnostic, current.currency(),
                 snapshot.tradeDate(), Long.toString(current.version()), null,
-                originalReturn == null ? null : originalReturn.id(), originalReturn == null ? null : originalReturn.startDate(),
-                originalReturn == null ? null : originalReturn.endDate(), nav,
+                null, tradeDate.toString(), tradeDate.toString(), nav,
                 nav == null || !"AVAILABLE".equals(result.at("/summary/status").asText()) ? null : result.at("/summary/intervalReturn").textValue(),
                 returnDiagnostic));
             for (AccountSnapshotView.Position position : snapshot.positions()) {
@@ -231,7 +230,7 @@ public class AccountPortfolioServiceImpl implements AccountPortfolioService {
             row.accountId(), row.accountCode(), row.accountName(), row.status(), row.snapshotId(), row.revision(), row.accountVersion(),
             row.totalAssets(), row.cash(), row.marketValue(), row.diagnostic(), row.currency(), row.valuationDate(), row.currentVersion(),
             ratio(row.totalAssets(), denominator), row.returnId(), row.returnStartDate(), row.returnEndDate(), row.netValue(), row.intervalReturn(), row.returnDiagnostic())).toList();
-        diagnostics.add("仅汇总同日人民币资产；各账户收益按所选记录展示，不计算汇总收益率");
+        diagnostics.add("仅汇总同日人民币资产；各账户展示当日收益");
         return new DailyAccountSummaryView(tradeDate.toString(), "CNY", complete ? total.toPlainString() : null,
             complete ? cashTotal.toPlainString() : null, complete ? securitiesTotal.toPlainString() : null,
             complete, unique.size(), weighted, positionRows, diagnostics);
@@ -242,7 +241,7 @@ public class AccountPortfolioServiceImpl implements AccountPortfolioService {
         private final String name;
         private int accounts;
         private BigDecimal value = BigDecimal.ZERO;
-        /** 同一原证券身份下只累计市值及覆盖户数。 */
+        /** 同一证券身份下只累计市值及覆盖户数。 */
         private PositionAggregate(String name) {
             this.name = name;
         }
@@ -262,7 +261,7 @@ public class AccountPortfolioServiceImpl implements AccountPortfolioService {
         return query;
     }
 
-    /** 逐账户读取原事实，任何持久化/依赖错误原样失败，不伪装无账户或零资产。 */
+    /** 逐账户读取账务事实，任何持久化/依赖错误原样失败，不伪装无账户或零资产。 */
     private AccountPortfolioView view(Account account) {
         if (!List.of("CUSTOM", "STRATEGY").contains(account.getManagementMode())) {
             throw new BusinessException(50301, "无法读取日常账户的管理方式");
@@ -271,28 +270,16 @@ public class AccountPortfolioServiceImpl implements AccountPortfolioService {
         DailyStrategyBinding binding = "STRATEGY".equals(current.managementMode()) ? bindings.active(account.getId()) : null;
         List<AccountSnapshotView> page = snapshots.page(account.getId(), null, 1, 1).records();
         AccountSnapshotView latest = page.isEmpty() ? null : page.get(0);
-        AccountReturn saved = returns.selectOne(new QueryWrapper<AccountReturn>().eq("account_id", account.getId())
-            .orderByDesc("end_date", "created_at", "id").last("LIMIT 1"));
-        String nav = null;
-        String rate = null;
+        AccountDay day = latest == null ? null : days.selectOne(
+                new QueryWrapper<AccountDay>().eq("account_id", account.getId())
+                        .eq("trade_date", latest.tradeDate()).eq("snapshot_id", latest.id()).eq("status", "COMPLETE"));
+        JsonNode projection = day == null || day.getResultJson() == null ? json.nullNode() : parse(day.getResultJson());
+        JsonNode point = projection.path("points").path(0);
+        String nav = latest != null && "VALID".equals(latest.status()) && point.path("nav").isTextual()
+                ? point.path("nav").asText() : null;
+        String rate = nav != null && point.path("dailyReturn").isTextual() ? point.path("dailyReturn").asText() : null;
         String returnId = null;
-        String diagnostic = latest == null ? "暂无日终记录"
-            : !"VALID".equals(latest.status()) ? "最新日终记录已失效，历史记录仍可查看" : "暂无与最新日终匹配的收益净值";
-        if (saved != null && latest != null && "VALID".equals(latest.status())) {
-            AccountReturnView result = performance.get(account.getId(), saved.getId());
-            if ("CURRENT".equals(result.status())) {
-                for (JsonNode point : parse(result.resultJson()).path("points")) {
-                    if (latest.id().equals(point.path("snapshotId").asText())
-                            && latest.tradeDate().equals(point.path("tradeDate").asText())
-                            && "VALID".equals(point.path("status").asText()) && point.path("nav").isTextual()) {
-                        nav = point.path("nav").asText();
-                        rate = point.path("dailyReturn").isTextual() ? point.path("dailyReturn").asText() : null;
-                        returnId = result.id();
-                        diagnostic = null;
-                    }
-                }
-            }
-        }
+        String diagnostic = nav == null ? "日终净值尚未就绪" : null;
         if ("STRATEGY".equals(current.managementMode()) && binding == null) {
             diagnostic = "日常账户缺少当前固定策略绑定；" + (diagnostic == null ? "账户资产仍可查看" : diagnostic);
         }
@@ -302,7 +289,7 @@ public class AccountPortfolioServiceImpl implements AccountPortfolioService {
             account.getCreatedAt().toInstant(ZoneOffset.UTC), account.getUpdatedAt().toInstant(ZoneOffset.UTC));
     }
 
-    /** 与H原当前持仓一致，仅计实际非零数量，不把观察成员当作实际资产。 */
+    /** 与H当前持仓一致，仅计实际非零数量，不把观察成员当作实际资产。 */
     private QueryWrapper<AccountPosition> holdings(String accountId) {
         return new QueryWrapper<AccountPosition>().eq("account_id", accountId).gt("quantity", BigDecimal.ZERO);
     }
@@ -315,11 +302,11 @@ public class AccountPortfolioServiceImpl implements AccountPortfolioService {
         return new BigDecimal(value).divide(new BigDecimal(total), 18, RoundingMode.HALF_EVEN).toPlainString();
     }
 
-    /** 原件损坏显式失败，不用空JSON掩盖数据错误。 */
+    /** 记录损坏显式失败，不用空JSON掩盖数据错误。 */
     private JsonNode parse(String text) {
         try {
             return json.readTree(text);
-        } catch (java.io.IOException failure) {
+        } catch (IOException failure) {
             throw new IllegalStateException("账户收益结果无法读取", failure);
         }
     }

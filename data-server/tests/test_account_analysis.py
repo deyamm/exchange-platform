@@ -46,8 +46,17 @@ class AccountAnalysisTest(unittest.TestCase):
         self.assertEqual(result["structure"]["cash"], "900.00")
         self.assertEqual(result["structure"]["distributions"]["industry"][0]["label"], "UNKNOWN")
         self.assertIsNone(result["structure"]["members"][0]["configuredWeight"])
-        self.assertEqual(result["contributions"]["contributionSum"], "0.00")
-        self.assertEqual(result["metrics"]["intervalReturn"]["value"], "0.000000000000000000")
+        self.assertEqual(result["contributions"]["contributionSum"], "10.00")
+        self.assertEqual(result["metrics"]["intervalReturn"]["value"], "0.010000000000000000")
+
+    def test_first_day_loss_counts_in_drawdown(self):
+        """第一天从1000降至990，最大回撤必须包含这1%。"""
+        original = base()
+        original["snapshots"][0].update(marketValue="90.00", totalAssets="990.00")
+        original["snapshots"][0]["positions"][0].update(price="9", marketValue="90.00")
+        result = run(analysis(original))
+        self.assertEqual(result["metrics"]["maxDrawdown"]["value"], "0.010000000000000000")
+        self.assertEqual(result["contributions"]["investmentPnl"], "-10.00")
 
     def test_external_deposit_is_not_profit_and_stale_keeps_original_values(self):
         original = base()
@@ -59,10 +68,10 @@ class AccountAnalysisTest(unittest.TestCase):
         value["sourceStatus"] = "STALE"
         result = run(value)
         contribution = result["contributions"]
-        self.assertEqual((contribution["contributionSum"], contribution["investmentPnl"], contribution["externalNetFlow"]), ("10.00", "10.00", "101.00"))
+        self.assertEqual((contribution["contributionSum"], contribution["investmentPnl"], contribution["externalNetFlow"]), ("20.00", "20.00", "101.00"))
         self.assertTrue(contribution["reconciled"])
-        self.assertEqual(contribution["assetTypes"], [dict(label="STOCK", contribution="10.00"), dict(label="CASH", contribution="0.00")])
-        self.assertEqual(contribution["industries"], [dict(label="UNKNOWN", contribution="10.00")])
+        self.assertEqual(contribution["assetTypes"], [dict(label="STOCK", contribution="20.00"), dict(label="CASH", contribution="0.00")])
+        self.assertEqual(contribution["industries"], [dict(label="UNKNOWN", contribution="20.00")])
         self.assertEqual(result["sourceStatus"], "STALE")
 
     def test_liquidation_fee_in_cash_once_and_exited_stock_retained(self):
@@ -76,7 +85,7 @@ class AccountAnalysisTest(unittest.TestCase):
         value = analysis(original)
         next(m for m in value["movements"] if m["eventId"] == "4")["fee"] = "1.00"
         contribution = run(value)["contributions"]
-        self.assertEqual((contribution["contributionSum"], contribution["feesIncluded"], contribution["reconciliationDifference"]), ("9.00", "1.00", "0.00"))
+        self.assertEqual((contribution["contributionSum"], contribution["feesIncluded"], contribution["reconciliationDifference"]), ("19.00", "1.00", "0.00"))
         self.assertEqual(contribution["members"][0]["endValue"], "0.00")
 
     def test_dividend_value_transfer_not_double_counted(self):
@@ -87,7 +96,7 @@ class AccountAnalysisTest(unittest.TestCase):
         last["positions"][0]["price"] = "10"
         original["snapshots"].append(last)
         result = run(analysis(original))["contributions"]
-        self.assertEqual((result["contributionSum"], result["members"][0]["netInvestmentCash"]), ("0.00", "10.00"))
+        self.assertEqual((result["contributionSum"], result["members"][0]["netInvestmentCash"]), ("10.00", "-90.00"))
         self.assertTrue(result["reconciled"])
 
     def test_zero_net_sale_discloses_fee_without_inventing_cash_posting(self):
@@ -98,7 +107,7 @@ class AccountAnalysisTest(unittest.TestCase):
         last["holdings"][0].update(quantity="0", averageCost="0", realizedPnl="-100.00", fees="110.00")
         original["snapshots"].append(last)
         result = run(analysis(original))["contributions"]
-        self.assertEqual((result["contributionSum"], result["feesIncluded"], result["members"][0]["netInvestmentCash"]), ("-110.00", "110.00", "0.00"))
+        self.assertEqual((result["contributionSum"], result["feesIncluded"], result["members"][0]["netInvestmentCash"]), ("-100.00", "110.00", "-100.00"))
         self.assertTrue(result["reconciled"])
 
     def test_missing_snapshot_and_zero_assets_are_unavailable(self):
@@ -108,6 +117,7 @@ class AccountAnalysisTest(unittest.TestCase):
         self.assertEqual(result["contributions"]["status"], "UNAVAILABLE")
         self.assertEqual(result["structure"]["status"], "UNAVAILABLE")
         original = base()
+        original["origin"] = None
         original["events"] = [flow(1, "INITIAL", "0.00", "0", "0.00", "0.00", "0", segment=0, before_segment=0)]
         original["snapshots"] = [snapshot(DATES[0], 1, 1, cash="0.00", market="0.00", assets="0.00", shares="0", segment=0)]
         original["snapshots"][0].update(holdings=[], positions=[])

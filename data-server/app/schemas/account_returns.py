@@ -1,4 +1,4 @@
-"""H-07原资金/日终事实输入，精确数值均通过十进制文本交换。"""
+"""H-07资金/日终事实输入，精确数值均通过十进制文本交换。"""
 
 from datetime import date
 from typing import Any, Literal
@@ -79,7 +79,7 @@ class ReturnBenchmark(ReturnModel):
 
 
 class ReturnOrigin(ReturnModel):
-    """历史原INITIAL账务身份，保留首日开头资金/份额，不冒充日终快照。"""
+    """历史初始资金账务身份，保留首日开头资金/份额，不冒充日终快照。"""
 
     event_id: str
     version: int = Field(gt=0)
@@ -90,7 +90,7 @@ class ReturnOrigin(ReturnModel):
 
 
 class AccountReturnPlan(ReturnModel):
-    """有界闭市日终到日终区间，缺交易日不会静默跳过。"""
+    """有界闭市包含首日收益的区间，缺交易日不会静默跳过。"""
 
     schema_version: Literal[1]
     start_date: date
@@ -100,10 +100,18 @@ class AccountReturnPlan(ReturnModel):
     events: list[ReturnEvent] = Field(max_length=20000)
     benchmark: ReturnBenchmark
     origin: ReturnOrigin | None = None
+    baseline: ReturnSnapshot | None = None
+    baseline_date: date | None = None
+    historical: bool = False
+
+    @property
+    def benchmark_dates(self) -> list[date]:
+        """比较与账户收益共用首日前交易日。"""
+        return ([self.baseline_date] if self.baseline_date else []) + self.dates
 
 
 class AccountReturnResult(ReturnModel):
-    """净值、收益及比较为原输入的确定性结果，异常不填零。"""
+    """净值、收益及比较为输入的确定性结果，异常不填零。"""
 
     schema_version: Literal[1] = 1
     calculation_version: Literal["h-returns-v1"] = "h-returns-v1"

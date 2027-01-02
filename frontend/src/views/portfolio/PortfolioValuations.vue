@@ -2,18 +2,6 @@
   <el-card class="valuations" v-loading="loading">
     <template #header>每日组合净值与历史记录</template>
     <div class="actions">
-      <el-date-picker
-        v-model="throughDate"
-        type="date"
-        value-format="YYYY-MM-DD"
-        placeholder="计算截止日"
-      />
-      <el-button
-        :disabled="loading || running || !throughDate"
-        :loading="running"
-        @click="calculate()"
-        >计算至所选日期</el-button
-      >
       <el-button :disabled="running || loading" @click="load()">刷新记录</el-button>
     </div>
     <el-alert v-if="error" type="error" :closable="false" :title="error" />
@@ -43,7 +31,7 @@
         {{ state.latest.tradeDate }}
       </p>
     </template>
-    <el-empty v-else-if="!loading && !error" description="净值尚未生成；发布后需计算交易日净值" />
+    <el-empty v-else-if="!loading && !error" description="发布后按交易日自动更新净值" />
     <el-table :data="state?.history.records || []" row-key="id">
       <el-table-column prop="tradeDate" label="交易日" width="125" />
       <el-table-column prop="revision" label="修订" width="65" />
@@ -153,7 +141,6 @@ const loading = ref(false);
 const running = ref(false);
 const error = ref('');
 const notice = ref('');
-const throughDate = ref('');
 const pageNo = ref(1);
 let generation = 0;
 let requestSerial = 0;
@@ -188,7 +175,7 @@ async function load() {
 }
 
 /** 单次完整请求后刷新有效链，超时/失败不自动重试副作用。 */
-async function calculate(revision?: PortfolioSnapshot, reason?: string) {
+async function calculate(revision: PortfolioSnapshot, reason: string) {
   if (running.value) return;
   const target = generation;
   running.value = true;
@@ -196,8 +183,9 @@ async function calculate(revision?: PortfolioSnapshot, reason?: string) {
   notice.value = '';
   try {
     const result = await calculatePortfolioValuations(props.portfolioId, {
-      throughDate: revision?.tradeDate || throughDate.value,
-      ...(revision ? { revisesSnapshotId: revision.id, reason } : {}),
+      throughDate: revision.tradeDate,
+      revisesSnapshotId: revision.id,
+      reason,
     });
     if (target !== generation) return;
     notice.value =
@@ -218,7 +206,7 @@ async function revise(snapshot: PortfolioSnapshot) {
   const target = generation;
   try {
     const answer = await ElMessageBox.prompt(
-      `修订${snapshot.tradeDate}将保留查看计算依据，并使该日及后续快照失效；后续须重新按日期计算。`,
+      `修订${snapshot.tradeDate}的估值，后续交易日将自动恢复。`,
       '修正当日估值',
       {
         confirmButtonText: '确定',

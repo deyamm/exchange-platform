@@ -12,18 +12,22 @@ import com.exchange.platform.research.api.request.*;
 import com.exchange.platform.research.api.response.*;
 import com.exchange.platform.research.entity.*;
 import com.exchange.platform.research.mapper.*;
+import com.exchange.platform.research.service.AccountOrderService;
 import com.exchange.platform.research.service.AccountService;
-import com.exchange.platform.research.service.support.HistoricalAccountGuard;
+import com.exchange.platform.research.service.support.AccountAccountingHistory;
 import com.exchange.platform.research.service.support.AccountBenchmarkResolver;
 import com.exchange.platform.research.service.support.AccountMarketData;
+import com.exchange.platform.research.service.support.HistoricalAccountGuard;
 import com.exchange.platform.research.service.support.PublishedTradingCalendar;
 import com.exchange.platform.research.service.support.TradingDayWindow;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.*;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -36,6 +40,7 @@ public class AccountServiceImpl implements AccountService {
     private record SecuritiesValuation(BigDecimal value, List<Map<String, Object>> evidence) { }
 
     private static final BigDecimal MAX_CASH = new BigDecimal("9999999999999999.99");
+    private final AccountAccountingHistory accountingHistory;
     private final AccountMapper accounts;
     private final AccountEventMapper events;
     private final AccountReservationMapper reservations;
@@ -46,20 +51,22 @@ public class AccountServiceImpl implements AccountService {
     private final AccountMarketData market;
     private final PublishedTradingCalendar calendars;
     private final TradingDayWindow window;
-    private final org.springframework.beans.factory.ObjectProvider<com.exchange.platform.research.service.AccountOrderService> orderService;
+    private final ObjectProvider<AccountOrderService> orderService;
     private final DataServiceClient python;
     private final ObjectMapper json;
     private final Clock clock;
     private final String owner;
 
     /** 注入H所属表与已有只读客户端；个人归属只能来自服务器配置。 */
-    public AccountServiceImpl(AccountMapper accounts, AccountEventMapper events,
+    public AccountServiceImpl(AccountAccountingHistory accountingHistory,
+            AccountMapper accounts, AccountEventMapper events,
             AccountReservationMapper reservations, AccountOrderMapper orders, AccountPositionMapper positions, AccountSnapshotHeadMapper snapshotHeads,
             AccountBenchmarkResolver benchmarks, AccountMarketData market,
             PublishedTradingCalendar calendars, TradingDayWindow window,
-            org.springframework.beans.factory.ObjectProvider<com.exchange.platform.research.service.AccountOrderService> orderService,
+            ObjectProvider<AccountOrderService> orderService,
             DataServiceClient python, ObjectMapper json, Clock clock,
             @Value("${account.owner-id:PERSONAL}") String owner) {
+        this.accountingHistory = accountingHistory;
         this.accounts = accounts;
         this.events = events;
         this.reservations = reservations;
@@ -146,7 +153,7 @@ public class AccountServiceImpl implements AccountService {
         return view(account);
     }
 
-    /** 唯一键保护并发创建；冲突后当前读原结果，不二次入账。 */
+    /** 唯一键保护并发创建；冲突后当前读已保存结果，不二次入账。 */
     private AccountView createAccount(AccountCreateRequest request, HistoricalContext context) {
         return createAccount(request, context, null);
     }
@@ -238,7 +245,9 @@ public class AccountServiceImpl implements AccountService {
         account.setDescription(description);
         account.setBenchmarkCode(benchmark == null ? null : benchmark.targetCode());
         account.setBenchmarkName(benchmark == null ? null : benchmark.targetName());
-        touch(account, now());
+        account.setVersion(account.getVersion() + 1);
+        account.setUpdatedAt(now());
+        accounts.replace(account);
         return view(account);
     }
 
@@ -287,6 +296,7 @@ public class AccountServiceImpl implements AccountService {
             return replay;
         }
         enabled(account);
+        LocalDateTime submitted = now();
         // 延迟取得证券服务避免构造依赖环；只在非重放的证券现金流前补齐本户到期事实。
         if ("SECURITIES".equals(account.getValuationKind())) {
             orderService.getObject().synchronize(id);
@@ -304,7 +314,7 @@ public class AccountServiceImpl implements AccountService {
         if ("DEPOSIT".equals(direction) && account.getCash().add(amount).compareTo(MAX_CASH) > 0) {
             throw invalid("入金后现金余额超过金额上限");
         }
-        return applyFlow(account, eventId, direction, amount, reason, payload, now());
+        return applyFlow(account, eventId, direction, amount, reason, payload, submitted);
     }
 
     /** 远程纯计算成功并完整校验后，同一事务落现金、份额和原依据。 */
@@ -372,7 +382,7 @@ public class AccountServiceImpl implements AccountService {
             evidence.add(Map.of("assetCode", position.getAssetCode(), "quantity", position.getQuantity().toPlainString(),
                 "price", price, "sourceDate", quote.sourceDate().toString(), "market", quote));
         }
-        return new SecuritiesValuation(total.setScale(2, java.math.RoundingMode.HALF_EVEN), List.copyOf(evidence));
+        return new SecuritiesValuation(total.setScale(2, RoundingMode.HALF_EVEN), List.copyOf(evidence));
     }
 
     /** {@inheritDoc} */
@@ -559,10 +569,17 @@ public class AccountServiceImpl implements AccountService {
         event.setSharesAfter(account.getShares());
         event.setSegment(account.getSegment());
         event.setBusinessTime(account.getBusinessTime());
+        if ("DAILY".equals(account.getAccountType())) {
+            event.setEffectiveDate(accountingHistory.accountingDate(account.getId(),
+                    account.getBusinessTime().toInstant(ZoneOffset.UTC)));
+        }
         event.setCalculationJson(calculation);
         event.setResultJson(encode(result));
         event.setCreatedAt(now());
         events.insert(event);
+        if ("DAILY".equals(account.getAccountType())) {
+            accountingHistory.changed(account.getId(), account.getBusinessTime().toInstant(ZoneOffset.UTC));
+        }
         return result;
     }
 
@@ -578,7 +595,7 @@ public class AccountServiceImpl implements AccountService {
         return decode(existing.getResultJson());
     }
 
-    /** 按账户和事件双身份检索原事实。 */
+    /** 按账户和事件双身份检索账务事实。 */
     private AccountEvent event(String id, String eventId) {
         return events.selectOne(new QueryWrapper<AccountEvent>().eq("account_id", id).eq("event_id", eventId));
     }
@@ -646,8 +663,10 @@ public class AccountServiceImpl implements AccountService {
             throw new IllegalStateException("账户状态提交失败");
         }
         // A later same-day fact cannot silently leave an earlier daily snapshot effective.
-        snapshotHeads.invalidateState(account.getId(), time.atOffset(ZoneOffset.UTC)
-            .atZoneSameInstant(TradingDayWindow.ZONE).toLocalDate(), "STATE:" + account.getVersion());
+        if ("DAILY".equals(account.getAccountType())) {
+            snapshotHeads.invalidateState(account.getId(), accountingHistory.accountingDate(account.getId(), time.toInstant(ZoneOffset.UTC)),
+                "STATE:" + account.getVersion());
+        }
     }
 
     /** 持久化对象转换成可公开读模型，不暴露创建载荷和内部身份。 */
@@ -715,7 +734,7 @@ public class AccountServiceImpl implements AccountService {
         }
     }
 
-    /** 停用账户保留原事实并拒绝新的资金操作。 */
+    /** 停用账户保留账务事实并拒绝新的资金操作。 */
     private void enabled(Account account) {
         if (!"ENABLED".equals(account.getStatus())) {
             throw conflict("账户已停用");
@@ -754,7 +773,7 @@ public class AccountServiceImpl implements AccountService {
         try {
             return json.writeValueAsString(value);
         } catch (JsonProcessingException failure) {
-            throw new IllegalStateException("无法保存账户原事实", failure);
+            throw new IllegalStateException("无法保存账户账务事实", failure);
         }
     }
 
@@ -763,7 +782,7 @@ public class AccountServiceImpl implements AccountService {
         try {
             return json.readValue(value, AccountView.class);
         } catch (JsonProcessingException failure) {
-            throw new IllegalStateException("无法读取账户原事实", failure);
+            throw new IllegalStateException("无法读取账户账务事实", failure);
         }
     }
 

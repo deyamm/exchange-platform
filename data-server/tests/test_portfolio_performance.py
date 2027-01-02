@@ -177,13 +177,13 @@ class PortfolioPerformanceTest(unittest.TestCase):
             status="READY",
             seriesType="PRICE_INDEX",
             returnBasis="PRICE_RETURN",
-            values={"2026-12-17": "100", "2026-12-18": "103"},
+            values={"2026-12-16": "100", "2026-12-17": "101", "2026-12-18": "103"},
             evidence=[{"source": "original"}],
         )
         r = analyze(p, b)["benchmark"]
-        self.assertEqual(r["portfolioReturn"], "0.012037773359840954")
+        self.assertEqual(r["portfolioReturn"], "0.018110000000000000")
         self.assertEqual(r["benchmarkReturn"], "0.030000000000000000")
-        self.assertEqual(r["excessReturn"], "-0.017962226640159046")
+        self.assertEqual(r["excessReturn"], "-0.011890000000000000")
         self.assertEqual(r["evidence"], b["evidence"])
         del b["values"]["2026-12-17"]
         self.assertEqual(analyze(p, b)["benchmark"]["status"], "UNAVAILABLE")

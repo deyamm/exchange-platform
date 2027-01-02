@@ -5,9 +5,9 @@ export interface AnalysisMetric {
   reason: string | null;
 }
 export interface AccountAnalysisReport {
-  id: string;
+  id: string | null;
   portfolioId: string;
-  returnId: string;
+  returnId: string | null;
   fromDate: string;
   toDate: string;
   createdAt: string;
@@ -16,7 +16,7 @@ export interface AccountAnalysisReport {
     sourceStatus: string;
     sourceDiagnostic: string | null;
     accountId: string;
-    returnId: string;
+    returnId: string | null;
     fromDate: string;
     toDate: string;
     currency: string;

@@ -41,7 +41,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-/** 只读P原事实；Python承接确定性绩效，Java不重复计算。 */
+/** 只读P账务事实；Python承接确定性绩效，Java不重复计算。 */
 @Service
 public class PortfolioPerformanceServiceImpl implements PortfolioPerformanceService {
     private final PortfolioMapper portfolios;
@@ -104,7 +104,7 @@ public class PortfolioPerformanceServiceImpl implements PortfolioPerformanceServ
         } else {
             PortfolioSnapshot cursor = owned(id, endSnapshotId);
             if (!cursor.getTradeDate().equals(to)) {
-                throw new BusinessException(40001, "末端原快照日期须等于查询止日");
+                throw new BusinessException(40001, "末端快照日期须等于查询止日");
             }
             HashSet<String> seen = new HashSet<>();
             while (cursor != null && !cursor.getTradeDate().isBefore(from)) {
@@ -117,7 +117,7 @@ public class PortfolioPerformanceServiceImpl implements PortfolioPerformanceServ
             Collections.reverse(rows);
         }
         if (rows.size() > 3660) {
-            throw unavailable("原快照超限");
+            throw unavailable("快照超限");
         }
         List<PortfolioPerformancePlan.Snapshot> originals = rows.stream().map(row -> original(id, row)).toList();
         if (originals.stream().mapToLong(row -> row.result().members().size()).sum() > 100000) {
@@ -134,8 +134,13 @@ public class PortfolioPerformanceServiceImpl implements PortfolioPerformanceServ
         } catch (BusinessException failure) {
             diagnostic = "已发布日历不可用，不能证明区间完整性：" + failure.getMessage();
         }
+        List<LocalDate> benchmarkDates = new ArrayList<>();
+        if (!originals.isEmpty()) {
+            benchmarkDates.add(originals.get(0).result().previousDate());
+        }
+        benchmarkDates.addAll(dates);
         PortfolioPerformancePlan plan = new PortfolioPerformancePlan(1, id, "INDEPENDENT", from, to,
-            endSnapshotId, originals, baseline, dates, diagnostic, benchmark(portfolio, dates),
+            endSnapshotId, originals, baseline, dates, diagnostic, benchmark(portfolio, benchmarkDates),
             riskId.isBlank() ? null : riskId, riskDaily.isBlank() ? null : riskDaily);
         try {
             if (json.writeValueAsBytes(plan).length > 8 * 1024 * 1024) {
@@ -147,15 +152,15 @@ public class PortfolioPerformanceServiceImpl implements PortfolioPerformanceServ
         } catch (BusinessException failure) {
             throw failure;
         } catch (RuntimeException | JsonProcessingException failure) {
-            throw unavailable("计算服务不可用或原事实校验失败");
+            throw unavailable("计算服务不可用或账务事实校验失败");
         }
     }
 
-    /** 精确所属组合原ID；可以读失效修订，不能串入其他组合。 */
+    /** 精确所属组合记录编号；可以读失效修订，不能串入其他组合。 */
     private PortfolioSnapshot owned(String id, String snapshotId) {
         PortfolioSnapshot row = snapshots.selectById(snapshotId);
         if (row == null || !id.equals(row.getPortfolioId())) {
-            throw new BusinessException(40401, "原快照不存在或不属于组合");
+            throw new BusinessException(40401, "快照不存在或不属于组合");
         }
         return row;
     }
@@ -194,7 +199,7 @@ public class PortfolioPerformanceServiceImpl implements PortfolioPerformanceServ
             return new PortfolioPerformancePlan.Snapshot(row.getId(), row.getRevision(), row.getPreviousSnapshotId(),
                 row.getCurrentSlot() != null, config.getAssetType(), result);
         } catch (JsonProcessingException | IllegalArgumentException failure) {
-            throw unavailable("原快照格式非法");
+            throw unavailable("快照格式非法");
         }
     }
 
@@ -228,7 +233,7 @@ public class PortfolioPerformanceServiceImpl implements PortfolioPerformanceServ
         }
     }
 
-    /** 逐日核验响应原引用、版本、日期及精确原值，拒绝错组合/缺点。 */
+    /** 逐日核验响应引用、版本、日期及精确原值，拒绝错组合/缺点。 */
     private void verify(PortfolioPerformancePlan plan, JsonNode result) throws JsonProcessingException {
         if (result == null || result.path("schemaVersion").asInt() != 1
                 || !"p-performance-v1".equals(result.path("calculationVersion").asText())
@@ -254,7 +259,7 @@ public class PortfolioPerformanceServiceImpl implements PortfolioPerformanceServ
                     || !expected.result().tradeDate().toString().equals(point.path("tradeDate").asText())
                     || !expected.result().netValue().equals(point.path("nav").asText())
                     || !expected.result().equalNetValue().equals(point.path("equalNav").asText())) {
-                throw unavailable("逐日原引用/数值不匹配");
+                throw unavailable("逐日引用/数值不匹配");
             }
         }
     }

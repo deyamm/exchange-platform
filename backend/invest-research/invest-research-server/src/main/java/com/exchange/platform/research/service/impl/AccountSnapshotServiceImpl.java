@@ -12,10 +12,10 @@ import com.exchange.platform.research.api.request.AccountSnapshotRequest;
 import com.exchange.platform.research.api.response.AccountSnapshotView;
 import com.exchange.platform.research.entity.*;
 import com.exchange.platform.research.mapper.*;
-import com.exchange.platform.research.service.AccountOrderService;
 import com.exchange.platform.research.service.AccountService;
 import com.exchange.platform.research.service.AccountSnapshotService;
 import com.exchange.platform.research.service.support.AccountMarketData;
+import com.exchange.platform.research.service.support.HistoricalAccountState;
 import com.exchange.platform.research.service.support.PublishedTradingCalendar;
 import com.exchange.platform.research.service.support.TradingDayWindow;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -26,9 +26,9 @@ import java.time.*;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -48,6 +48,7 @@ public class AccountSnapshotServiceImpl implements AccountSnapshotService {
             long ledgerCount, long orderCount, long actionCount, List<Holding> holdings) {
     }
 
+    private final AccountDayMapper accountDays;
     private final AccountMapper accounts;
     private final AccountPositionMapper positions;
     private final AccountOrderMapper orders;
@@ -57,9 +58,8 @@ public class AccountSnapshotServiceImpl implements AccountSnapshotService {
     private final AccountSnapshotPositionMapper details;
     private final AccountSnapshotHeadMapper heads;
     private final AccountSnapshotRequestRecordMapper requests;
-    private final com.exchange.platform.research.service.support.HistoricalAccountState historicalState;
+    private final HistoricalAccountState historicalState;
     private final AccountService funds;
-    private final AccountOrderService securities;
     private final AccountMarketData market;
     private final PublishedTradingCalendar calendars;
     private final ObjectMapper json;
@@ -67,15 +67,16 @@ public class AccountSnapshotServiceImpl implements AccountSnapshotService {
     private final String owner;
 
     /** 只接入H账务与现有市场读取，不依赖P/S/B或可选基准。 */
-    public AccountSnapshotServiceImpl(AccountMapper accounts, AccountPositionMapper positions,
+    public AccountSnapshotServiceImpl(AccountDayMapper accountDays, AccountMapper accounts, AccountPositionMapper positions,
             AccountOrderMapper orders, AccountEventMapper events, AccountActionMapper actions,
             AccountSnapshotMapper snapshots, AccountSnapshotPositionMapper details,
             AccountSnapshotHeadMapper heads, AccountSnapshotRequestRecordMapper requests,
-            AccountService funds, AccountOrderService securities, AccountMarketData market,
-            com.exchange.platform.research.service.support.HistoricalAccountState historicalState,
+            AccountService funds, AccountMarketData market,
+            HistoricalAccountState historicalState,
             PublishedTradingCalendar calendars, ObjectMapper json, Clock clock,
             @Value("${account.owner-id:PERSONAL}") String owner) {
         this.historicalState = historicalState;
+        this.accountDays = accountDays;
         this.accounts = accounts;
         this.positions = positions;
         this.orders = orders;
@@ -86,7 +87,6 @@ public class AccountSnapshotServiceImpl implements AccountSnapshotService {
         this.heads = heads;
         this.requests = requests;
         this.funds = funds;
-        this.securities = securities;
         this.market = market;
         this.calendars = calendars;
         this.json = json;
@@ -97,9 +97,9 @@ public class AccountSnapshotServiceImpl implements AccountSnapshotService {
     /** {@inheritDoc} */
     @Override
     public List<AccountSnapshotView> series(String accountId, LocalDate start, LocalDate end) {
-        daily(accountId);
+        daily(accountId, false);
         if (start == null || end == null || start.isAfter(end) || ChronoUnit.DAYS.between(start, end) > 365) {
-            throw invalid("收益原快照查询范围须在366自然日内");
+            throw invalid("收益快照查询范围须在366自然日内");
         }
         return heads.selectList(new QueryWrapper<AccountSnapshotHead>().eq("account_id", accountId)
             .between("trade_date", start, end).orderByAsc("trade_date")).stream()
@@ -113,7 +113,7 @@ public class AccountSnapshotServiceImpl implements AccountSnapshotService {
         funds.historical(context, accountId);
         if (start == null || end == null || start.isAfter(end)
                 || ChronoUnit.DAYS.between(start, end) > 24900) {
-            throw invalid("历史收益原快照查询范围不合法");
+            throw invalid("历史收益快照查询范围不合法");
         }
         return heads.selectList(new QueryWrapper<AccountSnapshotHead>().eq("account_id", accountId)
                 .between("trade_date", start, end).orderByAsc("trade_date")).stream()
@@ -135,28 +135,21 @@ public class AccountSnapshotServiceImpl implements AccountSnapshotService {
             return view(replay, true);
         }
         AccountSnapshotHead head = head(accountId, request.tradeDate());
-        // Existing facts remain queryable even when calendars or market services are down.
-        if (head != null) {
+        if (head != null && head.getInvalidatedBy() == null) {
             AccountSnapshot existing = snapshots.selectById(head.getSnapshotId());
-            Basis original = decode(existing.getBasisJson(), Basis.class);
-            if (head.getInvalidatedBy() != null || !capture(account).equals(original)) {
-                throw conflict("该日已有快照，状态变化或失效请显式更正");
-            }
             remember(accountId, event, payload, existing.getId());
             return view(existing, true);
         }
-        closedDay(request.tradeDate());
-        requirePredecessors(accountId, request.tradeDate());
-        requireNoFutureState(account, request.tradeDate());
-        securities.synchronize(accountId);
-        account = daily(accountId);
-        requireNoFutureState(account, request.tradeDate());
-        if (orders.selectCount(new QueryWrapper<AccountOrder>().eq("account_id", accountId)
-                .eq("status", "PENDING").le("effective_date", request.tradeDate())) != 0) {
-            throw conflict("当日委托尚未处理，不能形成完整日终快照");
+        AccountDay day = accountDays.selectOne(new QueryWrapper<AccountDay>()
+                .eq("account_id", accountId).eq("trade_date", request.tradeDate()));
+        if (day == null || day.getBasisJson() == null
+                || clock.instant().isBefore(day.getCutoffAt().toInstant(ZoneOffset.UTC))) {
+            throw conflict("该日账务依据尚未就绪，请等待日终维护");
         }
-        Basis basis = capture(account);
-        return save(accountId, request.tradeDate(), basis, null, "首次日终形成", event, payload, clock.instant());
+        requirePredecessors(accountId, request.tradeDate());
+        Basis basis = decode(day.getBasisJson(), Basis.class);
+        AccountSnapshot previous = head == null ? null : snapshots.selectById(head.getSnapshotId());
+        return save(accountId, request.tradeDate(), basis, previous, "自动日终", event, payload, clock.instant());
     }
 
     /** 受信B尝试沿H原账务形成历史日终；不触发日常同步，也不开放HTTP写入口。 */
@@ -233,12 +226,7 @@ public class AccountSnapshotServiceImpl implements AccountSnapshotService {
         requirePredecessors(accountId, previous.getTradeDate());
         Basis basis = decode(previous.getBasisJson(), Basis.class);
         if (head.getInvalidatedBy() != null && head.getInvalidatedBy().startsWith("STATE:")) {
-            // Same-day late facts can be recaptured; once the account has advanced, refuse reconstruction.
-            requireNoFutureState(account, previous.getTradeDate());
-            securities.synchronize(accountId);
-            account = daily(accountId);
-            requireNoFutureState(account, previous.getTradeDate());
-            basis = capture(account);
+            throw conflict("账务依据已变化，须先完成日终账务复核");
         }
         return save(accountId, previous.getTradeDate(), basis,
             previous, reason, event, payload, clock.instant());
@@ -273,7 +261,7 @@ public class AccountSnapshotServiceImpl implements AccountSnapshotService {
         return view(requireSnapshot(accountId, snapshotId), true);
     }
 
-    /** 保留原事实，只有有效指针和后续依赖状态可改变；SQL失败整笔回滚。 */
+    /** 保留账务事实，只有有效指针和后续依赖状态可改变；SQL失败整笔回滚。 */
     private AccountSnapshotView save(String accountId, LocalDate date, Basis basis, AccountSnapshot previous,
             String reason, String event, String payload, Instant valuationTime) {
         TradingDayWindow.Day day = closedDay(date, valuationTime);
@@ -349,20 +337,14 @@ public class AccountSnapshotServiceImpl implements AccountSnapshotService {
                 .set("snapshot_id", id).set("invalidated_by", null));
         }
         if (previous != null) {
+            accountDays.update(null, new UpdateWrapper<AccountDay>().eq("account_id", accountId)
+                    .ge("trade_date", date).set("status", "WAITING"));
             heads.update(null, new UpdateWrapper<AccountSnapshotHead>().eq("account_id", accountId)
                 .gt("trade_date", date).and(condition -> condition.isNull("invalidated_by")
                     .or().notLike("invalidated_by", "STATE:")).set("invalidated_by", id));
         }
         remember(accountId, event, payload, id);
         return view(snapshot, true);
-    }
-
-    /** 只接收经过资金核对、同一锁内读取的有限完整持仓输入。 */
-    private Basis capture(Account account) {
-        if (!funds.reconcile(account.getId()).consistent()) {
-            throw conflict("账户资金核对失败");
-        }
-        return captureBasis(account);
     }
 
     /** 历史核对沿H原账，不经过日常守卫或机器业务日期。 */
@@ -391,18 +373,6 @@ public class AccountSnapshotServiceImpl implements AccountSnapshotService {
                 events.selectCount(new QueryWrapper<AccountEvent>().eq("account_id", account.getId())),
                 orders.selectCount(new QueryWrapper<AccountOrder>().eq("account_id", account.getId())),
                 actions.selectCount(new QueryWrapper<AccountAction>().eq("account_id", account.getId())), holdings);
-    }
-
-    /** 不允许把未来当前态当作未保存的历史日终事实。 */
-    private void requireNoFutureState(Account account, LocalDate date) {
-        LocalDate businessDate = account.getBusinessTime().atOffset(ZoneOffset.UTC)
-                .atZoneSameInstant(TradingDayWindow.ZONE).toLocalDate();
-        LocalDate stateDate = account.getUpdatedAt().atOffset(ZoneOffset.UTC)
-                .atZoneSameInstant(TradingDayWindow.ZONE).toLocalDate();
-        if (businessDate.isAfter(date) || stateDate.isAfter(date)
-                || account.getSecuritiesDate() != null && account.getSecuritiesDate().isAfter(date)) {
-            throw conflict("账户已存在后续日期事实，无法使用当前账务补造历史快照");
-        }
     }
 
     /** 先恢复更早日期，防止将依赖失效区间静默视为有效序列。 */
@@ -436,7 +406,7 @@ public class AccountSnapshotServiceImpl implements AccountSnapshotService {
         return daily(accountId, true);
     }
 
-    /** 原结果GET不获取账务写锁；写路径仍使用同一归属条件及锁。 */
+    /** 已保存结果GET不获取账务写锁；写路径仍使用同一归属条件及锁。 */
     private Account daily(String accountId, boolean lock) {
         Account account = lock ? accounts.lockById(accountId) : accounts.selectById(accountId);
         if (account == null || !owner.equals(account.getOwnerId()) || !"DAILY".equals(account.getAccountType())
@@ -530,7 +500,7 @@ public class AccountSnapshotServiceImpl implements AccountSnapshotService {
         try {
             return json.readValue(value, type);
         } catch (JsonProcessingException failure) {
-            throw new IllegalStateException("无法读取H原日终依据", failure);
+            throw new IllegalStateException("无法读取H日终依据", failure);
         }
     }
 

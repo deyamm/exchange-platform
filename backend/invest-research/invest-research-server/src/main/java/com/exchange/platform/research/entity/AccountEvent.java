@@ -1,9 +1,12 @@
 package com.exchange.platform.research.entity;
 
+import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.TableName;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import lombok.Getter;
 import lombok.Setter;
-import com.baomidou.mybatisplus.annotation.TableName;
-import com.baomidou.mybatisplus.annotation.TableId;
 
 /** H本域持久化事实；不直接作为HTTP输入输出。 */
 @Getter
@@ -18,15 +21,16 @@ public class AccountEvent {
     private String relatedId;
     private String payload;
     private String reason;
-    private java.math.BigDecimal cashDelta;
-    private java.math.BigDecimal frozenDelta;
-    private java.math.BigDecimal cashBefore;
-    private java.math.BigDecimal cashAfter;
-    private java.math.BigDecimal sharesBefore;
-    private java.math.BigDecimal sharesAfter;
+    private BigDecimal cashDelta;
+    private BigDecimal frozenDelta;
+    private BigDecimal cashBefore;
+    private BigDecimal cashAfter;
+    private BigDecimal sharesBefore;
+    private BigDecimal sharesAfter;
     private Integer segment;
-    private java.time.LocalDateTime businessTime;
+    private LocalDateTime businessTime;
+    private LocalDate effectiveDate;
     private String calculationJson;
     private String resultJson;
-    private java.time.LocalDateTime createdAt;
+    private LocalDateTime createdAt;
 }

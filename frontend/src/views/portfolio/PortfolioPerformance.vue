@@ -13,8 +13,9 @@
         </el-form-item>
         <el-form-item class="query-field query-field--actions">
           <el-button type="primary" native-type="submit" data-testid="performance-query">
-            分析并保存
+            查询表现
           </el-button>
+          <el-button :disabled="!result || loading || !!reportId" @click="save">保存报告</el-button>
         </el-form-item>
       </el-form>
       <p class="hint">基于已生成的组合净值分析，与账户实际收益分开计算。</p>
@@ -22,179 +23,178 @@
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <template v-if="result">
       <div class="analysis-panel">
-      <p data-testid="performance-basis" class="result-heading">
-        {{ result.fromDate }} 至 {{ result.toDate }} · 已保存分析结果 {{ reportId }}
-      </p>
-      <el-collapse class="basis"
-        ><el-collapse-item title="计算口径与数据覆盖" name="basis">
-          <p>
-            区间起点：{{ result.rules.baselineDate }}，净值
-            {{ formatNav(result.rules.baselineNetValue) }}；前序记录
-            {{ result.rules.baselineSnapshotId || '初始净值1.0' }}。
-          </p>
-          <p>
-            预期交易日 {{ result.rules.expectedDates.length }}；加权样本
-            {{ result.weighted.validSamples }}；等权样本 {{ result.equal.validSamples }}；缺失日期
-            {{ result.rules.missingDates.join('、') || '无' }}。年化按252交易日，无风险配置
-            {{ result.rules.riskFreeConfigId || '缺失，夏普不可用' }}。
-          </p>
-        </el-collapse-item></el-collapse
-      >
-      <el-alert
-        v-for="message in result.diagnostics"
-        :key="message"
-        :title="message"
-        type="info"
-        :closable="false"
-      />
-      </div>
-      <div class="analysis-panel">
-      <h4>核心表现指标与净值走势</h4>
-      <el-table :data="metricRows" row-key="key" border>
-        <el-table-column prop="label" label="指标" />
-        <el-table-column label="按配置权重计算"
-          ><template #default="{ row }">{{
-            metric(result.weighted.metrics[row.key], row.key)
-          }}</template></el-table-column
+        <p data-testid="performance-basis" class="result-heading">
+          {{ result.fromDate }} 至 {{ result.toDate }} · {{ reportId ? '已保存报告' : '当前查询' }}
+        </p>
+        <el-collapse class="basis"
+          ><el-collapse-item title="计算口径与数据覆盖" name="basis">
+            <p>
+              区间起点：{{ result.rules.baselineDate }}，净值
+              {{ formatNav(result.rules.baselineNetValue) }}；前序记录
+              {{ result.rules.baselineSnapshotId || '初始净值1.0' }}。
+            </p>
+            <p>
+              预期交易日 {{ result.rules.expectedDates.length }}；加权样本
+              {{ result.weighted.validSamples }}；等权样本 {{ result.equal.validSamples }}；缺失日期
+              {{ result.rules.missingDates.join('、') || '无' }}。年化按252交易日，无风险配置
+              {{ result.rules.riskFreeConfigId || '缺失，夏普不可用' }}。
+            </p>
+          </el-collapse-item></el-collapse
         >
-        <el-table-column label="等权参考（含零权重成员）"
-          ><template #default="{ row }">{{
-            metric(result.equal.metrics[row.key], row.key)
-          }}</template></el-table-column
-        >
-      </el-table>
-      <TargetEcharts :option="curve" height="340px" />
+        <el-alert
+          v-for="message in result.diagnostics"
+          :key="message"
+          :title="message"
+          type="info"
+          :closable="false"
+        />
       </div>
       <div class="analysis-panel">
-      <h4>可选基准比较</h4>
-      <p>
-        {{ result.benchmark.code || '未配置' }} · {{ result.benchmark.status }} ·
-        {{ result.benchmark.diagnostic }} {{ result.benchmark.seriesType }} /
-        {{ result.benchmark.returnBasis }}
-      </p>
-      <p>
-        共同有效日期 {{ result.benchmark.commonDates.join('、') || '无' }}；排除日期
-        {{ result.benchmark.excludedDates.join('、') || '无' }}。
-        共同日终起点分别归一，可能与主区间前收起点不同。组合
-        {{ ratio(result.benchmark.portfolioReturn) }}， 基准
-        {{ ratio(result.benchmark.benchmarkReturn) }}，超额差值
-        {{ ratio(result.benchmark.excessReturn) }}。
-      </p>
-      <TargetEcharts
-        v-if="result.benchmark.points.length"
-        :option="benchmarkCurve"
-        height="260px"
-      />
+        <h4>核心表现指标与净值走势</h4>
+        <el-table :data="metricRows" row-key="key" border>
+          <el-table-column prop="label" label="指标" />
+          <el-table-column label="按配置权重计算"
+            ><template #default="{ row }">{{
+              metric(result.weighted.metrics[row.key], row.key)
+            }}</template></el-table-column
+          >
+          <el-table-column label="等权参考（含零权重成员）"
+            ><template #default="{ row }">{{
+              metric(result.equal.metrics[row.key], row.key)
+            }}</template></el-table-column
+          >
+        </el-table>
+        <TargetEcharts :option="curve" height="340px" />
       </div>
       <div class="analysis-panel">
-      <h4>成分收益贡献</h4>
-      <p data-testid="performance-reconciliation" class="info-strip">
-        状态 {{ result.contributions.status }}；现金收益
-        {{ ratio(result.contributions.cashContribution) }}； 贡献合计
-        {{ metric(result.contributions.sum) }}；区间收益
-        {{ metric(result.contributions.intervalReturn) }}； 差异
-        {{ metric(result.contributions.difference) }}。
-        贡献为组合归一价值的收益贡献，不表示账户实际盈亏。
-      </p>
-      <p v-if="result.contributions.status !== 'AVAILABLE'">
-        区间不完整：下列成分/分类仅为可读日的部分贡献和，用于诊断，不表示完整区间贡献。
-      </p>
-      <el-table :data="result.contributions.members" row-key="assetCode" border>
-        <el-table-column prop="assetCode" label="区间标的（含已退出成员）" />
-        <el-table-column label="收益贡献"
-          ><template #default="{ row }">{{ ratio(row.contribution) }}</template></el-table-column
-        >
-      </el-table>
-      <p>
-        行业：{{
-          result.contributions.industries
-            .map((x) => `${x.label}: ${ratio(x.contribution)}`)
-            .join('；')
-        }}； 资产类别：{{
-          result.contributions.assetTypes
-            .map((x) => `${x.label}: ${ratio(x.contribution)}`)
-            .join('；')
-        }}。 分类按当时配置；UNKNOWN表示缺少历史行业依据。
-      </p>
+        <h4>可选基准比较</h4>
+        <p>
+          {{ result.benchmark.code || '未配置' }} · {{ result.benchmark.status }} ·
+          {{ result.benchmark.diagnostic }} {{ result.benchmark.seriesType }} /
+          {{ result.benchmark.returnBasis }}
+        </p>
+        <p>
+          共同有效日期 {{ result.benchmark.commonDates.join('、') || '无' }}；排除日期
+          {{ result.benchmark.excludedDates.join('、') || '无' }}。 区间收益包含首日。组合
+          {{ ratio(result.benchmark.portfolioReturn) }}， 基准
+          {{ ratio(result.benchmark.benchmarkReturn) }}，超额差值
+          {{ ratio(result.benchmark.excessReturn) }}。
+        </p>
+        <TargetEcharts
+          v-if="result.benchmark.points.length"
+          :option="benchmarkCurve"
+          height="260px"
+        />
       </div>
       <div class="analysis-panel">
-      <el-collapse>
-        <el-collapse-item title="每日净值、贡献与计算依据" name="original">
-          <el-table :data="visiblePoints" row-key="snapshotId" border>
-            <el-table-column prop="tradeDate" label="交易日" width="120" />
-            <el-table-column prop="snapshotId" label="估值记录ID" min-width="220" />
-            <el-table-column prop="revision" label="修订" width="65" />
-            <el-table-column prop="configurationId" label="配置ID" min-width="220" />
-            <el-table-column prop="nav" label="组合净值" min-width="220"
-              ><template #default="{ row }">{{ formatNav(row.nav) }}</template></el-table-column
-            >
-            <el-table-column prop="equalNav" label="等权参考净值" min-width="220"
-              ><template #default="{ row }">{{
-                formatNav(row.equalNav)
-              }}</template></el-table-column
-            >
-            <el-table-column prop="drawdown" label="区间回撤" min-width="210"
-              ><template #default="{ row }">{{
-                formatRatio(row.drawdown)
-              }}</template></el-table-column
-            >
-          </el-table>
-          <el-pagination
-            :current-page="pointPage"
-            :page-size="50"
-            :total="result.points.length"
-            layout="prev,pager,next,total"
-            @current-change="pointPage = $event"
-          />
-          <el-table :data="visibleDays" row-key="snapshotId" border>
-            <el-table-column prop="tradeDate" label="交易日" />
-            <el-table-column label="净值变化"
-              ><template #default="{ row }">{{
-                formatNav(row.netChange)
-              }}</template></el-table-column
-            >
-            <el-table-column prop="contribution" label="正常日贡献"
-              ><template #default="{ row }">{{
-                formatRatio(row.contribution)
-              }}</template></el-table-column
-            >
-            <el-table-column label="归一价值差异"
-              ><template #default="{ row }">{{
-                formatNav(row.difference)
-              }}</template></el-table-column
-            >
-          </el-table>
-          <details>
-            <summary>查看完整计算依据</summary>
-            <pre>{{ JSON.stringify(visibleDays, null, 2) }}</pre>
-          </details>
-        </el-collapse-item>
-      </el-collapse>
+        <h4>成分收益贡献</h4>
+        <p data-testid="performance-reconciliation" class="info-strip">
+          状态 {{ result.contributions.status }}；现金收益
+          {{ ratio(result.contributions.cashContribution) }}； 贡献合计
+          {{ metric(result.contributions.sum) }}；区间收益
+          {{ metric(result.contributions.intervalReturn) }}； 差异
+          {{ metric(result.contributions.difference) }}。
+          贡献为组合归一价值的收益贡献，不表示账户实际盈亏。
+        </p>
+        <p v-if="result.contributions.status !== 'AVAILABLE'">
+          区间不完整：下列成分/分类仅为可读日的部分贡献和，用于诊断，不表示完整区间贡献。
+        </p>
+        <el-table :data="result.contributions.members" row-key="assetCode" border>
+          <el-table-column prop="assetCode" label="区间标的（含已退出成员）" />
+          <el-table-column label="收益贡献"
+            ><template #default="{ row }">{{ ratio(row.contribution) }}</template></el-table-column
+          >
+        </el-table>
+        <p>
+          行业：{{
+            result.contributions.industries
+              .map((x) => `${x.label}: ${ratio(x.contribution)}`)
+              .join('；')
+          }}； 资产类别：{{
+            result.contributions.assetTypes
+              .map((x) => `${x.label}: ${ratio(x.contribution)}`)
+              .join('；')
+          }}。 分类按当时配置；UNKNOWN表示缺少历史行业依据。
+        </p>
+      </div>
+      <div class="analysis-panel">
+        <el-collapse>
+          <el-collapse-item title="每日净值、贡献与计算依据" name="original">
+            <el-table :data="visiblePoints" row-key="snapshotId" border>
+              <el-table-column prop="tradeDate" label="交易日" width="120" />
+              <el-table-column prop="snapshotId" label="估值记录ID" min-width="220" />
+              <el-table-column prop="revision" label="修订" width="65" />
+              <el-table-column prop="configurationId" label="配置ID" min-width="220" />
+              <el-table-column prop="nav" label="组合净值" min-width="220"
+                ><template #default="{ row }">{{ formatNav(row.nav) }}</template></el-table-column
+              >
+              <el-table-column prop="equalNav" label="等权参考净值" min-width="220"
+                ><template #default="{ row }">{{
+                  formatNav(row.equalNav)
+                }}</template></el-table-column
+              >
+              <el-table-column prop="drawdown" label="区间回撤" min-width="210"
+                ><template #default="{ row }">{{
+                  formatRatio(row.drawdown)
+                }}</template></el-table-column
+              >
+            </el-table>
+            <el-pagination
+              :current-page="pointPage"
+              :page-size="50"
+              :total="result.points.length"
+              layout="prev,pager,next,total"
+              @current-change="pointPage = $event"
+            />
+            <el-table :data="visibleDays" row-key="snapshotId" border>
+              <el-table-column prop="tradeDate" label="交易日" />
+              <el-table-column label="净值变化"
+                ><template #default="{ row }">{{
+                  formatNav(row.netChange)
+                }}</template></el-table-column
+              >
+              <el-table-column prop="contribution" label="正常日贡献"
+                ><template #default="{ row }">{{
+                  formatRatio(row.contribution)
+                }}</template></el-table-column
+              >
+              <el-table-column label="归一价值差异"
+                ><template #default="{ row }">{{
+                  formatNav(row.difference)
+                }}</template></el-table-column
+              >
+            </el-table>
+            <details>
+              <summary>查看完整计算依据</summary>
+              <pre>{{ JSON.stringify(visibleDays, null, 2) }}</pre>
+            </details>
+          </el-collapse-item>
+        </el-collapse>
       </div>
     </template>
     <div class="analysis-panel">
-    <div class="panel-heading">
-      <h4>已保存分析结果</h4>
-      <el-button @click="loadHistory">刷新历史</el-button>
-    </div>
-    <el-table :data="history" row-key="id" border>
-      <el-table-column prop="id" label="结果ID" min-width="220" />
-      <el-table-column prop="fromDate" label="起日" />
-      <el-table-column prop="toDate" label="止日" />
-      <el-table-column prop="createdAt" label="保存时间" min-width="220" />
-      <el-table-column label="回看"
-        ><template #default="{ row }"
-          ><el-button link @click="openReport(row.id)">查看结果</el-button></template
-        ></el-table-column
-      >
-    </el-table>
-    <el-pagination
-      :current-page="historyPage"
-      :page-size="20"
-      :total="historyTotal"
-      layout="prev,pager,next,total"
-      @current-change="changeHistoryPage"
-    />
+      <div class="panel-heading">
+        <h4>已保存分析结果</h4>
+        <el-button @click="loadHistory">刷新历史</el-button>
+      </div>
+      <el-table :data="history" row-key="id" border>
+        <el-table-column prop="id" label="结果ID" min-width="220" />
+        <el-table-column prop="fromDate" label="起日" />
+        <el-table-column prop="toDate" label="止日" />
+        <el-table-column prop="createdAt" label="保存时间" min-width="220" />
+        <el-table-column label="回看"
+          ><template #default="{ row }"
+            ><el-button link @click="openReport(row.id)">查看结果</el-button></template
+          ></el-table-column
+        >
+      </el-table>
+      <el-pagination
+        :current-page="historyPage"
+        :page-size="20"
+        :total="historyTotal"
+        layout="prev,pager,next,total"
+        @current-change="changeHistoryPage"
+      />
     </div>
   </section>
 </template>
@@ -206,6 +206,7 @@ import type { EChartsOption } from 'echarts';
 import TargetEcharts from '/@/components/common/TargetEcharts.vue';
 import {
   createPortfolioPerformance,
+  queryPortfolioPerformance,
   getPortfolioPerformanceHistory,
   getPortfolioPerformanceReport,
 } from '/@/api/portfolio/portfolioApi';
@@ -359,9 +360,39 @@ async function execute(read: (id: string) => Promise<PortfolioPerformanceReport>
     if (token === generation) loading.value = false;
   }
 }
+let committed: PerformanceRequest | null = null;
+/** 查询条件与成功结果一同固定，保存不读取后续编辑。 */
 async function load() {
-  const request = { ...form, eventId: crypto.randomUUID() };
-  if (await execute((id) => createPortfolioPerformance(id, request))) void loadHistory();
+  const request = { ...form };
+  if (
+    await execute(async (id) => {
+      const value = await queryPortfolioPerformance(id, request);
+      return {
+        id: '',
+        eventId: '',
+        portfolioId: id,
+        fromDate: value.fromDate,
+        toDate: value.toDate,
+        createdAt: '',
+        endSnapshotId: value.endSnapshotId,
+        result: value,
+      };
+    })
+  )
+    committed = request;
+}
+
+/** 用户需要留存时才新增报告。 */
+async function save() {
+  if (!committed || loading.value) return;
+  const key = 'p-performance:' + JSON.stringify([props.portfolioId, committed]);
+  const eventId = localStorage.getItem(key) || crypto.randomUUID();
+  localStorage.setItem(key, eventId);
+  const request = { ...committed, eventId, expectedResult: result.value };
+  if (await execute((id) => createPortfolioPerformance(id, request))) {
+    localStorage.removeItem(key);
+    void loadHistory();
+  }
 }
 async function openReport(id: string) {
   await execute((portfolioId) => getPortfolioPerformanceReport(portfolioId, id));
@@ -394,7 +425,9 @@ watch(
     history.value = [];
     historyPage.value = 1;
     historyTotal.value = 0;
+    committed = null;
     void loadHistory();
+    if (props.latestDate) void load();
   },
   { immediate: true },
 );

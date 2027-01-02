@@ -3,9 +3,9 @@
     <div class="workarea-title">
       <div>
         <h3>收益分析</h3>
-        <p>起止交易日日终为端点 · 资金出入不计收益 · 缺失估值与净值断点不连接</p>
+        <p>区间收益包含首日收益</p>
       </div>
-      <el-button :disabled="busy" @click="historyVisible = true">历史计算记录</el-button>
+      <el-button :disabled="busy" @click="historyVisible = true">已保存报告</el-button>
     </div>
     <div class="analysis-controls">
       <div>
@@ -28,8 +28,9 @@
         />
       </div>
       <div class="control-actions">
-        <el-button type="primary" :loading="busy" @click="calculate">计算并保存收益</el-button
-        ><el-button :disabled="busy || loading" @click="reload">刷新收益</el-button>
+        <el-button type="primary" :loading="busy" @click="calculate()">查询收益</el-button
+        ><el-button :disabled="busy || loading" @click="reload">刷新</el-button>
+        <el-button :disabled="busy || !detail || !!detail.id" @click="save">保存报告</el-button>
       </div>
     </div>
     <el-alert
@@ -42,12 +43,18 @@
     <div v-if="detail" data-testid="return-detail" class="result-region">
       <div class="result-heading">
         <div>
-          <span class="eyebrow">已保存分析结果</span>
+          <span class="eyebrow">收益结果</span>
           <h4>{{ detail.startDate }} 至 {{ detail.endDate }} · 账户收益</h4>
-          <p>计算时间 {{ detail.createdAt }} · 日期输入仅用于新计算</p>
+          <p>更新时间 {{ detail.createdAt }}</p>
         </div>
         <el-tag :type="detail.status === 'STALE' || error ? 'warning' : 'info'">{{
-          error ? '有效性待确认' : detail.status === 'STALE' ? '依据已变化，待重算' : '已保存结果'
+          error
+            ? '有效性待确认'
+            : detail.status === 'STALE'
+            ? '依据已变化，待重算'
+            : detail.id
+            ? '已保存'
+            : '当前查询'
         }}</el-tag>
       </div>
       <el-alert
@@ -258,16 +265,11 @@
         <pre>{{ detail.resultJson }}</pre>
       </details>
     </div>
-    <el-empty
-      v-else-if="!loading"
-      description="尚未选择已保存收益；可查看历史记录，或填写区间后显式计算"
-      :image-size="80"
-      ><el-button @click="historyVisible = true">查看历史计算记录</el-button></el-empty
+    <el-empty v-else-if="!loading" description="暂无日终收益" :image-size="80"
+      ><el-button @click="historyVisible = true">查看已保存报告</el-button></el-empty
     >
-    <el-drawer v-model="historyVisible" title="历史收益计算记录" size="min(1080px, 96vw)"
-      ><p class="history-note">
-        查看历史只读取既有结果，不创建新计算。依据变化后原值保留，需显式重算。
-      </p>
+    <el-drawer v-model="historyVisible" title="已保存收益报告" size="min(1080px, 96vw)"
+      ><p class="history-note"></p>
       <el-table
         :data="rows"
         row-key="id"
@@ -309,6 +311,7 @@ import AccountReturnCharts from './AccountReturnCharts.vue';
 import { readReturnResult, pnlClass } from '/@/utils/accountPresentation';
 import {
   calculateAccountReturns,
+  queryAccountReturns,
   getAccountReturn,
   getAccountReturns,
 } from '/@/api/account/accountApi';
@@ -346,13 +349,13 @@ function pointStatus(point: AccountReturnPoint) {
   );
 }
 
-/** 原结果在失败后仍保留，只补充操作失败说明。 */
+/** 已保存结果在失败后仍保留，只补充操作失败说明。 */
 function message(failure: unknown) {
   return failure instanceof Error ? failure.message : '收益操作失败，请重试';
 }
 
 /** 列表查询有独立序号，迟到的原账户响应不得覆盖新选择。 */
-async function load(selectLatest = false) {
+async function load() {
   const serial = ++listSerial;
   const epoch = generation;
   loading.value = true;
@@ -361,7 +364,6 @@ async function load(selectLatest = false) {
     if (epoch !== generation || serial !== listSerial) return;
     rows.value = value.records;
     total.value = value.total;
-    if (selectLatest && !detail.value && value.records[0]) await open(value.records[0]);
   } catch (failure) {
     if (epoch === generation && serial === listSerial) error.value = message(failure);
   } finally {
@@ -369,9 +371,9 @@ async function load(selectLatest = false) {
   }
 }
 
-/** 回看只查询指定原结果，用户输入区间不会重写已显示结果的标签。 */
+/** 回看只查询指定已保存结果，用户输入区间不会重写已显示结果的标签。 */
 async function open(row: AccountReturnView) {
-  if (busy.value) return;
+  if (busy.value || !row.id) return;
   const serial = ++detailSerial;
   const epoch = generation;
   try {
@@ -385,31 +387,56 @@ async function open(row: AccountReturnView) {
   }
 }
 
-/** 明确重载原结果和源有效性，不隐式计算。 */
-async function reload() {
-  error.value = '';
-  const selectedId = detail.value?.id;
+/** 默认读取日终区间，保持日期控件与显示结果一致。 */
+async function latest() {
   const epoch = generation;
   const serial = ++detailSerial;
-  await Promise.all([
-    load(!selectedId),
-    (async () => {
-      if (!selectedId) return;
-      try {
-        const value = await getAccountReturn(props.accountId, selectedId);
-        if (epoch === generation && serial === detailSerial) detail.value = value;
-      } catch (failure) {
-        if (epoch === generation && serial === detailSerial) error.value = message(failure);
-      }
-    })(),
-  ]);
+  try {
+    const value = await queryAccountReturns(props.accountId);
+    if (epoch !== generation || serial !== detailSerial) return;
+    detail.value = value;
+    startDate.value = value?.startDate || '';
+    endDate.value = value?.endDate || '';
+  } catch (failure) {
+    if (epoch === generation && serial === detailSerial) error.value = message(failure);
+  }
+}
+
+/** 当前查询刷新所显示区间，历史报告仍按编号回看。 */
+async function reload() {
+  if (detail.value?.id) await open(detail.value);
+  else if (detail.value) await calculate(detail.value.startDate, detail.value.endDate);
+  else await latest();
+}
+
+/** 查询区间不新增报告，输入修改不会重写已展示区间。 */
+async function calculate(selectedStart?: string, selectedEnd?: string) {
+  if (busy.value) return;
+  const start = selectedStart || startDate.value.trim();
+  const end = selectedEnd || endDate.value.trim();
+  if (![start, end].every((value) => /^\d{4}-\d{2}-\d{2}$/.test(value)) || start > end) {
+    error.value = '请选择有效起止交易日';
+    return;
+  }
+  const epoch = generation;
+  const serial = ++detailSerial;
+  busy.value = true;
+  error.value = '';
+  try {
+    const value = await queryAccountReturns(props.accountId, start, end);
+    if (epoch === generation && serial === detailSerial) detail.value = value;
+  } catch (failure) {
+    if (epoch === generation && serial === detailSerial) error.value = message(failure);
+  } finally {
+    if (epoch === generation && serial === detailSerial) busy.value = false;
+  }
 }
 
 /** 丢响应/重载后重用未决请求身份，成功后才允许创建新的显式计算。 */
-async function calculate() {
-  if (busy.value) return;
-  const start = startDate.value.trim();
-  const end = endDate.value.trim();
+async function save() {
+  if (busy.value || !detail.value) return;
+  const start = detail.value.startDate;
+  const end = detail.value.endDate;
   if (![start, end].every((value) => /^\d{4}-\d{2}-\d{2}$/.test(value)) || start > end) {
     error.value = '请填写有效起止交易日，格式为 YYYY-MM-DD';
     return;
@@ -427,6 +454,7 @@ async function calculate() {
       eventId,
       startDate: start,
       endDate: end,
+      expectedResult: JSON.parse(detail.value.resultJson!),
     });
     localStorage.removeItem(key);
     if (epoch !== generation) return;
@@ -456,7 +484,8 @@ watch(
     pageNo.value = 1;
     historyVisible.value = false;
     dailyGroup.value = 'base';
-    void load(true);
+    void latest();
+    void load();
   },
   { immediate: true },
 );

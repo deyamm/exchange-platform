@@ -22,8 +22,8 @@ def calculate_account_analysis(plan: AccountAnalysisPlan) -> dict:
 
 def _calculate(plan):
     original, saved = plan.return_plan, plan.return_result
-    if original.origin is not None:
-        raise ValueError("daily account analysis cannot consume historical origin")
+    if original.historical:
+        raise ValueError("日常账户分析不接受历史账户")
     verified = calculate_returns(original)
     if (saved.points != verified.points or saved.summary != verified.summary
             or saved.schema_version != verified.schema_version
@@ -54,7 +54,8 @@ def _calculate(plan):
                              performanceBasis="H_SAVED_ACTUAL_NAV", contributionBasis="END_MINUS_BEGIN_PLUS_NET_INVESTMENT_CASH",
                              riskFreeConfigId=plan.risk_free_config_id, riskFreeDaily=plan.risk_free_daily))
     valid = saved.summary.get("status") == "AVAILABLE"
-    points, daily, peak, maximum = [], [], None, ZERO
+    initial_nav = saved.summary.get("baselineNav")
+    points, daily, peak, maximum = [], [], number(initial_nav) if initial_nav else None, ZERO
     for point in saved.points:
         value = dict(point, drawdown=None)
         if point.get("nav") is not None:
@@ -71,7 +72,7 @@ def _calculate(plan):
     metrics = {"intervalReturn": metric(number(saved.summary["intervalReturn"])) if valid
                else metric(reason="账户收益区间不完整")}
     if valid:
-        metrics.update(risk_metrics(daily, number(saved.points[-1]["nav"]) / number(saved.points[0]["nav"]),
+        metrics.update(risk_metrics(daily, ONE + number(saved.summary["intervalReturn"]),
                                     plan.risk_free_daily, plan.risk_free_config_id))
         metrics["maxDrawdown"] = metric(maximum)
     else:
@@ -127,7 +128,8 @@ def contributions(plan, valid):
     """实际标的贡献=期末市值-期初市值+期间成交/权益净现金。费用已在净现金中。"""
     if not valid:
         return dict(status="UNAVAILABLE", reason="账户收益区间不完整", members=[])
-    first, last = plan.return_plan.snapshots[0], plan.return_plan.snapshots[-1]
+    first, last = plan.return_plan.baseline, plan.return_plan.snapshots[-1]
+    begin_version = first.account_version if first else plan.return_plan.origin.version
     events = {e.id: e for e in plan.return_plan.events}
     movements = {m.event_id: m for m in plan.movements}
     if len(movements) != len(plan.movements):
@@ -135,7 +137,7 @@ def contributions(plan, valid):
     expected = {e.id for e in events.values() if e.event_type in {"SETTLEMENT", "TRADE_PROCEEDS", "DIVIDEND"}}
     if set(movements) != expected:
         raise ValueError("investment movement coverage mismatch")
-    begin = {p.asset_code: number(p.market_value) for p in first.positions}
+    begin = {p.asset_code: number(p.market_value) for p in first.positions} if first else {}
     end = {p.asset_code: number(p.market_value) for p in last.positions}
     cash, movement_fees, refs = {}, {}, {}
     for m in plan.movements:
@@ -143,13 +145,13 @@ def contributions(plan, valid):
         if (m.version != event.version or m.event_type != event.event_type
                 or number(m.cash_delta) != number(event.cash_delta) or number(m.fee) < 0):
             raise ValueError("movement event content mismatch")
-        if not first.account_version < m.version <= last.account_version:
+        if not begin_version < m.version <= last.account_version:
             continue
         cash[m.asset_code] = cash.get(m.asset_code, ZERO) + number(m.cash_delta)
         movement_fees[m.asset_code] = movement_fees.get(m.asset_code, ZERO) + number(m.fee)
         refs.setdefault(m.asset_code, []).append(m.event_id)
     # H零净回款卖出没有现金流水；费用必须由原持仓累计差取全，仍不再次扣除。
-    begin_fees = {p.asset_code: number(p.fees) for p in first.holdings}
+    begin_fees = {p.asset_code: number(p.fees) for p in first.holdings} if first else {}
     end_fees = {p.asset_code: number(p.fees) for p in last.holdings}
     fees = {code: end_fees.get(code, ZERO) - begin_fees.get(code, ZERO)
             for code in set(begin_fees) | set(end_fees)}

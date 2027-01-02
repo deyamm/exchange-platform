@@ -1,141 +1,285 @@
 package com.exchange.platform.research;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import java.net.ServerSocket;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.security.MessageDigest;
-import java.sql.DriverManager;
-import java.time.Duration;
-import java.util.ArrayList;
-import java.util.HexFormat;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
-import org.junit.jupiter.api.*;
-import org.springframework.boot.builder.SpringApplicationBuilder;
-import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
-import org.springframework.context.ConfigurableApplicationContext;
-import org.springframework.http.HttpEntity;
-import org.springframework.http.HttpMethod;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
-import org.springframework.web.client.RestTemplate;
+
+import com.exchange.platform.analytics.client.CollectionDatasetMetadataClient;
+import com.exchange.platform.analytics.controller.MasterDataController;
+import com.exchange.platform.analytics.controller.StrategyMetricController;
+import com.exchange.platform.analytics.service.SourceBindingService;
+import com.exchange.platform.analytics.service.impl.MasterDataServiceImpl;
+import com.exchange.platform.analytics.service.impl.StrategyMetricServiceImpl;
+import com.exchange.platform.analytics.service.masterdata.MasterDataPublishApplicationService;
+import com.exchange.platform.analytics.service.masterdata.MasterDataTypeRegistry;
+import com.exchange.platform.analytics.utils.masterdata.MasterDataStore;
+import com.exchange.platform.collection.controller.DatasetController;
+import com.exchange.platform.collection.service.impl.DatasetServiceImpl;
+import com.exchange.platform.common.core.enums.MarketAssetType;
+import com.exchange.platform.common.core.exception.BusinessException;
+import com.exchange.platform.common.core.page.PageResult;
+import com.exchange.platform.common.core.util.IdGenerator;
+import com.exchange.platform.data.client.dto.StrategyRunnerResult;
+import com.exchange.platform.research.api.request.AccountCashFlowRequest;
+import com.exchange.platform.research.api.request.AccountCreateRequest;
+import com.exchange.platform.research.api.request.AccountOrderRequest;
+import com.exchange.platform.research.api.request.AccountReturnRequest;
+import com.exchange.platform.research.api.request.AccountSnapshotRequest;
+import com.exchange.platform.research.api.request.AccountStatusRequest;
+import com.exchange.platform.research.api.request.AccountUpdateRequest;
+import com.exchange.platform.research.api.request.PortfolioCopyRequest;
+import com.exchange.platform.research.api.request.PortfolioDraftRequest;
+import com.exchange.platform.research.api.request.PortfolioSaveRequest;
+import com.exchange.platform.research.api.request.PortfolioValuationRequest;
+import com.exchange.platform.research.api.request.StrategyInstanceCreateRequest;
+import com.exchange.platform.research.api.request.StrategySaveRequest;
+import com.exchange.platform.research.api.request.StrategyTemplateRegisterRequest;
+import com.exchange.platform.research.api.response.AccountPortfolioView;
+import com.exchange.platform.research.api.response.AccountReturnView;
+import com.exchange.platform.research.api.response.AccountSnapshotView;
+import com.exchange.platform.research.api.response.AccountView;
+import com.exchange.platform.research.api.response.BacktestAttemptView;
+import com.exchange.platform.research.api.response.BacktestTaskView;
+import com.exchange.platform.research.api.response.DailyAccountSummaryView;
+import com.exchange.platform.research.api.response.PortfolioView;
+import com.exchange.platform.research.api.response.StrategyEventView;
+import com.exchange.platform.research.api.response.StrategyImplementationView;
+import com.exchange.platform.research.api.response.StrategyInstanceView;
+import com.exchange.platform.research.api.response.StrategyView;
+import com.exchange.platform.research.entity.StrategyInstance;
+import com.exchange.platform.research.mapper.AccountExecutionMapper;
+import com.exchange.platform.research.mapper.BacktestTaskMapper;
+import com.exchange.platform.research.mapper.DailyStrategyBindingMapper;
+import com.exchange.platform.research.mapper.PortfolioConfigurationMapper;
+import com.exchange.platform.research.mapper.PortfolioMapper;
+import com.exchange.platform.research.mapper.PortfolioStrategyBindingMapper;
+import com.exchange.platform.research.mapper.StrategyArtifactCleanupMapper;
+import com.exchange.platform.research.mapper.StrategyEventMapper;
+import com.exchange.platform.research.mapper.StrategyInstanceMapper;
+import com.exchange.platform.research.mapper.StrategyTemplateMapper;
+import com.exchange.platform.research.service.AccountOrderService;
+import com.exchange.platform.research.service.AccountPortfolioAnalysisService;
+import com.exchange.platform.research.service.AccountReturnService;
+import com.exchange.platform.research.service.AccountService;
+import com.exchange.platform.research.service.AccountService.HistoricalContext;
+import com.exchange.platform.research.service.AccountSnapshotService;
+import com.exchange.platform.research.service.BacktestAccountService;
+import com.exchange.platform.research.service.BacktestAnalysisService;
+import com.exchange.platform.research.service.BacktestExecutionService;
+import com.exchange.platform.research.service.BacktestResultService;
+import com.exchange.platform.research.service.BacktestTaskService;
+import com.exchange.platform.research.service.DailyInvestmentService;
+import com.exchange.platform.research.service.HistoricalInvestmentService;
+import com.exchange.platform.research.service.PortfolioConfigurationService;
+import com.exchange.platform.research.service.PortfolioPerformanceReportService;
+import com.exchange.platform.research.service.PortfolioService;
+import com.exchange.platform.research.service.PortfolioStrategyService;
+import com.exchange.platform.research.service.PortfolioValuationService;
+import com.exchange.platform.research.service.StrategyArtifactCleanupService;
+import com.exchange.platform.research.service.StrategyIdentityService;
+import com.exchange.platform.research.service.StrategyImplementationService;
+import com.exchange.platform.research.service.StrategyRunnerService;
+import com.exchange.platform.research.service.StrategyRuntimeQueryService;
+import com.exchange.platform.research.service.StrategyRuntimeService;
+import com.exchange.platform.research.service.StrategyTemplateService;
+import com.exchange.platform.research.service.StrategyVersionService;
+import com.exchange.platform.research.service.impl.BacktestTaskServiceImpl;
+import com.exchange.platform.research.service.impl.StrategyTemplateServiceImpl;
+import com.exchange.platform.research.service.support.AccountBenchmarkResolver;
+import com.exchange.platform.research.service.support.DailyAccountStateReader;
+import com.exchange.platform.research.service.support.DailyEnvironmentAdapter;
+import com.exchange.platform.research.service.support.HistoricalAccountState;
+import com.exchange.platform.research.service.support.HistoricalEnvironmentAdapter;
+import com.exchange.platform.research.service.support.PortfolioEnvironmentAdapter;
+import com.exchange.platform.research.service.support.PortfolioStrategyStateReader;
+import com.exchange.platform.research.service.support.PublishedTradingCalendar;
+import com.exchange.platform.research.service.support.StrategyArtifactOperations;
+import com.exchange.platform.research.service.support.StrategyEnvironmentAdapter;
+import com.exchange.platform.research.service.support.StrategyRunnerCompiler;
+import com.exchange.platform.research.service.support.StrategyRunnerProtocol;
+import com.exchange.platform.research.service.support.StrategyRunnerSources;
+import com.exchange.platform.research.service.support.StrategyTemplateCatalog;
+import com.exchange.platform.research.service.support.TradingDayWindow;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.exchange.platform.research.api.response.StrategyEventView;
-import com.exchange.platform.research.api.response.StrategyInstanceView;
-import com.exchange.platform.research.service.AccountService.HistoricalContext;
+import feign.Client;
+import feign.Request;
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.Statement;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
+import java.util.stream.StreamSupport;
+import javax.sql.DataSource;
+import org.assertj.core.api.Assertions;
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.*;
+import org.mockito.ArgumentMatchers;
+import org.mockito.Mockito;
+import org.mybatis.spring.annotation.MapperScan;
+import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.ComponentScan;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.dao.DataAccessException;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpMethod;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.HttpStatusCodeException;
+import org.springframework.web.client.RestTemplate;
 
 /** 真MySQL/Flyway→M/A/research→FastAPI→固定制品及Runner；投资状态仅使用隔离夹具。 */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class StrategyTemplateIntegrationTest {
     /** 仅扫描生产research层，避免普通启动扫描到其他JUnit嵌套的M/A测试应用。 */
-    @org.springframework.context.annotation.Configuration(proxyBeanMethods = false)
-    @org.springframework.boot.autoconfigure.EnableAutoConfiguration
-    @org.springframework.scheduling.annotation.EnableScheduling
-    @org.springframework.context.annotation.ComponentScan(basePackages = {
+    @Configuration(proxyBeanMethods = false)
+    @EnableAutoConfiguration
+    @EnableScheduling
+    @ComponentScan(basePackages = {
         "com.exchange.platform.research.controller", "com.exchange.platform.research.service"})
-    @org.mybatis.spring.annotation.MapperScan("com.exchange.platform.research.mapper")
+    @MapperScan("com.exchange.platform.research.mapper")
     static class ResearchTestApplication {
         /** Production P IDs always use the real adapter; old synthetic S tests keep their explicit fixture. */
-        @org.springframework.context.annotation.Bean
-        com.exchange.platform.research.service.support.StrategyEnvironmentAdapter independentRuntimeEnvironment(
-                javax.sql.DataSource source,
-                com.exchange.platform.research.service.support.PortfolioStrategyStateReader state,
-                com.exchange.platform.research.mapper.PortfolioStrategyBindingMapper bindings,
-                com.exchange.platform.research.mapper.PortfolioMapper portfolios,
-                com.exchange.platform.research.mapper.PortfolioConfigurationMapper configurations,
-                java.time.Clock clock) {
+        @Bean
+        StrategyEnvironmentAdapter independentRuntimeEnvironment(
+                DataSource source,
+                PortfolioStrategyStateReader state,
+                PortfolioStrategyBindingMapper bindings,
+                PortfolioMapper portfolios,
+                PortfolioConfigurationMapper configurations,
+                Clock clock) {
             RuntimeEnvironmentFixture fixture = new RuntimeEnvironmentFixture(source, "INDEPENDENT_PORTFOLIO");
-            com.exchange.platform.research.service.support.PortfolioEnvironmentAdapter production =
-                new com.exchange.platform.research.service.support.PortfolioEnvironmentAdapter(state, bindings, portfolios, configurations, clock);
-            return new com.exchange.platform.research.service.support.StrategyEnvironmentAdapter() {
+            PortfolioEnvironmentAdapter production =
+                new PortfolioEnvironmentAdapter(state, bindings, portfolios, configurations, clock);
+            return new StrategyEnvironmentAdapter() {
                 /** Dispatch only the old synthetic objects to the old fixture. */
-                private com.exchange.platform.research.service.support.StrategyEnvironmentAdapter owner(
-                        com.exchange.platform.research.entity.StrategyInstance i) {
+                private StrategyEnvironmentAdapter owner(
+                        StrategyInstance i) {
                     return i.getExecutionObjectId().startsWith("PORT") ? production : fixture;
                 }
                 /** Exact production environment. */
                 public String environment() { return "INDEPENDENT_PORTFOLIO"; }
                 /** Only time is controlled for deterministic P window tests. */
-                public java.time.LocalDateTime logicalTime(com.exchange.platform.research.entity.StrategyInstance i) {
+                public LocalDateTime logicalTime(StrategyInstance i) {
                     return owner(i).logicalTime(i);
                 }
                 /** P originals and real source preparation. */
-                public JsonNode read(com.exchange.platform.research.entity.StrategyInstance i, java.time.LocalDateTime t) {
+                public JsonNode read(StrategyInstance i, LocalDateTime t) {
                     return owner(i).read(i, t);
                 }
                 /** Production local fence. */
-                public JsonNode lock(com.exchange.platform.research.entity.StrategyInstance i, java.time.LocalDateTime t) {
+                public JsonNode lock(StrategyInstance i, LocalDateTime t) {
                     return owner(i).lock(i, t);
                 }
                 /** Production lifetime binding, including unique constraints. */
-                public void created(com.exchange.platform.research.entity.StrategyInstance i) { owner(i).created(i); }
+                public void created(StrategyInstance i) { owner(i).created(i); }
                 /** Production pause cancellation. */
-                public void stopped(com.exchange.platform.research.entity.StrategyInstance i) { owner(i).stopped(i); }
+                public void stopped(StrategyInstance i) { owner(i).stopped(i); }
             };
         }
 
         /** Default wall clock for old tests; P cases explicitly advance an isolated Shanghai clock. */
-        @org.springframework.context.annotation.Bean
-        @org.springframework.context.annotation.Primary
-        java.time.Clock pStrategyTestClock() {
-            return new java.time.Clock() {
+        @Bean
+        @Primary
+        Clock pStrategyTestClock() {
+            return new Clock() {
                 /** Clock interface uses UTC instants. */
-                public java.time.ZoneId getZone() { return java.time.ZoneOffset.UTC; }
+                public ZoneId getZone() { return ZoneOffset.UTC; }
                 /** Business services perform the explicit Shanghai conversion. */
-                public java.time.Clock withZone(java.time.ZoneId zone) { return this; }
+                public Clock withZone(ZoneId zone) { return this; }
                 /** The mutable value is test time only, never investment state. */
-                public java.time.Instant instant() {
-                    return pStrategyInstant == null ? java.time.Instant.now() : pStrategyInstant;
+                public Instant instant() {
+                    return pStrategyInstant == null ? Instant.now() : pStrategyInstant;
                 }
             };
         }
 
         /** Verifies funds-environment capability and attempt isolation without creating a fake account product. */
-        @org.springframework.context.annotation.Bean
-        com.exchange.platform.research.service.support.StrategyEnvironmentAdapter dailyRuntimeEnvironment(javax.sql.DataSource source,
-                com.exchange.platform.research.service.support.DailyAccountStateReader state,
-                com.exchange.platform.research.mapper.DailyStrategyBindingMapper bindings,
-                com.exchange.platform.research.mapper.AccountExecutionMapper executions) {
+        @Bean
+        StrategyEnvironmentAdapter dailyRuntimeEnvironment(DataSource source,
+                DailyAccountStateReader state,
+                DailyStrategyBindingMapper bindings,
+                AccountExecutionMapper executions) {
             RuntimeEnvironmentFixture fixture = new RuntimeEnvironmentFixture(source, "DAILY_ACCOUNT");
-            var production = new com.exchange.platform.research.service.support.DailyEnvironmentAdapter(state, bindings, executions);
-            return new com.exchange.platform.research.service.support.StrategyEnvironmentAdapter() {
-                private com.exchange.platform.research.service.support.StrategyEnvironmentAdapter owner(com.exchange.platform.research.entity.StrategyInstance i) {
+            var production = new DailyEnvironmentAdapter(state, bindings, executions);
+            return new StrategyEnvironmentAdapter() {
+                private StrategyEnvironmentAdapter owner(StrategyInstance i) {
                     return i.getExecutionObjectId().startsWith("ACCT") ? production : fixture;
                 }
                 public String environment() { return "DAILY_ACCOUNT"; }
-                public java.time.LocalDateTime logicalTime(com.exchange.platform.research.entity.StrategyInstance i) { return owner(i).logicalTime(i); }
-                public JsonNode read(com.exchange.platform.research.entity.StrategyInstance i, java.time.LocalDateTime t) { return owner(i).read(i, t); }
-                public JsonNode lock(com.exchange.platform.research.entity.StrategyInstance i, java.time.LocalDateTime t) { return owner(i).lock(i, t); }
-                public void created(com.exchange.platform.research.entity.StrategyInstance i) { owner(i).created(i); }
-                public void stopped(com.exchange.platform.research.entity.StrategyInstance i) { owner(i).stopped(i); }
+                public LocalDateTime logicalTime(StrategyInstance i) { return owner(i).logicalTime(i); }
+                public JsonNode read(StrategyInstance i, LocalDateTime t) { return owner(i).read(i, t); }
+                public JsonNode lock(StrategyInstance i, LocalDateTime t) { return owner(i).lock(i, t); }
+                public void created(StrategyInstance i) { owner(i).created(i); }
+                public void stopped(StrategyInstance i) { owner(i).stopped(i); }
             };
         }
 
         /** Historical clock is a fixture fact, independent from machine date. */
-        @org.springframework.context.annotation.Bean
-        com.exchange.platform.research.service.support.StrategyEnvironmentAdapter
+        @Bean
+        StrategyEnvironmentAdapter
                 historicalRuntimeEnvironment(
-                        javax.sql.DataSource source,
-                        com.exchange.platform.research.service.support.HistoricalAccountState state) {
+                        DataSource source,
+                        HistoricalAccountState state) {
             RuntimeEnvironmentFixture fixture =
                     new RuntimeEnvironmentFixture(source, "HISTORICAL_BACKTEST");
-            com.exchange.platform.research.service.support.HistoricalEnvironmentAdapter production =
-                    new com.exchange.platform.research.service.support.HistoricalEnvironmentAdapter(
+            HistoricalEnvironmentAdapter production =
+                    new HistoricalEnvironmentAdapter(
                             state);
-            return new com.exchange.platform.research.service.support.StrategyEnvironmentAdapter() {
+            return new StrategyEnvironmentAdapter() {
                 /** 按真实ACCT身份选择生产H适配，旧合成对象沿既有夹具。 */
-                private com.exchange.platform.research.service.support.StrategyEnvironmentAdapter owner(
-                        com.exchange.platform.research.entity.StrategyInstance i) {
+                private StrategyEnvironmentAdapter owner(
+                        StrategyInstance i) {
                     return i.getExecutionObjectId().startsWith("ACCT") ? production : fixture;
                 }
 
@@ -145,30 +289,30 @@ class StrategyTemplateIntegrationTest {
                 }
 
                 /** 读取所属环境的可信时钟。 */
-                public java.time.LocalDateTime logicalTime(
-                        com.exchange.platform.research.entity.StrategyInstance i) {
+                public LocalDateTime logicalTime(
+                        StrategyInstance i) {
                     return owner(i).logicalTime(i);
                 }
 
                 /** 读取所属原状态。 */
                 public JsonNode read(
-                        com.exchange.platform.research.entity.StrategyInstance i,
-                        java.time.LocalDateTime t) {
+                        StrategyInstance i,
+                        LocalDateTime t) {
                     return owner(i).read(i, t);
                 }
 
                 /** 在S提交中锁定所属原状态。 */
                 public JsonNode lock(
-                        com.exchange.platform.research.entity.StrategyInstance i,
-                        java.time.LocalDateTime t) {
+                        StrategyInstance i,
+                        LocalDateTime t) {
                     return owner(i).lock(i, t);
                 }
             };
         }
         /** Keep short inspector fault tests; real multi-batch calculation gets its own bounded HTTP deadline. */
-        @org.springframework.context.annotation.Bean
-        feign.Client runnerTimeoutClient() {
-            feign.Client delegate = new feign.Client.Default(null, null);
+        @Bean
+        Client runnerTimeoutClient() {
+            Client delegate = new Client.Default(null, null);
             return (request, options) -> {
                 if ((g5HoldCalendar ? request.url().endsWith("/master-data/search")
                         : request.url().endsWith("/accounting/rebalance/evaluate")
@@ -176,23 +320,23 @@ class StrategyTemplateIntegrationTest {
                     g4RemoteEntered.countDown();
                     try {
                         if (!g4RemoteRelease.await(20, TimeUnit.SECONDS)) {
-                            throw new java.io.IOException("isolated H remote boundary timed out");
+                            throw new IOException("isolated H remote boundary timed out");
                         }
                     } catch (InterruptedException interrupted) {
                         Thread.currentThread().interrupt();
-                        throw new java.io.IOException(interrupted);
+                        throw new IOException(interrupted);
                     }
                 }
                 return delegate.execute(request,
                 request.url().endsWith("/research/strategy-runner/evaluate")
-                    ? new feign.Request.Options(1, TimeUnit.SECONDS, 125, TimeUnit.SECONDS, true) : options);
+                    ? new Request.Options(1, TimeUnit.SECONDS, 125, TimeUnit.SECONDS, true) : options);
             };
         }
     }
-    private static volatile java.util.concurrent.CountDownLatch g4RemoteEntered;
-    private static volatile java.util.concurrent.CountDownLatch g4RemoteRelease;
+    private static volatile CountDownLatch g4RemoteEntered;
+    private static volatile CountDownLatch g4RemoteRelease;
     private static volatile boolean g5HoldCalendar;
-    private static volatile java.time.Instant pStrategyInstant;
+    private static volatile Instant pStrategyInstant;
 
     private final String g3Key = "isolated-g3-integration-capability-0001";
     private final ObjectMapper json = new ObjectMapper();
@@ -233,12 +377,12 @@ class StrategyTemplateIntegrationTest {
             "--bind-address=127.0.0.1", "--mysqlx=0", "--socket=" + directory.resolve("mysql.sock"),
             "--pid-file=" + directory.resolve("mysql.pid"), "--skip-log-bin");
         waitFor(() -> {
-            try (java.sql.Connection connection = DriverManager.getConnection("jdbc:mysql://127.0.0.1:" + mysqlPort + "/?useSSL=false", "root", "")) {
+            try (Connection connection = DriverManager.getConnection("jdbc:mysql://127.0.0.1:" + mysqlPort + "/?useSSL=false", "root", "")) {
                 return connection.isValid(1);
             }
         });
-        try (java.sql.Connection connection = DriverManager.getConnection("jdbc:mysql://127.0.0.1:" + mysqlPort + "/?useSSL=false", "root", "");
-                java.sql.Statement statement = connection.createStatement()) {
+        try (Connection connection = DriverManager.getConnection("jdbc:mysql://127.0.0.1:" + mysqlPort + "/?useSSL=false", "root", "");
+                Statement statement = connection.createStatement()) {
             statement.execute("CREATE DATABASE s02_test CHARACTER SET utf8mb4");
         }
         sql = new JdbcTemplate(new DriverManagerDataSource(jdbcUrl(), "root", ""));
@@ -510,9 +654,9 @@ class StrategyTemplateIntegrationTest {
         ObjectNode create = strategyRequest("concurrent-strategy");
         JsonNode original = strategyHttp("", HttpMethod.POST, create).path("data");
         String id = original.path("id").asText();
-        java.util.concurrent.ExecutorService pool = Executors.newFixedThreadPool(2);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
-            List<java.util.concurrent.Callable<JsonNode>> work = new ArrayList<>();
+            List<Callable<JsonNode>> work = new ArrayList<>();
             for (int i = 0; i < 2; i++) {
                 ObjectNode edit = create.deepCopy();
                 edit.put("name", "revision-" + i);
@@ -520,7 +664,7 @@ class StrategyTemplateIntegrationTest {
                 work.add(() -> strategyHttp("/" + id, HttpMethod.PUT, edit));
             }
             List<Integer> codes = new ArrayList<>();
-            for (java.util.concurrent.Future<JsonNode> result : pool.invokeAll(work)) {
+            for (Future<JsonNode> result : pool.invokeAll(work)) {
                 codes.add(result.get().path("code").asInt());
             }
             assertThat(codes).containsExactlyInAnyOrder(0, 40901);
@@ -648,14 +792,14 @@ class StrategyTemplateIntegrationTest {
         try {
             return json.readTree(http.exchange(root().replace("strategy-templates", "strategies") + suffix,
                 method, new HttpEntity<>(body), String.class).getBody());
-        } catch (org.springframework.web.client.HttpStatusCodeException failure) {
+        } catch (HttpStatusCodeException failure) {
             return json.readTree(failure.getResponseBodyAsString());
         }
     }
 
     /** 测试消费实际工程模板目录，不能凭目录存在断言可用。 */
     private JsonNode catalog() throws Exception {
-        com.fasterxml.jackson.databind.node.ArrayNode legacy = json.createArrayNode();
+        ArrayNode legacy = json.createArrayNode();
         for (JsonNode item : json.readTree(Files.readString(Path.of("src/main/resources/strategy_templates/builtin-v1.json")))) {
             if ("1.0.0".equals(item.path("version").asText())) {
                 legacy.add(item);
@@ -714,13 +858,13 @@ class StrategyTemplateIntegrationTest {
     @Test
     void concurrentIdempotencyAndSqlFailureRollbackIdentityAndVersion() throws Exception {
         registerImplementations();
-        java.util.concurrent.ExecutorService pool = Executors.newFixedThreadPool(4);
+        ExecutorService pool = Executors.newFixedThreadPool(4);
         try {
-            List<java.util.concurrent.Callable<JsonNode>> work = new ArrayList<>();
+            List<Callable<JsonNode>> work = new ArrayList<>();
             for (int i = 0; i < 4; i++) {
                 work.add(() -> registerTemplate("template-timing"));
             }
-            for (java.util.concurrent.Future<JsonNode> future : pool.invokeAll(work)) {
+            for (Future<JsonNode> future : pool.invokeAll(work)) {
                 assertThat(future.get().path("templateCode").asText()).isEqualTo("template-timing");
             }
         } finally {
@@ -740,15 +884,15 @@ class StrategyTemplateIntegrationTest {
     }
 
     /** 测试受信目录升级，真实S-04/事务/SQL不替代；用户API仍不接收定义。 */
-    private com.exchange.platform.research.service.StrategyTemplateService serviceWith(JsonNode definition) {
-        com.exchange.platform.research.service.support.StrategyTemplateCatalog trusted =
-            org.mockito.Mockito.mock(com.exchange.platform.research.service.support.StrategyTemplateCatalog.class);
-        org.mockito.Mockito.when(trusted.require(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString())).thenReturn(definition);
-        return new com.exchange.platform.research.service.impl.StrategyTemplateServiceImpl(
-            research.getBean(com.exchange.platform.research.mapper.StrategyTemplateMapper.class),
-            research.getBean(com.exchange.platform.research.service.StrategyImplementationService.class), trusted,
-            research.getBean(ObjectMapper.class), research.getBean(java.time.Clock.class),
-            research.getBean(org.springframework.transaction.PlatformTransactionManager.class));
+    private StrategyTemplateService serviceWith(JsonNode definition) {
+        StrategyTemplateCatalog trusted =
+            Mockito.mock(StrategyTemplateCatalog.class);
+        Mockito.when(trusted.require(ArgumentMatchers.anyString(), ArgumentMatchers.anyString())).thenReturn(definition);
+        return new StrategyTemplateServiceImpl(
+            research.getBean(StrategyTemplateMapper.class),
+            research.getBean(StrategyImplementationService.class), trusted,
+            research.getBean(ObjectMapper.class), research.getBean(Clock.class),
+            research.getBean(PlatformTransactionManager.class));
     }
 
     /** 返回本例目录副本供受信升级测试，不修改生产目录。 */
@@ -766,17 +910,17 @@ class StrategyTemplateIntegrationTest {
     void immutableVersionsReuseAndDefinitionCapabilityRejections() throws Exception {
         registerImplementations();
         JsonNode original = registerTemplate("template-timing");
-        com.exchange.platform.research.api.request.StrategyTemplateRegisterRequest request =
-            new com.exchange.platform.research.api.request.StrategyTemplateRegisterRequest("template-timing", "1.0.0");
+        StrategyTemplateRegisterRequest request =
+            new StrategyTemplateRegisterRequest("template-timing", "1.0.0");
         ObjectNode changed = (ObjectNode) definition("template-timing");
         changed.put("name", "同版本冲突");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> serviceWith(changed).register(request))
+        Assertions.assertThatThrownBy(() -> serviceWith(changed).register(request))
             .hasMessageContaining("同模板版本异内容");
         changed.put("version", "2.0.0");
-        serviceWith(changed).register(new com.exchange.platform.research.api.request.StrategyTemplateRegisterRequest("template-timing", "2.0.0"));
+        serviceWith(changed).register(new StrategyTemplateRegisterRequest("template-timing", "2.0.0"));
         assertThat(get("/template-timing/versions/1.0.0").path("data")).isEqualTo(original);
         changed.put("templateCode", "template-timing-alias").put("version", "1.0.0");
-        serviceWith(changed).register(new com.exchange.platform.research.api.request.StrategyTemplateRegisterRequest("template-timing-alias", "1.0.0"));
+        serviceWith(changed).register(new StrategyTemplateRegisterRequest("template-timing-alias", "1.0.0"));
         assertThat(sql.queryForObject("SELECT COUNT(DISTINCT implementation_digest) FROM research_strategy_template_version", Integer.class)).isEqualTo(1);
         for (String mismatch : List.of("stage", "digest", "parameters", "capabilities")) {
             ObjectNode invalid = (ObjectNode) definition("template-position");
@@ -792,8 +936,8 @@ class StrategyTemplateIntegrationTest {
             if (mismatch.equals("capabilities")) {
                 ((ObjectNode) invalid.path("capabilities")).putArray("events").add("EXIT_RISK");
             }
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> serviceWith(invalid).register(
-                new com.exchange.platform.research.api.request.StrategyTemplateRegisterRequest("template-position", "1.0.0")))
+            Assertions.assertThatThrownBy(() -> serviceWith(invalid).register(
+                new StrategyTemplateRegisterRequest("template-position", "1.0.0")))
                 .hasMessageContaining("不符");
         }
     }
@@ -891,9 +1035,9 @@ class StrategyTemplateIntegrationTest {
 
     /** 每例复制生产制品，故障测试只能操作这些临时副本。 */
     private void resetFiles() throws Exception {
-        try (java.util.stream.Stream<Path> files = Files.list(Path.of("../../../data-server/app/strategy_builtins"))) {
+        try (Stream<Path> files = Files.list(Path.of("../../../data-server/app/strategy_builtins"))) {
             for (Path file : files.filter(path -> path.toString().endsWith(".json")).toList()) {
-                Files.copy(file, directory.resolve(file.getFileName()), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                Files.copy(file, directory.resolve(file.getFileName()), StandardCopyOption.REPLACE_EXISTING);
             }
         }
         Files.writeString(directory.resolve("control.json"), "{}");
@@ -908,7 +1052,7 @@ class StrategyTemplateIntegrationTest {
     private JsonNode post(String suffix, Object body) throws Exception {
         try {
             return json.readTree(http.exchange(root() + suffix, HttpMethod.POST, new HttpEntity<>(body), String.class).getBody());
-        } catch (org.springframework.web.client.HttpStatusCodeException failure) {
+        } catch (HttpStatusCodeException failure) {
             return json.readTree(failure.getResponseBodyAsString());
         }
     }
@@ -925,7 +1069,7 @@ class StrategyTemplateIntegrationTest {
 
     /** 获取空闲回环端口。 */
     private int freePort() throws Exception {
-        try (ServerSocket socket = new ServerSocket(0, 0, java.net.InetAddress.getLoopbackAddress())) {
+        try (ServerSocket socket = new ServerSocket(0, 0, InetAddress.getLoopbackAddress())) {
             return socket.getLocalPort();
         }
     }
@@ -973,41 +1117,41 @@ class StrategyTemplateIntegrationTest {
     }
 
     /** Actual M binding service, backed by the same disposable MySQL with production schema. */
-    @org.springframework.boot.test.context.TestConfiguration(proxyBeanMethods=false)
-    @org.springframework.boot.autoconfigure.EnableAutoConfiguration
-    @org.mybatis.spring.annotation.MapperScan(basePackages="com.exchange.platform.collection.mapper")
-    @org.springframework.context.annotation.Import({com.exchange.platform.collection.controller.DatasetController.class,
-        com.exchange.platform.collection.service.impl.DatasetServiceImpl.class})
+    @TestConfiguration(proxyBeanMethods=false)
+    @EnableAutoConfiguration
+    @MapperScan(basePackages="com.exchange.platform.collection.mapper")
+    @Import({DatasetController.class,
+        DatasetServiceImpl.class})
     static class CollectionSlice { }
 
     /** Actual A resolution service and Feign M adapter; no metadata stubs in the publication chain. */
-    @org.springframework.boot.test.context.TestConfiguration(proxyBeanMethods=false)
-    @org.springframework.boot.autoconfigure.EnableAutoConfiguration
-    @org.mybatis.spring.annotation.MapperScan(basePackages="com.exchange.platform.analytics.mapper")
-    @org.springframework.context.annotation.Import({com.exchange.platform.analytics.controller.StrategyMetricController.class,
-        com.exchange.platform.analytics.service.impl.StrategyMetricServiceImpl.class,
-        com.exchange.platform.analytics.client.CollectionDatasetMetadataClient.class,
-        com.exchange.platform.analytics.controller.MasterDataController.class,
-        com.exchange.platform.analytics.service.impl.MasterDataServiceImpl.class,
-        com.exchange.platform.analytics.service.masterdata.MasterDataTypeRegistry.class,
-        com.exchange.platform.analytics.utils.masterdata.MasterDataStore.class})
+    @TestConfiguration(proxyBeanMethods=false)
+    @EnableAutoConfiguration
+    @MapperScan(basePackages="com.exchange.platform.analytics.mapper")
+    @Import({StrategyMetricController.class,
+        StrategyMetricServiceImpl.class,
+        CollectionDatasetMetadataClient.class,
+        MasterDataController.class,
+        MasterDataServiceImpl.class,
+        MasterDataTypeRegistry.class,
+        MasterDataStore.class})
     static class AnalyticsSlice {
         /** Unrelated publisher is outside this read-only M/A/S integration slice. */
-        @org.springframework.context.annotation.Bean
-        com.exchange.platform.analytics.service.masterdata.MasterDataPublishApplicationService publisher() {
-            return org.mockito.Mockito.mock(com.exchange.platform.analytics.service.masterdata.MasterDataPublishApplicationService.class);
+        @Bean
+        MasterDataPublishApplicationService publisher() {
+            return Mockito.mock(MasterDataPublishApplicationService.class);
         }
         /** Source administration is not invoked by published query or metric resolution. */
-        @org.springframework.context.annotation.Bean
-        com.exchange.platform.analytics.service.SourceBindingService sourceAdministration() {
-            return org.mockito.Mockito.mock(com.exchange.platform.analytics.service.SourceBindingService.class);
+        @Bean
+        SourceBindingService sourceAdministration() {
+            return Mockito.mock(SourceBindingService.class);
         }
     }
 
     private void startMetadata() {
-        org.flywaydb.core.Flyway.configure().dataSource(jdbcUrl(), "root", "")
+        Flyway.configure().dataSource(jdbcUrl(), "root", "")
             .locations("filesystem:src/main/resources/db/migration").load().migrate();
-        var scripts = new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator();
+        var scripts = new ResourceDatabasePopulator();
         String m = "../../data-collection/data-collection-server/src/main/resources/db/migration/";
         for (String migration : List.of("V4__create_data_type_version_table.sql", "V10__create_task_template_version_table.sql",
                 "V15__create_execution_config_snapshot_table.sql", "V12__create_storage_mapping_table.sql",
@@ -1015,13 +1159,13 @@ class StrategyTemplateIntegrationTest {
                 "V25__alter_dataset_for_management.sql", "V26__create_dataset_metadata_table.sql",
                 "V27__alter_storage_mapping_add_dataset_fields.sql", "V28__alter_execution_snapshot_add_dataset_code.sql",
                 "V31__add_dataset_asset_type.sql")) {
-            scripts.addScript(new org.springframework.core.io.FileSystemResource(m + migration));
+            scripts.addScript(new FileSystemResource(m + migration));
         }
-        scripts.addScript(new org.springframework.core.io.FileSystemResource(
+        scripts.addScript(new FileSystemResource(
             "../../data-analytics/data-analytics-server/src/main/resources/db/migration/V1__application_config_management.sql"));
-        scripts.addScript(new org.springframework.core.io.FileSystemResource(
+        scripts.addScript(new FileSystemResource(
             "../../data-analytics/data-analytics-server/src/main/resources/db/migration/V4__master_data_sources.sql"));
-        scripts.addScript(new org.springframework.core.io.FileSystemResource(
+        scripts.addScript(new FileSystemResource(
             "../../data-analytics/data-analytics-server/src/main/resources/db/migration/V5__securities_master_data.sql"));
         scripts.execute(new DriverManagerDataSource(jdbcUrl(), "root", ""));
         collection = metadataContext(CollectionSlice.class, "--collection-unused=true");
@@ -1064,7 +1208,7 @@ class StrategyTemplateIntegrationTest {
     private String strategiesRoot() { return root().replace("strategy-templates", "strategies"); }
     private JsonNode strategyPost(String suffix, Object body) throws Exception {
         try { return json.readTree(http.postForObject(strategiesRoot() + suffix, body, String.class)); }
-        catch (org.springframework.web.client.HttpStatusCodeException failure) { return json.readTree(failure.getResponseBodyAsString()); }
+        catch (HttpStatusCodeException failure) { return json.readTree(failure.getResponseBodyAsString()); }
     }
     private JsonNode strategyGet(String suffix) throws Exception { return json.readTree(http.getForObject(strategiesRoot()+suffix, String.class)); }
     /** Execution-oriented fixtures explicitly activate newly created inactive drafts. */
@@ -1180,7 +1324,7 @@ class StrategyTemplateIntegrationTest {
         for (JsonNode definition : catalog()) { registerTemplate(definition.path("templateCode").asText()); }
         JsonNode empty = createComplete("missing-core","template-complete",Map.of());
         assertThat(release(empty.path("id").asText(),"1.0.0",0).path("code").asInt()).isNotZero();
-        Map<String,Object> stages = new java.util.LinkedHashMap<>();
+        Map<String,Object> stages = new LinkedHashMap<>();
         for (String stage : List.of("SELECTION","TIMING","POSITION","EXIT_RISK")) {
             stages.put(stage,Map.of("templateCode","template-"+stage.toLowerCase().replace('_','-'),"version","1.0.0","values",Map.of()));
         }
@@ -1249,9 +1393,9 @@ class StrategyTemplateIntegrationTest {
         ObjectNode state = json.createObjectNode().put("executionObjectId", "fixture-object")
             .put("asOf", "2026-12-24T18:00:00").put("revision", 0).put("netValue", "1").put("cashWeight", "1");
         state.putObject("holdings");
-        com.exchange.platform.research.service.StrategyRunnerService runner = research.getBean(
-            com.exchange.platform.research.service.StrategyRunnerService.class);
-        com.exchange.platform.data.client.dto.StrategyRunnerResult result = runner.evaluate(
+        StrategyRunnerService runner = research.getBean(
+            StrategyRunnerService.class);
+        StrategyRunnerResult result = runner.evaluate(
             strategyId, "1.0.0", event, state, json.createObjectNode());
         assertThat(result.status()).as(result.toString()).isEqualTo("VALID");
         assertThat(result.configuration().path("weights").size()).isEqualTo(250);
@@ -1276,12 +1420,12 @@ class StrategyTemplateIntegrationTest {
         sql.update("INSERT INTO type_exchange_data.price_stock VALUES('000301.SZ','2026-12-24',301)");
         // The original metadata is still checked, rather than resolving latest units.
         sql.update("UPDATE app_metric SET unit='USD' WHERE metric_code='A'");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> runner.evaluate(strategyId, "1.0.0", event, state,
-            json.createObjectNode())).isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class);
+        Assertions.assertThatThrownBy(() -> runner.evaluate(strategyId, "1.0.0", event, state,
+            json.createObjectNode())).isInstanceOf(BusinessException.class);
         sql.update("UPDATE app_metric SET unit='CNY' WHERE metric_code='A'");
         Files.writeString(directory.resolve("runner-coverage.json"), "[]");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> runner.evaluate(strategyId, "1.0.0", event, state,
-            json.createObjectNode())).isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class);
+        Assertions.assertThatThrownBy(() -> runner.evaluate(strategyId, "1.0.0", event, state,
+            json.createObjectNode())).isInstanceOf(BusinessException.class);
     }
 
     /** Isolated source rows include future prices; those must never enter today's ranking. */
@@ -1295,9 +1439,9 @@ class StrategyTemplateIntegrationTest {
         sql.update("INSERT INTO md_sync_batch(master_data_type,dataset_code,sync_type,status,published_at) VALUES"
             + "('MARKET_ASSET_STOCK','ISOLATED_STOCK','FULL','PUBLISHED',NOW()),"
             + "('MARKET_TRADE_CAL','ISOLATED_CAL','FULL','PUBLISHED',NOW())");
-        java.time.LocalDate previous = java.time.LocalDate.of(2026, 11, 30);
-        for (java.time.LocalDate day = java.time.LocalDate.of(2026, 12, 1);
-                !day.isAfter(java.time.LocalDate.of(2026, 12, 24)); day = day.plusDays(1)) {
+        LocalDate previous = LocalDate.of(2026, 11, 30);
+        for (LocalDate day = LocalDate.of(2026, 12, 1);
+                !day.isAfter(LocalDate.of(2026, 12, 24)); day = day.plusDays(1)) {
             boolean open = day.getDayOfWeek().getValue() <= 5;
             sql.update("INSERT INTO md_market_trade_cal VALUES(?,?,?)", day, open ? 1 : 0, previous);
             if (open) {
@@ -1316,17 +1460,17 @@ class StrategyTemplateIntegrationTest {
 
     /** Server-side source evidence pins the complete isolated stock snapshot and actual M definition identity. */
     private void writeRunnerCoverage(JsonNode binding) throws Exception {
-        com.fasterxml.jackson.databind.node.ArrayNode assets = json.createArrayNode();
+        ArrayNode assets = json.createArrayNode();
         for (int index = 1; index <= 301; index++) {
             assets.addObject().put("assetCode", String.format("%06d.SZ", index)).put("exchangeCode", "SZSE")
                 .put("currencyCode", "CNY").put("listDate", "2000-01-01").putNull("delistDate");
         }
-        com.fasterxml.jackson.databind.node.ArrayNode coverage = json.createArrayNode();
+        ArrayNode coverage = json.createArrayNode();
         for (String source : binding == null ? List.of("MASTERDATA:MARKET_ASSET_STOCK") : List.of("MASTERDATA:MARKET_ASSET_STOCK", "DATASET:DS_PRICE")) {
             coverage.addObject().put("source", source).put("start", "2026-12-01").put("through", "2026-12-24")
                 .put("watermark", "2026-12-24T18:00:00").put("evidenceId", "ISOLATED_G1_SEED")
                 .put("revisionPolicy", "IMMUTABLE").put("definitionHash",
-                    com.exchange.platform.research.service.support.StrategyRunnerProtocol.hash(
+                    StrategyRunnerProtocol.hash(
                         source.startsWith("MASTERDATA") ? assets : binding));
         }
         Files.writeString(directory.resolve("runner-coverage.json"), coverage.toString());
@@ -1356,14 +1500,14 @@ class StrategyTemplateIntegrationTest {
         ObjectNode state = json.createObjectNode().put("executionObjectId", "fixture-object")
             .put("asOf", "2026-12-24T18:00:00").put("revision", 0).put("netValue", "1").put("cashWeight", "1");
         state.putObject("holdings");
-        com.exchange.platform.research.service.StrategyRunnerService runner = research.getBean(
-            com.exchange.platform.research.service.StrategyRunnerService.class);
-        com.exchange.platform.data.client.dto.StrategyRunnerResult complete = runner.evaluate(first.path("strategyId").asText(),
+        StrategyRunnerService runner = research.getBean(
+            StrategyRunnerService.class);
+        StrategyRunnerResult complete = runner.evaluate(first.path("strategyId").asText(),
             "1.0.0", runnerEvent(first.path("id").asText()), state, json.createObjectNode());
         assertThat(complete.status()).as(complete.toString()).isEqualTo("VALID");
-        assertThat(new java.math.BigDecimal(complete.configuration().path("cashWeight").asText())).isEqualByComparingTo("0.5");
+        assertThat(new BigDecimal(complete.configuration().path("cashWeight").asText())).isEqualByComparingTo("0.5");
         assertThat(complete.evidence().path("calculation").has("SELECTION")).isFalse();
-        com.exchange.platform.data.client.dto.StrategyRunnerResult merged = runner.evaluate(parent.path("strategyId").asText(),
+        StrategyRunnerResult merged = runner.evaluate(parent.path("strategyId").asText(),
             "1.0.0", runnerEvent(parent.path("id").asText()), state, json.createObjectNode());
         assertThat(merged.status()).as(merged.toString()).isEqualTo("VALID");
         assertThat(merged.configuration().path("weights").path("000001.SZ").asText()).isEqualTo("0.700000000000000000");
@@ -1374,9 +1518,9 @@ class StrategyTemplateIntegrationTest {
         registerTemplate("template-complete");
         JsonNode legacy = createComplete("runner-legacy", "template-complete", Map.of("universe", List.of("000001.SZ")));
         JsonNode legacyRelease = release(legacy.path("id").asText(), "1.0.0", 0).path("data");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> runner.evaluate(legacy.path("id").asText(), "1.0.0",
+        Assertions.assertThatThrownBy(() -> runner.evaluate(legacy.path("id").asText(), "1.0.0",
             runnerEvent(legacyRelease.path("id").asText()), state, json.createObjectNode()))
-            .isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class).hasMessageContaining("没有固定投资算法");
+            .isInstanceOf(BusinessException.class).hasMessageContaining("没有固定投资算法");
         assertThat(strategyGet("/" + legacy.path("id").asText() + "/versions/1.0.0").path("data").path("snapshot"))
             .isEqualTo(legacyRelease.path("snapshot"));
     }
@@ -1427,7 +1571,7 @@ class StrategyTemplateIntegrationTest {
         ArrayNode indices = json.createArrayNode();
         indices.addObject().put("assetCode", "000300.SH").put("publisherCode", "CSI").put("launchDate", "2000-01-01").putNull("endDate");
         appendRunnerCoverage("MASTERDATA:MARKET_ASSET_INDEX", indices, "2026-12-01");
-        var runner = research.getBean(com.exchange.platform.research.service.StrategyRunnerService.class);
+        var runner = research.getBean(StrategyRunnerService.class);
         ObjectNode event = runnerEvent(released.path("id").asText());
         var missing = runner.evaluate(released.path("strategyId").asText(), "1.0.0", event, runnerCashState(), json.createObjectNode());
         assertThat(missing.status()).as(missing.toString()).isEqualTo("NO_DECISION");
@@ -1458,7 +1602,7 @@ class StrategyTemplateIntegrationTest {
         appendRunnerCoverage("DATASET:DS_STOCK_FINA_INDICATOR", released.at("/snapshot/metrics/F/binding"), "2024-01-01");
         ObjectNode event = runnerEvent(released.path("id").asText()).put("logicalTime", "2026-12-24T00:00:00");
         ObjectNode state = runnerCashState().put("asOf", "2026-12-24T00:00:00");
-        var runner = research.getBean(com.exchange.platform.research.service.StrategyRunnerService.class);
+        var runner = research.getBean(StrategyRunnerService.class);
         var result = runner.evaluate(released.path("strategyId").asText(), "1.0.0", event, state, json.createObjectNode());
         assertThat(result.status()).as(result.toString()).isEqualTo("VALID");
         assertThat(result.configuration().path("weights").has("000001.SZ")).isTrue();
@@ -1480,7 +1624,7 @@ class StrategyTemplateIntegrationTest {
         sql.update("INSERT INTO storage_mapping(storage_mapping_code,task_config_code,data_source_code,physical_schema_name,physical_table_name,created_at,updated_at) VALUES(?,?,'FIXTURE','type_exchange_data',?,NOW(),NOW())", dataset, dataset, table);
         sql.update("INSERT INTO dataset(dataset_code,dataset_name,asset_type,data_type_code,data_type_version_no,storage_mapping_code,dataset_status,created_at,updated_at) VALUES(?,?,?,?,1,?,1,NOW(),NOW())", dataset, dataset, assetType, dataset, dataset);
         Long id = sql.queryForObject("SELECT id FROM dataset WHERE dataset_code=?", Long.class, dataset);
-        Map<String, String> metadata = new java.util.LinkedHashMap<>(Map.of("data_time_field", financial ? "end_date" : "trade_date",
+        Map<String, String> metadata = new LinkedHashMap<>(Map.of("data_time_field", financial ? "end_date" : "trade_date",
             "data_granularity", financial ? "{\"unit\":\"YEAR\",\"interval\":1}" : "{\"unit\":\"DAY\",\"interval\":1}", "dataset_category", category));
         if (financial) { metadata.put("financial_available_time_field", "ann_date"); }
         metadata.forEach((key, value) -> sql.update("INSERT INTO dataset_metadata(dataset_id,metadata_group,metadata_key,metadata_name,metadata_value,created_at,updated_at) VALUES(?,'BUSINESS',?,?,?,NOW(),NOW())", id, key, key, value));
@@ -1495,7 +1639,7 @@ class StrategyTemplateIntegrationTest {
         ArrayNode evidence = (ArrayNode) json.readTree(Files.readString(directory.resolve("runner-coverage.json")));
         evidence.addObject().put("source", source).put("start", start).put("through", "2026-12-24")
             .put("watermark", "2026-12-24T18:00:00").put("evidenceId", "ISOLATED_G1_SEED").put("revisionPolicy", "IMMUTABLE")
-            .put("definitionHash", com.exchange.platform.research.service.support.StrategyRunnerProtocol.hash(identity));
+            .put("definitionHash", StrategyRunnerProtocol.hash(identity));
         Files.writeString(directory.resolve("runner-coverage.json"), evidence.toString());
     }
 
@@ -1525,12 +1669,12 @@ class StrategyTemplateIntegrationTest {
 
 
     /** G2 fixture owns real SQL state/revision locks; only input environment facts are synthetic. */
-    static class RuntimeEnvironmentFixture implements com.exchange.platform.research.service.support.StrategyEnvironmentAdapter {
+    static class RuntimeEnvironmentFixture implements StrategyEnvironmentAdapter {
         private final JdbcTemplate sql;
         private final String environment;
 
         /** Each environment has an exclusive trusted adapter. */
-        RuntimeEnvironmentFixture(javax.sql.DataSource source, String environment) {
+        RuntimeEnvironmentFixture(DataSource source, String environment) {
             this.sql = new JdbcTemplate(source);
             this.environment = environment;
         }
@@ -1543,37 +1687,37 @@ class StrategyTemplateIntegrationTest {
 
         /** Never uses the machine date to advance a historical clock. */
         @Override
-        public java.time.LocalDateTime logicalTime(com.exchange.platform.research.entity.StrategyInstance instance) {
+        public LocalDateTime logicalTime(StrategyInstance instance) {
             return sql.queryForObject("SELECT logical_time FROM runtime_environment_fixture WHERE object_id=? AND attempt_id=? AND environment=?",
-                java.time.LocalDateTime.class, instance.getExecutionObjectId(), instance.getEnvironmentAttemptId(), environment);
+                LocalDateTime.class, instance.getExecutionObjectId(), instance.getEnvironmentAttemptId(), environment);
         }
 
         /** Normal state reads are outside the calculation transaction. */
         @Override
-        public JsonNode read(com.exchange.platform.research.entity.StrategyInstance instance, java.time.LocalDateTime time) {
+        public JsonNode read(StrategyInstance instance, LocalDateTime time) {
             return state(instance, time, false);
         }
 
         /** Holds actual MySQL environment/revision locks until the S commit transaction completes. */
         @Override
-        public JsonNode lock(com.exchange.platform.research.entity.StrategyInstance instance, java.time.LocalDateTime time) {
-            assertThat(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
+        public JsonNode lock(StrategyInstance instance, LocalDateTime time) {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
             return state(instance, time, true);
         }
 
         /** Rejects object/attempt/version mismatches, stopped objects and unavailable data before returning state. */
-        private JsonNode state(com.exchange.platform.research.entity.StrategyInstance instance, java.time.LocalDateTime time, boolean lock) {
+        private JsonNode state(StrategyInstance instance, LocalDateTime time, boolean lock) {
             List<Map<String, Object>> rows = sql.queryForList("SELECT * FROM runtime_environment_fixture WHERE object_id=? AND environment=?"
                 + (lock ? " FOR UPDATE" : ""), instance.getExecutionObjectId(), environment);
             if (rows.size() != 1 || !instance.getEnvironmentAttemptId().equals(rows.get(0).get("attempt_id"))
                     || !instance.getVersionId().equals(rows.get(0).get("version_id"))
                     || !Boolean.TRUE.equals(rows.get(0).get("ready")) || !Boolean.TRUE.equals(rows.get(0).get("active"))
-                    || time.isAfter(java.time.LocalDateTime.parse(rows.get(0).get("logical_time").toString().replace(' ', 'T')))) {
-                throw new com.exchange.platform.common.core.exception.BusinessException(40901, "隔离环境绑定、状态或数据未就绪");
+                    || time.isAfter(LocalDateTime.parse(rows.get(0).get("logical_time").toString().replace(' ', 'T')))) {
+                throw new BusinessException(40901, "隔离环境绑定、状态或数据未就绪");
             }
             try {
                 return new ObjectMapper().readTree(rows.get(0).get("state_json").toString());
-            } catch (java.io.IOException failure) {
+            } catch (IOException failure) {
                 throw new IllegalStateException(failure);
             }
         }
@@ -1583,8 +1727,8 @@ class StrategyTemplateIntegrationTest {
     @Test
     void originalQueriesDoNotReexecuteAndKeepFailedAndSuccessfulAttempts() throws Exception {
         JsonNode published = runtimePublication("original-read");
-        com.exchange.platform.research.api.response.StrategyInstanceView instance = runtimeInstance(published, "original-object", "INDEPENDENT_PORTFOLIO");
-        com.exchange.platform.research.api.response.StrategyEventView event = runtime().manual(instance.id(), "DECISION");
+        StrategyInstanceView instance = runtimeInstance(published, "original-object", "INDEPENDENT_PORTFOLIO");
+        StrategyEventView event = runtime().manual(instance.id(), "DECISION");
         sql.update("UPDATE runtime_environment_fixture SET ready=false WHERE object_id='original-object'");
         runtime().execute(event.id());
         String failedRun = sql.queryForObject("SELECT id FROM research_strategy_run WHERE event_id=?", String.class, event.id());
@@ -1614,7 +1758,7 @@ class StrategyTemplateIntegrationTest {
             assertThat(saved.path("result")).isEqualTo(originalResult);
             assertThat(saved.path("publication")).isEqualTo(published.path("snapshot"));
             assertThat(saved.at("/result/configuration/weights/000001.SZ").isTextual()).isTrue();
-            assertThat(new java.math.BigDecimal(saved.at("/result/configuration/exposure").asText())).isEqualByComparingTo("0.5");
+            assertThat(new BigDecimal(saved.at("/result/configuration/exposure").asText())).isEqualByComparingTo("0.5");
             assertThat(originalGet("/runs/" + runId).path("result")).isEqualTo(originalResult);
             assertThat(originalGet("/events/" + event.id()).at("/event/triggerSource").asText()).isEqualTo("MANUAL");
             assertThat(originalGet("/decisions/" + decisionId + "/feedback").path("status").asText()).isEqualTo("AWAITING_FEEDBACK");
@@ -1640,13 +1784,13 @@ class StrategyTemplateIntegrationTest {
     @Test
     void originalQuerySqlPaginationAndOverviewAreScopedAndStable() throws Exception {
         JsonNode published = runtimePublication("original-pages");
-        com.exchange.platform.research.api.response.StrategyInstanceView first = runtimeInstance(published, "original-first", "HISTORICAL_BACKTEST");
-        com.exchange.platform.research.api.response.StrategyInstanceView second = runtimeInstance(published, "original-second", "DAILY_ACCOUNT");
+        StrategyInstanceView first = runtimeInstance(published, "original-first", "HISTORICAL_BACKTEST");
+        StrategyInstanceView second = runtimeInstance(published, "original-second", "DAILY_ACCOUNT");
         List<String> eventIds = new ArrayList<>();
-        for (com.exchange.platform.research.api.response.StrategyInstanceView instance : List.of(first, second)) {
+        for (StrategyInstanceView instance : List.of(first, second)) {
             for (String type : List.of("DECISION", "EXIT_RISK")) {
-                com.exchange.platform.research.api.response.StrategyEventView event = runtime().trigger(instance.id(), type,
-                    java.time.LocalDateTime.parse("2026-12-24T18:00:00"), "HISTORICAL_BACKTEST".equals(instance.environment()) ? "HISTORICAL" : "MANUAL");
+                StrategyEventView event = runtime().trigger(instance.id(), type,
+                    LocalDateTime.parse("2026-12-24T18:00:00"), "HISTORICAL_BACKTEST".equals(instance.environment()) ? "HISTORICAL" : "MANUAL");
                 runtime().execute(event.id());
                 eventIds.add(event.id());
             }
@@ -1658,7 +1802,7 @@ class StrategyTemplateIntegrationTest {
             assertThat(page.path("total").asInt()).isEqualTo(4);
             paged.add(page.path("records").get(0).path("id").asText());
         }
-        assertThat(paged).doesNotHaveDuplicates().containsExactlyElementsOf(eventIds.stream().sorted(java.util.Comparator.reverseOrder()).toList());
+        assertThat(paged).doesNotHaveDuplicates().containsExactlyElementsOf(eventIds.stream().sorted(Comparator.reverseOrder()).toList());
         assertThat(originalGet("/events?instanceId=" + first.id()).path("total").asInt()).isEqualTo(2);
         assertThat(originalGet("/events?instanceId=" + second.id()).path("total").asInt()).isEqualTo(2);
         assertThat(originalGet("/events?from=2026-12-24T18:00:00&until=2026-12-24T18:00:01").path("total").asInt()).isEqualTo(4);
@@ -1691,15 +1835,15 @@ class StrategyTemplateIntegrationTest {
             Map.of("strategy-code", "browser-original-complete", "version", "1.0.0", "budget-weight", "1"))));
         List<String> ids = new ArrayList<>();
         for (JsonNode published : List.of(complete, staged, composite)) {
-            com.exchange.platform.research.api.response.StrategyInstanceView instance = runtimeInstance(published,
+            StrategyInstanceView instance = runtimeInstance(published,
                 "browser-original-" + ids.size(), ids.isEmpty() ? "HISTORICAL_BACKTEST" : "INDEPENDENT_PORTFOLIO");
-            com.exchange.platform.research.api.response.StrategyEventView event = runtime().trigger(instance.id(), "DECISION",
-                java.time.LocalDateTime.parse("2026-12-24T18:00:00"), ids.isEmpty() ? "HISTORICAL" : "MANUAL");
+            StrategyEventView event = runtime().trigger(instance.id(), "DECISION",
+                LocalDateTime.parse("2026-12-24T18:00:00"), ids.isEmpty() ? "HISTORICAL" : "MANUAL");
             runtime().execute(event.id());
             ids.add(sql.queryForObject("SELECT id FROM research_strategy_decision WHERE event_id=?", String.class, event.id()));
         }
-        com.exchange.platform.research.api.response.StrategyInstanceView failedInstance = runtimeInstance(complete, "browser-original-failed", "INDEPENDENT_PORTFOLIO");
-        com.exchange.platform.research.api.response.StrategyEventView failedEvent = runtime().manual(failedInstance.id(), "DECISION");
+        StrategyInstanceView failedInstance = runtimeInstance(complete, "browser-original-failed", "INDEPENDENT_PORTFOLIO");
+        StrategyEventView failedEvent = runtime().manual(failedInstance.id(), "DECISION");
         sql.update("UPDATE runtime_environment_fixture SET ready=false WHERE object_id='browser-original-failed'");
         runtime().execute(failedEvent.id());
         String failedRun = sql.queryForObject("SELECT id FROM research_strategy_run WHERE event_id=?", String.class, failedEvent.id());
@@ -1755,21 +1899,21 @@ class StrategyTemplateIntegrationTest {
     }
 
     /** Environment SQL facts are explicit fixture inputs, never accepted from the product HTTP client. */
-    private com.exchange.platform.research.api.response.StrategyInstanceView runtimeInstance(JsonNode published, String object, String environment) {
+    private StrategyInstanceView runtimeInstance(JsonNode published, String object, String environment) {
         return runtimeInstance(published, object, environment, "2026-12-24");
     }
 
     /** Historical fixture initialization starts at an explicit logical date, independently from server wall time. */
-    private com.exchange.platform.research.api.response.StrategyInstanceView runtimeInstance(JsonNode published, String object, String environment, String date) {
+    private StrategyInstanceView runtimeInstance(JsonNode published, String object, String environment, String date) {
         ObjectNode state = runnerCashState().put("executionObjectId", object).put("asOf", date + "T18:00:00");
         if (!"INDEPENDENT_PORTFOLIO".equals(environment)) {
             state.put("availableAmount", "1000");
         }
         sql.update("INSERT INTO runtime_environment_fixture VALUES(?,?,?,?,?,?,true,true)", object, environment,
             "environment-attempt-" + object, published.path("id").asText(), date + " 18:01:00", state.toString());
-        com.exchange.platform.research.service.StrategyRuntimeService runtime = runtime();
-        com.exchange.platform.research.api.response.StrategyInstanceView stopped = runtime.create(
-            new com.exchange.platform.research.api.request.StrategyInstanceCreateRequest(published.path("strategyId").asText(), "1.0.0", environment,
+        StrategyRuntimeService runtime = runtime();
+        StrategyInstanceView stopped = runtime.create(
+            new StrategyInstanceCreateRequest(published.path("strategyId").asText(), "1.0.0", environment,
                 object, "environment-attempt-" + object, json.valueToTree(Map.of("DECISION", "18:00:00", "EXIT_RISK", "18:00:00"))));
         // Fixture event dates stay explicit across calendar days; production nonhistorical clocks are not weakened.
         sql.update("UPDATE research_strategy_instance SET created_at=? WHERE id=?", date + " 00:00:00", stopped.id());
@@ -1777,8 +1921,8 @@ class StrategyTemplateIntegrationTest {
     }
 
     /** Resolves the production runtime service; no fake worker/Runner/decision store is used. */
-    private com.exchange.platform.research.service.StrategyRuntimeService runtime() {
-        return research.getBean(com.exchange.platform.research.service.StrategyRuntimeService.class);
+    private StrategyRuntimeService runtime() {
+        return research.getBean(StrategyRuntimeService.class);
     }
 
     /** Reads original database JSON without any version/data/Runner re-evaluation. */
@@ -1790,13 +1934,13 @@ class StrategyTemplateIntegrationTest {
     @Test
     void runtimeAtomicOriginalDecisionAndConcurrentLogicalIdentity() throws Exception {
         JsonNode published = runtimePublication("runtime-atomic");
-        com.exchange.platform.research.api.response.StrategyInstanceView instance = runtimeInstance(published, "atomic-object", "INDEPENDENT_PORTFOLIO");
-        com.exchange.platform.research.api.response.StrategyEventView event = runtime().manual(instance.id(), "DECISION");
+        StrategyInstanceView instance = runtimeInstance(published, "atomic-object", "INDEPENDENT_PORTFOLIO");
+        StrategyEventView event = runtime().manual(instance.id(), "DECISION");
         assertThat(runtime().trigger(instance.id(), "DECISION", event.logicalTime(), "SCHEDULED").id()).isEqualTo(event.id());
-        java.util.concurrent.ExecutorService workers = Executors.newFixedThreadPool(2);
+        ExecutorService workers = Executors.newFixedThreadPool(2);
         try {
-            java.util.concurrent.Future<?> first = workers.submit(() -> runtime().execute(event.id()));
-            java.util.concurrent.Future<?> second = workers.submit(() -> runtime().execute(event.id()));
+            Future<?> first = workers.submit(() -> runtime().execute(event.id()));
+            Future<?> second = workers.submit(() -> runtime().execute(event.id()));
             first.get(30, TimeUnit.SECONDS);
             second.get(30, TimeUnit.SECONDS);
         } finally {
@@ -1809,7 +1953,7 @@ class StrategyTemplateIntegrationTest {
         JsonNode result = storedJson("SELECT result_json FROM research_strategy_decision WHERE event_id=?", event.id());
         JsonNode plan = storedJson("SELECT plan_json FROM research_strategy_run WHERE event_id=?", event.id());
         assertThat(result.path("status").asText()).as(result.toString()).isEqualTo("VALID");
-        assertThat(new java.math.BigDecimal(result.path("configuration").path("weights").path("000001.SZ").asText())).isEqualByComparingTo("0.5");
+        assertThat(new BigDecimal(result.path("configuration").path("weights").path("000001.SZ").asText())).isEqualByComparingTo("0.5");
         assertThat(result.path("planHash")).isEqualTo(plan.path("planHash"));
         assertThat(plan.at("/versions/" + published.path("id").asText() + "/snapshot")).isEqualTo(published.path("snapshot"));
         assertThat(plan.at("/event/attemptId").asText()).isEqualTo(instance.environmentAttemptId());
@@ -1823,20 +1967,20 @@ class StrategyTemplateIntegrationTest {
     void runtimeLateResultFencesStopCancelActivationStateAndToken() throws Exception {
         JsonNode published = runtimePublication("runtime-late");
         for (String fault : List.of("stop", "cancel", "activation", "environment", "token", "coverage")) {
-            com.exchange.platform.research.api.response.StrategyInstanceView instance = runtimeInstance(published, "late-" + fault, "INDEPENDENT_PORTFOLIO");
-            com.exchange.platform.research.api.response.StrategyEventView event = runtime().manual(instance.id(), "DECISION");
-            java.util.concurrent.ExecutorService worker = Executors.newSingleThreadExecutor();
+            StrategyInstanceView instance = runtimeInstance(published, "late-" + fault, "INDEPENDENT_PORTFOLIO");
+            StrategyEventView event = runtime().manual(instance.id(), "DECISION");
+            ExecutorService worker = Executors.newSingleThreadExecutor();
             holdRunner();
             try {
-                java.util.concurrent.Future<?> active = worker.submit(() -> runtime().execute(event.id()));
+                Future<?> active = worker.submit(() -> runtime().execute(event.id()));
                 waitFor(() -> Files.exists(directory.resolve("runner-entered")));
                 if ("stop".equals(fault)) {
                     runtime().control(instance.id(), instance.revision(), false);
                 } else if ("cancel".equals(fault)) {
                     runtime().cancel(event.id());
                 } else if ("activation".equals(fault)) {
-                    com.exchange.platform.research.service.StrategyIdentityService identities = research.getBean(
-                        com.exchange.platform.research.service.StrategyIdentityService.class);
+                    StrategyIdentityService identities = research.getBean(
+                        StrategyIdentityService.class);
                     identities.setActive(instance.strategyId(), false);
                     identities.setActive(instance.strategyId(), true);
                 } else if ("environment".equals(fault)) {
@@ -1866,12 +2010,12 @@ class StrategyTemplateIntegrationTest {
     @Test
     void runtimeExpiredLeaseIsReclaimedWithNewAttemptAndStableEnvironmentIdentity() throws Exception {
         JsonNode published = runtimePublication("runtime-lease");
-        com.exchange.platform.research.api.response.StrategyInstanceView instance = runtimeInstance(published, "lease-object", "INDEPENDENT_PORTFOLIO");
-        com.exchange.platform.research.api.response.StrategyEventView event = runtime().manual(instance.id(), "DECISION");
-        java.util.concurrent.ExecutorService worker = Executors.newSingleThreadExecutor();
+        StrategyInstanceView instance = runtimeInstance(published, "lease-object", "INDEPENDENT_PORTFOLIO");
+        StrategyEventView event = runtime().manual(instance.id(), "DECISION");
+        ExecutorService worker = Executors.newSingleThreadExecutor();
         holdRunner();
         try {
-            java.util.concurrent.Future<?> old = worker.submit(() -> runtime().execute(event.id()));
+            Future<?> old = worker.submit(() -> runtime().execute(event.id()));
             waitFor(() -> Files.exists(directory.resolve("runner-entered")));
             sql.update("UPDATE research_strategy_run SET lease_until=UTC_TIMESTAMP(6)+INTERVAL 8 HOUR-INTERVAL 1 SECOND WHERE event_id=?", event.id());
             Files.writeString(directory.resolve("control.json"), "{}");
@@ -1899,8 +2043,8 @@ class StrategyTemplateIntegrationTest {
     @Test
     void runtimeSqlFailureRollsBackAndExplicitRetryPreservesOriginalAttempts() throws Exception {
         JsonNode published = runtimePublication("runtime-rollback");
-        com.exchange.platform.research.api.response.StrategyInstanceView instance = runtimeInstance(published, "rollback-object", "INDEPENDENT_PORTFOLIO");
-        com.exchange.platform.research.api.response.StrategyEventView event = runtime().manual(instance.id(), "DECISION");
+        StrategyInstanceView instance = runtimeInstance(published, "rollback-object", "INDEPENDENT_PORTFOLIO");
+        StrategyEventView event = runtime().manual(instance.id(), "DECISION");
         sql.execute("CREATE TRIGGER runtime_failure_fixture BEFORE UPDATE ON research_strategy_instance FOR EACH ROW BEGIN "
             + "IF JSON_LENGTH(NEW.state_json)>0 AND JSON_LENGTH(OLD.state_json)=0 THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='injected S commit failure'; END IF; END");
         try {
@@ -1923,15 +2067,15 @@ class StrategyTemplateIntegrationTest {
     @Test
     void runtimePendingWorkSurvivesResearchRestartAndOriginalReadSurvivesUnavailableCode() throws Exception {
         JsonNode published = runtimePublication("runtime-restart");
-        com.exchange.platform.research.api.response.StrategyInstanceView instance = runtimeInstance(published, "restart-object", "INDEPENDENT_PORTFOLIO");
-        com.exchange.platform.research.api.response.StrategyEventView event = runtime().manual(instance.id(), "DECISION");
+        StrategyInstanceView instance = runtimeInstance(published, "restart-object", "INDEPENDENT_PORTFOLIO");
+        StrategyEventView event = runtime().manual(instance.id(), "DECISION");
         research.close();
         startResearch();
         runtime().execute(event.id());
         assertThat(sql.queryForObject("SELECT status FROM research_strategy_event WHERE id=?", String.class, event.id())).isEqualTo("SUCCEEDED");
         JsonNode original = storedJson("SELECT result_json FROM research_strategy_decision WHERE event_id=?", event.id());
         Files.writeString(directory.resolve("runner-coverage.json"), "[]");
-        research.getBean(com.exchange.platform.research.service.StrategyIdentityService.class).setActive(instance.strategyId(), false);
+        research.getBean(StrategyIdentityService.class).setActive(instance.strategyId(), false);
         assertThat(storedJson("SELECT result_json FROM research_strategy_decision WHERE event_id=?", event.id())).isEqualTo(original);
         assertThat(runtime().instance(instance.id()).versionId()).isEqualTo(published.path("id").asText());
     }
@@ -1940,26 +2084,26 @@ class StrategyTemplateIntegrationTest {
     @Test
     void runtimeControlsUniqueOccupationAndStrictHttpInput() throws Exception {
         JsonNode published = runtimePublication("runtime-controls");
-        com.exchange.platform.research.api.response.StrategyInstanceView instance = runtimeInstance(published, "control-object", "INDEPENDENT_PORTFOLIO");
-        com.exchange.platform.research.api.response.StrategyInstanceView second = runtime().create(
-            new com.exchange.platform.research.api.request.StrategyInstanceCreateRequest(instance.strategyId(), instance.version(), instance.environment(),
+        StrategyInstanceView instance = runtimeInstance(published, "control-object", "INDEPENDENT_PORTFOLIO");
+        StrategyInstanceView second = runtime().create(
+            new StrategyInstanceCreateRequest(instance.strategyId(), instance.version(), instance.environment(),
                 instance.executionObjectId(), instance.environmentAttemptId(), instance.arrangement()));
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> runtime().control(second.id(), 0, true)).hasMessageContaining("已有有效");
-        com.exchange.platform.research.api.response.StrategyEventView event = runtime().manual(instance.id(), "DECISION");
+        Assertions.assertThatThrownBy(() -> runtime().control(second.id(), 0, true)).hasMessageContaining("已有有效");
+        StrategyEventView event = runtime().manual(instance.id(), "DECISION");
         runtime().control(instance.id(), instance.revision(), false);
         assertThat(sql.queryForObject("SELECT status FROM research_strategy_event WHERE id=?", String.class, event.id())).isEqualTo("CANCELLED");
         runtime().control(second.id(), 0, true);
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> runtime().retry(event.id())).isInstanceOf(
-            com.exchange.platform.common.core.exception.BusinessException.class);
+        Assertions.assertThatThrownBy(() -> runtime().retry(event.id())).isInstanceOf(
+            BusinessException.class);
         String endpoint = root().replace("strategy-templates", "strategy-runtime") + "/instances/" + second.id() + "/events";
         try {
             String response = http.postForObject(endpoint, Map.of("eventType", "DECISION", "investmentState", Map.of("cashWeight", "1")), String.class);
             assertThat(json.readTree(response).path("code").asInt()).isEqualTo(40001);
-        } catch (org.springframework.web.client.HttpStatusCodeException rejected) {
+        } catch (HttpStatusCodeException rejected) {
             assertThat(json.readTree(rejected.getResponseBodyAsString()).path("code").asInt()).isEqualTo(40001);
         }
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> runtime().create(
-            new com.exchange.platform.research.api.request.StrategyInstanceCreateRequest(instance.strategyId(), instance.version(), instance.environment(),
+        Assertions.assertThatThrownBy(() -> runtime().create(
+            new StrategyInstanceCreateRequest(instance.strategyId(), instance.version(), instance.environment(),
                 instance.executionObjectId(), "wrong-environment-attempt", instance.arrangement())))
             .isInstanceOf(RuntimeException.class);
     }
@@ -1968,8 +2112,8 @@ class StrategyTemplateIntegrationTest {
     @Test
     void runtimeDataReadinessFailureNeverCreatesAdoptableHalfResult() throws Exception {
         JsonNode published = runtimePublication("runtime-ready");
-        com.exchange.platform.research.api.response.StrategyInstanceView instance = runtimeInstance(published, "ready-object", "INDEPENDENT_PORTFOLIO");
-        com.exchange.platform.research.api.response.StrategyEventView event = runtime().manual(instance.id(), "DECISION");
+        StrategyInstanceView instance = runtimeInstance(published, "ready-object", "INDEPENDENT_PORTFOLIO");
+        StrategyEventView event = runtime().manual(instance.id(), "DECISION");
         sql.update("UPDATE runtime_environment_fixture SET ready=false WHERE object_id='ready-object'");
         runtime().execute(event.id());
         assertThat(sql.queryForObject("SELECT status FROM research_strategy_event WHERE id=?", String.class, event.id())).isEqualTo("FAILED");
@@ -1986,18 +2130,18 @@ class StrategyTemplateIntegrationTest {
     @Test
     void runtimeSchedulerSharesManualIdentityAndSkipsHistoricalClock() throws Exception {
         JsonNode published = runtimePublication("runtime-scheduler");
-        com.exchange.platform.research.api.response.StrategyInstanceView live = runtimeInstance(published, "schedule-object", "INDEPENDENT_PORTFOLIO");
-        com.exchange.platform.research.api.response.StrategyInstanceView historical = runtimeInstance(published, "history-object", "HISTORICAL_BACKTEST");
-        com.exchange.platform.research.api.response.StrategyEventView manual = runtime().manual(live.id(), "DECISION");
+        StrategyInstanceView live = runtimeInstance(published, "schedule-object", "INDEPENDENT_PORTFOLIO");
+        StrategyInstanceView historical = runtimeInstance(published, "history-object", "HISTORICAL_BACKTEST");
+        StrategyEventView manual = runtime().manual(live.id(), "DECISION");
         runtime().tick();
         runtime().tick();
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_event WHERE instance_id=?", Integer.class, live.id())).isEqualTo(2);
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_event WHERE instance_id=?", Integer.class, historical.id())).isZero();
         assertThat(sql.queryForObject("SELECT status FROM research_strategy_event WHERE id=?", String.class, manual.id())).isEqualTo("SUCCEEDED");
-        assertThat(sql.queryForObject("SELECT schedule_date FROM research_strategy_instance WHERE id=?", java.time.LocalDate.class, live.id()))
-            .isEqualTo(java.time.LocalDate.of(2026, 12, 25));
-        com.exchange.platform.research.api.response.StrategyEventView historic = runtime().trigger(historical.id(), "DECISION",
-            java.time.LocalDateTime.parse("2026-12-24T18:00:00"), "HISTORICAL");
+        assertThat(sql.queryForObject("SELECT schedule_date FROM research_strategy_instance WHERE id=?", LocalDate.class, live.id()))
+            .isEqualTo(LocalDate.of(2026, 12, 25));
+        StrategyEventView historic = runtime().trigger(historical.id(), "DECISION",
+            LocalDateTime.parse("2026-12-24T18:00:00"), "HISTORICAL");
         runtime().execute(historic.id());
         assertThat(sql.queryForObject("SELECT status FROM research_strategy_event WHERE id=?", String.class, historic.id())).isEqualTo("SUCCEEDED");
     }
@@ -2012,8 +2156,8 @@ class StrategyTemplateIntegrationTest {
         sql.update("INSERT INTO runtime_environment_fixture VALUES(?,?,?,?,?,?,true,true)",
                 object, "INDEPENDENT_PORTFOLIO", "restart-attempt", publication.path("id").asText(),
                 "2026-12-24 10:00:00", state.toString());
-        com.exchange.platform.research.api.response.StrategyInstanceView instance = runtime().create(
-                new com.exchange.platform.research.api.request.StrategyInstanceCreateRequest(
+        StrategyInstanceView instance = runtime().create(
+                new StrategyInstanceCreateRequest(
                         publication.path("strategyId").asText(), "1.0.0", "INDEPENDENT_PORTFOLIO",
                         object, "restart-attempt",
                         json.valueToTree(Map.of("DECISION", "14:00:00", "EXIT_RISK", "18:00:00"))));
@@ -2029,8 +2173,8 @@ class StrategyTemplateIntegrationTest {
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_event WHERE instance_id=?",
                 Integer.class, instance.id())).isZero();
         assertThat(sql.queryForObject("SELECT schedule_not_before FROM research_strategy_instance WHERE id=?",
-                java.time.LocalDateTime.class, instance.id()))
-                .isEqualTo(java.time.LocalDateTime.parse("2026-12-24T15:00:00"));
+                LocalDateTime.class, instance.id()))
+                .isEqualTo(LocalDateTime.parse("2026-12-24T15:00:00"));
         sql.update("UPDATE runtime_environment_fixture SET logical_time='2026-12-24 18:01:00' WHERE object_id=?", object);
         runtime().tick();
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_event WHERE instance_id=? AND event_type='DECISION'",
@@ -2058,14 +2202,14 @@ class StrategyTemplateIntegrationTest {
             "events", Map.of("DECISION", Map.of("unit", "TRADING_DAY", "interval", 2),
                 "EXIT_RISK", Map.of("unit", "TRADING_DAY", "interval", 1)))));
         JsonNode published = release(created.path("data").path("id").asText(), "1.0.0", 0).path("data");
-        com.exchange.platform.research.api.response.StrategyInstanceView instance = runtimeInstance(published, "period-object", "HISTORICAL_BACKTEST", "2026-12-23");
-        com.exchange.platform.research.api.response.StrategyEventView first = runtime().trigger(instance.id(), "DECISION",
-            java.time.LocalDateTime.parse("2026-12-23T18:00:00"), "HISTORICAL");
+        StrategyInstanceView instance = runtimeInstance(published, "period-object", "HISTORICAL_BACKTEST", "2026-12-23");
+        StrategyEventView first = runtime().trigger(instance.id(), "DECISION",
+            LocalDateTime.parse("2026-12-23T18:00:00"), "HISTORICAL");
         runtime().execute(first.id());
         assertThat(sql.queryForObject("SELECT status FROM research_strategy_event WHERE id=?", String.class, first.id())).isEqualTo("SUCCEEDED");
         sql.update("UPDATE runtime_environment_fixture SET logical_time='2026-12-24 18:01:00',state_json=JSON_SET(state_json,'$.asOf','2026-12-24T18:00:00','$.revision',1) WHERE object_id='period-object'");
-        com.exchange.platform.research.api.response.StrategyEventView next = runtime().trigger(instance.id(), "DECISION",
-            java.time.LocalDateTime.parse("2026-12-24T18:00:00"), "HISTORICAL");
+        StrategyEventView next = runtime().trigger(instance.id(), "DECISION",
+            LocalDateTime.parse("2026-12-24T18:00:00"), "HISTORICAL");
         runtime().execute(next.id());
         JsonNode held = storedJson("SELECT result_json FROM research_strategy_decision WHERE event_id=?", next.id());
         assertThat(held.path("status").asText()).isEqualTo("HOLD");
@@ -2073,15 +2217,15 @@ class StrategyTemplateIntegrationTest {
         assertThat(held.at("/evidence/calculation/eventDue").asBoolean(true)).isFalse();
         String heldId = sql.queryForObject("SELECT id FROM research_strategy_decision WHERE event_id=?", String.class, next.id());
         assertThat(originalGet("/decisions/" + heldId).path("result")).isEqualTo(held);
-        com.exchange.platform.research.api.response.StrategyEventView risk = runtime().trigger(instance.id(), "EXIT_RISK",
-            java.time.LocalDateTime.parse("2026-12-24T18:00:00"), "HISTORICAL");
+        StrategyEventView risk = runtime().trigger(instance.id(), "EXIT_RISK",
+            LocalDateTime.parse("2026-12-24T18:00:00"), "HISTORICAL");
         runtime().execute(risk.id());
         assertThat(storedJson("SELECT result_json FROM research_strategy_decision WHERE event_id=?", risk.id()).path("configuration").isObject()).isTrue();
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> runtime().manual(instance.id(), "DECISION")).hasMessageContaining("受信任务");
+        Assertions.assertThatThrownBy(() -> runtime().manual(instance.id(), "DECISION")).hasMessageContaining("受信任务");
         sql.update("INSERT INTO md_market_trade_cal VALUES('2026-12-25',1,'2026-12-24'),('2026-12-26',0,'2026-12-25')");
         sql.update("UPDATE runtime_environment_fixture SET logical_time='2026-12-26 18:01:00' WHERE object_id='period-object'");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> runtime().trigger(instance.id(), "DECISION",
-            java.time.LocalDateTime.parse("2026-12-26T18:00:00"), "HISTORICAL")).hasMessageContaining("开市日");
+        Assertions.assertThatThrownBy(() -> runtime().trigger(instance.id(), "DECISION",
+            LocalDateTime.parse("2026-12-26T18:00:00"), "HISTORICAL")).hasMessageContaining("开市日");
     }
 
     /** NO_DECISION/null is never confused with a valid explicit all-cash configuration. */
@@ -2093,8 +2237,8 @@ class StrategyTemplateIntegrationTest {
             "ranking", Map.of("metric-code", "A", "direction", "DESC"))));
         writeRunnerCoverage(unknown.at("/snapshot/metrics/A/binding"));
         sql.update("DELETE FROM type_exchange_data.price_stock WHERE full_symbol='000301.SZ'");
-        com.exchange.platform.research.api.response.StrategyInstanceView instance = runtimeInstance(unknown, "unknown-object", "INDEPENDENT_PORTFOLIO");
-        com.exchange.platform.research.api.response.StrategyEventView event = runtime().manual(instance.id(), "DECISION");
+        StrategyInstanceView instance = runtimeInstance(unknown, "unknown-object", "INDEPENDENT_PORTFOLIO");
+        StrategyEventView event = runtime().manual(instance.id(), "DECISION");
         runtime().execute(event.id());
         JsonNode original = storedJson("SELECT result_json FROM research_strategy_decision WHERE event_id=?", event.id());
         assertThat(original.path("status").asText()).isEqualTo("NO_DECISION");
@@ -2103,8 +2247,8 @@ class StrategyTemplateIntegrationTest {
         assertThat(originalGet("/decisions/" + unknownId).path("result")).isEqualTo(original);
         assertThat(storedJson("SELECT state_json FROM research_strategy_instance WHERE id=?", instance.id()).isEmpty()).isTrue();
         JsonNode cash = executableComplete("runtime-cash", "template-complete", Map.of("universe", List.of("000001.SZ"), "target-exposure", "0"));
-        com.exchange.platform.research.api.response.StrategyInstanceView cashInstance = runtimeInstance(cash, "cash-object", "DAILY_ACCOUNT");
-        com.exchange.platform.research.api.response.StrategyEventView cashEvent = runtime().manual(cashInstance.id(), "DECISION");
+        StrategyInstanceView cashInstance = runtimeInstance(cash, "cash-object", "DAILY_ACCOUNT");
+        StrategyEventView cashEvent = runtime().manual(cashInstance.id(), "DECISION");
         runtime().execute(cashEvent.id());
         JsonNode cashResult = storedJson("SELECT result_json FROM research_strategy_decision WHERE event_id=?", cashEvent.id());
         assertThat(cashResult.path("status").asText()).isEqualTo("HOLD");
@@ -2112,7 +2256,7 @@ class StrategyTemplateIntegrationTest {
         String cashId = sql.queryForObject("SELECT id FROM research_strategy_decision WHERE event_id=?", String.class, cashEvent.id());
         assertThat(originalGet("/decisions/" + cashId).path("result")).isEqualTo(cashResult);
         for (JsonNode weight : cashResult.at("/configuration/weights")) {
-            assertThat(new java.math.BigDecimal(weight.asText())).isEqualByComparingTo("0");
+            assertThat(new BigDecimal(weight.asText())).isEqualByComparingTo("0");
         }
         assertThat(cashResult.path("state").path("identity").path("environment").asText()).isEqualTo("DAILY_ACCOUNT");
     }
@@ -2124,9 +2268,9 @@ class StrategyTemplateIntegrationTest {
         JsonNode parent = executableComplete("runtime-parent", "template-composite", Map.of("children", List.of(
             Map.of("strategy-code", "runtime-child", "version", "1.0.0", "budget-weight", "1"))));
         for (String object : List.of("attempt-a", "attempt-b")) {
-            com.exchange.platform.research.api.response.StrategyInstanceView instance = runtimeInstance(parent, object, "HISTORICAL_BACKTEST");
-            com.exchange.platform.research.api.response.StrategyEventView event = runtime().trigger(instance.id(), "DECISION",
-                java.time.LocalDateTime.parse("2026-12-24T18:00:00"), "HISTORICAL");
+            StrategyInstanceView instance = runtimeInstance(parent, object, "HISTORICAL_BACKTEST");
+            StrategyEventView event = runtime().trigger(instance.id(), "DECISION",
+                LocalDateTime.parse("2026-12-24T18:00:00"), "HISTORICAL");
             runtime().execute(event.id());
             JsonNode state = storedJson("SELECT state_json FROM research_strategy_instance WHERE id=?", instance.id());
             assertThat(state.at("/identity/attemptId").asText()).isEqualTo("environment-attempt-" + object);
@@ -2139,8 +2283,8 @@ class StrategyTemplateIntegrationTest {
     @Test
     void runtimeFailedRunnerResultIsRetainedWithoutDecision() throws Exception {
         JsonNode published = runtimePublication("runtime-failed-output");
-        com.exchange.platform.research.api.response.StrategyInstanceView instance = runtimeInstance(published, "failed-output-object", "INDEPENDENT_PORTFOLIO");
-        com.exchange.platform.research.api.response.StrategyEventView event = runtime().manual(instance.id(), "DECISION");
+        StrategyInstanceView instance = runtimeInstance(published, "failed-output-object", "INDEPENDENT_PORTFOLIO");
+        StrategyEventView event = runtime().manual(instance.id(), "DECISION");
         sql.update("UPDATE runtime_environment_fixture SET state_json=JSON_SET(state_json,'$.cashWeight','0.8') WHERE object_id='failed-output-object'");
         runtime().execute(event.id());
         assertThat(runtime().event(event.id()).status()).isEqualTo("FAILED");
@@ -2161,15 +2305,15 @@ class StrategyTemplateIntegrationTest {
     @Test
     void runtimeLeaseExpiringDuringEnvironmentLockWaitCannotCommit() throws Exception {
         JsonNode published = runtimePublication("runtime-blocked-lease");
-        com.exchange.platform.research.api.response.StrategyInstanceView instance = runtimeInstance(published, "blocked-lease-object", "INDEPENDENT_PORTFOLIO");
-        com.exchange.platform.research.api.response.StrategyEventView event = runtime().manual(instance.id(), "DECISION");
-        java.util.concurrent.ExecutorService worker = Executors.newSingleThreadExecutor();
+        StrategyInstanceView instance = runtimeInstance(published, "blocked-lease-object", "INDEPENDENT_PORTFOLIO");
+        StrategyEventView event = runtime().manual(instance.id(), "DECISION");
+        ExecutorService worker = Executors.newSingleThreadExecutor();
         holdRunner();
-        try (java.sql.Connection environment = DriverManager.getConnection(jdbcUrl(), "root", "")) {
-            java.util.concurrent.Future<?> active = worker.submit(() -> runtime().execute(event.id()));
+        try (Connection environment = DriverManager.getConnection(jdbcUrl(), "root", "")) {
+            Future<?> active = worker.submit(() -> runtime().execute(event.id()));
             waitFor(() -> Files.exists(directory.resolve("runner-entered")));
             environment.setAutoCommit(false);
-            try (java.sql.Statement lock = environment.createStatement()) {
+            try (Statement lock = environment.createStatement()) {
                 lock.executeQuery("SELECT object_id FROM runtime_environment_fixture WHERE object_id='blocked-lease-object' FOR UPDATE").close();
             }
             sql.update("UPDATE research_strategy_run SET lease_until=UTC_TIMESTAMP(6)+INTERVAL 8 HOUR+INTERVAL 2 SECOND WHERE event_id=?", event.id());
@@ -2193,8 +2337,8 @@ class StrategyTemplateIntegrationTest {
     @Test
     void runtimeOversizedResponseRecordsFailureAndCanRetryWithoutHalfResult() throws Exception {
         JsonNode published = runtimePublication("runtime-oversized");
-        com.exchange.platform.research.api.response.StrategyInstanceView instance = runtimeInstance(published, "oversized-object", "INDEPENDENT_PORTFOLIO");
-        com.exchange.platform.research.api.response.StrategyEventView event = runtime().manual(instance.id(), "DECISION");
+        StrategyInstanceView instance = runtimeInstance(published, "oversized-object", "INDEPENDENT_PORTFOLIO");
+        StrategyEventView event = runtime().manual(instance.id(), "DECISION");
         Files.writeString(directory.resolve("control.json"), "{\"mode\":\"oversized-runner-result\"}");
         try {
             runtime().execute(event.id());
@@ -2213,21 +2357,21 @@ class StrategyTemplateIntegrationTest {
     }
 
     /** 取得真实H历史执行入口；不替换业务服务。 */
-    private com.exchange.platform.research.service.HistoricalInvestmentService history() {
+    private HistoricalInvestmentService history() {
         return research.getBean(
-                com.exchange.platform.research.service.HistoricalInvestmentService.class);
+                HistoricalInvestmentService.class);
     }
 
     /** 取得真实H账户及资金事务边界。 */
-    private com.exchange.platform.research.service.AccountService accounts() {
-        return research.getBean(com.exchange.platform.research.service.AccountService.class);
+    private AccountService accounts() {
+        return research.getBean(AccountService.class);
     }
 
     /** 夹具仅驱动明确上海历史时点。 */
-    private com.exchange.platform.research.service.AccountService.HistoricalContext hc(
+    private AccountService.HistoricalContext hc(
             String task, String attempt, String time) {
-        return new com.exchange.platform.research.service.AccountService.HistoricalContext(
-                task, attempt, java.time.OffsetDateTime.parse(time + "+08:00"));
+        return new AccountService.HistoricalContext(
+                task, attempt, OffsetDateTime.parse(time + "+08:00"));
     }
 
     /** 发布真实固定策略，种入显式隔离价格和日历。 */
@@ -2241,8 +2385,8 @@ class StrategyTemplateIntegrationTest {
                         + " VARCHAR(32),trade_date DATE,close DECIMAL(28,18),pre_close"
                         + " DECIMAL(28,18))");
         sql.update("DELETE FROM type_exchange_data.h_price");
-        for (java.time.LocalDate d = java.time.LocalDate.parse("2026-12-01");
-                !d.isAfter(java.time.LocalDate.parse("2026-12-24"));
+        for (LocalDate d = LocalDate.parse("2026-12-01");
+                !d.isAfter(LocalDate.parse("2026-12-24"));
                 d = d.plusDays(1)) {
             if (d.getDayOfWeek().getValue() > 5) {
                 continue;
@@ -2279,7 +2423,7 @@ class StrategyTemplateIntegrationTest {
         return accounts()
                 .initializeHistorical(
                         hc(task, attempt, "2026-12-23T09:14:00"),
-                        new com.exchange.platform.research.api.request.AccountCreateRequest(
+                        new AccountCreateRequest(
                                 "create-" + task + "-" + attempt,
                                 "H-" + task + "-" + attempt,
                                 "history",
@@ -2290,7 +2434,7 @@ class StrategyTemplateIntegrationTest {
     }
 
     /** 固定发布版本及两个事件安排，交给生产绑定适配。 */
-    private com.exchange.platform.research.api.response.StrategyInstanceView hBind(
+    private StrategyInstanceView hBind(
             JsonNode p, String id, String task, String attempt) {
         return history()
                 .bind(
@@ -2303,12 +2447,12 @@ class StrategyTemplateIntegrationTest {
 
     /** 真实Runner及S原子提交成功后取得原决策身份。 */
     private String hDecision(String instance, String time) {
-        com.exchange.platform.research.api.response.StrategyEventView event =
+        StrategyEventView event =
                 runtime()
                         .trigger(
                                 instance,
                                 "DECISION",
-                                java.time.LocalDateTime.parse(time),
+                                LocalDateTime.parse(time),
                                 "HISTORICAL");
         runtime().execute(event.id());
         assertThat(runtime().event(event.id()).status())
@@ -2327,19 +2471,19 @@ class StrategyTemplateIntegrationTest {
     void historicalHRealBindingSizingTradesFeedbackAndNextActualState() throws Exception {
         JsonNode p = hPublication("h-real", "0.8", List.of("000001.SZ", "000002.SZ"));
         String id = hAccount("real", "one", "1000.00");
-        com.exchange.platform.research.api.response.StrategyInstanceView i =
+        StrategyInstanceView i =
                 hBind(p, id, "real", "one");
         String decision = hDecision(i.id(), "2026-12-23T09:14:00");
         assertThat(originalGet("/decisions/" + decision + "/feedback").path("status").asText())
                 .isEqualTo("AWAITING_FEEDBACK");
-        com.exchange.platform.research.service.AccountService.HistoricalContext before =
+        AccountService.HistoricalContext before =
                 hc("real", "one", "2026-12-23T09:14:00");
         JsonNode adopted = history().adopt(before, id, decision);
         assertThat(adopted.path("executionStatus").asText()).isEqualTo("PENDING_WINDOW");
         assertThat(history().adopt(before, id, decision)).isEqualTo(adopted);
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_order", Integer.class))
                 .isZero();
-        com.exchange.platform.research.service.AccountService.HistoricalContext cut =
+        AccountService.HistoricalContext cut =
                 hc("real", "one", "2026-12-23T09:15:00");
         history().advance(cut, id);
         JsonNode first = history().execution(cut, id, adopted.path("id").asText());
@@ -2367,7 +2511,7 @@ class StrategyTemplateIntegrationTest {
         sql.update(
                 "UPDATE type_exchange_data.h_price SET close=20 WHERE full_symbol='000001.SZ' AND"
                         + " trade_date='2026-12-23'");
-        com.exchange.platform.research.service.AccountService.HistoricalContext next =
+        AccountService.HistoricalContext next =
                 hc("real", "one", "2026-12-24T09:14:00");
         history().advance(next, id);
         String second = hDecision(i.id(), "2026-12-24T09:14:00");
@@ -2379,7 +2523,7 @@ class StrategyTemplateIntegrationTest {
         assertThat(actual.at("/holdings/000001.SZ/quantity").asText()).startsWith("40");
         assertThat(actual.at("/holdings/000001.SZ/holdingDays").asInt()).isEqualTo(1);
         JsonNode secondAdopted = history().adopt(next, id, second);
-        com.exchange.platform.research.service.AccountService.HistoricalContext nextCut =
+        AccountService.HistoricalContext nextCut =
                 hc("real", "one", "2026-12-24T09:15:00");
         history().advance(nextCut, id);
         JsonNode finalResult = history().execution(nextCut, id, secondAdopted.path("id").asText());
@@ -2389,7 +2533,7 @@ class StrategyTemplateIntegrationTest {
         assertThat(
                         sql.queryForObject(
                                 "SELECT cash FROM research_account WHERE id=?",
-                                java.math.BigDecimal.class,
+                                BigDecimal.class,
                                 id))
                 .isEqualByComparingTo("280");
         long fills = sql.queryForObject("SELECT COUNT(*) FROM research_account_order", Long.class);
@@ -2411,22 +2555,22 @@ class StrategyTemplateIntegrationTest {
         JsonNode p = hPublication("h-isolation", "0.5", List.of("000001.SZ"));
         String id = hAccount("isolation", "one", "1000.00"),
                 other = hAccount("isolation", "two", "1000.00");
-        java.util.concurrent.ExecutorService workers = Executors.newFixedThreadPool(2);
+        ExecutorService workers = Executors.newFixedThreadPool(2);
         List<
-                        java.util.concurrent.Future<
-                                com.exchange.platform.research.api.response.StrategyInstanceView>>
+                        Future<
+                                StrategyInstanceView>>
                 futures = new ArrayList<>();
         for (int n = 0; n < 2; n++) {
             futures.add(workers.submit(() -> hBind(p, id, "isolation", "one")));
         }
         int succeeded = 0;
-        for (java.util.concurrent.Future<
-                        com.exchange.platform.research.api.response.StrategyInstanceView>
+        for (Future<
+                        StrategyInstanceView>
                 future : futures) {
             try {
                 future.get(30, TimeUnit.SECONDS);
                 succeeded++;
-            } catch (java.util.concurrent.ExecutionException expected) {
+            } catch (ExecutionException expected) {
             }
         }
         workers.shutdownNow();
@@ -2438,12 +2582,12 @@ class StrategyTemplateIntegrationTest {
                                 Integer.class,
                                 id))
                 .isEqualTo(1);
-        com.exchange.platform.research.api.response.StrategyInstanceView i =
+        StrategyInstanceView i =
                 hBind(p, id, "isolation", "one");
-        com.exchange.platform.research.api.response.StrategyInstanceView otherInstance =
+        StrategyInstanceView otherInstance =
                 hBind(p, other, "isolation", "two");
         String d = hDecision(i.id(), "2026-12-23T09:14:00");
-        org.assertj.core.api.Assertions.assertThatThrownBy(
+        Assertions.assertThatThrownBy(
                         () ->
                                 history()
                                         .adopt(
@@ -2451,38 +2595,36 @@ class StrategyTemplateIntegrationTest {
                                                 other,
                                                 d))
                 .hasMessageContaining("不匹配");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> accounts().get(id))
+        Assertions.assertThatThrownBy(() -> accounts().get(id))
                 .isInstanceOf(RuntimeException.class);
         assertThat(accounts().page(1, 100).total()).isZero();
-        com.exchange.platform.research.api.response.AccountView daily =
+        AccountView daily =
                 accounts()
                         .create(
-                                new com.exchange.platform.research.api.request.AccountCreateRequest(
+                                new AccountCreateRequest(
                                         "daily", "DAILY", "daily", null, "100.00", null));
         assertThat(accounts().page(1, 100).total()).isEqualTo(1);
-        com.exchange.platform.research.service.AccountOrderService orderService =
-                research.getBean(com.exchange.platform.research.service.AccountOrderService.class);
-        org.assertj.core.api.Assertions.assertThatThrownBy(
+        AccountOrderService orderService =
+                research.getBean(AccountOrderService.class);
+        Assertions.assertThatThrownBy(
                         () ->
                                 orderService.preview(
                                         id,
-                                        new com.exchange.platform.research.api.request
-                                                .AccountOrderRequest(
+                                        new AccountOrderRequest(
                                                 "illegal", "000001.SZ", "BUY", "1", 0L)))
                 .isInstanceOf(RuntimeException.class);
-        org.assertj.core.api.Assertions.assertThatThrownBy(
+        Assertions.assertThatThrownBy(
                         () ->
                                 accounts()
                                         .cashFlow(
                                                 id,
-                                                new com.exchange.platform.research.api.request
-                                                        .AccountCashFlowRequest(
+                                                new AccountCashFlowRequest(
                                                         "illegal", "DEPOSIT", "1.00", "test")))
                 .isInstanceOf(RuntimeException.class);
         JsonNode otherVersion =
                 executableComplete(
                         "h-other", "template-complete", Map.of("universe", List.of("000001.SZ")));
-        org.assertj.core.api.Assertions.assertThatThrownBy(
+        Assertions.assertThatThrownBy(
                         () ->
                                 history()
                                         .bind(
@@ -2508,7 +2650,7 @@ class StrategyTemplateIntegrationTest {
                                 .path("executionStatus")
                                 .asText())
                 .isEqualTo("CANCELLED");
-        org.assertj.core.api.Assertions.assertThatThrownBy(
+        Assertions.assertThatThrownBy(
                         () -> history().advance(hc("isolation", "one", "2026-12-23T09:15:00"), id))
                 .hasMessageContaining("停止");
         assertThat(orderService.processDueOrders()).isZero();
@@ -2524,17 +2666,17 @@ class StrategyTemplateIntegrationTest {
     void historicalHSqlRollbackMissingPriceAndExpiredWindowRemainRecoverable() throws Exception {
         JsonNode p = hPublication("h-rollback", "0.5", List.of("000001.SZ"));
         String id = hAccount("rollback", "one", "1000.00");
-        com.exchange.platform.research.api.response.StrategyInstanceView i =
+        StrategyInstanceView i =
                 hBind(p, id, "rollback", "one");
         String d = hDecision(i.id(), "2026-12-23T09:14:00");
         JsonNode e = history().adopt(hc("rollback", "one", "2026-12-23T09:14:00"), id, d);
-        com.exchange.platform.research.service.AccountService.HistoricalContext cut =
+        AccountService.HistoricalContext cut =
                 hc("rollback", "one", "2026-12-23T09:15:00");
         sql.execute(
                 "CREATE TRIGGER h09_fail BEFORE INSERT ON research_account_position FOR EACH ROW"
                         + " SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='H09 rollback injection'");
         try {
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> history().advance(cut, id))
+            Assertions.assertThatThrownBy(() -> history().advance(cut, id))
                     .isInstanceOf(RuntimeException.class);
         } finally {
             sql.execute("DROP TRIGGER h09_fail");
@@ -2549,9 +2691,9 @@ class StrategyTemplateIntegrationTest {
                                 .asText())
                 .isEqualTo("PENDING_WINDOW");
         sql.update("DELETE FROM type_exchange_data.h_price WHERE trade_date='2026-12-22'");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> history().advance(cut, id))
+        Assertions.assertThatThrownBy(() -> history().advance(cut, id))
                 .isInstanceOf(RuntimeException.class);
-        org.assertj.core.api.Assertions.assertThatThrownBy(
+        Assertions.assertThatThrownBy(
                         () -> history().advance(hc("rollback", "one", "2026-12-23T09:16:00"), id))
                 .hasMessageContaining("09:15");
         sql.update("INSERT INTO type_exchange_data.h_price VALUES('000001.SZ','2026-12-22',10,10)");
@@ -2572,7 +2714,7 @@ class StrategyTemplateIntegrationTest {
     void historicalHCorporateActionsPrecedeSizingAndActualState() throws Exception {
         JsonNode p = hPublication("h-actions", "0.5", List.of("000001.SZ"));
         String id = hAccount("actions", "one", "1000.00");
-        com.exchange.platform.research.api.response.StrategyInstanceView i =
+        StrategyInstanceView i =
                 hBind(p, id, "actions", "one");
         String d = hDecision(i.id(), "2026-12-23T09:14:00");
         history().adopt(hc("actions", "one", "2026-12-23T09:14:00"), id, d);
@@ -2603,12 +2745,12 @@ class StrategyTemplateIntegrationTest {
                                         "0",
                                         "imp_ann_date",
                                         "20261222"))));
-        com.exchange.platform.research.service.AccountService.HistoricalContext next =
+        AccountService.HistoricalContext next =
                 hc("actions", "one", "2026-12-24T09:14:00");
         history().advance(next, id);
         String nextDecision = hDecision(i.id(), "2026-12-24T09:14:00");
         JsonNode adopted = history().adopt(next, id, nextDecision);
-        com.exchange.platform.research.service.AccountService.HistoricalContext cut =
+        AccountService.HistoricalContext cut =
                 hc("actions", "one", "2026-12-24T09:15:00");
         history().advance(cut, id);
         JsonNode result = history().execution(cut, id, adopted.path("id").asText());
@@ -2661,14 +2803,14 @@ class StrategyTemplateIntegrationTest {
                                                 "5"))));
         writeRunnerCoverage(p.at("/snapshot/metrics/A/binding"));
         String id = hAccount("kinds", "one", "1000.00");
-        com.exchange.platform.research.api.response.StrategyInstanceView i =
+        StrategyInstanceView i =
                 hBind(p, id, "kinds", "one");
         String first = hDecision(i.id(), "2026-12-23T09:14:00");
         history().adopt(hc("kinds", "one", "2026-12-23T09:14:00"), id, first);
         history().advance(hc("kinds", "one", "2026-12-23T09:15:00"), id);
         assertThat(accounts().historical(hc("kinds", "one", "2026-12-23T09:15:00"), id).cash())
                 .isEqualTo("500.00");
-        com.exchange.platform.research.service.AccountService.HistoricalContext next =
+        AccountService.HistoricalContext next =
                 hc("kinds", "one", "2026-12-24T09:14:00");
         history().advance(next, id);
         String unknown = hDecision(i.id(), "2026-12-24T09:14:00");
@@ -2676,12 +2818,12 @@ class StrategyTemplateIntegrationTest {
                 .isEqualTo("NO_DECISION");
         assertThat(history().adopt(next, id, unknown).path("adoptionStatus").asText())
                 .isEqualTo("REJECTED");
-        com.exchange.platform.research.api.response.StrategyEventView exit =
+        StrategyEventView exit =
                 runtime()
                         .trigger(
                                 i.id(),
                                 "EXIT_RISK",
-                                java.time.LocalDateTime.parse("2026-12-24T09:14:00"),
+                                LocalDateTime.parse("2026-12-24T09:14:00"),
                                 "HISTORICAL");
         runtime().execute(exit.id());
         String cash =
@@ -2700,7 +2842,7 @@ class StrategyTemplateIntegrationTest {
                         sql.queryForObject(
                                 "SELECT SUM(quantity) FROM research_account_position WHERE"
                                         + " account_id=?",
-                                java.math.BigDecimal.class,
+                                BigDecimal.class,
                                 id))
                 .isEqualByComparingTo("0");
         assertThat(accounts().historical(hc("kinds", "one", "2026-12-24T09:15:00"), id).cash())
@@ -2713,7 +2855,7 @@ class StrategyTemplateIntegrationTest {
                         "h-kinds-empty",
                         "template-complete",
                         Map.of("universe", List.of("000001.SZ"), "target-exposure", "0"));
-        com.exchange.platform.research.api.response.StrategyInstanceView emptyInstance =
+        StrategyInstanceView emptyInstance =
                 hBind(cashPublication, empty, "kinds", "two");
         history().advance(hc("kinds", "two", "2026-12-24T09:14:00"), empty);
         String hold = hDecision(emptyInstance.id(), "2026-12-24T09:14:00");
@@ -2725,12 +2867,12 @@ class StrategyTemplateIntegrationTest {
                                 .path("executionStatus")
                                 .asText())
                 .isEqualTo("NO_ACTION");
-        com.exchange.platform.research.api.response.StrategyEventView risk =
+        StrategyEventView risk =
                 runtime()
                         .trigger(
                                 emptyInstance.id(),
                                 "EXIT_RISK",
-                                java.time.LocalDateTime.parse("2026-12-24T09:14:00"),
+                                LocalDateTime.parse("2026-12-24T09:14:00"),
                                 "HISTORICAL");
         runtime().execute(risk.id());
         String riskDecision =
@@ -2752,7 +2894,7 @@ class StrategyTemplateIntegrationTest {
         // Unknown source values produce NO_DECISION; the H owner records rejection, never a target
         // of zero.
         String missing = hAccount("kinds", "three", "1000.00");
-        com.exchange.platform.research.api.response.StrategyInstanceView mi =
+        StrategyInstanceView mi =
                 hBind(p, missing, "kinds", "three");
         sql.update("DELETE FROM type_exchange_data.price_stock WHERE trade_date<='2026-12-22'");
         String noDecision = hDecision(mi.id(), "2026-12-23T09:14:00");
@@ -2772,12 +2914,12 @@ class StrategyTemplateIntegrationTest {
         Files.writeString(
                 directory.resolve("control.json"), "{\"mode\":\"oversized-runner-result\"}");
         try {
-            com.exchange.platform.research.api.response.StrategyEventView failed =
+            StrategyEventView failed =
                     runtime()
                             .trigger(
                                     mi.id(),
                                     "DECISION",
-                                    java.time.LocalDateTime.parse("2026-12-24T09:14:00"),
+                                    LocalDateTime.parse("2026-12-24T09:14:00"),
                                     "HISTORICAL");
             runtime().execute(failed.id());
             assertThat(runtime().event(failed.id()).status()).isEqualTo("FAILED");
@@ -2788,7 +2930,7 @@ class StrategyTemplateIntegrationTest {
                                     Integer.class,
                                     failed.id()))
                     .isZero();
-            org.assertj.core.api.Assertions.assertThatThrownBy(
+            Assertions.assertThatThrownBy(
                             () ->
                                     history()
                                             .adopt(
@@ -2811,24 +2953,24 @@ class StrategyTemplateIntegrationTest {
     void historicalHLateResponseClockAndStoppedAttemptGuards() throws Exception {
         JsonNode p = hPublication("h-late", "0.5", List.of("000001.SZ"));
         String id = hAccount("late", "one", "1000.00");
-        com.exchange.platform.research.api.response.StrategyInstanceView i =
+        StrategyInstanceView i =
                 hBind(p, id, "late", "one");
-        com.exchange.platform.research.api.response.StrategyEventView event =
+        StrategyEventView event =
                 runtime()
                         .trigger(
                                 i.id(),
                                 "DECISION",
-                                java.time.LocalDateTime.parse("2026-12-23T09:14:00"),
+                                LocalDateTime.parse("2026-12-23T09:14:00"),
                                 "HISTORICAL");
         Files.writeString(directory.resolve("control.json"), "{\"mode\":\"hold-runner-result\"}");
-        java.util.concurrent.ExecutorService worker = Executors.newSingleThreadExecutor();
-        java.util.concurrent.Future<?> future = worker.submit(() -> runtime().execute(event.id()));
+        ExecutorService worker = Executors.newSingleThreadExecutor();
+        Future<?> future = worker.submit(() -> runtime().execute(event.id()));
         try {
             waitFor(() -> Files.exists(directory.resolve("runner-entered")));
-            org.assertj.core.api.Assertions.assertThatThrownBy(
+            Assertions.assertThatThrownBy(
                             () -> history().advance(hc("late", "one", "2026-12-23T09:15:00"), id))
                     .hasMessageContaining("运行中");
-            org.assertj.core.api.Assertions.assertThatThrownBy(
+            Assertions.assertThatThrownBy(
                             () ->
                                     history()
                                             .invalidate(
@@ -2864,16 +3006,16 @@ class StrategyTemplateIntegrationTest {
     void historicalHConcurrentAdoptionAndActualRevisionRefusal() throws Exception {
         JsonNode p = hPublication("h-adopt-race", "0.5", List.of("000001.SZ"));
         String id = hAccount("race", "one", "1000.00");
-        com.exchange.platform.research.api.response.StrategyInstanceView i =
+        StrategyInstanceView i =
                 hBind(p, id, "race", "one");
         String d = hDecision(i.id(), "2026-12-23T09:14:00");
-        com.exchange.platform.research.service.AccountService.HistoricalContext context =
+        AccountService.HistoricalContext context =
                 hc("race", "one", "2026-12-23T09:14:00");
-        java.util.concurrent.ExecutorService workers = Executors.newFixedThreadPool(2);
+        ExecutorService workers = Executors.newFixedThreadPool(2);
         try {
-            java.util.concurrent.Future<com.fasterxml.jackson.databind.JsonNode> a =
+            Future<JsonNode> a =
                     workers.submit(() -> history().adopt(context, id, d));
-            java.util.concurrent.Future<com.fasterxml.jackson.databind.JsonNode> b =
+            Future<JsonNode> b =
                     workers.submit(() -> history().adopt(context, id, d));
             assertThat(a.get(30, TimeUnit.SECONDS)).isEqualTo(b.get(30, TimeUnit.SECONDS));
         } finally {
@@ -2887,7 +3029,7 @@ class StrategyTemplateIntegrationTest {
                                 d))
                 .isEqualTo(1);
         String other = hAccount("race", "two", "1000.00");
-        com.exchange.platform.research.api.response.StrategyInstanceView oi =
+        StrategyInstanceView oi =
                 hBind(p, other, "race", "two");
         String od = hDecision(oi.id(), "2026-12-23T09:14:00");
         accounts()
@@ -2909,11 +3051,11 @@ class StrategyTemplateIntegrationTest {
     void historicalHRejectedSalePreventsUnfundedBuy() throws Exception {
         JsonNode publication = hPublication("h-exact", "0.8", List.of("000001.SZ", "000002.SZ"));
         String id = hAccount("exact", "one", "1000.00");
-        com.exchange.platform.research.api.response.StrategyInstanceView instance =
+        StrategyInstanceView instance =
                 hBind(publication, id, "exact", "one");
         String decision = hDecision(instance.id(), "2026-12-23T09:14:00");
         JsonNode execution = history().adopt(hc("exact", "one", "2026-12-23T09:14:00"), id, decision);
-        com.exchange.platform.research.service.AccountService.HistoricalContext first =
+        AccountService.HistoricalContext first =
                 hc("exact", "one", "2026-12-23T09:15:00");
         history().advance(first, id);
         assertThat(history().execution(first, id, execution.path("id").asText())
@@ -2922,14 +3064,14 @@ class StrategyTemplateIntegrationTest {
         sql.update(
                 "UPDATE type_exchange_data.h_price SET close=20 WHERE full_symbol='000001.SZ' AND"
                         + " trade_date='2026-12-23'");
-        com.exchange.platform.research.service.AccountService.HistoricalContext next =
+        AccountService.HistoricalContext next =
                 hc("exact", "one", "2026-12-24T09:14:00");
         history().advance(next, id);
         String nextDecision = hDecision(instance.id(), "2026-12-24T09:14:00");
         JsonNode pending = history().adopt(next, id, nextDecision);
         JsonNode result;
         Files.writeString(directory.resolve("control.json"), "{\"mode\":\"reject-h-sale\"}");
-        com.exchange.platform.research.service.AccountService.HistoricalContext window =
+        AccountService.HistoricalContext window =
                 hc("exact", "one", "2026-12-24T09:15:00");
         try {
             history().advance(window, id);
@@ -2945,7 +3087,7 @@ class StrategyTemplateIntegrationTest {
                         sql.queryForObject(
                                 "SELECT SUM(frozen_quantity) FROM research_account_position WHERE"
                                         + " account_id=?",
-                                java.math.BigDecimal.class,
+                                BigDecimal.class,
                                 id))
                 .isEqualByComparingTo("0");
         assertThat(
@@ -2982,11 +3124,11 @@ class StrategyTemplateIntegrationTest {
 
     private void historicalBrowserOriginal(JsonNode publication, boolean controlledCleanup) throws Exception {
         String id = hAccount("browser", "one", "1000.00");
-        com.exchange.platform.research.api.response.StrategyInstanceView instance =
+        StrategyInstanceView instance =
                 hBind(publication, id, "browser", "one");
         String decision = hDecision(instance.id(), "2026-12-23T09:14:00");
         JsonNode adoption = history().adopt(hc("browser", "one", "2026-12-23T09:14:00"), id, decision);
-        com.exchange.platform.research.service.AccountService.HistoricalContext cutover =
+        AccountService.HistoricalContext cutover =
                 hc("browser", "one", "2026-12-23T09:15:00");
         history().advance(cutover, id);
         JsonNode execution = history().execution(cutover, id, adoption.path("id").asText());
@@ -3000,14 +3142,14 @@ class StrategyTemplateIntegrationTest {
         String nextDecision = hDecision(instance.id(), "2026-12-24T09:14:00");
         JsonNode nextActual = storedJson("SELECT investment_state_json FROM research_strategy_run WHERE id=(SELECT run_id FROM research_strategy_decision WHERE id=?)", nextDecision);
         assertThat(nextActual.at("/holdings/000001.SZ/quantity").asText()).isNotBlank();
-        assertThat(new java.math.BigDecimal(nextActual.at("/holdings/000001.SZ/quantity").asText()).signum()).isPositive();
+        assertThat(new BigDecimal(nextActual.at("/holdings/000001.SZ/quantity").asText()).signum()).isPositive();
         if (controlledCleanup) {
             // A still-pending H adoption must be cancelled by irreversible invalidation before cleanup.
             JsonNode pending = history().adopt(hc("browser", "one", "2026-12-24T09:14:00"), id, nextDecision);
             assertThat(pending.path("executionStatus").asText()).isEqualTo("PENDING_WINDOW");
         }
-        com.exchange.platform.research.api.response.StrategyEventView failedEvent = runtime().trigger(
-                instance.id(), "EXIT_RISK", java.time.LocalDateTime.parse("2026-12-24T09:14:00"), "HISTORICAL");
+        StrategyEventView failedEvent = runtime().trigger(
+                instance.id(), "EXIT_RISK", LocalDateTime.parse("2026-12-24T09:14:00"), "HISTORICAL");
         Files.writeString(directory.resolve("runner-coverage.json"), "[]");
         runtime().execute(failedEvent.id());
         assertThat(runtime().event(failedEvent.id()).status()).isEqualTo("FAILED");
@@ -3033,14 +3175,14 @@ class StrategyTemplateIntegrationTest {
             assertThat(preview.at("/impact/canClean").asBoolean()).as(preview.toString()).isTrue();
             cleanup().confirm("custom-complete", "1.0.0", preview.path("id").asText());
             assertThat(implementations().get("custom-complete", "1.0.0").artifactStatus()).isEqualTo("CLEANED");
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> runtime().control(instance.id(), runtime().instance(instance.id()).revision(), true))
-                .isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class);
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> hBind(publication, id, "browser", "one"))
-                .isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class);
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> runtime().create(
-                new com.exchange.platform.research.api.request.StrategyInstanceCreateRequest(publication.path("strategyId").asText(),
+            Assertions.assertThatThrownBy(() -> runtime().control(instance.id(), runtime().instance(instance.id()).revision(), true))
+                .isInstanceOf(BusinessException.class);
+            Assertions.assertThatThrownBy(() -> hBind(publication, id, "browser", "one"))
+                .isInstanceOf(BusinessException.class);
+            Assertions.assertThatThrownBy(() -> runtime().create(
+                new StrategyInstanceCreateRequest(publication.path("strategyId").asText(),
                     "1.0.0", "HISTORICAL_BACKTEST", id, "one", json.valueToTree(Map.of("DECISION", "09:14:00", "EXIT_RISK", "09:14:00")))))
-                .isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class);
+                .isInstanceOf(BusinessException.class);
         } else {
             sql.update("UPDATE research_strategy SET status='INACTIVE'");
             sql.update("UPDATE research_strategy_artifact SET content=X''");
@@ -3084,11 +3226,11 @@ class StrategyTemplateIntegrationTest {
     void historicalHExactCutoverNewDecisionAndOrderWaitForNextWindow() throws Exception {
         JsonNode publication = hPublication("h-cutover", "0.5", List.of("000001.SZ"));
         String id = hAccount("cutover", "one", "1000.00");
-        com.exchange.platform.research.api.response.StrategyInstanceView instance = history().bind(
+        StrategyInstanceView instance = history().bind(
                 hc("cutover", "one", "2026-12-23T09:14:00"), id,
                 publication.path("strategyId").asText(), "1.0.0",
                 json.valueToTree(Map.of("DECISION", "09:15:00", "EXIT_RISK", "09:14:00")));
-        com.exchange.platform.research.service.AccountService.HistoricalContext cutover =
+        AccountService.HistoricalContext cutover =
                 hc("cutover", "one", "2026-12-23T09:15:00");
         history().advance(cutover, id);
         String decision = hDecision(instance.id(), "2026-12-23T09:15:00");
@@ -3097,20 +3239,20 @@ class StrategyTemplateIntegrationTest {
         assertThat(pending.path("effectiveDate").asText()).isEqualTo("2026-12-24");
         assertThat(accounts().historical(cutover, id).cash()).isEqualTo("1000.00");
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_order", Integer.class)).isZero();
-        com.exchange.platform.research.service.AccountOrderService orders =
-                research.getBean(com.exchange.platform.research.service.AccountOrderService.class);
-        com.exchange.platform.research.api.request.AccountOrderRequest request =
-                new com.exchange.platform.research.api.request.AccountOrderRequest(
+        AccountOrderService orders =
+                research.getBean(AccountOrderService.class);
+        AccountOrderRequest request =
+                new AccountOrderRequest(
                         "new-at-cutover", "000001.SZ", "BUY", "1", 0L);
         assertThat(orders.historicalPreview(cutover, id, request).effectiveDate()).isEqualTo("2026-12-24");
-        com.exchange.platform.research.api.request.AccountOrderRequest planRequest =
-                new com.exchange.platform.research.api.request.AccountOrderRequest(
+        AccountOrderRequest planRequest =
+                new AccountOrderRequest(
                         "H09:" + pending.path("id").asText() + ":000001.SZ:BUY",
                         "000001.SZ", "BUY", "1", 0L);
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> orders.historicalPlanPreview(
+        Assertions.assertThatThrownBy(() -> orders.historicalPlanPreview(
                 cutover, id, pending.path("id").asText(), planRequest))
-                .isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class);
-        com.exchange.platform.research.service.AccountService.HistoricalContext next =
+                .isInstanceOf(BusinessException.class);
+        AccountService.HistoricalContext next =
                 hc("cutover", "one", "2026-12-24T09:15:00");
         history().advance(next, id);
         assertThat(history().execution(next, id, pending.path("id").asText())
@@ -3126,7 +3268,7 @@ class StrategyTemplateIntegrationTest {
                 "INSERT INTO md_market_trade_cal"
                     + " VALUES('2026-12-25',0,'2026-12-24'),('2026-12-26',0,'2026-12-24'),('2026-12-27',0,'2026-12-24'),('2026-12-28',1,'2026-12-24')");
         String id = hAccount("holiday", "one", "1000.00");
-        com.exchange.platform.research.api.response.StrategyInstanceView instance =
+        StrategyInstanceView instance =
                 history()
                         .bind(
                                 hc("holiday", "one", "2026-12-23T09:14:00"),
@@ -3135,7 +3277,7 @@ class StrategyTemplateIntegrationTest {
                                 "1.0.0",
                                 json.valueToTree(
                                         Map.of("DECISION", "18:00:00", "EXIT_RISK", "09:14:00")));
-        com.exchange.platform.research.service.AccountService.HistoricalContext after =
+        AccountService.HistoricalContext after =
                 hc("holiday", "one", "2026-12-24T18:00:00");
         history().advance(after, id);
         String decision = hDecision(instance.id(), "2026-12-24T18:00:00");
@@ -3144,7 +3286,7 @@ class StrategyTemplateIntegrationTest {
         history().advance(hc("holiday", "one", "2026-12-25T09:15:00"), id);
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_order", Integer.class))
                 .isZero();
-        com.exchange.platform.research.service.AccountService.HistoricalContext window =
+        AccountService.HistoricalContext window =
                 hc("holiday", "one", "2026-12-28T09:15:00");
         history().advance(window, id);
         assertThat(
@@ -3178,7 +3320,7 @@ class StrategyTemplateIntegrationTest {
         ObjectNode request = json.createObjectNode().put("implementationCode", "custom-complete").put("version", "1.0.0")
             .put("templateCode", "g3-complete").put("templateVersion", "1.0.0").put("fileName", "complete.py")
             .put("description", "isolated G3")
-            .put("sourceBase64", java.util.Base64.getEncoder().encodeToString(bytes))
+            .put("sourceBase64", Base64.getEncoder().encodeToString(bytes))
             .put("expectedDigest", HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)));
         request.putObject("values");
         JsonNode admission = json.readTree(http.postForObject(root().replace("strategy-templates", "strategy-implementations")
@@ -3239,7 +3381,7 @@ class StrategyTemplateIntegrationTest {
         String id = hAccount("g3-failure", "one", "1000.00");
         StrategyInstanceView instance = hBind(p, id, "g3-failure", "one");
         StrategyEventView event = runtime().trigger(instance.id(), "DECISION",
-            java.time.LocalDateTime.parse("2026-12-23T09:14:00"), "HISTORICAL");
+            LocalDateTime.parse("2026-12-23T09:14:00"), "HISTORICAL");
         runtime().execute(event.id());
         assertThat(runtime().event(event.id()).status()).isEqualTo("FAILED");
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_decision WHERE event_id=?", Integer.class, event.id())).isZero();
@@ -3325,7 +3467,7 @@ class StrategyTemplateIntegrationTest {
             ObjectNode request = json.createObjectNode().put("implementationCode", "custom-" + slug).put("version", "1.0.0")
                 .put("templateCode", "g3-" + slug).put("templateVersion", "1.0.0").put("fileName", slug + ".py")
                 .put("description", "isolated G3 partial stage")
-                .put("sourceBase64", java.util.Base64.getEncoder().encodeToString(bytes))
+                .put("sourceBase64", Base64.getEncoder().encodeToString(bytes))
                 .put("expectedDigest", HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)));
             request.putObject("values");
             JsonNode admitted = json.readTree(http.postForObject(root().replace("strategy-templates", "strategy-implementations") + "/uploads", request, String.class));
@@ -3352,7 +3494,7 @@ class StrategyTemplateIntegrationTest {
                 String task = backtests().create(b01Request(publication, "b02-stage-task-" + slug).put("initialCapital", "1000.00")).id();
                 String attempt = b02Start(task, "b02-stage-start-" + slug).id();
                 b02().work();
-                com.exchange.platform.research.api.response.BacktestAttemptView done = b02().get(task, attempt);
+                BacktestAttemptView done = b02().get(task, attempt);
                 assertThat(done.status()).as(done.toString()).isEqualTo("SUCCEEDED");
                 JsonNode state = storedJson("SELECT state_json FROM research_strategy_instance WHERE id=?", done.instanceId());
                 assertThat(state.at("/nodes/root/custom/" + selected + "/events").asInt()).isPositive();
@@ -3385,9 +3527,9 @@ class StrategyTemplateIntegrationTest {
         events.putObject("EXIT_RISK").put("unit", "TRADING_DAY").put("interval", 1);
         JsonNode publication = g3Publish("fix002-old-build", draft);
         String strategyId = publication.path("strategyId").asText();
-        com.exchange.platform.research.service.StrategyRunnerService runner = research.getBean(
-            com.exchange.platform.research.service.StrategyRunnerService.class);
-        com.exchange.platform.data.client.dto.StrategyRunnerResult result = runner.evaluate(strategyId, "1.0.0",
+        StrategyRunnerService runner = research.getBean(
+            StrategyRunnerService.class);
+        StrategyRunnerResult result = runner.evaluate(strategyId, "1.0.0",
             runnerEvent(publication.path("id").asText()), runnerCashState(), json.createObjectNode());
         assertThat(result.status()).isEqualTo("FAILED");
         assertThat(result.diagnostics().toString()).contains("EXECUTION_BUILD_2_1_1_REQUIRED");
@@ -3444,16 +3586,16 @@ class StrategyTemplateIntegrationTest {
     }
 
     /** G4 uses the actual service and SQL store; these helpers never touch a default business database. */
-    private com.exchange.platform.research.service.StrategyArtifactCleanupService cleanup() {
-        return research.getBean(com.exchange.platform.research.service.StrategyArtifactCleanupService.class);
+    private StrategyArtifactCleanupService cleanup() {
+        return research.getBean(StrategyArtifactCleanupService.class);
     }
 
-    private com.exchange.platform.research.service.StrategyIdentityService identities() {
-        return research.getBean(com.exchange.platform.research.service.StrategyIdentityService.class);
+    private StrategyIdentityService identities() {
+        return research.getBean(StrategyIdentityService.class);
     }
 
-    private com.exchange.platform.research.service.StrategyImplementationService implementations() {
-        return research.getBean(com.exchange.platform.research.service.StrategyImplementationService.class);
+    private StrategyImplementationService implementations() {
+        return research.getBean(StrategyImplementationService.class);
     }
 
     /** Independent S admission creates no P/H/B business objects. */
@@ -3463,7 +3605,7 @@ class StrategyTemplateIntegrationTest {
         ObjectNode request = json.createObjectNode().put("implementationCode", "custom-complete").put("version", "1.0.0")
             .put("templateCode", "g4-complete").put("templateVersion", "1.0.0").put("fileName", "complete.py")
             .put("description", "isolated G4 cleanup")
-            .put("sourceBase64", java.util.Base64.getEncoder().encodeToString(source))
+            .put("sourceBase64", Base64.getEncoder().encodeToString(source))
             .put("expectedDigest", HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(source)));
         request.putObject("values");
         return request;
@@ -3483,12 +3625,12 @@ class StrategyTemplateIntegrationTest {
         JsonNode preview = cleanup().preview("custom-complete", "1.0.0");
         assertThat(preview.at("/impact/canClean").asBoolean()).as(preview.toString()).isTrue();
         String token = preview.path("id").asText();
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> cleanup().confirm("custom-complete", "9.0.0", token))
-            .isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class);
+        Assertions.assertThatThrownBy(() -> cleanup().confirm("custom-complete", "9.0.0", token))
+            .isInstanceOf(BusinessException.class);
         sql.update("UPDATE research_strategy_artifact_cleanup SET expires_at='2000-01-01' WHERE id=?", token);
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> cleanup().confirm("custom-complete", "1.0.0", token))
+        Assertions.assertThatThrownBy(() -> cleanup().confirm("custom-complete", "1.0.0", token))
             .hasMessageContaining("过期");
-        com.exchange.platform.research.api.response.StrategyImplementationView staleAvailable = implementations().get("custom-complete", "1.0.0");
+        StrategyImplementationView staleAvailable = implementations().get("custom-complete", "1.0.0");
         String confirmation = cleanup().preview("custom-complete", "1.0.0").path("id").asText();
         String originalDeclaration = sql.queryForObject("SELECT declaration_json FROM research_strategy_implementation_version WHERE digest=?", String.class, digest);
         JsonNode deleted = cleanup().confirm("custom-complete", "1.0.0", confirmation);
@@ -3497,12 +3639,12 @@ class StrategyTemplateIntegrationTest {
         assertThat(sql.queryForObject("SELECT content IS NULL AND cleaned_at IS NOT NULL FROM research_strategy_artifact WHERE digest=?", Boolean.class, digest)).isTrue();
         assertThat(sql.queryForObject("SELECT declaration_json FROM research_strategy_implementation_version WHERE digest=?", String.class, digest)).isEqualTo(originalDeclaration);
         assertThat(implementations().get("custom-complete", "1.0.0").artifactStatus()).isEqualTo("CLEANED");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> implementations().originalContent("custom-complete", "1.0.0")).hasMessageContaining("ARTIFACT_CLEANED");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> implementations().check("custom-complete", "1.0.0")).hasMessageContaining("ARTIFACT_CLEANED");
-        assertThat(research.getBean(com.exchange.platform.research.service.StrategyTemplateService.class).get("g4-complete", "1.0.0").availability()).isEqualTo("UNAVAILABLE");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> research.getBean(com.exchange.platform.research.service.StrategyTemplateService.class)
+        Assertions.assertThatThrownBy(() -> implementations().originalContent("custom-complete", "1.0.0")).hasMessageContaining("ARTIFACT_CLEANED");
+        Assertions.assertThatThrownBy(() -> implementations().check("custom-complete", "1.0.0")).hasMessageContaining("ARTIFACT_CLEANED");
+        assertThat(research.getBean(StrategyTemplateService.class).get("g4-complete", "1.0.0").availability()).isEqualTo("UNAVAILABLE");
+        Assertions.assertThatThrownBy(() -> research.getBean(StrategyTemplateService.class)
             .retainCandidate("g4-new-template", "1.0.0", "stale successful admission", staleAvailable))
-            .isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class);
+            .isInstanceOf(BusinessException.class);
         String url = root().replace("strategy-templates", "strategy-implementations") + "/custom-complete/versions/1.0.0";
         JsonNode denied = json.readTree(new RestTemplate().postForObject(url + "/cleanup-previews", null, String.class));
         assertThat(denied.path("code").asInt()).isNotZero();
@@ -3524,7 +3666,7 @@ class StrategyTemplateIntegrationTest {
         String token = cleanup().preview("custom-complete", "1.0.0").path("id").asText();
         sql.execute("CREATE TRIGGER g4_fail_audit BEFORE UPDATE ON research_strategy_artifact_cleanup FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='isolated rollback probe'");
         try {
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> cleanup().confirm("custom-complete", "1.0.0", token)).isInstanceOf(RuntimeException.class);
+            Assertions.assertThatThrownBy(() -> cleanup().confirm("custom-complete", "1.0.0", token)).isInstanceOf(RuntimeException.class);
             assertThat(implementations().get("custom-complete", "1.0.0").artifactStatus()).isEqualTo("PRESENT");
             assertThat(sql.queryForObject("SELECT confirmed_at FROM research_strategy_artifact_cleanup WHERE id=?", String.class, token)).isNull();
         } finally {
@@ -3539,13 +3681,13 @@ class StrategyTemplateIntegrationTest {
         ObjectNode document = g4UploadDocument();
         assertThat(g4Upload(document).path("code").asInt()).isZero();
         String digest = document.path("expectedDigest").asText();
-        com.exchange.platform.research.service.support.StrategyArtifactOperations operations =
-            research.getBean(com.exchange.platform.research.service.support.StrategyArtifactOperations.class);
+        StrategyArtifactOperations operations =
+            research.getBean(StrategyArtifactOperations.class);
         String operation = operations.begin(List.of(digest));
         JsonNode pinned = cleanup().preview("custom-complete", "1.0.0");
         assertThat(pinned.at("/impact/operations")).hasSize(1);
         assertThat(pinned.at("/impact/canClean").asBoolean()).isFalse();
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> cleanup().confirm("custom-complete", "1.0.0", pinned.path("id").asText())).hasMessageContaining("禁止清理");
+        Assertions.assertThatThrownBy(() -> cleanup().confirm("custom-complete", "1.0.0", pinned.path("id").asText())).hasMessageContaining("禁止清理");
         operations.completed(operation);
         // Seed an existing alternate identity sharing the digest to verify digest-wide rather than selected-version safety.
         sql.update("INSERT INTO research_strategy_implementation_version SELECT 'SIV-SHARED','shared-code',version,name,source,kind,stage,digest,declaration_json,registration_check_json,created_at FROM research_strategy_implementation_version WHERE digest=?", digest);
@@ -3554,7 +3696,7 @@ class StrategyTemplateIntegrationTest {
         String selected = shared.path("id").asText();
         cleanup().confirm("custom-complete", "1.0.0", selected);
         assertThat(implementations().get("shared-code", "1.0.0").artifactStatus()).isEqualTo("CLEANED");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> operations.begin(List.of(digest))).hasMessageContaining("ARTIFACT_CLEANED");
+        Assertions.assertThatThrownBy(() -> operations.begin(List.of(digest))).hasMessageContaining("ARTIFACT_CLEANED");
         registerImplementations();
         JsonNode builtin = cleanup().preview("builtin-selection", "1.1.0");
         assertThat(builtin.at("/impact/blockers").toString()).contains("BUILTIN_DEPLOYMENT_COPY_PRESENT");
@@ -3569,17 +3711,17 @@ class StrategyTemplateIntegrationTest {
         JsonNode preview = cleanup().preview("custom-complete", "1.0.0");
         assertThat(preview.at("/impact/canClean").asBoolean()).as(preview.toString()).isTrue();
         ExecutorService workers = Executors.newFixedThreadPool(2);
-        java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+        CountDownLatch start = new CountDownLatch(1);
         try {
             Future<Boolean> deletion = workers.submit(() -> {
                 start.await();
                 try { cleanup().confirm("custom-complete", "1.0.0", preview.path("id").asText()); return true; }
-                catch (com.exchange.platform.common.core.exception.BusinessException rejected) { return false; }
+                catch (BusinessException rejected) { return false; }
             });
             Future<Boolean> enabling = workers.submit(() -> {
                 start.await();
                 try { identities().setActive(strategy, true); return true; }
-                catch (com.exchange.platform.common.core.exception.BusinessException rejected) { return false; }
+                catch (BusinessException rejected) { return false; }
             });
             start.countDown();
             boolean cleaned = deletion.get(30, TimeUnit.SECONDS);
@@ -3646,35 +3788,35 @@ class StrategyTemplateIntegrationTest {
         ObjectNode events = draft.putObject("events");
         events.putObject("DECISION").put("unit", "TRADING_DAY").put("interval", 1);
         events.putObject("EXIT_RISK").put("unit", "TRADING_DAY").put("interval", 1);
-        com.exchange.platform.research.api.request.StrategySaveRequest parentRequest =
-            new com.exchange.platform.research.api.request.StrategySaveRequest("g4-queued-parent", "parent", "",
+        StrategySaveRequest parentRequest =
+            new StrategySaveRequest("g4-queued-parent", "parent", "",
                 json.createArrayNode(), json.createArrayNode(), draft, null);
         String parent = identities().create(parentRequest).id();
         identities().setActive(parent, false);
         identities().setActive(child.path("strategyId").asText(), false);
         JsonNode preview = cleanup().preview("custom-complete", "1.0.0");
         assertThat(preview.at("/impact/canClean").asBoolean()).isTrue();
-        com.exchange.platform.research.service.StrategyVersionService versions =
-            research.getBean(com.exchange.platform.research.service.StrategyVersionService.class);
-        List<java.util.concurrent.Callable<?>> writes = List.of(
-            () -> identities().create(new com.exchange.platform.research.api.request.StrategySaveRequest(
+        StrategyVersionService versions =
+            research.getBean(StrategyVersionService.class);
+        List<Callable<?>> writes = List.of(
+            () -> identities().create(new StrategySaveRequest(
                 "g4-queued-new", "new", "", json.createArrayNode(), json.createArrayNode(), draft, null)),
-            () -> identities().update(parent, new com.exchange.platform.research.api.request.StrategySaveRequest(
+            () -> identities().update(parent, new StrategySaveRequest(
                 "g4-queued-parent", "updated", "", json.createArrayNode(), json.createArrayNode(), draft, 0L)),
             () -> identities().setActive(parent, true),
             () -> versions.restore(child.path("strategyId").asText(), "1.0.0", 0));
         ExecutorService workers = Executors.newFixedThreadPool(writes.size());
         List<Future<Boolean>> results = new ArrayList<>();
-        org.springframework.transaction.support.TransactionTemplate tx = new org.springframework.transaction.support.TransactionTemplate(
-            research.getBean(org.springframework.transaction.PlatformTransactionManager.class));
-        tx.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
+        TransactionTemplate tx = new TransactionTemplate(
+            research.getBean(PlatformTransactionManager.class));
+        tx.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
         try {
             tx.executeWithoutResult(status -> {
-                research.getBean(com.exchange.platform.research.mapper.StrategyArtifactCleanupMapper.class).lockArtifactGate();
-                for (java.util.concurrent.Callable<?> write : writes) {
+                research.getBean(StrategyArtifactCleanupMapper.class).lockArtifactGate();
+                for (Callable<?> write : writes) {
                     results.add(workers.submit(() -> {
                         try { write.call(); return true; }
-                        catch (com.exchange.platform.common.core.exception.BusinessException rejected) { return false; }
+                        catch (BusinessException rejected) { return false; }
                     }));
                 }
                 try {
@@ -3688,8 +3830,8 @@ class StrategyTemplateIntegrationTest {
             for (Future<Boolean> result : results) {
                 assertThat(result.get(30, TimeUnit.SECONDS)).isFalse();
             }
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> versions.publish(child.path("strategyId").asText(), "2.0.0", 0))
-                .isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class);
+            Assertions.assertThatThrownBy(() -> versions.publish(child.path("strategyId").asText(), "2.0.0", 0))
+                .isInstanceOf(BusinessException.class);
             assertThat(identities().get(parent).revision()).isZero();
             assertThat(identities().get(parent).status()).isEqualTo("INACTIVE");
         } finally {
@@ -3720,11 +3862,11 @@ class StrategyTemplateIntegrationTest {
             assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_position WHERE account_id=? AND quantity>0",
                 Integer.class, account)).isEqualTo(2);
         }
-        StrategyEventView queued = runtime().trigger(instance.id(), "EXIT_RISK", java.time.LocalDateTime.parse("2026-12-23T09:14:00"), "HISTORICAL");
+        StrategyEventView queued = runtime().trigger(instance.id(), "EXIT_RISK", LocalDateTime.parse("2026-12-23T09:14:00"), "HISTORICAL");
         JsonNode independent = independentCleanupPreview();
         ExecutorService worker = Executors.newFixedThreadPool(2);
-        g4RemoteEntered = new java.util.concurrent.CountDownLatch(1);
-        g4RemoteRelease = new java.util.concurrent.CountDownLatch(1);
+        g4RemoteEntered = new CountDownLatch(1);
+        g4RemoteRelease = new CountDownLatch(1);
         g5HoldCalendar = adopting;
         Future<?> slow = worker.submit(() -> {
             if (adopting) {
@@ -3779,8 +3921,8 @@ class StrategyTemplateIntegrationTest {
         String unbound = hAccount("g5-admission", "one", "1000.00");
         sql.execute("CREATE TRIGGER g5_admission_failure BEFORE INSERT ON research_strategy_instance FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='isolated S admission rollback'");
         try {
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> hBind(publication, unbound, "g5-admission", "one"))
-                .isInstanceOf(org.springframework.dao.DataAccessException.class);
+            Assertions.assertThatThrownBy(() -> hBind(publication, unbound, "g5-admission", "one"))
+                .isInstanceOf(DataAccessException.class);
         } finally { sql.execute("DROP TRIGGER g5_admission_failure"); }
         assertThat(sql.queryForObject("SELECT instance_id FROM research_historical_binding WHERE account_id=?", String.class, unbound)).isNull();
         JsonNode independent = independentCleanupPreview();
@@ -3788,15 +3930,15 @@ class StrategyTemplateIntegrationTest {
         try {
             for (String table : List.of("research_account", "research_historical_binding")) {
                 String key = table.equals("research_account") ? "id" : "account_id";
-                try (java.sql.Connection holder = DriverManager.getConnection(jdbcUrl(), "root", "")) {
+                try (Connection holder = DriverManager.getConnection(jdbcUrl(), "root", "")) {
                     holder.setAutoCommit(false);
-                    try (java.sql.PreparedStatement lock = holder.prepareStatement("SELECT * FROM " + table + " WHERE " + key + " IN (?,?) FOR UPDATE")) {
+                    try (PreparedStatement lock = holder.prepareStatement("SELECT * FROM " + table + " WHERE " + key + " IN (?,?) FOR UPDATE")) {
                         lock.setString(1, account);
                         lock.setString(2, unbound);
-                        try (java.sql.ResultSet row = lock.executeQuery()) { assertThat(row.next()).isTrue(); }
+                        try (ResultSet row = lock.executeQuery()) { assertThat(row.next()).isTrue(); }
                         assertBusy(worker, () -> hBind(publication, account, "g5-busy", "one"));
                         assertBusy(worker, () -> runtime().control(stopped.id(), stopped.revision(), true));
-                        assertBusy(worker, () -> runtime().create(new com.exchange.platform.research.api.request.StrategyInstanceCreateRequest(
+                        assertBusy(worker, () -> runtime().create(new StrategyInstanceCreateRequest(
                             publication.path("strategyId").asText(), "1.0.0", "HISTORICAL_BACKTEST", unbound, "one",
                             json.valueToTree(Map.of("DECISION", "09:14:00", "EXIT_RISK", "09:14:00")))));
                         assertBusy(worker, () -> {
@@ -3822,9 +3964,9 @@ class StrategyTemplateIntegrationTest {
 
     private JsonNode independentCleanupPreview() throws Exception {
         ObjectNode document = g4UploadDocument().put("version", "2.0.0").put("templateCode", "g5-unrelated");
-        byte[] source = new String(java.util.Base64.getDecoder().decode(document.path("sourceBase64").asText()), StandardCharsets.UTF_8)
+        byte[] source = new String(Base64.getDecoder().decode(document.path("sourceBase64").asText()), StandardCharsets.UTF_8)
             .replace("'version': '1.0.0'", "'version': '2.0.0'").getBytes(StandardCharsets.UTF_8);
-        document.put("sourceBase64", java.util.Base64.getEncoder().encodeToString(source));
+        document.put("sourceBase64", Base64.getEncoder().encodeToString(source));
         document.put("expectedDigest", HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(source)));
         JsonNode admitted = g4Upload(document);
         assertThat(admitted.path("code").asInt()).as(admitted.toString()).isZero();
@@ -3833,10 +3975,10 @@ class StrategyTemplateIntegrationTest {
         return preview;
     }
 
-    private void assertBusy(ExecutorService worker, java.util.concurrent.Callable<?> action) throws Exception {
+    private void assertBusy(ExecutorService worker, Callable<?> action) throws Exception {
         Future<?> result = worker.submit(() -> {
-            org.assertj.core.api.Assertions.assertThatThrownBy(action::call)
-                .isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class)
+            Assertions.assertThatThrownBy(action::call)
+                .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("HISTORICAL_STATE_BUSY");
         });
         result.get(3, TimeUnit.SECONDS);
@@ -3844,8 +3986,8 @@ class StrategyTemplateIntegrationTest {
 
 
     /** Resolve the real B application from the isolated research context. */
-    private com.exchange.platform.research.service.BacktestTaskService backtests() {
-        return research.getBean(com.exchange.platform.research.service.BacktestTaskService.class);
+    private BacktestTaskService backtests() {
+        return research.getBean(BacktestTaskService.class);
     }
 
     /** Fixed published identity and exact money, independent of H/P objects. */
@@ -3860,7 +4002,7 @@ class StrategyTemplateIntegrationTest {
     void b01FixedConfigurationOriginalAndSideEffectBoundaries() throws Exception {
         JsonNode publication = hPublication("b01-fixed", "0.5", List.of("000001.SZ"));
         ObjectNode request = b01Request(publication, "b01-fixed-key");
-        com.exchange.platform.research.api.response.BacktestTaskView saved = backtests().create(request);
+        BacktestTaskView saved = backtests().create(request);
         assertThat(saved.status()).isEqualTo("CONFIGURED");
         assertThat(saved.request()).isEqualTo(request);
         assertThat(saved.plan().path("versions").path(publication.path("id").asText()).path("snapshot"))
@@ -3891,14 +4033,14 @@ class StrategyTemplateIntegrationTest {
     void b01ConcurrentIdempotencyAndReferenceFailureRollback() throws Exception {
         JsonNode publication = hPublication("b01-concurrent", "0.5", List.of("000001.SZ"));
         ObjectNode request = b01Request(publication, "b01-concurrent-key");
-        java.util.concurrent.ExecutorService worker = Executors.newFixedThreadPool(3);
+        ExecutorService worker = Executors.newFixedThreadPool(3);
         try {
-            List<Future<com.exchange.platform.research.api.response.BacktestTaskView>> futures = new ArrayList<>();
+            List<Future<BacktestTaskView>> futures = new ArrayList<>();
             for (int i = 0; i < 3; i++) {
                 futures.add(worker.submit(() -> backtests().create(request)));
             }
             String id = futures.get(0).get(30, TimeUnit.SECONDS).id();
-            for (Future<com.exchange.platform.research.api.response.BacktestTaskView> future : futures) {
+            for (Future<BacktestTaskView> future : futures) {
                 assertThat(future.get(30, TimeUnit.SECONDS).id()).isEqualTo(id);
             }
         } finally {
@@ -3907,13 +4049,13 @@ class StrategyTemplateIntegrationTest {
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_task", Integer.class)).isEqualTo(1);
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_artifact_reference", Integer.class))
                 .isEqualTo(1);
-        org.assertj.core.api.Assertions
+        Assertions
                 .assertThatThrownBy(() -> backtests().create(request.deepCopy().put("initialCapital", "1.00")))
                 .hasMessageContaining("创建身份");
         sql.execute(
                 "CREATE TRIGGER b01_fail BEFORE INSERT ON research_backtest_artifact_reference FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='isolated rollback'");
         try {
-            org.assertj.core.api.Assertions
+            Assertions
                     .assertThatThrownBy(
                             () -> backtests().create(request.deepCopy().put("requestKey", "b01-rollback-key")))
                     .isInstanceOf(RuntimeException.class);
@@ -3934,13 +4076,13 @@ class StrategyTemplateIntegrationTest {
         sql.update("UPDATE research_strategy SET status='INACTIVE'");
         JsonNode oldPreview = cleanup().preview("custom-complete", "1.0.0");
         assertThat(oldPreview.at("/impact/canClean").asBoolean()).isTrue();
-        com.exchange.platform.research.api.response.BacktestTaskView task = backtests()
+        BacktestTaskView task = backtests()
                 .create(b01Request(parent, "b01-composite-key"));
         JsonNode impact = cleanup().preview("custom-complete", "1.0.0");
         assertThat(impact.at("/impact/backtestTasks/0/id").asText()).isEqualTo(task.id());
         assertThat(impact.at("/impact/canClean").asBoolean()).isFalse();
         assertThat(impact.at("/impact/blockers").toString()).contains("BACKTESTTASKS");
-        org.assertj.core.api.Assertions
+        Assertions
                 .assertThatThrownBy(() -> cleanup().confirm("custom-complete", "1.0.0", oldPreview.path("id").asText()))
                 .hasMessageContaining("变化");
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_artifact_reference WHERE task_id=?",
@@ -3962,8 +4104,8 @@ class StrategyTemplateIntegrationTest {
         JsonNode publication = g3Publication("b01-race", false);
         sql.update("UPDATE research_strategy SET status='INACTIVE'");
         JsonNode preview = cleanup().preview("custom-complete", "1.0.0");
-        java.util.concurrent.ExecutorService worker = Executors.newFixedThreadPool(2);
-        java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+        ExecutorService worker = Executors.newFixedThreadPool(2);
+        CountDownLatch start = new CountDownLatch(1);
         try {
             Future<Boolean> created = worker.submit(() -> {
                 start.await();
@@ -3993,7 +4135,7 @@ class StrategyTemplateIntegrationTest {
             assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_artifact_reference", Integer.class))
                     .isEqualTo(a ? 1 : 0);
             if (b) {
-                org.assertj.core.api.Assertions
+                Assertions
                         .assertThatThrownBy(() -> backtests().create(b01Request(publication, "b01-after-clean")))
                         .isInstanceOf(RuntimeException.class);
             }
@@ -4014,10 +4156,10 @@ class StrategyTemplateIntegrationTest {
         assertThat(b01Http("", request.deepCopy().put("benchmarkCode", "missing-index")).path("code").asInt())
                 .isNotZero();
         sql.update("UPDATE md_market_trade_cal SET pretrade_date='2026-12-18' WHERE cal_date='2026-12-23'");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> backtests().create(request))
+        Assertions.assertThatThrownBy(() -> backtests().create(request))
                 .hasMessageContaining("日历");
         sql.update("DELETE FROM md_market_trade_cal WHERE cal_date='2026-12-23'");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> backtests().create(request))
+        Assertions.assertThatThrownBy(() -> backtests().create(request))
                 .hasMessageContaining("日历");
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_task", Integer.class)).isZero();
     }
@@ -4027,7 +4169,7 @@ class StrategyTemplateIntegrationTest {
     void b01StageModeAndOldBuildRefusal() throws Exception {
         hPublication("b01-stage-seed", "0.5", List.of("000001.SZ"));
         JsonNode stage = executableStages("b01-stages", Map.of());
-        com.exchange.platform.research.api.response.BacktestTaskView saved = backtests()
+        BacktestTaskView saved = backtests()
                 .create(b01Request(stage, "b01-stages-key"));
         assertThat(saved.plan().path("versions").path(stage.path("id").asText()).at("/snapshot/raw/mode").asText())
                 .isEqualTo("STAGE");
@@ -4040,7 +4182,7 @@ class StrategyTemplateIntegrationTest {
         JsonNode old = createComplete("b01-legacy", "template-complete", Map.of("universe", List.of("000001.SZ")));
         JsonNode published = release(old.path("id").asText(), "1.0.0", 0).path("data");
         assertThat(published.path("id").asText()).isNotBlank();
-        org.assertj.core.api.Assertions
+        Assertions
                 .assertThatThrownBy(() -> backtests().create(b01Request(published, "b01-legacy-key")))
                 .hasMessageContaining("原声明版本没有固定投资算法");
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_task", Integer.class)).isEqualTo(1);
@@ -4057,14 +4199,14 @@ class StrategyTemplateIntegrationTest {
     void b01BrowserCreatesAndReloadsFixedTaskThroughGateway() throws Exception {
         JsonNode publication = hPublication("b01-browser", "0.5", List.of("000001.SZ"));
         String strategyId = publication.path("strategyId").asText();
-        com.exchange.platform.research.service.StrategyIdentityService identities =
-                research.getBean(com.exchange.platform.research.service.StrategyIdentityService.class);
+        StrategyIdentityService identities =
+                research.getBean(StrategyIdentityService.class);
         for (int patch = 1; patch <= 20; patch++) {
-            com.exchange.platform.research.api.response.StrategyView identity = identities.get(strategyId);
+            StrategyView identity = identities.get(strategyId);
             ObjectNode draft = (ObjectNode) identity.draft().deepCopy();
             ((ObjectNode) draft.at("/template/values")).put("target-exposure",
-                    new java.math.BigDecimal(patch).movePointLeft(2).toPlainString());
-            identities.update(strategyId, new com.exchange.platform.research.api.request.StrategySaveRequest(
+                    new BigDecimal(patch).movePointLeft(2).toPlainString());
+            identities.update(strategyId, new StrategySaveRequest(
                     identity.code(), identity.name(), identity.description(), identity.styleTags(), identity.methodTags(),
                     draft, identity.revision()));
             assertThat(release(strategyId, "1.0." + patch, patch).path("code").asInt()).isZero();
@@ -4140,7 +4282,7 @@ class StrategyTemplateIntegrationTest {
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_task", Integer.class)).isZero();
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_artifact_reference", Integer.class)).isZero();
         Files.write(directory.resolve("runner-coverage.json"), coverage);
-        com.exchange.platform.research.api.response.BacktestTaskView task = backtests().create(request);
+        BacktestTaskView task = backtests().create(request);
         assertThat(task.plan().at("/environment/benchmark/targetCode").asText()).isEqualTo("B01.TEST");
         assertThat(task.plan().at("/environment/startDate").asText()).isEqualTo("2026-12-19");
         assertThat(task.plan().path("tradingDays").get(0).asText()).isEqualTo("2026-12-21");
@@ -4160,18 +4302,18 @@ class StrategyTemplateIntegrationTest {
         JsonNode preview = cleanup().preview("custom-complete", "1.0.0");
         ExecutorService worker = Executors.newSingleThreadExecutor();
         List<Future<Boolean>> results = new ArrayList<>();
-        org.springframework.transaction.support.TransactionTemplate tx = new org.springframework.transaction.support.TransactionTemplate(
-                research.getBean(org.springframework.transaction.PlatformTransactionManager.class));
-        tx.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
+        TransactionTemplate tx = new TransactionTemplate(
+                research.getBean(PlatformTransactionManager.class));
+        tx.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
         try {
             tx.executeWithoutResult(status -> {
-                research.getBean(com.exchange.platform.research.mapper.StrategyArtifactCleanupMapper.class)
+                research.getBean(StrategyArtifactCleanupMapper.class)
                         .lockArtifactGate();
                 results.add(worker.submit(() -> {
                     try {
                         backtests().create(b01Request(publication, "b01-queued-key"));
                         return true;
-                    } catch (com.exchange.platform.common.core.exception.BusinessException rejected) {
+                    } catch (BusinessException rejected) {
                         return false;
                     }
                 }));
@@ -4200,18 +4342,18 @@ class StrategyTemplateIntegrationTest {
         sql.update("UPDATE research_strategy SET status='INACTIVE'");
         JsonNode preview = cleanup().preview("custom-complete", "1.0.0");
         assertThat(preview.at("/impact/canClean").asBoolean()).isTrue();
-        org.springframework.transaction.PlatformTransactionManager actualManager = research.getBean(
-                org.springframework.transaction.PlatformTransactionManager.class);
-        java.util.concurrent.CountDownLatch prepared = new java.util.concurrent.CountDownLatch(1);
-        java.util.concurrent.CountDownLatch cleaned = new java.util.concurrent.CountDownLatch(1);
-        org.springframework.transaction.PlatformTransactionManager observedManager =
-                new org.springframework.transaction.PlatformTransactionManager() {
+        PlatformTransactionManager actualManager = research.getBean(
+                PlatformTransactionManager.class);
+        CountDownLatch prepared = new CountDownLatch(1);
+        CountDownLatch cleaned = new CountDownLatch(1);
+        PlatformTransactionManager observedManager =
+                new PlatformTransactionManager() {
                     /** Pause only B's final transaction entry, after real S/A/M/Python preparation returns. */
                     @Override
-                    public org.springframework.transaction.TransactionStatus getTransaction(
-                            org.springframework.transaction.TransactionDefinition definition) {
+                    public TransactionStatus getTransaction(
+                            TransactionDefinition definition) {
                         assertThat(definition.getIsolationLevel()).isEqualTo(
-                                org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
+                                TransactionDefinition.ISOLATION_READ_COMMITTED);
                         prepared.countDown();
                         try {
                             assertThat(cleaned.await(30, TimeUnit.SECONDS)).isTrue();
@@ -4224,32 +4366,32 @@ class StrategyTemplateIntegrationTest {
 
                     /** Commit uses the production transaction manager unchanged. */
                     @Override
-                    public void commit(org.springframework.transaction.TransactionStatus status) {
+                    public void commit(TransactionStatus status) {
                         actualManager.commit(status);
                     }
 
                     /** Rollback uses the production transaction manager unchanged. */
                     @Override
-                    public void rollback(org.springframework.transaction.TransactionStatus status) {
+                    public void rollback(TransactionStatus status) {
                         actualManager.rollback(status);
                     }
                 };
-        com.exchange.platform.research.service.BacktestTaskService observed =
-                new com.exchange.platform.research.service.impl.BacktestTaskServiceImpl(
-                        research.getBean(com.exchange.platform.research.mapper.BacktestTaskMapper.class),
-                        research.getBean(com.exchange.platform.research.service.StrategyVersionService.class),
-                        research.getBean(com.exchange.platform.research.service.StrategyRunnerService.class),
-                        research.getBean(com.exchange.platform.research.service.support.StrategyRunnerCompiler.class),
-                        research.getBean(com.exchange.platform.research.service.support.PublishedTradingCalendar.class),
-                        research.getBean(com.exchange.platform.research.service.support.TradingDayWindow.class),
-                        research.getBean(com.exchange.platform.research.service.support.AccountBenchmarkResolver.class),
-                        research.getBean(com.exchange.platform.research.service.support.StrategyRunnerSources.class),
-                        research.getBean(ObjectMapper.class), research.getBean(java.time.Clock.class), observedManager, "0.00");
+        BacktestTaskService observed =
+                new BacktestTaskServiceImpl(
+                        research.getBean(BacktestTaskMapper.class),
+                        research.getBean(StrategyVersionService.class),
+                        research.getBean(StrategyRunnerService.class),
+                        research.getBean(StrategyRunnerCompiler.class),
+                        research.getBean(PublishedTradingCalendar.class),
+                        research.getBean(TradingDayWindow.class),
+                        research.getBean(AccountBenchmarkResolver.class),
+                        research.getBean(StrategyRunnerSources.class),
+                        research.getBean(ObjectMapper.class), research.getBean(Clock.class), observedManager, "0.00");
         ExecutorService worker = Executors.newSingleThreadExecutor();
         try {
-            Future<?> creation = worker.submit(() -> org.assertj.core.api.Assertions.assertThatThrownBy(
+            Future<?> creation = worker.submit(() -> Assertions.assertThatThrownBy(
                     () -> observed.create(b01Request(publication, "b01-final-gate-key")))
-                    .isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class)
+                    .isInstanceOf(BusinessException.class)
                     .hasMessageContaining("ARTIFACT_CLEANED_OR_MISSING"));
             assertThat(prepared.await(30, TimeUnit.SECONDS)).as("all remote preparation returned").isTrue();
             assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_task", Integer.class)).isZero();
@@ -4271,10 +4413,10 @@ class StrategyTemplateIntegrationTest {
     void b01KnownUnsupportedCustomInputIsRejectedBeforeNewReference() throws Exception {
         hPublication("b01-sdk-seed", "0.5", List.of("000001.SZ"));
         ObjectNode upload = g4UploadDocument();
-        byte[] bytes = new String(java.util.Base64.getDecoder().decode(upload.path("sourceBase64").asText()),
+        byte[] bytes = new String(Base64.getDecoder().decode(upload.path("sourceBase64").asText()),
                 StandardCharsets.UTF_8)
                 .replace("'code': 'market-assets'", "'code': 'metric-series'").getBytes(StandardCharsets.UTF_8);
-        upload.put("sourceBase64", java.util.Base64.getEncoder().encodeToString(bytes));
+        upload.put("sourceBase64", Base64.getEncoder().encodeToString(bytes));
         upload.put("expectedDigest", HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)));
         JsonNode admission = g4Upload(upload);
         assertThat(admission.path("code").asInt()).as(admission.toString()).isNotZero();
@@ -4286,7 +4428,7 @@ class StrategyTemplateIntegrationTest {
     @Test
     void b01DevelopmentFixedConfigurationRetainsOriginalDeclaration() throws Exception {
         JsonNode publication = g3Publication("b01-development", false, true);
-        com.exchange.platform.research.api.response.BacktestTaskView saved = backtests()
+        BacktestTaskView saved = backtests()
                 .create(b01Request(publication, "b01-development-key"));
         assertThat(implementations().get("custom-complete", "1.0.0").source()).isEqualTo("DEVELOPMENT");
         assertThat(saved.plan().path("versions").path(publication.path("id").asText()).path("snapshot"))
@@ -4303,7 +4445,7 @@ class StrategyTemplateIntegrationTest {
         JsonNode publication = hPublication("b01-closed", "0.5", List.of("000001.SZ"));
         ObjectNode request = b01Request(publication, "b01-closed-key")
                 .put("startDate", "2026-12-19").put("endDate", "2026-12-20");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> backtests().create(request))
+        Assertions.assertThatThrownBy(() -> backtests().create(request))
                 .hasMessageContaining("请求区间没有交易日");
         assertThat(request.path("startDate").asText()).isEqualTo("2026-12-19");
         assertThat(request.path("endDate").asText()).isEqualTo("2026-12-20");
@@ -4312,12 +4454,12 @@ class StrategyTemplateIntegrationTest {
                 .isZero();
     }
     /** Resolve the production B orchestrator; test drivers do not implement its event loop. */
-    private com.exchange.platform.research.service.BacktestExecutionService b02() {
-        return research.getBean(com.exchange.platform.research.service.BacktestExecutionService.class);
+    private BacktestExecutionService b02() {
+        return research.getBean(BacktestExecutionService.class);
     }
 
     /** Original-plan start with server-owned attempt identity. */
-    private com.exchange.platform.research.api.response.BacktestAttemptView b02Start(String task, String key) {
+    private BacktestAttemptView b02Start(String task, String key) {
         return b02().start(task, json.createObjectNode().put("requestKey", key));
     }
 
@@ -4327,11 +4469,11 @@ class StrategyTemplateIntegrationTest {
         JsonNode p = hPublication("b02-clock", "0.5", List.of("000001.SZ"));
         sql.update("UPDATE type_exchange_data.h_price SET close=11 WHERE trade_date='2026-12-23'");
         String task = backtests().create(b01Request(p, "b02-clock-task").put("initialCapital", "1000.00")).id();
-        com.exchange.platform.research.api.response.BacktestAttemptView accepted = b02Start(task, "b02-clock-start");
+        BacktestAttemptView accepted = b02Start(task, "b02-clock-start");
         assertThat(accepted.status()).isEqualTo("QUEUED");
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account", Integer.class)).isZero();
         b02().work();
-        com.exchange.platform.research.api.response.BacktestAttemptView done = b02().get(task, accepted.id());
+        BacktestAttemptView done = b02().get(task, accepted.id());
         assertThat(done.status()).as(done.toString()).isEqualTo("SUCCEEDED");
         assertThat(done.completedDays()).isEqualTo(2);
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_order WHERE status='FILLED'", Integer.class))
@@ -4349,7 +4491,7 @@ class StrategyTemplateIntegrationTest {
         assertThat(b02().events(task, done.id(), 1, 100).total()).isGreaterThan(20);
         assertThat(b02Start(task, "b02-clock-start").id()).isEqualTo(done.id());
         String other = backtests().create(b01Request(p, "b02-other-task")).id();
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> b02().get(other, done.id())).hasMessageContaining("不属于");
+        Assertions.assertThatThrownBy(() -> b02().get(other, done.id())).hasMessageContaining("不属于");
         sql.update("DELETE FROM type_exchange_data.h_price");
         Files.writeString(directory.resolve("runner-coverage.json"), "[]");
         assertThat(b02().get(task, done.id())).isEqualTo(done);
@@ -4358,8 +4500,8 @@ class StrategyTemplateIntegrationTest {
     }
 
     /** Resolve production result management; no replacement accounting or calculation service. */
-    private com.exchange.platform.research.service.BacktestResultService b06() {
-        return research.getBean(com.exchange.platform.research.service.BacktestResultService.class);
+    private BacktestResultService b06() {
+        return research.getBean(BacktestResultService.class);
     }
 
     /** Real B/S/H/Python execution and original analysis provide explicit matrix identities. */
@@ -4426,17 +4568,17 @@ class StrategyTemplateIntegrationTest {
         assertThat(matrix.at("/columns/0/basis/samples/returnSamples").asInt()).isEqualTo(2);
         assertThat(matrix.at("/columns/1/basis/samples/returnSamples").asInt()).isEqualTo(1);
         for (String dimension : List.of("interval", "version", "parameters", "capital", "benchmark", "samples", "availability")) {
-            assertThat(java.util.stream.StreamSupport.stream(matrix.path("differences").spliterator(), false)
+            assertThat(StreamSupport.stream(matrix.path("differences").spliterator(), false)
                     .filter(item -> dimension.equals(item.path("dimension").asText())).findFirst().orElseThrow()
                     .path("different").asBoolean()).as(dimension).isTrue();
         }
         assertThat(matrix.at("/columns/1/basis/benchmark/targetCode").asText()).isEqualTo("B06.TEST");
         ObjectNode swapped = one.deepCopy().put("taskId", two.path("taskId").asText());
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> b06().get(swapped.path("taskId").asText(), attempt)).hasMessageContaining("不属于");
+        Assertions.assertThatThrownBy(() -> b06().get(swapped.path("taskId").asText(), attempt)).hasMessageContaining("不属于");
         selection.withArray("results").set(0, swapped);
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> b06().compare(selection)).hasMessageContaining("不属于");
+        Assertions.assertThatThrownBy(() -> b06().compare(selection)).hasMessageContaining("不属于");
         selection.withArray("results").set(0, two);
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> b06().compare(selection)).hasMessageContaining("不同");
+        Assertions.assertThatThrownBy(() -> b06().compare(selection)).hasMessageContaining("不同");
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_analysis WHERE status='SUCCEEDED'", Integer.class)).isEqualTo(2);
     }
 
@@ -4454,7 +4596,7 @@ class StrategyTemplateIntegrationTest {
         try {
             ObjectNode failed = json.createObjectNode().put("revision", 1);
             failed.putArray("labels").add("a-first").add("z-fail");
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> b06().labels(task, attempt, failed)).isInstanceOf(RuntimeException.class);
+            Assertions.assertThatThrownBy(() -> b06().labels(task, attempt, failed)).isInstanceOf(RuntimeException.class);
             assertThat(b06().get(task, attempt).path("annotation")).isEqualTo(before);
         } finally {
             sql.execute("DROP TRIGGER b06_fail_tag");
@@ -4469,7 +4611,7 @@ class StrategyTemplateIntegrationTest {
                     try {
                         b06().labels(task, attempt, request);
                         return true;
-                    } catch (com.exchange.platform.common.core.exception.BusinessException conflict) {
+                    } catch (BusinessException conflict) {
                         assertThat(conflict.getMessage()).contains("标签已变化");
                         return false;
                     }
@@ -4483,14 +4625,14 @@ class StrategyTemplateIntegrationTest {
         for (String bad : List.of("", " leading", "trailing ", "a\n", "x".repeat(65), "e\u0301")) {
             ObjectNode request = json.createObjectNode().put("revision", 2);
             request.putArray("labels").add(bad);
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> b06().labels(task, attempt, request)).isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class);
+            Assertions.assertThatThrownBy(() -> b06().labels(task, attempt, request)).isInstanceOf(BusinessException.class);
         }
         ObjectNode duplicate = json.createObjectNode().put("revision", 2);
         duplicate.putArray("labels").add("same").add("same");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> b06().labels(task, attempt, duplicate)).hasMessageContaining("重复");
+        Assertions.assertThatThrownBy(() -> b06().labels(task, attempt, duplicate)).hasMessageContaining("重复");
         ObjectNode extra = initial.deepCopy().put("automaticLabels", "forged");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> b06().labels(task, attempt, extra)).hasMessageContaining("字段");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> b06().list(0, 101, null, null, null, null, null, null)).hasMessageContaining("分页");
+        Assertions.assertThatThrownBy(() -> b06().labels(task, attempt, extra)).hasMessageContaining("字段");
+        Assertions.assertThatThrownBy(() -> b06().list(0, 101, null, null, null, null, null, null)).hasMessageContaining("分页");
     }
 
     /** Cancelled/failed originals remain diagnostic, and cannot silently become formal comparison columns. */
@@ -4501,15 +4643,15 @@ class StrategyTemplateIntegrationTest {
         ObjectNode two = b06Run(publication, "b06-good-two", true);
         String task = backtests().create(b01Request(publication, "b06-cancel-task").put("initialCapital", "1000.00")).id();
         String cancelled = b02Start(task, "b06-cancel-start").id();
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> b06().get(task, cancelled)).hasMessageContaining("尚未终结");
+        Assertions.assertThatThrownBy(() -> b06().get(task, cancelled)).hasMessageContaining("尚未终结");
         b02().cancel(task, cancelled);
         b02().maintain();
         assertThat(b06().get(task, cancelled).at("/analysis/status").asText()).isEqualTo("NOT_FORMED");
         ObjectNode selection = json.createObjectNode();
         selection.putArray("results").add(one).add(two.deepCopy().put("analysisId", one.path("analysisId").asText()));
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> b06().compare(selection)).hasMessageContaining("不属于");
+        Assertions.assertThatThrownBy(() -> b06().compare(selection)).hasMessageContaining("不属于");
         selection.withArray("results").set(1, json.createObjectNode().put("taskId", task).put("attemptId", cancelled).put("analysisId", one.path("analysisId").asText()));
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> b06().compare(selection)).isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class);
+        Assertions.assertThatThrownBy(() -> b06().compare(selection)).isInstanceOf(BusinessException.class);
         String failed = b02().start(task, json.createObjectNode().put("requestKey", "b06-failed-start").put("previousAttemptId", cancelled)).id();
         sql.update("DELETE FROM type_exchange_data.h_price");
         b02().work();
@@ -4543,16 +4685,16 @@ class StrategyTemplateIntegrationTest {
         assets.addObject().put("assetCode", "600000.SH").put("exchangeCode", "SSE")
                 .put("currencyCode", "CNY").put("listDate", "2000-01-01").putNull("delistDate");
         ((ObjectNode) coverage.get(0)).put("definitionHash",
-                com.exchange.platform.research.service.support.StrategyRunnerProtocol.hash(assets));
+                StrategyRunnerProtocol.hash(assets));
         Files.writeString(directory.resolve("runner-coverage.json"), coverage.toString());
         ObjectNode request = b01Request(publication, "b06-source-replay-task")
                 .put("startDate", "2026-12-15").put("endDate", "2026-12-18").put("initialCapital", "1000.00");
         ObjectNode identity = b06Execute(request, "b06-source-replay");
         String accountId = b02().get(identity.path("taskId").asText(), identity.path("attemptId").asText()).accountId();
         assertThat(sql.queryForObject("SELECT total_assets FROM research_account_snapshot WHERE account_id=? AND trade_date='2026-12-18'",
-                java.math.BigDecimal.class, accountId)).isEqualByComparingTo("1004.32");
+                BigDecimal.class, accountId)).isEqualByComparingTo("1004.32");
         assertThat(sql.queryForObject("SELECT reference_price FROM research_account_order WHERE account_id=? AND side='BUY' LIMIT 1",
-                java.math.BigDecimal.class, accountId)).isEqualByComparingTo("10.32");
+                BigDecimal.class, accountId)).isEqualByComparingTo("10.32");
         assertThat(b06().get(identity.path("taskId").asText(), identity.path("attemptId").asText()).toString()).contains("600000.SH");
         // A deliberately removed observed row is a missing-input test, never a successful substitute value.
         sql.update("DELETE FROM type_exchange_data.h_price WHERE trade_date='2026-12-17'");
@@ -4576,7 +4718,7 @@ class StrategyTemplateIntegrationTest {
         research.close();
         startResearch(false, "1.00");
         try {
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> backtests().create(
+            Assertions.assertThatThrownBy(() -> backtests().create(
                     b01Request(publication, "b06-fee-new"))).hasMessageContaining("零费用");
             assertThat(backtests().check(task).path("dependenciesAvailable").asBoolean()).isFalse();
             String first = b02().start(task, json.createObjectNode().put("requestKey", "b06-fee-attempt-one")).id();
@@ -4593,7 +4735,7 @@ class StrategyTemplateIntegrationTest {
             assertThat(b02().get(task, retry).status()).isEqualTo("SUCCEEDED");
             assertThat(backtests().get(task).plan()).isEqualTo(originalPlan);
             assertThat(sql.queryForObject("SELECT COALESCE(SUM(fee),0) FROM research_account_order WHERE account_id=?",
-                    java.math.BigDecimal.class, b02().get(task, retry).accountId())).isEqualByComparingTo("0");
+                    BigDecimal.class, b02().get(task, retry).accountId())).isEqualByComparingTo("0");
         } finally {
             research.close();
             startResearch(false);
@@ -4639,7 +4781,7 @@ class StrategyTemplateIntegrationTest {
             cleanup().confirm("custom-complete", "1.0.0", preview.path("id").asText());
             assertThat(implementations().get("custom-complete", "1.0.0").artifactStatus()).isEqualTo("CLEANED");
             assertThat(sql.queryForObject("SELECT content IS NULL FROM research_strategy_artifact WHERE digest=(SELECT digest FROM research_strategy_implementation_version WHERE implementation_code='custom-complete')", Boolean.class)).isTrue();
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> b02().start(one.path("taskId").asText(), json.createObjectNode().put("requestKey", "b06-no-retry-success").put("previousAttemptId", savedKey))).hasMessageContaining("仅可显式");
+            Assertions.assertThatThrownBy(() -> b02().start(one.path("taskId").asText(), json.createObjectNode().put("requestKey", "b06-no-retry-success").put("previousAttemptId", savedKey))).hasMessageContaining("仅可显式");
             stop(pythonProcess);
             sql.update("DELETE FROM type_exchange_data.h_price");
             Files.writeString(directory.resolve("runner-coverage.json"), "[]");
@@ -4661,8 +4803,8 @@ class StrategyTemplateIntegrationTest {
     }
 
     /** Resolve the production B analysis boundary; every calculation uses the real Python service. */
-    private com.exchange.platform.research.service.BacktestAnalysisService b04() {
-        return research.getBean(com.exchange.platform.research.service.BacktestAnalysisService.class);
+    private BacktestAnalysisService b04() {
+        return research.getBean(BacktestAnalysisService.class);
     }
 
     /** Full B/S/H execution, Decimal performance, scoped original paging and dependency-offline reads. */
@@ -4673,7 +4815,7 @@ class StrategyTemplateIntegrationTest {
         String task = backtests().create(b01Request(publication, "b04-original-task").put("initialCapital", "1000.00")).id();
         String attempt = b02Start(task, "b04-original-start").id();
         assertThat(b04().latest(task, attempt).path("status").asText()).isEqualTo("NOT_FORMED");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> b04().form(task, attempt)).hasMessageContaining("完整成功");
+        Assertions.assertThatThrownBy(() -> b04().form(task, attempt)).hasMessageContaining("完整成功");
         b02().work();
         assertThat(b02().get(task, attempt).status()).isEqualTo("SUCCEEDED");
         JsonNode original = b04().form(task, attempt);
@@ -4692,10 +4834,10 @@ class StrategyTemplateIntegrationTest {
                 .isEqualTo("0.523809523809523810");
         assertThat(b04().facts(task, attempt, id, "assets", 1, 1, null, null, null).total()).isEqualTo(2);
         assertThat(b04().facts(task, attempt, id, "ledger", 1, 100, null, null, null).total()).isGreaterThan(1);
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> b04().facts(task, attempt, id, "fills", 0, 101, null, null, null))
+        Assertions.assertThatThrownBy(() -> b04().facts(task, attempt, id, "fills", 0, 101, null, null, null))
                 .hasMessageContaining("分页");
         String other = backtests().create(b01Request(publication, "b04-other-task")).id();
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> b04().get(other, attempt, id)).hasMessageContaining("不属于");
+        Assertions.assertThatThrownBy(() -> b04().get(other, attempt, id)).hasMessageContaining("不属于");
         String savedInput = sql.queryForObject("SELECT input_json FROM research_backtest_analysis WHERE id=?", String.class, id);
         assertThat(json.readTree(savedInput).at("/returnsInput/origin/capital").asText()).isEqualTo("1000.00");
         assertThat(json.readTree(savedInput).at("/orders/0/calculation/result/grossAmount").asText()).isEqualTo("500.00");
@@ -4723,13 +4865,13 @@ class StrategyTemplateIntegrationTest {
         String attempt = b02Start(task, "b04-concurrent-start").id();
         b02().work();
         Files.writeString(directory.resolve("control.json"), "{\"mode\":\"fail-analysis\"}");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> b04().form(task, attempt)).hasMessageContaining("失败");
+        Assertions.assertThatThrownBy(() -> b04().form(task, attempt)).hasMessageContaining("失败");
         assertThat(b04().latest(task, attempt).path("status").asText()).isEqualTo("FAILED");
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_analysis WHERE status='SUCCEEDED'", Integer.class)).isZero();
         Files.writeString(directory.resolve("control.json"), "{}");
         sql.execute("CREATE TRIGGER b04_fail_success BEFORE INSERT ON research_backtest_analysis FOR EACH ROW BEGIN IF NEW.status='SUCCEEDED' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='injected analysis SQL failure'; END IF; END");
         try {
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> b04().form(task, attempt)).hasMessageContaining("失败");
+            Assertions.assertThatThrownBy(() -> b04().form(task, attempt)).hasMessageContaining("失败");
             assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_analysis WHERE status='SUCCEEDED'", Integer.class)).isZero();
         } finally {
             sql.execute("DROP TRIGGER b04_fail_success");
@@ -4754,7 +4896,7 @@ class StrategyTemplateIntegrationTest {
         String attempt = b02Start(task, "b04-contract-start").id();
         b02().work();
         Files.writeString(directory.resolve("control.json"), "{\"mode\":\"tamper-analysis\"}");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> b04().form(task, attempt)).hasMessageContaining("失败");
+        Assertions.assertThatThrownBy(() -> b04().form(task, attempt)).hasMessageContaining("失败");
         Files.writeString(directory.resolve("control.json"), "{}");
         String returnId = b02().get(task, attempt).returnId();
         String accountId = b02().get(task, attempt).accountId();
@@ -4763,7 +4905,7 @@ class StrategyTemplateIntegrationTest {
         oversized.put("resourceEvidence", "x".repeat(9 * 1024 * 1024));
         sql.update("UPDATE research_account_return SET input_json=? WHERE id=?", json.writeValueAsString(oversized), returnId);
         try {
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> b04().form(task, attempt)).hasMessageContaining("8MiB");
+            Assertions.assertThatThrownBy(() -> b04().form(task, attempt)).hasMessageContaining("8MiB");
         } finally {
             sql.update("UPDATE research_account_return SET input_json=? WHERE id=?", json.writeValueAsString(original), returnId);
         }
@@ -4774,7 +4916,7 @@ class StrategyTemplateIntegrationTest {
             waitFor(() -> Files.exists(directory.resolve("analysis-entered")));
             sql.update("UPDATE research_account_snapshot_head SET invalidated_by='during-compute' WHERE account_id=?", accountId);
             Files.writeString(directory.resolve("analysis-release"), "release");
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> pending.get(10, TimeUnit.SECONDS)).hasCauseInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class);
+            Assertions.assertThatThrownBy(() -> pending.get(10, TimeUnit.SECONDS)).hasCauseInstanceOf(BusinessException.class);
         } finally {
             Files.writeString(directory.resolve("analysis-release"), "release");
             Files.writeString(directory.resolve("control.json"), "{}");
@@ -4862,23 +5004,23 @@ class StrategyTemplateIntegrationTest {
         String task = backtests().create(b01Request(publication, "b04-invalid-task").put("initialCapital", "1000.00")).id();
         String cancelled = b02Start(task, "b04-cancelled-start").id();
         b02().cancel(task, cancelled);
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> b04().form(task, cancelled)).hasMessageContaining("完整成功");
+        Assertions.assertThatThrownBy(() -> b04().form(task, cancelled)).hasMessageContaining("完整成功");
         b02().maintain();
         String attempt = b02().start(task, json.createObjectNode().put("requestKey", "b04-valid-start").put("previousAttemptId", cancelled)).id();
         b02().work();
         String account = b02().get(task, attempt).accountId();
         sql.update("UPDATE research_account_snapshot_head SET invalidated_by='fixture' WHERE account_id=?", account);
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> b04().form(task, attempt)).hasMessageContaining("依据已变化");
+        Assertions.assertThatThrownBy(() -> b04().form(task, attempt)).hasMessageContaining("依据已变化");
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_analysis WHERE status='SUCCEEDED'", Integer.class)).isZero();
         sql.update("UPDATE research_account_snapshot_head SET invalidated_by=NULL WHERE account_id=?", account);
         JsonNode original = b04().form(task, attempt);
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> b04().get(task, cancelled, original.path("id").asText())).hasMessageContaining("不属于");
+        Assertions.assertThatThrownBy(() -> b04().get(task, cancelled, original.path("id").asText())).hasMessageContaining("不属于");
         String failedTask = backtests().create(b01Request(publication, "b04-failed-task")).id();
         String failed = b02Start(failedTask, "b04-failed-start").id();
         sql.update("DELETE FROM type_exchange_data.h_price WHERE trade_date='2026-12-23'");
         b02().work();
         assertThat(b02().get(failedTask, failed).status()).isEqualTo("FAILED");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> b04().form(failedTask, failed)).hasMessageContaining("完整成功");
+        Assertions.assertThatThrownBy(() -> b04().form(failedTask, failed)).hasMessageContaining("完整成功");
     }
 
     /** Concurrent acceptance, deterministic failure location, new retry identities and queued cancellation. */
@@ -4896,20 +5038,20 @@ class StrategyTemplateIntegrationTest {
             pool.shutdownNow();
         }
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_backtest_attempt", Integer.class)).isEqualTo(1);
-        com.exchange.platform.research.api.response.BacktestAttemptView original = b02().list(task, 1, 20).records().get(0);
+        BacktestAttemptView original = b02().list(task, 1, 20).records().get(0);
         sql.update("DELETE FROM type_exchange_data.h_price WHERE trade_date='2026-12-23'");
         b02().work();
-        com.exchange.platform.research.api.response.BacktestAttemptView failed = b02().get(task, original.id());
+        BacktestAttemptView failed = b02().get(task, original.id());
         assertThat(failed.status()).as(failed.toString()).isEqualTo("FAILED");
         assertThat(failed.diagnostic().toString()).contains("2026-12-23", "000001.SZ", "DS_STOCK_DAILY_PRICE");
         assertThat(failed.returnId()).isNull();
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> b02Start(task, "b02-unobserved"))
+        Assertions.assertThatThrownBy(() -> b02Start(task, "b02-unobserved"))
                 .hasMessageContaining("显式");
         sql.update("INSERT INTO type_exchange_data.h_price VALUES('000001.SZ','2026-12-23',10,10)");
-        com.exchange.platform.research.api.response.BacktestAttemptView retry = b02().start(task,
+        BacktestAttemptView retry = b02().start(task,
                 json.createObjectNode().put("requestKey", "b02-retry-start").put("previousAttemptId", failed.id()));
         b02().work();
-        com.exchange.platform.research.api.response.BacktestAttemptView done = b02().get(task, retry.id());
+        BacktestAttemptView done = b02().get(task, retry.id());
         assertThat(done.status()).as(done.toString()).isEqualTo("SUCCEEDED");
         assertThat(done.accountId()).isNotEqualTo(failed.accountId());
         assertThat(done.instanceId()).isNotEqualTo(failed.instanceId());
@@ -4934,7 +5076,7 @@ class StrategyTemplateIntegrationTest {
             waitFor(() -> Files.exists(directory.resolve("runner-entered")));
             String event = b02().get(task, id).currentEventId();
             assertThat(event).isNotNull();
-            assertThat(research.getBean(com.exchange.platform.research.mapper.StrategyEventMapper.class).work()).isEmpty();
+            assertThat(research.getBean(StrategyEventMapper.class).work()).isEmpty();
             b02().cancel(task, id);
             assertThat(runtime().event(event).status()).isEqualTo("CANCELLED");
             Files.writeString(directory.resolve("runner-release"), "release");
@@ -4961,7 +5103,7 @@ class StrategyTemplateIntegrationTest {
         String task = backtests().create(b01Request(p, "b02-signal-task").put("initialCapital", "1000.00")).id();
         String id = b02Start(task, "b02-signal-start").id();
         b02().work();
-        com.exchange.platform.research.api.response.BacktestAttemptView done = b02().get(task, id);
+        BacktestAttemptView done = b02().get(task, id);
         assertThat(done.status()).as(done.toString()).isEqualTo("SUCCEEDED");
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_decision WHERE JSON_UNQUOTE(JSON_EXTRACT(result_json,'$.status'))='NO_DECISION'", Integer.class)).isPositive();
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_order WHERE status='FILLED'", Integer.class)).isEqualTo(1);
@@ -4972,12 +5114,12 @@ class StrategyTemplateIntegrationTest {
     @Test
     void b02LongOriginalIntervalKeepsEveryPublishedTradingDay() throws Exception {
         JsonNode p = hPublication("b02-long", "0", List.of("000001.SZ"));
-        java.time.LocalDate first = java.time.LocalDate.parse("2025-10-01");
-        java.time.LocalDate last = first.plusDays(400);
+        LocalDate first = LocalDate.parse("2025-10-01");
+        LocalDate last = first.plusDays(400);
         sql.update("DELETE FROM md_market_trade_cal");
-        java.time.LocalDate previous = first.minusDays(2);
+        LocalDate previous = first.minusDays(2);
         for (int offset = -1; offset <= 401; offset++) {
-            java.time.LocalDate day = first.plusDays(offset);
+            LocalDate day = first.plusDays(offset);
             boolean open = List.of(-1, 0, 200, 400, 401).contains(offset);
             sql.update("INSERT INTO md_market_trade_cal VALUES(?,?,?)", day, open ? 1 : 0, previous);
             if (open) {
@@ -4993,7 +5135,7 @@ class StrategyTemplateIntegrationTest {
                 .put("startDate", first.toString()).put("endDate", last.toString())).id();
         String id = b02Start(task, "b02-long-start").id();
         b02().work();
-        com.exchange.platform.research.api.response.BacktestAttemptView done = b02().get(task, id);
+        BacktestAttemptView done = b02().get(task, id);
         assertThat(done.status()).as(done.toString()).isEqualTo("SUCCEEDED");
         assertThat(done.completedDays()).isEqualTo(3);
         assertThat(done.logicalTime().toLocalDate()).isEqualTo(last);
@@ -5009,21 +5151,21 @@ class StrategyTemplateIntegrationTest {
         sql.update("UPDATE md_market_trade_cal SET is_open=0 WHERE cal_date='2026-12-21'");
         sql.update("UPDATE md_market_trade_cal SET pretrade_date='2026-12-18' WHERE cal_date='2026-12-22'");
         sql.update("UPDATE type_exchange_data.h_price SET close=11,pre_close=10 WHERE trade_date='2026-12-22'");
-        com.exchange.platform.research.service.StrategyIdentityService identities = research.getBean(
-                com.exchange.platform.research.service.StrategyIdentityService.class);
-        com.exchange.platform.research.api.response.StrategyView identity = identities.get(original.path("strategyId").asText());
+        StrategyIdentityService identities = research.getBean(
+                StrategyIdentityService.class);
+        StrategyView identity = identities.get(original.path("strategyId").asText());
         ObjectNode draft = (ObjectNode) identity.draft().deepCopy();
         for (JsonNode event : draft.path("events")) {
             ((ObjectNode) event).put("interval", 2);
         }
-        identities.update(identity.id(), new com.exchange.platform.research.api.request.StrategySaveRequest(
+        identities.update(identity.id(), new StrategySaveRequest(
                 identity.code(), identity.name(), identity.description(), identity.styleTags(), identity.methodTags(), draft, identity.revision()));
         JsonNode p = release(identity.id(), "1.1.0", 1).path("data");
         String task = backtests().create(b01Request(p, "b02-holiday-task").put("initialCapital", "1000.00")
                 .put("startDate", "2026-12-18").put("endDate", "2026-12-22")).id();
         String id = b02Start(task, "b02-holiday-start").id();
         b02().work();
-        com.exchange.platform.research.api.response.BacktestAttemptView done = b02().get(task, id);
+        BacktestAttemptView done = b02().get(task, id);
         assertThat(done.status()).as(done.toString()).isEqualTo("SUCCEEDED");
         assertThat(done.completedDays()).isEqualTo(2);
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_order WHERE status='FILLED' AND effective_date='2026-12-22'", Integer.class)).isEqualTo(1);
@@ -5071,12 +5213,12 @@ class StrategyTemplateIntegrationTest {
         String task = backtests().create(b01Request(p, "b02-init-task").put("initialCapital", "1000.00")).id();
         String id = b02Start(task, "b02-init-start").id();
         sql.update("UPDATE research_backtest_attempt SET status='RUNNING',worker_token='dead-worker',lease_until=NOW()-INTERVAL 1 DAY WHERE id=?", id);
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> research.getBean(
-                com.exchange.platform.research.service.BacktestAccountService.class).initialize(task, id)).hasMessageContaining("失效");
+        Assertions.assertThatThrownBy(() -> research.getBean(
+                BacktestAccountService.class).initialize(task, id)).hasMessageContaining("失效");
         b02().maintain();
         assertThat(b02().get(task, id).status()).isEqualTo("FAILED");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> research.getBean(
-                com.exchange.platform.research.service.BacktestAccountService.class).initialize(task, id)).hasMessageContaining("失效");
+        Assertions.assertThatThrownBy(() -> research.getBean(
+                BacktestAccountService.class).initialize(task, id)).hasMessageContaining("失效");
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account", Integer.class)).isZero();
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_historical_binding", Integer.class)).isZero();
     }
@@ -5140,7 +5282,7 @@ class StrategyTemplateIntegrationTest {
         String task = backtests().create(b01Request(p, "b02-interrupt-task").put("initialCapital", "1000.00")).id();
         String id = b02Start(task, "b02-interrupt-start").id();
         sql.update("UPDATE research_backtest_attempt SET status='RUNNING',worker_token='dead-worker',lease_until=NOW()+INTERVAL 1 DAY WHERE id=?", id);
-        JsonNode binding = research.getBean(com.exchange.platform.research.service.BacktestAccountService.class).initialize(task, id);
+        JsonNode binding = research.getBean(BacktestAccountService.class).initialize(task, id);
         sql.update("UPDATE research_backtest_attempt SET lease_until=NOW()-INTERVAL 1 DAY WHERE id=?", id);
         b02().maintain();
         assertThat(b02().get(task, id).status()).isEqualTo("FAILED");
@@ -5207,7 +5349,7 @@ class StrategyTemplateIntegrationTest {
         String task = backtests().create(b01Request(p, "b02-actions-task").put("initialCapital", "1000.00").put("endDate", "2026-12-24")).id();
         String id = b02Start(task, "b02-actions-start").id();
         b02().work();
-        com.exchange.platform.research.api.response.BacktestAttemptView done = b02().get(task, id);
+        BacktestAttemptView done = b02().get(task, id);
         assertThat(done.status()).as(done.toString()).isEqualTo("SUCCEEDED");
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_action WHERE account_id=?", Integer.class, done.accountId())).isEqualTo(1);
         String result = sql.queryForObject("SELECT result_json FROM research_account_return WHERE id=?", String.class, done.returnId());
@@ -5234,7 +5376,7 @@ class StrategyTemplateIntegrationTest {
             String task = backtests().create(b01Request(parent, "b02-composite-task-" + development).put("initialCapital", "1000.00")).id();
             String id = b02Start(task, "b02-composite-start-" + development).id();
             b02().work();
-            com.exchange.platform.research.api.response.BacktestAttemptView done = b02().get(task, id);
+            BacktestAttemptView done = b02().get(task, id);
             assertThat(done.status()).as(done.toString()).isEqualTo("SUCCEEDED");
             JsonNode state = storedJson("SELECT state_json FROM research_strategy_instance WHERE id=?", done.instanceId());
             assertThat(state.path("nodes").size()).isEqualTo(2);
@@ -5257,8 +5399,8 @@ class StrategyTemplateIntegrationTest {
         ObjectNode request = b01Request(p, "b03-life-key").put("initialCapital", "1000.00")
                 .put("startDate", "2026-12-23").put("endDate", "2026-12-23");
         String task = backtests().create(request).id();
-        com.exchange.platform.research.service.BacktestAccountService service = research
-                .getBean(com.exchange.platform.research.service.BacktestAccountService.class);
+        BacktestAccountService service = research
+                .getBean(BacktestAccountService.class);
         JsonNode one = service.initialize(task, "one");
         String account = one.at("/account/id").asText();
         assertThat(one.at("/account/initialCash").asText()).isEqualTo("1000.00");
@@ -5271,30 +5413,30 @@ class StrategyTemplateIntegrationTest {
                 Integer.class)).isEqualTo(2);
         String conflict = hAccount(task, "conflict", "999.00");
         hBind(p, conflict, task, "conflict");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.initialize(task, "conflict"))
+        Assertions.assertThatThrownBy(() -> service.initialize(task, "conflict"))
                 .hasMessageContaining("原B计划冲突");
-        java.time.OffsetDateTime close = java.time.OffsetDateTime.parse("2026-12-23T15:00:00+08:00");
-        com.exchange.platform.research.api.response.AccountSnapshotView first = service.close(task, "one", close);
+        OffsetDateTime close = OffsetDateTime.parse("2026-12-23T15:00:00+08:00");
+        AccountSnapshotView first = service.close(task, "one", close);
         assertThat(first.totalAssets()).isEqualTo("1000.00");
         assertThat(service.close(task, "one", close).id()).isEqualTo(first.id());
         assertThat(service.initialize(task, "one").at("/account/id").asText()).isEqualTo(account);
-        com.exchange.platform.research.api.response.AccountReturnView result = service.returns(task, "one", close,
+        AccountReturnView result = service.returns(task, "one", close,
                 "b03-return");
         assertThat(json.readTree(result.resultJson()).at("/summary/intervalReturn").asText())
                 .isEqualTo("0.000000000000000000");
         assertThat(json.readTree(result.inputJson()).at("/origin/capital").asText()).isEqualTo("1000.00");
         service.terminate(task, "one", close);
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.close(task, "one", close))
+        Assertions.assertThatThrownBy(() -> service.close(task, "one", close))
                 .isInstanceOf(RuntimeException.class);
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.initialize(task, "one"))
+        Assertions.assertThatThrownBy(() -> service.initialize(task, "one"))
                 .hasMessageContaining("终结");
         assertThat(service.original(task, "one").at("/account/id").asText()).isEqualTo(account);
-        assertThat(research.getBean(com.exchange.platform.research.service.AccountReturnService.class)
+        assertThat(research.getBean(AccountReturnService.class)
                 .historical(hc(task, "one", "2026-12-23T15:00:00"), account, result.id()).resultJson())
                 .isEqualTo(result.resultJson());
-        org.assertj.core.api.Assertions
+        Assertions
                 .assertThatThrownBy(
-                        () -> research.getBean(com.exchange.platform.research.service.AccountSnapshotService.class)
+                        () -> research.getBean(AccountSnapshotService.class)
                                 .historical(hc(task, "two", "2026-12-23T15:00:00"), account, first.id()))
                 .isInstanceOf(RuntimeException.class);
         assertThat(service.original(task, "two").at("/binding/active").asBoolean()).isTrue();
@@ -5313,14 +5455,14 @@ class StrategyTemplateIntegrationTest {
                 "UPDATE type_exchange_data.h_price SET close=11 WHERE full_symbol='000001.SZ' AND trade_date='2026-12-23'");
         HistoricalContext close = hc("b03-first", "one", "2026-12-23T15:00:00");
         history().advance(close, id);
-        com.exchange.platform.research.service.AccountSnapshotService snapshots = research
-                .getBean(com.exchange.platform.research.service.AccountSnapshotService.class);
-        com.exchange.platform.research.service.AccountReturnService returns = research
-                .getBean(com.exchange.platform.research.service.AccountReturnService.class);
+        AccountSnapshotService snapshots = research
+                .getBean(AccountSnapshotService.class);
+        AccountReturnService returns = research
+                .getBean(AccountReturnService.class);
         sql.execute(
                 "CREATE TRIGGER b03_fail BEFORE INSERT ON research_account_snapshot_position FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='b03 snapshot rollback'");
         try {
-            org.assertj.core.api.Assertions
+            Assertions
                     .assertThatThrownBy(
                             () -> snapshots.formHistorical(close, id, "close", close.businessTime().toLocalDate()))
                     .isInstanceOf(RuntimeException.class);
@@ -5331,7 +5473,7 @@ class StrategyTemplateIntegrationTest {
             sql.execute("DROP TRIGGER b03_fail");
         }
         sql.update("DELETE FROM type_exchange_data.h_price WHERE full_symbol='000001.SZ' AND trade_date='2026-12-23'");
-        org.assertj.core.api.Assertions
+        Assertions
                 .assertThatThrownBy(
                         () -> snapshots.formHistorical(close, id, "missing-price", close.businessTime().toLocalDate()))
                 .isInstanceOf(RuntimeException.class);
@@ -5339,14 +5481,14 @@ class StrategyTemplateIntegrationTest {
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_snapshot_request", Integer.class))
                 .isZero();
         sql.update("INSERT INTO type_exchange_data.h_price VALUES('000001.SZ','2026-12-23',11,10)");
-        com.exchange.platform.research.api.response.AccountSnapshotView first = snapshots.formHistorical(close, id,
+        AccountSnapshotView first = snapshots.formHistorical(close, id,
                 "close", close.businessTime().toLocalDate());
         assertThat(first.cash()).isEqualTo("500.00");
         assertThat(first.marketValue()).isEqualTo("550.00");
         assertThat(first.totalAssets()).isEqualTo("1050.00");
         assertThat(first.positions().get(0).price()).startsWith("11");
-        com.exchange.platform.research.api.response.AccountReturnView result = returns.calculateHistorical(close, id,
-                new com.exchange.platform.research.api.request.AccountReturnRequest("first-return",
+        AccountReturnView result = returns.calculateHistorical(close, id,
+                new AccountReturnRequest("first-return",
                         close.businessTime().toLocalDate(), close.businessTime().toLocalDate()));
         JsonNode original = json.readTree(result.resultJson());
         assertThat(original.at("/points/0/nav").asText()).isEqualTo("1.050000000000000000");
@@ -5355,14 +5497,14 @@ class StrategyTemplateIntegrationTest {
         assertThat(original.at("/summary/intervalInvestmentPnl").asText()).isEqualTo("50.00");
         assertThat(snapshots.formHistorical(close, id, "close-again", close.businessTime().toLocalDate()).id())
                 .isEqualTo(first.id());
-        org.assertj.core.api.Assertions
+        Assertions
                 .assertThatThrownBy(() -> snapshots.form(id,
-                        new com.exchange.platform.research.api.request.AccountSnapshotRequest("daily",
+                        new AccountSnapshotRequest("daily",
                                 close.businessTime().toLocalDate())))
                 .isInstanceOf(RuntimeException.class);
-        org.assertj.core.api.Assertions
+        Assertions
                 .assertThatThrownBy(() -> snapshots.formHistorical(hc("b03-first", "one", "2026-12-24T15:00:00"), id,
-                        "unadvanced", java.time.LocalDate.parse("2026-12-24")))
+                        "unadvanced", LocalDate.parse("2026-12-24")))
                 .hasMessageContaining("逻辑时钟");
         Files.writeString(directory.resolve("h-events.json"), json.writeValueAsString(List.of(Map.of(
                 "ts_code", "000001.SZ", "end_date", "20251231", "ex_date", "20261224", "div_proc", "实施",
@@ -5374,13 +5516,13 @@ class StrategyTemplateIntegrationTest {
         history().advance(next, id);
         HistoricalContext nextClose = hc("b03-first", "one", "2026-12-24T15:00:00");
         history().advance(nextClose, id);
-        com.exchange.platform.research.api.response.AccountSnapshotView second = snapshots.formHistorical(nextClose, id,
+        AccountSnapshotView second = snapshots.formHistorical(nextClose, id,
                 "second-close", nextClose.businessTime().toLocalDate());
         assertThat(second.cash()).isEqualTo("550.00");
         assertThat(second.totalAssets()).isEqualTo("1100.00");
         assertThat(second.positions().get(0).quantity()).startsWith("55");
-        com.exchange.platform.research.api.response.AccountReturnView full = returns.calculateHistorical(nextClose, id,
-                new com.exchange.platform.research.api.request.AccountReturnRequest(
+        AccountReturnView full = returns.calculateHistorical(nextClose, id,
+                new AccountReturnRequest(
                         "second-return", close.businessTime().toLocalDate(), nextClose.businessTime().toLocalDate()));
         JsonNode fullResult = json.readTree(full.resultJson());
         assertThat(fullResult.at("/summary/intervalReturn").asText()).isEqualTo("0.100000000000000000");
@@ -5396,11 +5538,11 @@ class StrategyTemplateIntegrationTest {
     @Test
     void b03LongHistoricalCalendarSnapshotsAndReturnsRemainContinuous() throws Exception {
         JsonNode p = hPublication("b03-long", "0.5", List.of("000001.SZ"));
-        java.time.LocalDate first = java.time.LocalDate.parse("2025-11-18"),
-                last = java.time.LocalDate.parse("2026-12-23");
+        LocalDate first = LocalDate.parse("2025-11-18"),
+                last = LocalDate.parse("2026-12-23");
         sql.update("DELETE FROM md_market_trade_cal");
-        java.time.LocalDate previous = first.minusDays(1);
-        for (java.time.LocalDate day = first; !day.isAfter(last); day = day.plusDays(1)) {
+        LocalDate previous = first.minusDays(1);
+        for (LocalDate day = first; !day.isAfter(last); day = day.plusDays(1)) {
             boolean open = day.getDayOfWeek().getValue() <= 5;
             sql.update("INSERT INTO md_market_trade_cal VALUES(?,?,?)", day, open ? 1 : 0, previous);
             if (open) {
@@ -5409,15 +5551,15 @@ class StrategyTemplateIntegrationTest {
         }
         HistoricalContext initial = hc("b03-long", "one", first + "T09:14:00");
         String id = accounts()
-                .initializeHistorical(initial, new com.exchange.platform.research.api.request.AccountCreateRequest(
+                .initializeHistorical(initial, new AccountCreateRequest(
                         "long-initial", "long-initial", "long", null, "1000.00", null))
                 .id();
         history().bind(initial, id, p.path("strategyId").asText(), "1.0.0",
                 json.valueToTree(Map.of("DECISION", "15:00:00", "EXIT_RISK", "15:00:00")));
-        com.exchange.platform.research.service.AccountSnapshotService snapshots = research
-                .getBean(com.exchange.platform.research.service.AccountSnapshotService.class);
+        AccountSnapshotService snapshots = research
+                .getBean(AccountSnapshotService.class);
         int expected = 0;
-        for (java.time.LocalDate day = first; !day.isAfter(last); day = day.plusDays(1)) {
+        for (LocalDate day = first; !day.isAfter(last); day = day.plusDays(1)) {
             if (day.getDayOfWeek().getValue() > 5) {
                 continue;
             }
@@ -5427,10 +5569,10 @@ class StrategyTemplateIntegrationTest {
             expected++;
         }
         HistoricalContext close = hc("b03-long", "one", last + "T15:00:00");
-        com.exchange.platform.research.service.AccountReturnService returns = research
-                .getBean(com.exchange.platform.research.service.AccountReturnService.class);
-        com.exchange.platform.research.api.response.AccountReturnView result = returns.calculateHistorical(close, id,
-                new com.exchange.platform.research.api.request.AccountReturnRequest("long-return", first, last));
+        AccountReturnService returns = research
+                .getBean(AccountReturnService.class);
+        AccountReturnView result = returns.calculateHistorical(close, id,
+                new AccountReturnRequest("long-return", first, last));
         JsonNode original = json.readTree(result.resultJson());
         assertThat(original.path("points").size()).isEqualTo(expected);
         assertThat(original.at("/summary/status").asText()).isEqualTo("AVAILABLE");
@@ -5438,8 +5580,8 @@ class StrategyTemplateIntegrationTest {
         assertThat(original.path("points").get(expected - 1).path("tradeDate").asText()).isEqualTo(last.toString());
         assertThat(json.readTree(result.inputJson()).path("origin").path("capital").asText()).isEqualTo("1000.00");
         sql.update("UPDATE md_market_trade_cal SET pretrade_date='2020-01-01' WHERE cal_date=?", first.plusDays(370));
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> returns.calculateHistorical(close, id,
-                new com.exchange.platform.research.api.request.AccountReturnRequest("broken-calendar", first, last)))
+        Assertions.assertThatThrownBy(() -> returns.calculateHistorical(close, id,
+                new AccountReturnRequest("broken-calendar", first, last)))
                 .isInstanceOf(RuntimeException.class);
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_return", Integer.class)).isEqualTo(1);
     }
@@ -5454,12 +5596,12 @@ class StrategyTemplateIntegrationTest {
         history().adopt(hc("b03-holding", "one", "2026-12-23T09:14:00"), id, decision);
         history().advance(hc("b03-holding", "one", "2026-12-23T09:15:00"), id);
 
-        java.time.LocalDate first = java.time.LocalDate.parse("2026-12-01");
-        java.time.LocalDate last = java.time.LocalDate.parse("2028-01-05");
-        java.time.LocalDate previous = first.minusDays(1);
+        LocalDate first = LocalDate.parse("2026-12-01");
+        LocalDate last = LocalDate.parse("2028-01-05");
+        LocalDate previous = first.minusDays(1);
         sql.update("DELETE FROM md_market_trade_cal");
         sql.update("DELETE FROM type_exchange_data.h_price");
-        for (java.time.LocalDate day = first; !day.isAfter(last); day = day.plusDays(1)) {
+        for (LocalDate day = first; !day.isAfter(last); day = day.plusDays(1)) {
             boolean open = day.getDayOfWeek().getValue() <= 5;
             sql.update("INSERT INTO md_market_trade_cal VALUES(?,?,?)", day, open ? 1 : 0, previous);
             if (open) {
@@ -5476,7 +5618,7 @@ class StrategyTemplateIntegrationTest {
         assertThat(
                 sql.queryForObject("SELECT COUNT(*) FROM research_account_order WHERE status='FILLED'", Integer.class))
                 .isEqualTo(1);
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> history().advance(
+        Assertions.assertThatThrownBy(() -> history().advance(
                 hc("b03-holding", "one", "2027-12-31T15:00:00"), id)).isInstanceOf(RuntimeException.class);
     }
 
@@ -5493,8 +5635,8 @@ class StrategyTemplateIntegrationTest {
                 "B03.TEST");
         String task = backtests().create(request).id();
         sql.update("DELETE FROM md_market_asset_index");
-        com.exchange.platform.research.service.BacktestAccountService service = research
-                .getBean(com.exchange.platform.research.service.BacktestAccountService.class);
+        BacktestAccountService service = research
+                .getBean(BacktestAccountService.class);
         JsonNode created = service.initialize(task, "one");
         assertThat(created.at("/account/benchmark/targetCode").asText()).isEqualTo("B03.TEST");
         assertThat(created.at("/account/benchmark/targetName").asText()).isEqualTo("Original historical index");
@@ -5506,39 +5648,39 @@ class StrategyTemplateIntegrationTest {
     @Test
     void p01FixedIdentityOriginalReadAndAllManualGuards() throws Exception {
         JsonNode publication = runtimePublication("p01-fixed");
-        com.exchange.platform.research.api.response.PortfolioView saved = portfolios().create(p01Input(publication, "P01-FIXED"));
+        PortfolioView saved = portfolios().create(p01Input(publication, "P01-FIXED"));
         assertThat(saved.strategyVersionId()).isEqualTo(publication.path("id").asText());
-        assertThat(saved.assetTypes()).containsExactly(com.exchange.platform.common.core.enums.MarketAssetType.STOCK);
+        assertThat(saved.assetTypes()).containsExactly(MarketAssetType.STOCK);
         assertThat(saved.netValue()).isNull();
         assertThat(saved.capabilities().canCopy()).isFalse();
         assertThat(portfolios().page(null, "STRATEGY", "INDEPENDENT",
-                com.exchange.platform.common.core.enums.MarketAssetType.STOCK, "DRAFT", 1, 20).total()).isEqualTo(1);
+                MarketAssetType.STOCK, "DRAFT", 1, 20).total()).isEqualTo(1);
         release(publication.path("strategyId").asText(), "2.0.0", 0);
         sql.update("UPDATE research_strategy SET name='renamed',status='INACTIVE'");
         Files.writeString(directory.resolve("control.json"), "{\"mode\":\"timeout\"}");
         assertThat(portfolios().strategy(saved.id()).fixed().snapshot()).isEqualTo(publication.path("snapshot"));
         assertThat(portfolios().strategy(saved.id()).strategyStatus()).isEqualTo("INACTIVE");
-        com.exchange.platform.research.api.request.PortfolioSaveRequest original = p01Input(publication, "P01-FIXED");
-        com.exchange.platform.research.api.request.PortfolioSaveRequest edit = new com.exchange.platform.research.api.request.PortfolioSaveRequest(
+        PortfolioSaveRequest original = p01Input(publication, "P01-FIXED");
+        PortfolioSaveRequest edit = new PortfolioSaveRequest(
                 original.code(), "updated", null, saved.assetTypes(), null, saved.version(), "STRATEGY", "INDEPENDENT",
                 saved.strategyId(), saved.strategyVersion());
-        com.exchange.platform.research.api.response.PortfolioView updated = portfolios().update(saved.id(), edit);
+        PortfolioView updated = portfolios().update(saved.id(), edit);
         assertThat(updated.strategyVersionId()).isEqualTo(saved.strategyVersionId());
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> portfolios().update(saved.id(), edit)).hasMessageContaining("已变更");
+        Assertions.assertThatThrownBy(() -> portfolios().update(saved.id(), edit)).hasMessageContaining("已变更");
         String id = saved.id();
         long revision = updated.version();
         List<Runnable> rejected = List.of(
                 () -> portfolios().draft(id),
-                () -> portfolios().saveDraft(id, new com.exchange.platform.research.api.request.PortfolioDraftRequest(revision, List.of())),
+                () -> portfolios().saveDraft(id, new PortfolioDraftRequest(revision, List.of())),
                 () -> portfolios().validateDraft(id, revision),
                 () -> portfolios().equalWeightDraft(id, revision, 1),
-                () -> portfolios().copy(id, new com.exchange.platform.research.api.request.PortfolioCopyRequest("p01-copy", "copy", revision)),
-                () -> research.getBean(com.exchange.platform.research.service.PortfolioConfigurationService.class).submit(id, revision),
-                () -> research.getBean(com.exchange.platform.research.service.PortfolioConfigurationService.class).cancel(id, "forged", revision),
-                () -> research.getBean(com.exchange.platform.research.service.PortfolioValuationService.class).calculate(id,
-                        new com.exchange.platform.research.api.request.PortfolioValuationRequest(java.time.LocalDate.parse("2026-12-24"), null, null)));
+                () -> portfolios().copy(id, new PortfolioCopyRequest("p01-copy", "copy", revision)),
+                () -> research.getBean(PortfolioConfigurationService.class).submit(id, revision),
+                () -> research.getBean(PortfolioConfigurationService.class).cancel(id, "forged", revision),
+                () -> research.getBean(PortfolioValuationService.class).calculate(id,
+                        new PortfolioValuationRequest(LocalDate.parse("2026-12-24"), null, null)));
         for (Runnable action : rejected) {
-            org.assertj.core.api.Assertions.assertThatThrownBy(action::run).isInstanceOf(com.exchange.platform.common.core.exception.BusinessException.class);
+            Assertions.assertThatThrownBy(action::run).isInstanceOf(BusinessException.class);
         }
         for (String table : List.of("research_account", "research_backtest_task", "research_strategy_instance", "research_strategy_event",
                 "research_strategy_run", "research_portfolio_configuration", "research_portfolio_snapshot", "research_portfolio_draft_member")) {
@@ -5551,13 +5693,13 @@ class StrategyTemplateIntegrationTest {
     void p01TransitiveCleanupArchiveDeleteAndOriginalAfterCleanup() throws Exception {
         JsonNode child = g3Publication("p01-child", false);
         JsonNode parent = compositePublication(child, "p01-child", "p01-parent", "0.5");
-        com.exchange.platform.research.api.response.PortfolioView one = portfolios().create(p01Input(parent, "P01-ONE"));
-        com.exchange.platform.research.api.response.PortfolioView two = portfolios().create(p01Input(child, "P01-TWO"));
+        PortfolioView one = portfolios().create(p01Input(parent, "P01-ONE"));
+        PortfolioView two = portfolios().create(p01Input(child, "P01-TWO"));
         sql.update("UPDATE research_strategy SET status='INACTIVE'");
         JsonNode protectedImpact = cleanup().preview("custom-complete", "1.0.0");
         assertThat(protectedImpact.at("/impact/portfolios").size()).isEqualTo(2);
         assertThat(protectedImpact.at("/impact/blockers").toString()).contains("RECOVERABLE_PORTFOLIO");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> cleanup().confirm("custom-complete", "1.0.0", protectedImpact.path("id").asText()))
+        Assertions.assertThatThrownBy(() -> cleanup().confirm("custom-complete", "1.0.0", protectedImpact.path("id").asText()))
                 .hasMessageContaining("活跃引用");
         portfolios().archive(one.id(), one.version());
         assertThat(cleanup().preview("custom-complete", "1.0.0").at("/impact/canClean").asBoolean()).isFalse();
@@ -5568,7 +5710,7 @@ class StrategyTemplateIntegrationTest {
         cleanup().confirm("custom-complete", "1.0.0", released.path("id").asText());
         assertThat(portfolios().strategy(one.id()).artifactsRetained()).isFalse();
         assertThat(portfolios().strategy(one.id()).fixed().snapshot()).isEqualTo(parent.path("snapshot"));
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> portfolios().create(p01Input(parent, "P01-CLEANED")))
+        Assertions.assertThatThrownBy(() -> portfolios().create(p01Input(parent, "P01-CLEANED")))
                 .isInstanceOf(RuntimeException.class);
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio", Integer.class)).isEqualTo(1);
     }
@@ -5582,9 +5724,9 @@ class StrategyTemplateIntegrationTest {
         JsonNode stages = executableStages("p01-stages", Map.of());
         assertThat(portfolios().create(p01Input(stages, "P01-STAGES")).assetTypes()).hasSize(1);
         sql.update("UPDATE research_strategy SET status='INACTIVE'");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> portfolios().create(p01Input(stages, "P01-INACTIVE")))
+        Assertions.assertThatThrownBy(() -> portfolios().create(p01Input(stages, "P01-INACTIVE")))
                 .hasMessageContaining("停用");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> portfolios().create(new com.exchange.platform.research.api.request.PortfolioSaveRequest(
+        Assertions.assertThatThrownBy(() -> portfolios().create(new PortfolioSaveRequest(
                 "P01-UNPUBLISHED", "unpublished", null, List.of(), null, null, "STRATEGY", "INDEPENDENT", stages.path("strategyId").asText(), "9.9.9")))
                 .isInstanceOf(RuntimeException.class);
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio", Integer.class)).isEqualTo(2);
@@ -5603,7 +5745,7 @@ class StrategyTemplateIntegrationTest {
                     try {
                         portfolios().create(p01Input(publication, "P01-UNIQUE"));
                         return true;
-                    } catch (com.exchange.platform.common.core.exception.BusinessException conflict) {
+                    } catch (BusinessException conflict) {
                         return false;
                     }
                 }));
@@ -5614,25 +5756,25 @@ class StrategyTemplateIntegrationTest {
         }
         sql.execute("CREATE TRIGGER p01_fail BEFORE INSERT ON research_portfolio FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='isolated failure'");
         try {
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> portfolios().create(p01Input(publication, "P01-ROLLBACK")))
+            Assertions.assertThatThrownBy(() -> portfolios().create(p01Input(publication, "P01-ROLLBACK")))
                     .isInstanceOf(RuntimeException.class);
         } finally {
             sql.execute("DROP TRIGGER p01_fail");
         }
-        com.exchange.platform.research.api.response.PortfolioView row = portfolios().page(null, null, null, null, null, 1, 20).records().get(0);
+        PortfolioView row = portfolios().page(null, null, null, null, null, 1, 20).records().get(0);
         for (ObjectNode forged : List.of(
                 ((ObjectNode) json.valueToTree(p01Input(publication, "P01-INVALID"))).put("source", "ACCOUNT"),
                 ((ObjectNode) json.valueToTree(p01Input(publication, "P01-INVALID"))).put("strategyVersion", "9.9.9"))) {
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> portfolios().create(json.treeToValue(forged,
-                    com.exchange.platform.research.api.request.PortfolioSaveRequest.class))).isInstanceOf(Exception.class);
+            Assertions.assertThatThrownBy(() -> portfolios().create(json.treeToValue(forged,
+                    PortfolioSaveRequest.class))).isInstanceOf(Exception.class);
         }
         ObjectNode changed = json.valueToTree(p01Input(publication, row.code()));
         changed.put("version", row.version()).put("strategyVersion", "2.0.0");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> portfolios().update(row.id(), json.treeToValue(changed,
-                com.exchange.platform.research.api.request.PortfolioSaveRequest.class))).hasMessageContaining("不可更改");
+        Assertions.assertThatThrownBy(() -> portfolios().update(row.id(), json.treeToValue(changed,
+                PortfolioSaveRequest.class))).hasMessageContaining("不可更改");
         changed.put("strategyVersion", "1.0.0").putArray("assetTypes").add("INDEX");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> portfolios().update(row.id(), json.treeToValue(changed,
-                com.exchange.platform.research.api.request.PortfolioSaveRequest.class))).hasMessageContaining("继承");
+        Assertions.assertThatThrownBy(() -> portfolios().update(row.id(), json.treeToValue(changed,
+                PortfolioSaveRequest.class))).hasMessageContaining("继承");
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio", Integer.class)).isEqualTo(1);
     }
 
@@ -5642,12 +5784,12 @@ class StrategyTemplateIntegrationTest {
         JsonNode publication = g3Publication("p01-cleanup-race", false);
         ExecutorService worker = Executors.newSingleThreadExecutor();
         List<Future<Boolean>> futures = new ArrayList<>();
-        org.springframework.transaction.support.TransactionTemplate tx = new org.springframework.transaction.support.TransactionTemplate(
-                research.getBean(org.springframework.transaction.PlatformTransactionManager.class));
-        tx.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
+        TransactionTemplate tx = new TransactionTemplate(
+                research.getBean(PlatformTransactionManager.class));
+        tx.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
         try {
             tx.executeWithoutResult(status -> {
-                research.getBean(com.exchange.platform.research.mapper.StrategyArtifactCleanupMapper.class).lockArtifactGate();
+                research.getBean(StrategyArtifactCleanupMapper.class).lockArtifactGate();
                 futures.add(worker.submit(() -> {
                     try {
                         portfolios().create(p01Input(publication, "P01-RACE"));
@@ -5661,7 +5803,7 @@ class StrategyTemplateIntegrationTest {
                 } catch (Exception failure) {
                     throw new IllegalStateException(failure);
                 }
-                research.getBean(com.exchange.platform.research.service.StrategyIdentityService.class).setActive(publication.path("strategyId").asText(), false);
+                research.getBean(StrategyIdentityService.class).setActive(publication.path("strategyId").asText(), false);
                 JsonNode preview = cleanup().preview("custom-complete", "1.0.0");
                 cleanup().confirm("custom-complete", "1.0.0", preview.path("id").asText());
             });
@@ -5673,14 +5815,14 @@ class StrategyTemplateIntegrationTest {
     }
 
     /** Product inputs contain only P identity and an explicit S fixed version. */
-    private com.exchange.platform.research.api.request.PortfolioSaveRequest p01Input(JsonNode publication, String code) {
-        return new com.exchange.platform.research.api.request.PortfolioSaveRequest(code, code, null, List.of(), null, null,
+    private PortfolioSaveRequest p01Input(JsonNode publication, String code) {
+        return new PortfolioSaveRequest(code, code, null, List.of(), null, null,
                 "STRATEGY", "INDEPENDENT", publication.path("strategyId").asText(), publication.path("version").asText());
     }
 
     /** Uses the production P application service and the same isolated SQL as real S publication. */
-    private com.exchange.platform.research.service.PortfolioService portfolios() {
-        return research.getBean(com.exchange.platform.research.service.PortfolioService.class);
+    private PortfolioService portfolios() {
+        return research.getBean(PortfolioService.class);
     }
 
 
@@ -5688,7 +5830,7 @@ class StrategyTemplateIntegrationTest {
     @Test
     void p01BrowserCreatesEditsArchivesAndDeletesThroughGateway() throws Exception {
         JsonNode publication = runtimePublication("p01-browser-strategy");
-        com.exchange.platform.research.api.response.PortfolioView initial = portfolios().create(p01Input(publication, "P01-BROWSER"));
+        PortfolioView initial = portfolios().create(p01Input(publication, "P01-BROWSER"));
         executableComplete("p01-browser-other", "template-complete", Map.of("universe", List.of("000001.SZ"), "target-exposure", "0.2"));
         int gatewayPort = freePort();
         Path gatewayJar = Path.of("../../gateway-server/target/gateway-server-1.0.0-SNAPSHOT.jar").toAbsolutePath().normalize();
@@ -5727,18 +5869,18 @@ class StrategyTemplateIntegrationTest {
     @Test
     void p01BusyRowsAndLifecycleSqlRollbackKeepProtection() throws Exception {
         JsonNode publication = g3Publication("p01-busy", false);
-        com.exchange.platform.research.api.response.PortfolioView saved = portfolios().create(p01Input(publication, "P01-BUSY"));
+        PortfolioView saved = portfolios().create(p01Input(publication, "P01-BUSY"));
         ExecutorService worker = Executors.newSingleThreadExecutor();
-        org.springframework.transaction.support.TransactionTemplate tx = new org.springframework.transaction.support.TransactionTemplate(
-                research.getBean(org.springframework.transaction.PlatformTransactionManager.class));
+        TransactionTemplate tx = new TransactionTemplate(
+                research.getBean(PlatformTransactionManager.class));
         try {
             tx.executeWithoutResult(status -> {
-                research.getBean(com.exchange.platform.research.mapper.PortfolioMapper.class).lockById(saved.id());
+                research.getBean(PortfolioMapper.class).lockById(saved.id());
                 Future<Boolean> denied = worker.submit(() -> {
                     try {
                         portfolios().archive(saved.id(), saved.version());
                         return false;
-                    } catch (com.exchange.platform.common.core.exception.BusinessException busy) {
+                    } catch (BusinessException busy) {
                         assertThat(busy.getMessage()).contains("正在修改");
                         return true;
                     }
@@ -5756,14 +5898,14 @@ class StrategyTemplateIntegrationTest {
         }
         sql.execute("CREATE TRIGGER p01_archive_fail BEFORE UPDATE ON research_portfolio FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='isolated archive rollback'");
         try {
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> portfolios().archive(saved.id(), saved.version()))
+            Assertions.assertThatThrownBy(() -> portfolios().archive(saved.id(), saved.version()))
                     .isInstanceOf(RuntimeException.class);
         } finally {
             sql.execute("DROP TRIGGER p01_archive_fail");
         }
         sql.execute("CREATE TRIGGER p01_delete_fail BEFORE DELETE ON research_portfolio FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='isolated delete rollback'");
         try {
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> portfolios().delete(saved.id(), saved.version()))
+            Assertions.assertThatThrownBy(() -> portfolios().delete(saved.id(), saved.version()))
                     .isInstanceOf(RuntimeException.class);
         } finally {
             sql.execute("DROP TRIGGER p01_delete_fail");
@@ -5778,30 +5920,30 @@ class StrategyTemplateIntegrationTest {
     void p01StrictHttpOverridesAndWrongEnvironmentAreRejected() throws Exception {
         runtimePublication("p01-strict-seed");
         ObjectNode upload = g4UploadDocument();
-        byte[] source = new String(java.util.Base64.getDecoder().decode(upload.path("sourceBase64").asText()), StandardCharsets.UTF_8)
+        byte[] source = new String(Base64.getDecoder().decode(upload.path("sourceBase64").asText()), StandardCharsets.UTF_8)
                 .replace("['INDEPENDENT_PORTFOLIO', 'DAILY_ACCOUNT', 'HISTORICAL_BACKTEST']", "['DAILY_ACCOUNT', 'HISTORICAL_BACKTEST']")
                 .getBytes(StandardCharsets.UTF_8);
-        upload.put("sourceBase64", java.util.Base64.getEncoder().encodeToString(source));
+        upload.put("sourceBase64", Base64.getEncoder().encodeToString(source));
         upload.put("expectedDigest", HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(source)));
         JsonNode accepted = g4Upload(upload);
         assertThat(accepted.path("code").asInt()).as(accepted.toString()).isZero();
         JsonNode created = createComplete("p01-daily-only", "g4-complete", Map.of());
         JsonNode publication = release(created.path("id").asText(), "1.0.0", 0).path("data");
         assertThat(publication.path("id").asText()).isNotBlank();
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> portfolios().create(p01Input(publication, "P01-WRONG-ENV")))
+        Assertions.assertThatThrownBy(() -> portfolios().create(p01Input(publication, "P01-WRONG-ENV")))
                 .hasMessageContaining("不相容");
         String portfolioRoot = root().replace("strategy-templates", "portfolios");
         for (String field : List.of("parameters", "strategyVersionId", "members", "accountId")) {
             ObjectNode forged = json.valueToTree(p01Input(publication, "P01-FORGED"));
             forged.put(field, "forged");
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> http.postForObject(portfolioRoot, forged, String.class))
-                    .isInstanceOf(org.springframework.web.client.HttpClientErrorException.BadRequest.class);
+            Assertions.assertThatThrownBy(() -> http.postForObject(portfolioRoot, forged, String.class))
+                    .isInstanceOf(HttpClientErrorException.BadRequest.class);
         }
         registerImplementations();
         registerTemplate("template-complete");
         JsonNode legacy = createComplete("p01-old-build", "template-complete", Map.of("universe", List.of("000001.SZ")));
         JsonNode old = release(legacy.path("id").asText(), "1.0.0", 0).path("data");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> portfolios().create(p01Input(old, "P01-OLD")))
+        Assertions.assertThatThrownBy(() -> portfolios().create(p01Input(old, "P01-OLD")))
                 .hasMessageContaining("没有固定投资算法");
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio", Integer.class)).isZero();
     }
@@ -5809,12 +5951,12 @@ class StrategyTemplateIntegrationTest {
 
     /** Fixes only the trusted business clock; no request can set this value. */
     private void p03Time(String local) {
-        pStrategyInstant = java.time.LocalDateTime.parse(local).atZone(java.time.ZoneId.of("Asia/Shanghai")).toInstant();
+        pStrategyInstant = LocalDateTime.parse(local).atZone(ZoneId.of("Asia/Shanghai")).toInstant();
     }
 
     /** Production P service entry, without a fabricated environment adapter. */
-    private com.exchange.platform.research.service.PortfolioStrategyService p03() {
-        return research.getBean(com.exchange.platform.research.service.PortfolioStrategyService.class);
+    private PortfolioStrategyService p03() {
+        return research.getBean(PortfolioStrategyService.class);
     }
 
     /** P valuation uses real M metadata, A calendar, Dataset SQL, provider fixture and Python HTTP. */
@@ -5845,7 +5987,7 @@ class StrategyTemplateIntegrationTest {
 
     /** Original P identity -> unique instance -> actual event/Runner -> adopted configuration. */
     private String p03Instance(JsonNode publication, String code) throws Exception {
-        com.exchange.platform.research.api.response.PortfolioView p = portfolios().create(p01Input(publication, code));
+        PortfolioView p = portfolios().create(p01Input(publication, code));
         StrategyInstanceView instance = p03().create(p.id(), json.valueToTree(Map.of("DECISION", "09:00:00", "EXIT_RISK", "09:10:00")));
         // Same fixture-only timestamp alignment as existing runtimeInstance: no production clock guard is weakened.
         sql.update("UPDATE research_strategy_instance SET created_at='2026-12-21 00:00:00' WHERE id=?", instance.id());
@@ -5874,14 +6016,14 @@ class StrategyTemplateIntegrationTest {
         assertThat(adopted.path("adoptionStatus").asText()).isEqualTo("ADOPTED");
         assertThat(adopted.path("effectiveDate").asText()).isEqualTo("2026-12-23");
         assertThat(p03().adopt(id, decision)).isEqualTo(adopted);
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> p03().adopt(other, decision)).hasMessageContaining("Scope");
+        Assertions.assertThatThrownBy(() -> p03().adopt(other, decision)).hasMessageContaining("Scope");
         assertThat(originalGet("/decisions/" + decision + "/feedback").at("/records/0/executionStatus").asText()).isEqualTo("PENDING");
         p03Time("2026-12-23T18:01:00");
-        research.getBean(com.exchange.platform.research.service.PortfolioValuationService.class)
-            .calculate(id, new com.exchange.platform.research.api.request.PortfolioValuationRequest(java.time.LocalDate.parse("2026-12-23"), null, null));
+        research.getBean(PortfolioValuationService.class)
+            .calculate(id, new PortfolioValuationRequest(LocalDate.parse("2026-12-23"), null, null));
         JsonNode first = storedJson("SELECT result_json FROM research_portfolio_snapshot WHERE portfolio_id=?", id);
-        assertThat(new java.math.BigDecimal(first.path("netValue").asText())).isEqualByComparingTo("1.005");
-        assertThat(new java.math.BigDecimal(first.path("cashValue").asText())).isEqualByComparingTo("0.5");
+        assertThat(new BigDecimal(first.path("netValue").asText())).isEqualByComparingTo("1.005");
+        assertThat(new BigDecimal(first.path("cashValue").asText())).isEqualByComparingTo("0.5");
         assertThat(first.at("/members/0/currentWeight").asText()).isEqualTo("0.502487562189054726");
         JsonNode feedback = originalGet("/decisions/" + decision + "/feedback");
         assertThat(feedback.path("status").asText()).isEqualTo("AVAILABLE");
@@ -5923,28 +6065,28 @@ class StrategyTemplateIntegrationTest {
         int order = 0;
         for (String code : codes) {
             sql.update("INSERT INTO research_portfolio_configuration_member(id,configuration_id,asset_type,asset_code,asset_name,weight_ratio,order_index) VALUES(?,?,'STOCK',?,?,'0.20000000000000',?)",
-                com.exchange.platform.common.core.util.IdGenerator.generate("PTCM"), adopted.path("configurationId").asText(), code, code, order++);
+                IdGenerator.generate("PTCM"), adopted.path("configurationId").asText(), code, code, order++);
         }
         p03Time("2026-12-23T18:01:00");
-        research.getBean(com.exchange.platform.research.service.PortfolioValuationService.class).calculate(id,
-            new com.exchange.platform.research.api.request.PortfolioValuationRequest(java.time.LocalDate.parse("2026-12-23"), null, null));
+        research.getBean(PortfolioValuationService.class).calculate(id,
+            new PortfolioValuationRequest(LocalDate.parse("2026-12-23"), null, null));
         JsonNode original = storedJson("SELECT result_json FROM research_portfolio_snapshot WHERE portfolio_id=?", id);
-        java.math.BigDecimal rounded = java.math.BigDecimal.ZERO;
+        BigDecimal rounded = BigDecimal.ZERO;
         for (JsonNode member : original.path("members")) {
-            rounded = rounded.add(new java.math.BigDecimal(member.path("currentWeight").asText()));
+            rounded = rounded.add(new BigDecimal(member.path("currentWeight").asText()));
         }
         assertThat(rounded).isEqualByComparingTo("1.000000000000000001");
         assertThat(original.path("cashValue").asText()).isEqualTo("0.000000000000000000");
-        assertThat(new java.math.BigDecimal(original.path("netValue").asText())).isEqualByComparingTo("1.2");
+        assertThat(new BigDecimal(original.path("netValue").asText())).isEqualByComparingTo("1.2");
         // Both saved-close and next-open projections pass the actual HTTP Runner's strict sum contract.
         for (String time : List.of("2026-12-24T09:14:00", "2026-12-24T09:15:00")) {
             p03Time(time);
             String decision = p03Decision(id, time.endsWith("09:14:00") ? "DECISION" : "EXIT_RISK");
             JsonNode input = storedJson("SELECT investment_state_json FROM research_strategy_run WHERE id=(SELECT run_id FROM research_strategy_decision WHERE id=?)", decision);
-            java.math.BigDecimal total = new java.math.BigDecimal(input.path("cashWeight").asText());
+            BigDecimal total = new BigDecimal(input.path("cashWeight").asText());
             for (JsonNode holding : input.path("holdings")) {
-                assertThat(new java.math.BigDecimal(holding.path("weight").asText())).isNotNegative();
-                total = total.add(new java.math.BigDecimal(holding.path("weight").asText()));
+                assertThat(new BigDecimal(holding.path("weight").asText())).isNotNegative();
+                total = total.add(new BigDecimal(holding.path("weight").asText()));
             }
             assertThat(total).isEqualByComparingTo("1");
             assertThat(input.path("holdings").size()).isEqualTo(5);
@@ -5966,25 +6108,25 @@ class StrategyTemplateIntegrationTest {
         p03().control(id, original.revision(), false);
         assertThat(sql.queryForObject("SELECT state FROM research_portfolio_configuration WHERE id=?", String.class, configuration)).isEqualTo("CANCELLED");
         assertThat(portfolios().get(id).status()).isEqualTo("DRAFT");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> p03().create(id, json.valueToTree(Map.of("DECISION", "09:00:00", "EXIT_RISK", "09:10:00")))).hasMessageContaining("已有");
+        Assertions.assertThatThrownBy(() -> p03().create(id, json.valueToTree(Map.of("DECISION", "09:00:00", "EXIT_RISK", "09:10:00")))).hasMessageContaining("已有");
         p03Time("2026-12-23T09:16:00");
         StrategyInstanceView stopped = p03().instance(id);
         p03().control(id, stopped.revision(), true);
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> runtime().manual(stopped.id(), "EXIT_RISK")).hasMessageContaining("补跑");
+        Assertions.assertThatThrownBy(() -> runtime().manual(stopped.id(), "EXIT_RISK")).hasMessageContaining("补跑");
         // A later event of the same fixed arrangement remains runnable after the precise resume boundary.
         p03Time("2026-12-24T09:14:00");
         JsonNode second = p03().adopt(id, p03Decision(id, "DECISION"));
         assertThat(second.path("effectiveDate").asText()).isEqualTo("2026-12-24");
         p03Time("2026-12-24T18:01:00");
-        research.getBean(com.exchange.platform.research.service.PortfolioValuationService.class)
-            .calculate(id, new com.exchange.platform.research.api.request.PortfolioValuationRequest(java.time.LocalDate.parse("2026-12-24"), null, null));
+        research.getBean(PortfolioValuationService.class)
+            .calculate(id, new PortfolioValuationRequest(LocalDate.parse("2026-12-24"), null, null));
         StrategyInstanceView running = p03().instance(id);
         p03().control(id, running.revision(), false);
         assertThat(sql.queryForObject("SELECT state FROM research_portfolio_configuration WHERE id=?", String.class, second.path("configurationId").asText())).isEqualTo("ACCEPTED");
         portfolios().archive(id, portfolios().get(id).version());
         assertThat(portfolios().get(id).status()).isEqualTo("ARCHIVED");
         assertThat(p03().instance(id).status()).isEqualTo("STOPPED");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> p03().control(id, p03().instance(id).revision(), true)).hasMessageContaining("不允许");
+        Assertions.assertThatThrownBy(() -> p03().control(id, p03().instance(id).revision(), true)).hasMessageContaining("不允许");
         long originals = sql.queryForObject("SELECT COUNT(*) FROM research_portfolio_strategy_state", Long.class);
         Files.writeString(directory.resolve("runner-coverage.json"), "[]");
         assertThat(p03().history(id, 1, 20).path("total").asInt()).isEqualTo(2);
@@ -6012,24 +6154,24 @@ class StrategyTemplateIntegrationTest {
         assertThat(cash.path("effectiveDate").asText()).isEqualTo("2026-12-23");
         assertThat(sql.queryForObject("SELECT state FROM research_portfolio_configuration WHERE id=?", String.class, first.path("configurationId").asText())).isEqualTo("REPLACED");
         assertThat(sql.queryForObject("SELECT replaced_by FROM research_portfolio_configuration WHERE id=?", String.class, first.path("configurationId").asText())).isEqualTo(cash.path("configurationId").asText());
-        assertThat(sql.queryForObject("SELECT weight_ratio FROM research_portfolio_configuration_member WHERE configuration_id=?", java.math.BigDecimal.class, cash.path("configurationId").asText())).isEqualByComparingTo("0.8");
+        assertThat(sql.queryForObject("SELECT weight_ratio FROM research_portfolio_configuration_member WHERE configuration_id=?", BigDecimal.class, cash.path("configurationId").asText())).isEqualByComparingTo("0.8");
         JsonNode held = p03().adopt(id, p03Decision(id, "EXIT_RISK"));
         assertThat(held.path("adoptionStatus").asText()).isEqualTo("NO_ACTION");
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio_configuration", Integer.class)).isEqualTo(2);
         p03Time("2026-12-23T18:01:00");
-        research.getBean(com.exchange.platform.research.service.PortfolioValuationService.class).calculate(id,
-            new com.exchange.platform.research.api.request.PortfolioValuationRequest(java.time.LocalDate.parse("2026-12-23"), null, null));
+        research.getBean(PortfolioValuationService.class).calculate(id,
+            new PortfolioValuationRequest(LocalDate.parse("2026-12-23"), null, null));
         p03Time("2026-12-24T09:14:00");
         JsonNode cleared = p03().adopt(id, p03Decision(id, "DECISION"));
         assertThat(cleared.path("adoptionStatus").asText()).isEqualTo("ADOPTED");
         assertThat(cleared.path("effectiveDate").asText()).isEqualTo("2026-12-24");
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio_configuration_member WHERE configuration_id=?", Integer.class, cleared.path("configurationId").asText())).isZero();
         p03Time("2026-12-24T18:01:00");
-        research.getBean(com.exchange.platform.research.service.PortfolioValuationService.class).calculate(id,
-            new com.exchange.platform.research.api.request.PortfolioValuationRequest(java.time.LocalDate.parse("2026-12-24"), null, null));
+        research.getBean(PortfolioValuationService.class).calculate(id,
+            new PortfolioValuationRequest(LocalDate.parse("2026-12-24"), null, null));
         JsonNode result = storedJson("SELECT result_json FROM research_portfolio_snapshot WHERE portfolio_id=? AND trade_date='2026-12-24'", id);
         assertThat(result.path("cashWeight").asText()).isEqualTo("1.000000000000000000");
-        assertThat(new java.math.BigDecimal(result.path("netValue").asText())).isEqualByComparingTo("1.008");
+        assertThat(new BigDecimal(result.path("netValue").asText())).isEqualByComparingTo("1.008");
     }
 
     /** Stage NO_DECISION and genuine custom failure produce no P target, including the background consumer. */
@@ -6066,7 +6208,7 @@ class StrategyTemplateIntegrationTest {
         long before = portfolios().get(id).version();
         sql.execute("CREATE TRIGGER p03_fail_adoption BEFORE INSERT ON research_portfolio_adoption FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='isolated P adoption rollback'");
         try {
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> p03().adopt(id, decision)).isInstanceOf(RuntimeException.class);
+            Assertions.assertThatThrownBy(() -> p03().adopt(id, decision)).isInstanceOf(RuntimeException.class);
         } finally {
             sql.execute("DROP TRIGGER p03_fail_adoption");
         }
@@ -6085,7 +6227,7 @@ class StrategyTemplateIntegrationTest {
         String staleId = p03Instance(publication, "P03-STALE");
         String staleDecision = p03Decision(staleId, "DECISION");
         // An actual independent edit advances the P revision after successful S execution.
-        portfolios().update(staleId, new com.exchange.platform.research.api.request.PortfolioSaveRequest("P03-STALE", "edited", null, java.util.List.of(com.exchange.platform.common.core.enums.MarketAssetType.STOCK), null, portfolios().get(staleId).version(), "STRATEGY", "INDEPENDENT", publication.path("strategyId").asText(), "1.0.0"));
+        portfolios().update(staleId, new PortfolioSaveRequest("P03-STALE", "edited", null, List.of(MarketAssetType.STOCK), null, portfolios().get(staleId).version(), "STRATEGY", "INDEPENDENT", publication.path("strategyId").asText(), "1.0.0"));
         assertThat(p03().adopt(staleId, staleDecision).path("reason").asText()).contains("STALE_P_STATE");
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio_configuration WHERE portfolio_id=?", Integer.class, staleId)).isZero();
     }
@@ -6105,12 +6247,12 @@ class StrategyTemplateIntegrationTest {
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_decision WHERE event_id=?", Integer.class, event.id())).isZero();
         p03Time("2026-12-23T18:01:00");
         sql.update("DELETE FROM type_exchange_data.p03_prices WHERE trade_date='2026-12-23'");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> research.getBean(com.exchange.platform.research.service.PortfolioValuationService.class).calculate(id,
-            new com.exchange.platform.research.api.request.PortfolioValuationRequest(java.time.LocalDate.parse("2026-12-23"), null, null))).isInstanceOf(RuntimeException.class);
+        Assertions.assertThatThrownBy(() -> research.getBean(PortfolioValuationService.class).calculate(id,
+            new PortfolioValuationRequest(LocalDate.parse("2026-12-23"), null, null))).isInstanceOf(RuntimeException.class);
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio_snapshot", Integer.class)).isZero();
         sql.update("INSERT INTO type_exchange_data.p03_prices VALUES('000001.SZ','2026-12-23',10.1,10)");
-        research.getBean(com.exchange.platform.research.service.PortfolioValuationService.class).calculate(id,
-            new com.exchange.platform.research.api.request.PortfolioValuationRequest(java.time.LocalDate.parse("2026-12-23"), null, null));
+        research.getBean(PortfolioValuationService.class).calculate(id,
+            new PortfolioValuationRequest(LocalDate.parse("2026-12-23"), null, null));
         sql.update("UPDATE research_portfolio_snapshot SET current_slot=NULL WHERE portfolio_id=?", id);
         p03Time("2026-12-24T09:14:00");
         runtime().retry(event.id());
@@ -6137,15 +6279,15 @@ class StrategyTemplateIntegrationTest {
             active.get(30, TimeUnit.SECONDS);
             assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_decision WHERE event_id=?", Integer.class, event.id())).isZero();
             assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio_configuration", Integer.class)).isZero();
-            org.springframework.transaction.support.TransactionTemplate tx = new org.springframework.transaction.support.TransactionTemplate(
-                research.getBean(org.springframework.transaction.PlatformTransactionManager.class));
+            TransactionTemplate tx = new TransactionTemplate(
+                research.getBean(PlatformTransactionManager.class));
             tx.executeWithoutResult(status -> {
-                research.getBean(com.exchange.platform.research.mapper.PortfolioMapper.class).lockById(id);
+                research.getBean(PortfolioMapper.class).lockById(id);
                 Future<Boolean> denied = worker.submit(() -> {
                     try {
                         portfolios().archive(id, portfolios().get(id).version());
                         return false;
-                    } catch (com.exchange.platform.common.core.exception.BusinessException busy) {
+                    } catch (BusinessException busy) {
                         assertThat(busy.getCode()).isEqualTo(40901);
                         assertThat(busy.getMessage()).contains("组合正在修改");
                         return true;
@@ -6176,10 +6318,10 @@ class StrategyTemplateIntegrationTest {
         p03Prices();
         sql.update("INSERT INTO type_exchange_data.p03_prices SELECT '000002.SZ',trade_date,close,pre_close FROM type_exchange_data.p03_prices WHERE full_symbol='000001.SZ'");
         p03Time("2026-12-23T18:01:00");
-        research.getBean(com.exchange.platform.research.service.PortfolioValuationService.class).calculate(id,
-            new com.exchange.platform.research.api.request.PortfolioValuationRequest(java.time.LocalDate.parse("2026-12-23"), null, null));
-        JsonNode retainedAnalysis = research.getBean(com.exchange.platform.research.service.PortfolioPerformanceReportService.class)
-            .create(id, java.time.LocalDate.parse("2026-12-23"), java.time.LocalDate.parse("2026-12-23"), null, "s07-cleanup");
+        research.getBean(PortfolioValuationService.class).calculate(id,
+            new PortfolioValuationRequest(LocalDate.parse("2026-12-23"), null, null));
+        JsonNode retainedAnalysis = research.getBean(PortfolioPerformanceReportService.class)
+            .create(id, LocalDate.parse("2026-12-23"), LocalDate.parse("2026-12-23"), null, "s07-cleanup", null);
         StrategyInstanceView running = p03().instance(id);
         p03().control(id, running.revision(), false);
         sql.update("UPDATE research_strategy SET status='INACTIVE'");
@@ -6207,7 +6349,7 @@ class StrategyTemplateIntegrationTest {
         p03Time("2026-12-23T09:14:00");
         String id = portfolios().create(p01Input(stage, "P03-CONCURRENT")).id();
         ExecutorService workers = Executors.newFixedThreadPool(2);
-        java.util.concurrent.Callable<Boolean> create = () -> {
+        Callable<Boolean> create = () -> {
             try {
                 p03().create(id, json.valueToTree(Map.of("DECISION", "09:00:00", "EXIT_RISK", "09:10:00")));
                 return true;
@@ -6218,7 +6360,7 @@ class StrategyTemplateIntegrationTest {
         try {
             Future<Boolean> a = workers.submit(create);
             Future<Boolean> b = workers.submit(create);
-            assertThat(java.util.List.of(a.get(15, TimeUnit.SECONDS), b.get(15, TimeUnit.SECONDS))).containsExactlyInAnyOrder(true, false);
+            assertThat(List.of(a.get(15, TimeUnit.SECONDS), b.get(15, TimeUnit.SECONDS))).containsExactlyInAnyOrder(true, false);
         } finally {
             workers.shutdownNow();
         }
@@ -6229,8 +6371,8 @@ class StrategyTemplateIntegrationTest {
         assertThat(adoption.path("adoptionStatus").asText()).as(adoption.toString()).isEqualTo("ADOPTED");
         sql.execute("CREATE TRIGGER p03_fail_pause BEFORE UPDATE ON research_portfolio FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='isolated P lifecycle rollback'");
         try {
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> p03().control(id, p03().instance(id).revision(), false)).isInstanceOf(RuntimeException.class);
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> portfolios().archive(id, portfolios().get(id).version())).isInstanceOf(RuntimeException.class);
+            Assertions.assertThatThrownBy(() -> p03().control(id, p03().instance(id).revision(), false)).isInstanceOf(RuntimeException.class);
+            Assertions.assertThatThrownBy(() -> portfolios().archive(id, portfolios().get(id).version())).isInstanceOf(RuntimeException.class);
         } finally {
             sql.execute("DROP TRIGGER p03_fail_pause");
         }
@@ -6269,8 +6411,8 @@ class StrategyTemplateIntegrationTest {
             browser.environment().put("PORTFOLIO_E2E_SPEC", json.writeValueAsString(Map.of("runtime", true, "id", id, "otherId", other)));
             Process node = browser.redirectErrorStream(true).redirectOutput(directory.resolve("p03-browser.log").toFile()).start();
             processes.add(node);
-            java.util.Set<String> aligned = new java.util.HashSet<>();
-            java.util.Set<String> phases = new java.util.HashSet<>();
+            Set<String> aligned = new HashSet<>();
+            Set<String> phases = new HashSet<>();
             long originalCount = -1;
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(110);
             while (node.isAlive() && System.nanoTime() < deadline) {
@@ -6324,8 +6466,8 @@ class StrategyTemplateIntegrationTest {
         JsonNode adoption = p03().adopt(id, decision);
         assertThat(adoption.path("adoptionStatus").asText()).isEqualTo("ADOPTED");
         assertThat(adoption.path("effectiveDate").asText()).isEqualTo("2026-12-28");
-        assertThat(sql.queryForObject("SELECT submitted_at FROM research_portfolio_configuration WHERE id=?", java.time.LocalDateTime.class, adoption.path("configurationId").asText()))
-            .isEqualTo(java.time.LocalDateTime.parse("2026-12-25T01:14:00"));
+        assertThat(sql.queryForObject("SELECT submitted_at FROM research_portfolio_configuration WHERE id=?", LocalDateTime.class, adoption.path("configurationId").asText()))
+            .isEqualTo(LocalDateTime.parse("2026-12-25T01:14:00"));
     }
 
     /** Replays retained observed 600000.SH closes through real P/S, then proves a removed price is not zero return. */
@@ -6349,7 +6491,7 @@ class StrategyTemplateIntegrationTest {
         }
         assets.addObject().put("assetCode", "600000.SH").put("exchangeCode", "SSE")
             .put("currencyCode", "CNY").put("listDate", "2000-01-01").putNull("delistDate");
-        ((ObjectNode) coverage.get(0)).put("definitionHash", com.exchange.platform.research.service.support.StrategyRunnerProtocol.hash(assets));
+        ((ObjectNode) coverage.get(0)).put("definitionHash", StrategyRunnerProtocol.hash(assets));
         Files.writeString(directory.resolve("runner-coverage.json"), coverage.toString());
         p03Time("2026-12-16T09:14:00");
         String id = p03Instance(publication, "P03-SOURCE");
@@ -6357,8 +6499,8 @@ class StrategyTemplateIntegrationTest {
         JsonNode adoption = p03().adopt(id, p03Decision(id, "DECISION"));
         assertThat(adoption.path("effectiveDate").asText()).isEqualTo("2026-12-16");
         p03Time("2026-12-16T18:01:00");
-        research.getBean(com.exchange.platform.research.service.PortfolioValuationService.class).calculate(id,
-            new com.exchange.platform.research.api.request.PortfolioValuationRequest(java.time.LocalDate.parse("2026-12-16"), null, null));
+        research.getBean(PortfolioValuationService.class).calculate(id,
+            new PortfolioValuationRequest(LocalDate.parse("2026-12-16"), null, null));
         JsonNode original = storedJson("SELECT result_json FROM research_portfolio_snapshot WHERE portfolio_id=?", id);
         // Independent expression: 50% cash + 50% * observed 10.40 / 10.32, rounded once to 18 places.
         assertThat(original.path("netValue").asText()).isEqualTo("1.003875968992248062");
@@ -6370,8 +6512,8 @@ class StrategyTemplateIntegrationTest {
         assertThat(input.at("/holdings/600000.SH/holdingDays").asInt()).isEqualTo(1);
         sql.update("DELETE FROM type_exchange_data.h_price WHERE trade_date='2026-12-17'");
         p03Time("2026-12-17T18:01:00");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> research.getBean(com.exchange.platform.research.service.PortfolioValuationService.class).calculate(id,
-            new com.exchange.platform.research.api.request.PortfolioValuationRequest(java.time.LocalDate.parse("2026-12-17"), null, null))).isInstanceOf(RuntimeException.class);
+        Assertions.assertThatThrownBy(() -> research.getBean(PortfolioValuationService.class).calculate(id,
+            new PortfolioValuationRequest(LocalDate.parse("2026-12-17"), null, null))).isInstanceOf(RuntimeException.class);
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio_snapshot WHERE portfolio_id=?", Integer.class, id)).isEqualTo(1);
         assertThat(storedJson("SELECT result_json FROM research_portfolio_snapshot WHERE id=?", snapshotId)).isEqualTo(original);
     }
@@ -6386,21 +6528,21 @@ class StrategyTemplateIntegrationTest {
         long version = portfolios().get(id).version();
         long revision = p03().instance(id).revision();
         ExecutorService workers = Executors.newFixedThreadPool(3);
-        java.util.concurrent.CountDownLatch go = new java.util.concurrent.CountDownLatch(1);
+        CountDownLatch go = new CountDownLatch(1);
         try {
             Future<?> adopt = workers.submit(() -> {
                 try { go.await(); p03().adopt(id, decision); }
-                catch (com.exchange.platform.common.core.exception.BusinessException refused) { /* retry after the competing lifecycle commits */ }
+                catch (BusinessException refused) { /* retry after the competing lifecycle commits */ }
                 catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); throw new IllegalStateException(interrupted); }
             });
             Future<?> pause = workers.submit(() -> {
                 try { go.await(); p03().control(id, revision, false); }
-                catch (com.exchange.platform.common.core.exception.BusinessException refused) { /* exact revision can lose */ }
+                catch (BusinessException refused) { /* exact revision can lose */ }
                 catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); throw new IllegalStateException(interrupted); }
             });
             Future<?> archive = workers.submit(() -> {
                 try { go.await(); portfolios().archive(id, version); }
-                catch (com.exchange.platform.common.core.exception.BusinessException refused) { /* exact revision can lose */ }
+                catch (BusinessException refused) { /* exact revision can lose */ }
                 catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); throw new IllegalStateException(interrupted); }
             });
             go.countDown();
@@ -6414,7 +6556,7 @@ class StrategyTemplateIntegrationTest {
             portfolios().archive(id, portfolios().get(id).version());
         }
         JsonNode retained = p03().adopt(id, decision);
-        assertThat(java.util.Set.of("ADOPTED", "REJECTED")).contains(retained.path("adoptionStatus").asText());
+        assertThat(Set.of("ADOPTED", "REJECTED")).contains(retained.path("adoptionStatus").asText());
         assertThat(portfolios().get(id).status()).isEqualTo("ARCHIVED");
         assertThat(p03().instance(id).status()).isEqualTo("STOPPED");
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio_configuration WHERE portfolio_id=? AND state='ACCEPTED'", Integer.class, id)).isZero();
@@ -6422,12 +6564,12 @@ class StrategyTemplateIntegrationTest {
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_portfolio_strategy_binding WHERE portfolio_id=?", Integer.class, id)).isEqualTo(1);
     }
     /** Production daily environment, with server clock only supplied by the fixture. */
-    private com.exchange.platform.research.service.DailyInvestmentService h09() {
-        return research.getBean(com.exchange.platform.research.service.DailyInvestmentService.class);
+    private DailyInvestmentService h09() {
+        return research.getBean(DailyInvestmentService.class);
     }
 
     private String h09Account(String code) {
-        return accounts().create(new com.exchange.platform.research.api.request.AccountCreateRequest(
+        return accounts().create(new AccountCreateRequest(
             "create-" + code, code, code, null, "1000.00", null)).id();
     }
 
@@ -6461,9 +6603,9 @@ class StrategyTemplateIntegrationTest {
         JsonNode adopted = h09().adopt(id, decision);
         assertThat(adopted.path("executionStatus").asText()).isEqualTo("PENDING_WINDOW");
         assertThat(h09().adopt(id, decision)).isEqualTo(adopted);
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> h09().adopt(other, decision)).hasMessageContaining("账户");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> research.getBean(com.exchange.platform.research.service.AccountOrderService.class)
-            .preview(id, new com.exchange.platform.research.api.request.AccountOrderRequest("manual", "000001.SZ", "BUY", "10", accounts().get(id).version())))
+        Assertions.assertThatThrownBy(() -> h09().adopt(other, decision)).hasMessageContaining("账户");
+        Assertions.assertThatThrownBy(() -> research.getBean(AccountOrderService.class)
+            .preview(id, new AccountOrderRequest("manual", "000001.SZ", "BUY", "10", accounts().get(id).version())))
             .hasMessageContaining("自主");
         p03Time("2026-12-23T09:15:00");
         String execution = adopted.path("id").asText();
@@ -6474,7 +6616,7 @@ class StrategyTemplateIntegrationTest {
         assertThat(accounts().get(id).cash()).isEqualTo("200.00");
         assertThat(sql.queryForList("SELECT quantity,average_cost FROM research_account_position WHERE account_id=? ORDER BY asset_code", id))
             .hasSize(2);
-        assertThat(sql.queryForObject("SELECT SUM(quantity) FROM research_account_position WHERE account_id=?", java.math.BigDecimal.class, id)).isEqualByComparingTo("80");
+        assertThat(sql.queryForObject("SELECT SUM(quantity) FROM research_account_position WHERE account_id=?", BigDecimal.class, id)).isEqualByComparingTo("80");
         assertThat(accounts().reconcile(id).consistent()).isTrue();
         assertThat(h09().confirm(id, execution, plan.path("revision").asLong())).isEqualTo(result);
         assertThat(originalGet("/decisions/" + decision + "/feedback").at("/records/0/executionStatus").asText()).isEqualTo("COMPLETED");
@@ -6499,14 +6641,14 @@ class StrategyTemplateIntegrationTest {
         h09Bind(publication, id, "MANUAL");
         JsonNode adopted = h09().adopt(id, h09Decision(id, "DECISION"));
         String eid = adopted.path("id").asText();
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> h09().plan(id, eid)).hasMessageContaining("窗口");
+        Assertions.assertThatThrownBy(() -> h09().plan(id, eid)).hasMessageContaining("窗口");
         p03Time("2026-12-23T09:15:00");
         JsonNode plan = h09().plan(id, eid);
-        accounts().cashFlow(id, new com.exchange.platform.research.api.request.AccountCashFlowRequest("deposit", "DEPOSIT", "100.00", "fund"));
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> h09().confirm(id, eid, plan.path("revision").asLong())).hasMessageContaining("修订");
+        accounts().cashFlow(id, new AccountCashFlowRequest("deposit", "DEPOSIT", "100.00", "fund"));
+        Assertions.assertThatThrownBy(() -> h09().confirm(id, eid, plan.path("revision").asLong())).hasMessageContaining("修订");
         JsonNode refreshed = h09().plan(id, eid);
         sql.update("UPDATE type_exchange_data.h_price SET close=11 WHERE trade_date='2026-12-22' AND full_symbol='000001.SZ'");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> h09().confirm(id, eid, refreshed.path("revision").asLong())).hasMessageContaining("参考价");
+        Assertions.assertThatThrownBy(() -> h09().confirm(id, eid, refreshed.path("revision").asLong())).hasMessageContaining("参考价");
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_order WHERE account_id=?", Integer.class, id)).isZero();
         JsonNode cancelled = h09().cancel(id, eid, refreshed.path("revision").asLong());
         assertThat(cancelled.path("executionStatus").asText()).isEqualTo("CANCELLED");
@@ -6530,10 +6672,10 @@ class StrategyTemplateIntegrationTest {
         p03Time("2026-12-23T09:15:00");
         h09().consume();
         assertThat(accounts().get(id).cash()).isEqualTo("500.00");
-        assertThat(sql.queryForObject("SELECT quantity FROM research_account_position WHERE account_id=? AND asset_code='000001.SZ'", java.math.BigDecimal.class, id)).isEqualByComparingTo("50");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> h09().custom(id, accounts().get(id).version())).hasMessageContaining("停止");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> accounts().status(id,
-            new com.exchange.platform.research.api.request.AccountStatusRequest(accounts().get(id).version(), false))).hasMessageContaining("停止");
+        assertThat(sql.queryForObject("SELECT quantity FROM research_account_position WHERE account_id=? AND asset_code='000001.SZ'", BigDecimal.class, id)).isEqualByComparingTo("50");
+        Assertions.assertThatThrownBy(() -> h09().custom(id, accounts().get(id).version())).hasMessageContaining("停止");
+        Assertions.assertThatThrownBy(() -> accounts().status(id,
+            new AccountStatusRequest(accounts().get(id).version(), false))).hasMessageContaining("停止");
         sql.update("UPDATE type_exchange_data.h_price SET close=20 WHERE full_symbol='000001.SZ' AND trade_date='2026-12-23'");
         p03Time("2026-12-24T09:14:00");
         String pendingDecision = h09Decision(id, "DECISION");
@@ -6547,13 +6689,13 @@ class StrategyTemplateIntegrationTest {
         assertThat(h09().execution(id, pending.path("id").asText()).path("executionStatus").asText()).isEqualTo("CANCELLED");
         assertThat(accounts().get(id).cash()).isEqualTo("500.00");
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_event WHERE account_id=?", Long.class, id)).isEqualTo(ledger);
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> runtime().control(old.id(), runtime().instance(old.id()).revision(), true)).hasMessageContaining("绑定");
+        Assertions.assertThatThrownBy(() -> runtime().control(old.id(), runtime().instance(old.id()).revision(), true)).hasMessageContaining("绑定");
         String next = h09Decision(id, "DECISION");
         JsonNode state = storedJson("SELECT investment_state_json FROM research_strategy_run WHERE id=(SELECT run_id FROM research_strategy_decision WHERE id=?)", next);
         assertThat(state.at("/holdings/000001.SZ/quantity").asText()).startsWith("50");
         assertThat(state.at("/holdings/000001.SZ/holdingDays").asInt()).isEqualTo(1);
         assertThat(originalGet("/decisions/" + decision + "/feedback").at("/records/0/executionStatus").asText()).isEqualTo("COMPLETED");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> h09().bind(id, accounts().get(id).version(), publication.path("strategyId").asText(),
+        Assertions.assertThatThrownBy(() -> h09().bind(id, accounts().get(id).version(), publication.path("strategyId").asText(),
             "9.9.9", json.valueToTree(Map.of("DECISION", "09:14:00", "EXIT_RISK", "09:14:00")), "AUTO"));
         assertThat(h09().current(id).path("instanceId").asText()).isEqualTo(fresh.id());
         assertThat(runtime().instance(fresh.id()).status()).isEqualTo("RUNNING");
@@ -6586,12 +6728,12 @@ class StrategyTemplateIntegrationTest {
         h09().consume();
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_action WHERE account_id=?", Integer.class, id)).isEqualTo(1);
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_event WHERE account_id=? AND event_type='DIVIDEND'", Integer.class, id)).isEqualTo(1);
-        assertThat(new java.math.BigDecimal(accounts().get(id).shares())).isEqualByComparingTo("1000");
+        assertThat(new BigDecimal(accounts().get(id).shares())).isEqualByComparingTo("1000");
         assertThat(accounts().reconcile(id).consistent()).isTrue();
-        com.exchange.platform.research.api.response.AccountPortfolioView.Detail projection = portfolios().account("ACCOUNT:" + id, 1, 20);
+        AccountPortfolioView.Detail projection = portfolios().account("ACCOUNT:" + id, 1, 20);
         assertThat(projection.source().account().cash()).isEqualTo(accounts().get(id).cash());
-        assertThat(new java.math.BigDecimal(projection.positions().records().get(0).quantity())).isEqualByComparingTo(
-            sql.queryForObject("SELECT quantity FROM research_account_position WHERE account_id=?", java.math.BigDecimal.class, id));
+        assertThat(new BigDecimal(projection.positions().records().get(0).quantity())).isEqualByComparingTo(
+            sql.queryForObject("SELECT quantity FROM research_account_position WHERE account_id=?", BigDecimal.class, id));
         assertThat(projection.source().account().shares()).isEqualTo(accounts().get(id).shares());
     }
 
@@ -6602,28 +6744,28 @@ class StrategyTemplateIntegrationTest {
         p03Time("2026-12-23T09:14:00");
         String id = h09Account("H09-FUNDS");
         StrategyInstanceView i = h09Bind(publication, id, "MANUAL");
-        accounts().cashFlow(id, new com.exchange.platform.research.api.request.AccountCashFlowRequest("deposit", "DEPOSIT", "200.00", "external"));
-        assertThat(new java.math.BigDecimal(accounts().get(id).shares())).isEqualByComparingTo("1200");
+        accounts().cashFlow(id, new AccountCashFlowRequest("deposit", "DEPOSIT", "200.00", "external"));
+        assertThat(new BigDecimal(accounts().get(id).shares())).isEqualByComparingTo("1200");
         p03Time("2026-12-23T18:01:00");
-        var snapshots = research.getBean(com.exchange.platform.research.service.AccountSnapshotService.class);
-        snapshots.form(id, new com.exchange.platform.research.api.request.AccountSnapshotRequest("first", java.time.LocalDate.parse("2026-12-23")));
+        var snapshots = research.getBean(AccountSnapshotService.class);
+        snapshots.form(id, new AccountSnapshotRequest("first", LocalDate.parse("2026-12-23")));
         p03Time("2026-12-24T09:14:00");
-        accounts().cashFlow(id, new com.exchange.platform.research.api.request.AccountCashFlowRequest("withdraw", "WITHDRAW", "100.00", "external"));
-        assertThat(new java.math.BigDecimal(accounts().get(id).shares())).isEqualByComparingTo("1100");
+        accounts().cashFlow(id, new AccountCashFlowRequest("withdraw", "WITHDRAW", "100.00", "external"));
+        assertThat(new BigDecimal(accounts().get(id).shares())).isEqualByComparingTo("1100");
         p03Time("2026-12-24T18:01:00");
-        snapshots.form(id, new com.exchange.platform.research.api.request.AccountSnapshotRequest("second", java.time.LocalDate.parse("2026-12-24")));
-        var returns = research.getBean(com.exchange.platform.research.service.AccountReturnService.class).calculate(id,
-            new com.exchange.platform.research.api.request.AccountReturnRequest("returns", java.time.LocalDate.parse("2026-12-23"), java.time.LocalDate.parse("2026-12-24")));
-        assertThat(new java.math.BigDecimal(json.readTree(returns.resultJson()).at("/summary/intervalReturn").asText())).isEqualByComparingTo("0");
+        snapshots.form(id, new AccountSnapshotRequest("second", LocalDate.parse("2026-12-24")));
+        var returns = research.getBean(AccountReturnService.class).calculate(id,
+            new AccountReturnRequest("returns", LocalDate.parse("2026-12-23"), LocalDate.parse("2026-12-24")));
+        assertThat(new BigDecimal(json.readTree(returns.resultJson()).at("/summary/intervalReturn").asText())).isEqualByComparingTo("0");
         h09().control(id, i.revision(), false);
         h09().custom(id, accounts().get(id).version());
         assertThat(accounts().get(id).managementMode()).isEqualTo("CUSTOM");
         assertThat(accounts().get(id).cash()).isEqualTo("1100.00");
         assertThat(h09().current(id).isNull()).isTrue();
-        accounts().status(id, new com.exchange.platform.research.api.request.AccountStatusRequest(accounts().get(id).version(), false));
+        accounts().status(id, new AccountStatusRequest(accounts().get(id).version(), false));
         assertThat(accounts().get(id).status()).isEqualTo("DISABLED");
         String historical = hAccount("h09-forbidden", "one", "1000.00");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> h09().bind(historical, 1, publication.path("strategyId").asText(), "1.0.0",
+        Assertions.assertThatThrownBy(() -> h09().bind(historical, 1, publication.path("strategyId").asText(), "1.0.0",
             json.valueToTree(Map.of("DECISION", "09:14:00", "EXIT_RISK", "09:14:00")), "MANUAL")).hasMessageContaining("日常");
     }
 
@@ -6637,7 +6779,7 @@ class StrategyTemplateIntegrationTest {
         String decision = h09Decision(id, "DECISION");
         sql.execute("CREATE TRIGGER h09_adopt_failure BEFORE INSERT ON research_account_execution FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='h09 injected'");
         try {
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> h09().adopt(id, decision));
+            Assertions.assertThatThrownBy(() -> h09().adopt(id, decision));
             assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_execution WHERE account_id=?", Integer.class, id)).isZero();
         } finally { sql.execute("DROP TRIGGER h09_adopt_failure"); }
         JsonNode adopted = h09().adopt(id, decision);
@@ -6646,13 +6788,13 @@ class StrategyTemplateIntegrationTest {
         JsonNode plan = h09().plan(id, eid);
         sql.execute("CREATE TRIGGER h09_fill_failure BEFORE INSERT ON research_account_position FOR EACH ROW BEGIN IF NEW.asset_code='000002.SZ' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='h09 second fill injected'; END IF; END");
         try {
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> h09().confirm(id, eid, plan.path("revision").asLong()));
+            Assertions.assertThatThrownBy(() -> h09().confirm(id, eid, plan.path("revision").asLong()));
             assertThat(accounts().get(id).cash()).isEqualTo("1000.00");
             assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_order WHERE account_id=?", Integer.class, id)).isZero();
             assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_position WHERE account_id=?", Integer.class, id)).isZero();
             assertThat(h09().execution(id, eid).path("executionStatus").asText()).isEqualTo("READY");
         } finally { sql.execute("DROP TRIGGER h09_fill_failure"); }
-        var worker = java.util.concurrent.Executors.newFixedThreadPool(2);
+        var worker = Executors.newFixedThreadPool(2);
         try {
             var one = worker.submit(() -> h09().confirm(id, eid, plan.path("revision").asLong()));
             var two = worker.submit(() -> h09().confirm(id, eid, plan.path("revision").asLong()));
@@ -6670,21 +6812,21 @@ class StrategyTemplateIntegrationTest {
         p03Time("2026-12-23T09:14:00");
         String id = h09Account("H09-RACE");
         long revision = accounts().get(id).version();
-        var worker = java.util.concurrent.Executors.newFixedThreadPool(2);
+        var worker = Executors.newFixedThreadPool(2);
         try {
-            java.util.concurrent.Callable<Boolean> bind = () -> {
+            Callable<Boolean> bind = () -> {
                 try {
                     h09().bind(id, revision, publication.path("strategyId").asText(), "1.0.0",
                         json.valueToTree(Map.of("DECISION", "09:14:00", "EXIT_RISK", "09:14:00")), "MANUAL");
                     return true;
-                } catch (com.exchange.platform.common.core.exception.BusinessException refused) { return false; }
+                } catch (BusinessException refused) { return false; }
             };
             var one = worker.submit(bind);
             var two = worker.submit(bind);
             assertThat(List.of(one.get(10, TimeUnit.SECONDS), two.get(10, TimeUnit.SECONDS))).containsExactlyInAnyOrder(true, false);
             StrategyInstanceView i = h09().admit(id);
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> runtime().create(
-                new com.exchange.platform.research.api.request.StrategyInstanceCreateRequest(publication.path("strategyId").asText(), "1.0.0",
+            Assertions.assertThatThrownBy(() -> runtime().create(
+                new StrategyInstanceCreateRequest(publication.path("strategyId").asText(), "1.0.0",
                     "DAILY_ACCOUNT", id, h09().current(id).path("id").asText(), json.valueToTree(Map.of("DECISION", "09:14:00", "EXIT_RISK", "09:14:00"))))).hasMessageContaining("绑定");
             sql.update("UPDATE research_strategy_instance SET created_at='2026-12-21 00:00:00' WHERE id=?", i.id());
             h09().control(id, i.revision(), true);
@@ -6692,7 +6834,7 @@ class StrategyTemplateIntegrationTest {
             JsonNode before = h09().current(id);
             sql.execute("CREATE TRIGGER h09_binding_failure BEFORE INSERT ON research_daily_strategy_binding FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='h09 injected'");
             try {
-                org.assertj.core.api.Assertions.assertThatThrownBy(() -> h09().bind(id, accounts().get(id).version(), publication.path("strategyId").asText(), "1.0.0",
+                Assertions.assertThatThrownBy(() -> h09().bind(id, accounts().get(id).version(), publication.path("strategyId").asText(), "1.0.0",
                     json.valueToTree(Map.of("DECISION", "09:14:00", "EXIT_RISK", "09:14:00")), "AUTO"));
                 assertThat(h09().current(id)).isEqualTo(before);
                 assertThat(h09().execution(id, pending).path("executionStatus").asText()).isEqualTo("PENDING_WINDOW");
@@ -6729,7 +6871,7 @@ class StrategyTemplateIntegrationTest {
         p03Time("2026-12-24T09:15:00");
         h09().consume();
         assertThat(accounts().get(id).cash()).isEqualTo("1000.00");
-        assertThat(sql.queryForObject("SELECT SUM(quantity) FROM research_account_position WHERE account_id=?", java.math.BigDecimal.class, id)).isEqualByComparingTo("0");
+        assertThat(sql.queryForObject("SELECT SUM(quantity) FROM research_account_position WHERE account_id=?", BigDecimal.class, id)).isEqualByComparingTo("0");
         assertThat(h09().execution(id, cash.path("id").asText()).path("executionStatus").asText()).isEqualTo("COMPLETED");
     }
 
@@ -6823,11 +6965,11 @@ class StrategyTemplateIntegrationTest {
         String eid = adopted.path("id").asText();
         p03Time("2026-12-23T09:15:00");
         h09().plan(id, eid);
-        var trades = research.getBean(com.exchange.platform.research.service.AccountOrderService.class);
-        var request = new com.exchange.platform.research.api.request.AccountOrderRequest("H09:" + eid + ":000001.SZ:BUY",
+        var trades = research.getBean(AccountOrderService.class);
+        var request = new AccountOrderRequest("H09:" + eid + ":000001.SZ:BUY",
             "000001.SZ", "BUY", "50", accounts().get(id).version());
         var preview = trades.dailyPlanPreview(id, eid, request);
-        var pending = trades.dailyPlanSubmit(id, eid, new com.exchange.platform.research.api.request.AccountOrderRequest(
+        var pending = trades.dailyPlanSubmit(id, eid, new AccountOrderRequest(
             request.eventId(), request.assetCode(), request.side(), request.quantity(), request.version(), preview.fingerprint()));
         assertThat(pending.status()).isEqualTo("PENDING");
         assertThat(accounts().get(id).frozen()).isEqualTo("500.00");
@@ -6845,10 +6987,10 @@ class StrategyTemplateIntegrationTest {
         // Adoption at 09:15 is next-day; this is a separate genuine due plan.
         p03Time("2026-12-24T09:15:00");
         JsonNode cancelPlan = h09().plan(cancelledId, cancelledExecution);
-        var cancelRequest = new com.exchange.platform.research.api.request.AccountOrderRequest("H09:" + cancelledExecution + ":000001.SZ:BUY",
+        var cancelRequest = new AccountOrderRequest("H09:" + cancelledExecution + ":000001.SZ:BUY",
             "000001.SZ", "BUY", "50", accounts().get(cancelledId).version());
         var cancelPreview = trades.dailyPlanPreview(cancelledId, cancelledExecution, cancelRequest);
-        trades.dailyPlanSubmit(cancelledId, cancelledExecution, new com.exchange.platform.research.api.request.AccountOrderRequest(
+        trades.dailyPlanSubmit(cancelledId, cancelledExecution, new AccountOrderRequest(
             cancelRequest.eventId(), cancelRequest.assetCode(), cancelRequest.side(), cancelRequest.quantity(), cancelRequest.version(), cancelPreview.fingerprint()));
         h09().cancel(cancelledId, cancelledExecution, cancelPlan.path("revision").asLong());
         assertThat(accounts().get(cancelledId).frozen()).isEqualTo("0.00");
@@ -6866,11 +7008,11 @@ class StrategyTemplateIntegrationTest {
         String execution = h09().adopt(id, h09Decision(id, "DECISION")).path("id").asText();
         p03Time("2026-12-23T09:15:00");
         h09().plan(id, execution);
-        accounts().cashFlow(id, new com.exchange.platform.research.api.request.AccountCashFlowRequest("auto-deposit", "DEPOSIT", "200.00", "external"));
+        accounts().cashFlow(id, new AccountCashFlowRequest("auto-deposit", "DEPOSIT", "200.00", "external"));
         h09().consume();
         assertThat(h09().execution(id, execution).path("executionStatus").asText()).isEqualTo("COMPLETED");
         assertThat(accounts().get(id).cash()).isEqualTo("600.00");
-        assertThat(sql.queryForObject("SELECT quantity FROM research_account_position WHERE account_id=?", java.math.BigDecimal.class, id)).isEqualByComparingTo("60");
+        assertThat(sql.queryForObject("SELECT quantity FROM research_account_position WHERE account_id=?", BigDecimal.class, id)).isEqualByComparingTo("60");
         assertThat(accounts().reconcile(id).consistent()).isTrue();
     }
 
@@ -6894,13 +7036,13 @@ class StrategyTemplateIntegrationTest {
             assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_strategy_decision WHERE event_id=?", Integer.class, event.id())).isZero();
             assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_order WHERE account_id=?", Integer.class, id)).isZero();
             JsonNode preview = independentCleanupPreview();
-            try (java.sql.Connection holder = DriverManager.getConnection(jdbcUrl(), "root", "")) {
+            try (Connection holder = DriverManager.getConnection(jdbcUrl(), "root", "")) {
                 holder.setAutoCommit(false);
-                try (java.sql.PreparedStatement lock = holder.prepareStatement("SELECT id FROM research_account WHERE id=? FOR UPDATE")) {
+                try (PreparedStatement lock = holder.prepareStatement("SELECT id FROM research_account WHERE id=? FOR UPDATE")) {
                     lock.setString(1, id);
-                    try (java.sql.ResultSet row = lock.executeQuery()) { assertThat(row.next()).isTrue(); }
+                    try (ResultSet row = lock.executeQuery()) { assertThat(row.next()).isTrue(); }
                     worker.submit(() -> {
-                        org.assertj.core.api.Assertions.assertThatThrownBy(() -> h09().control(id, fresh.revision(), false))
+                        Assertions.assertThatThrownBy(() -> h09().control(id, fresh.revision(), false))
                             .hasMessageContaining("DAILY_STATE_BUSY");
                     }).get(3, TimeUnit.SECONDS);
                     assertThat(worker.submit(() -> cleanup().preview("custom-complete", "2.0.0"))
@@ -6928,12 +7070,12 @@ class StrategyTemplateIntegrationTest {
         h09().control(id, runtime().instance(i.id()).revision(), false);
         JsonNode original = h09().execution(id, adopted.path("id").asText());
         p03Time("2026-12-23T18:01:00");
-        research.getBean(com.exchange.platform.research.service.AccountSnapshotService.class).form(id,
-            new com.exchange.platform.research.api.request.AccountSnapshotRequest("s07-cleanup-close", java.time.LocalDate.parse("2026-12-23")));
-        String retainedReturn = research.getBean(com.exchange.platform.research.service.AccountReturnService.class).calculate(id,
-            new com.exchange.platform.research.api.request.AccountReturnRequest("s07-cleanup-return", java.time.LocalDate.parse("2026-12-23"), java.time.LocalDate.parse("2026-12-23"))).id();
-        JsonNode retainedAnalysis = research.getBean(com.exchange.platform.research.service.AccountPortfolioAnalysisService.class)
-            .create("ACCOUNT:" + id, retainedReturn, "s07-cleanup-analysis");
+        research.getBean(AccountSnapshotService.class).form(id,
+            new AccountSnapshotRequest("s07-cleanup-close", LocalDate.parse("2026-12-23")));
+        String retainedReturn = research.getBean(AccountReturnService.class).calculate(id,
+            new AccountReturnRequest("s07-cleanup-return", LocalDate.parse("2026-12-23"), LocalDate.parse("2026-12-23"))).id();
+        JsonNode retainedAnalysis = research.getBean(AccountPortfolioAnalysisService.class)
+            .create("ACCOUNT:" + id, LocalDate.parse(research.getBean(AccountReturnService.class).get(id, retainedReturn).startDate()), LocalDate.parse(research.getBean(AccountReturnService.class).get(id, retainedReturn).endDate()), "s07-cleanup-analysis", null);
         sql.update("UPDATE research_strategy SET status='INACTIVE'");
         assertThat(cleanup().preview("custom-complete", "1.0.0").at("/impact/canClean").asBoolean()).isFalse();
         h09().custom(id, accounts().get(id).version());
@@ -6946,7 +7088,7 @@ class StrategyTemplateIntegrationTest {
         s07CleanedOfflineAnalysis(decision, "ACCOUNT_ANALYSIS", retainedAnalysis);
         g5ReadAllOriginals(decision);
         assertThat(originalGet("/decisions/" + decision + "/feedback").path("status").asText()).isEqualTo("AVAILABLE");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> runtime().control(i.id(), runtime().instance(i.id()).revision(), true));
+        Assertions.assertThatThrownBy(() -> runtime().control(i.id(), runtime().instance(i.id()).revision(), true));
     }
 
     /** Strict next-window adoption and immutable state capture work across 09:15, holidays and source failures. */
@@ -6956,12 +7098,12 @@ class StrategyTemplateIntegrationTest {
         p03Time("2026-12-23T09:14:00");
         String id = h09Account("H09-WINDOW");
         StrategyInstanceView i = h09Bind(publication, id, "MANUAL");
-        var reader = research.getBean(com.exchange.platform.research.service.support.DailyAccountStateReader.class);
-        var entity = research.getBean(com.exchange.platform.research.mapper.StrategyInstanceMapper.class).selectById(i.id());
-        java.time.LocalDateTime logical = java.time.LocalDateTime.parse("2026-12-23T09:14:00");
+        var reader = research.getBean(DailyAccountStateReader.class);
+        var entity = research.getBean(StrategyInstanceMapper.class).selectById(i.id());
+        LocalDateTime logical = LocalDateTime.parse("2026-12-23T09:14:00");
         reader.prepare(entity, logical);
         p03Time("2026-12-23T09:15:00");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> reader.locked(entity, logical)).hasMessageContaining("窗口");
+        Assertions.assertThatThrownBy(() -> reader.locked(entity, logical)).hasMessageContaining("窗口");
         reader.prepare(entity, logical);
         assertThat(reader.locked(entity, logical).path("holdings").isObject()).isTrue();
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_daily_account_state WHERE account_id=?", Integer.class, id)).isEqualTo(2);
@@ -6986,7 +7128,7 @@ class StrategyTemplateIntegrationTest {
         assertThat(h09().adopt(id, friday).path("effectiveDate").asText()).isEqualTo("2026-12-28");
         p03Time("2026-12-28T09:14:00");
         sql.update("UPDATE md_sync_batch SET status='FAILED' WHERE master_data_type='MARKET_TRADE_CAL'");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> runtime().manual(i.id(), "DECISION"));
+        Assertions.assertThatThrownBy(() -> runtime().manual(i.id(), "DECISION"));
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_order WHERE account_id=?", Integer.class, id)).isZero();
     }
 
@@ -7011,7 +7153,7 @@ class StrategyTemplateIntegrationTest {
         }
         assets.addObject().put("assetCode", "600000.SH").put("exchangeCode", "SSE")
             .put("currencyCode", "CNY").put("listDate", "2000-01-01").putNull("delistDate");
-        ((ObjectNode) coverage.get(0)).put("definitionHash", com.exchange.platform.research.service.support.StrategyRunnerProtocol.hash(assets));
+        ((ObjectNode) coverage.get(0)).put("definitionHash", StrategyRunnerProtocol.hash(assets));
         Files.writeString(directory.resolve("runner-coverage.json"), coverage.toString());
         p03Time("2026-12-16T09:14:00");
         String id = h09Account("H09-SOURCE");
@@ -7024,15 +7166,15 @@ class StrategyTemplateIntegrationTest {
         assertThat(result.path("executionStatus").asText()).isEqualTo("COMPLETED");
         // 1000 * 0.5 / observed 10.32 floors to 48 shares, leaving 504.64 cash.
         assertThat(accounts().get(id).cash()).isEqualTo("504.64");
-        assertThat(sql.queryForObject("SELECT quantity FROM research_account_position WHERE account_id=?", java.math.BigDecimal.class, id)).isEqualByComparingTo("48");
+        assertThat(sql.queryForObject("SELECT quantity FROM research_account_position WHERE account_id=?", BigDecimal.class, id)).isEqualByComparingTo("48");
         p03Time("2026-12-16T18:01:00");
-        var snapshots = research.getBean(com.exchange.platform.research.service.AccountSnapshotService.class);
-        snapshots.form(id, new com.exchange.platform.research.api.request.AccountSnapshotRequest("observed-close", java.time.LocalDate.parse("2026-12-16")));
-        assertThat(sql.queryForObject("SELECT total_assets FROM research_account_snapshot WHERE account_id=?", java.math.BigDecimal.class, id)).isEqualByComparingTo("1003.84");
+        var snapshots = research.getBean(AccountSnapshotService.class);
+        snapshots.form(id, new AccountSnapshotRequest("observed-close", LocalDate.parse("2026-12-16")));
+        assertThat(sql.queryForObject("SELECT total_assets FROM research_account_snapshot WHERE account_id=?", BigDecimal.class, id)).isEqualByComparingTo("1003.84");
         sql.update("DELETE FROM type_exchange_data.h_price WHERE trade_date='2026-12-17'");
         p03Time("2026-12-17T18:01:00");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> snapshots.form(id,
-            new com.exchange.platform.research.api.request.AccountSnapshotRequest("observed-missing", java.time.LocalDate.parse("2026-12-17"))));
+        Assertions.assertThatThrownBy(() -> snapshots.form(id,
+            new AccountSnapshotRequest("observed-missing", LocalDate.parse("2026-12-17"))));
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM research_account_snapshot WHERE account_id=?", Integer.class, id)).isEqualTo(1);
         assertThat(h09().execution(id, adoption.path("id").asText())).isEqualTo(result);
     }
@@ -7062,8 +7204,8 @@ class StrategyTemplateIntegrationTest {
             browser.environment().put("ACCOUNT_E2E_SPEC", json.writeValueAsString(Map.of("daily", true, "id", id)));
             Process node = browser.redirectErrorStream(true).redirectOutput(directory.resolve("h09-browser.log").toFile()).start();
             processes.add(node);
-            java.util.Set<String> aligned = new java.util.HashSet<>();
-            java.util.Set<String> phases = new java.util.HashSet<>();
+            Set<String> aligned = new HashSet<>();
+            Set<String> phases = new HashSet<>();
             long originalCount = -1;
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(140);
             while (node.isAlive() && System.nanoTime() < deadline) {
@@ -7113,21 +7255,21 @@ class StrategyTemplateIntegrationTest {
         String strategy = h09Account("H08-STRATEGY");
         h09Bind(publication, strategy, "MANUAL");
         p03Time("2026-12-23T18:01:00");
-        com.exchange.platform.research.service.AccountSnapshotService snapshots = research.getBean(com.exchange.platform.research.service.AccountSnapshotService.class);
+        AccountSnapshotService snapshots = research.getBean(AccountSnapshotService.class);
         for (String id : List.of(custom, strategy)) {
-            snapshots.form(id, new com.exchange.platform.research.api.request.AccountSnapshotRequest("h08-close", java.time.LocalDate.parse("2026-12-23")));
+            snapshots.form(id, new AccountSnapshotRequest("h08-close", LocalDate.parse("2026-12-23")));
         }
-        com.exchange.platform.research.api.response.AccountReturnView original = research.getBean(com.exchange.platform.research.service.AccountReturnService.class).calculate(strategy,
-            new com.exchange.platform.research.api.request.AccountReturnRequest("h08-strategy-return", java.time.LocalDate.parse("2026-12-23"), java.time.LocalDate.parse("2026-12-23")));
-        java.util.Map<String, JsonNode> before = p01AccountFacts();
-        com.exchange.platform.research.api.response.DailyAccountSummaryView summary = portfolios().summarizeAccounts(List.of(custom, strategy, strategy), java.time.LocalDate.parse("2026-12-23"));
+        AccountReturnView original = research.getBean(AccountReturnService.class).calculate(strategy,
+            new AccountReturnRequest("h08-strategy-return", LocalDate.parse("2026-12-23"), LocalDate.parse("2026-12-23")));
+        Map<String, JsonNode> before = p01AccountFacts();
+        DailyAccountSummaryView summary = portfolios().summarizeAccounts(List.of(custom, strategy, strategy), LocalDate.parse("2026-12-23"));
         assertThat(summary.complete()).isTrue();
         assertThat(summary.selectedCount()).isEqualTo(2);
         assertThat(summary.totalAssets()).isEqualTo("2000.00");
-        assertThat(summary.accounts()).extracting(com.exchange.platform.research.api.response.DailyAccountSummaryView.Account::weight)
+        assertThat(summary.accounts()).extracting(DailyAccountSummaryView.Account::weight)
             .containsOnly("0.500000000000000000");
-        JsonNode result = research.getBean(com.exchange.platform.research.service.AccountPortfolioAnalysisService.class)
-            .create("ACCOUNT:" + strategy, original.id(), "h08-strategy-analysis");
+        JsonNode result = research.getBean(AccountPortfolioAnalysisService.class)
+            .create("ACCOUNT:" + strategy, LocalDate.parse(original.startDate()), LocalDate.parse(original.endDate()), "h08-strategy-analysis", null);
         assertThat(result.at("/result/structure/cash").asText()).isEqualTo("1000.00");
         assertThat(result.at("/result/contributions/reconciled").asBoolean()).isTrue();
         assertThat(p01AccountFacts()).isEqualTo(before);
@@ -7142,14 +7284,14 @@ class StrategyTemplateIntegrationTest {
         String second = h09Account("P01-B");
         String third = h09Account("P01-C");
         h09Bind(publication, second, "MANUAL");
-        accounts().status(third, new com.exchange.platform.research.api.request.AccountStatusRequest(1, false));
+        accounts().status(third, new AccountStatusRequest(1, false));
         String historical = hAccount("p01-hidden-history", "one", "1000.00");
         String foreign = h09Account("P01-FOREIGN");
         sql.update("UPDATE research_account SET owner_id='OTHER' WHERE id=?", foreign);
-        com.exchange.platform.research.api.response.PortfolioView independent = portfolios().create(p01Input(publication, "P01-INDEPENDENT"));
-        java.util.Set<String> seen = new java.util.HashSet<>();
+        PortfolioView independent = portfolios().create(p01Input(publication, "P01-INDEPENDENT"));
+        Set<String> seen = new HashSet<>();
         for (int index = 1; index <= 4; index++) {
-            com.exchange.platform.common.core.page.PageResult<com.exchange.platform.research.api.response.PortfolioView> page =
+            PageResult<PortfolioView> page =
                 portfolios().page(null, null, null, null, null, index, 1);
             assertThat(page.total()).isEqualTo(4);
             assertThat(page.records()).hasSize(1);
@@ -7161,14 +7303,14 @@ class StrategyTemplateIntegrationTest {
         assertThat(seen).containsExactlyInAnyOrder(independent.id(), "ACCOUNT:" + first, "ACCOUNT:" + second, "ACCOUNT:" + third);
         assertThat(portfolios().page(null, null, null, null, null, Integer.MAX_VALUE, 100).records()).isEmpty();
         assertThat(portfolios().page(null, "STRATEGY", "ACCOUNT", null, null, 1, 20).records())
-            .extracting(com.exchange.platform.research.api.response.PortfolioView::accountId).containsExactly(second);
+            .extracting(PortfolioView::accountId).containsExactly(second);
         assertThat(portfolios().page("P01-C", "CUSTOM", "ACCOUNT", null, "DISABLED", 1, 20).total()).isEqualTo(1);
-        assertThat(portfolios().page(null, null, "ACCOUNT", com.exchange.platform.common.core.enums.MarketAssetType.INDEX, null, 1, 20).total()).isZero();
+        assertThat(portfolios().page(null, null, "ACCOUNT", MarketAssetType.INDEX, null, 1, 20).total()).isZero();
         assertThat(portfolios().page(null, null, "ACCOUNT", null, "DRAFT", 1, 20).total()).isZero();
         assertThat(portfolios().page(null, null, "INDEPENDENT", null, "ENABLED", 1, 20).total()).isZero();
         for (String unavailable : List.of(historical, foreign, "ACCT-missing")) {
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> portfolios().get("ACCOUNT:" + unavailable)).hasMessageContaining("不存在");
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> portfolios().account("ACCOUNT:" + unavailable, 1, 20)).hasMessageContaining("不存在");
+            Assertions.assertThatThrownBy(() -> portfolios().get("ACCOUNT:" + unavailable)).hasMessageContaining("不存在");
+            Assertions.assertThatThrownBy(() -> portfolios().account("ACCOUNT:" + unavailable, 1, 20)).hasMessageContaining("不存在");
         }
         assertThat(portfolios().get("ACCOUNT:" + first).netValue()).isNull();
         assertThat(portfolios().get("ACCOUNT:" + first).valuationUnavailableReason()).contains("尚无H原日终");
@@ -7191,18 +7333,18 @@ class StrategyTemplateIntegrationTest {
         h09().consume();
         p03Time("2026-12-23T09:15:00");
         h09().consume();
-        com.exchange.platform.research.api.response.AccountPortfolioView.Detail actual = portfolios().account(derived, 1, 20);
+        AccountPortfolioView.Detail actual = portfolios().account(derived, 1, 20);
         assertThat(actual.source().account().cash()).isEqualTo("500.00");
         assertThat(actual.positions().records()).hasSize(1);
-        assertThat(new java.math.BigDecimal(actual.positions().records().get(0).quantity())).isEqualByComparingTo("50");
-        assertThat(new java.math.BigDecimal(actual.positions().records().get(0).averageCost())).isEqualByComparingTo("10");
+        assertThat(new BigDecimal(actual.positions().records().get(0).quantity())).isEqualByComparingTo("50");
+        assertThat(new BigDecimal(actual.positions().records().get(0).averageCost())).isEqualByComparingTo("10");
         assertThat(actual.positions().records().get(0).remainingCost()).isEqualTo("500.00");
         assertThat(actual.positions().records().get(0).marketValue()).isNull();
         assertThat(actual.currentTotalAssets()).isNull();
         p03Time("2026-12-23T18:01:00");
-        com.exchange.platform.research.service.AccountSnapshotService snapshots = research.getBean(com.exchange.platform.research.service.AccountSnapshotService.class);
-        com.exchange.platform.research.api.response.AccountSnapshotView original = snapshots.form(id,
-            new com.exchange.platform.research.api.request.AccountSnapshotRequest("projection-close", java.time.LocalDate.parse("2026-12-23")));
+        AccountSnapshotService snapshots = research.getBean(AccountSnapshotService.class);
+        AccountSnapshotView original = snapshots.form(id,
+            new AccountSnapshotRequest("projection-close", LocalDate.parse("2026-12-23")));
         actual = portfolios().account(derived, 1, 20);
         assertThat(actual.source().latestSnapshot().id()).isEqualTo(original.id());
         assertThat(actual.currentTotalAssets()).isEqualTo("1000.00");
@@ -7232,20 +7374,20 @@ class StrategyTemplateIntegrationTest {
         sql.update("DELETE FROM md_market_asset_index");
         sql.update("INSERT INTO md_market_asset_index(asset_code,asset_name,launch_date) VALUES('000300.SH','Projection index','2000-01-01')");
         sql.update("INSERT INTO md_sync_batch(master_data_type,dataset_code,sync_type,status,published_at) VALUES('MARKET_ASSET_INDEX','P01_INDEX','FULL','PUBLISHED',NOW())");
-        accounts().update(id, new com.exchange.platform.research.api.request.AccountUpdateRequest(1, "P01-NAV", null, "000300.SH"));
+        accounts().update(id, new AccountUpdateRequest(1, "P01-NAV", null, "000300.SH"));
         p03Time("2026-12-23T18:01:00");
-        com.exchange.platform.research.service.AccountSnapshotService snapshots = research.getBean(com.exchange.platform.research.service.AccountSnapshotService.class);
-        com.exchange.platform.research.api.response.AccountSnapshotView first = snapshots.form(id,
-            new com.exchange.platform.research.api.request.AccountSnapshotRequest("first", java.time.LocalDate.parse("2026-12-23")));
+        AccountSnapshotService snapshots = research.getBean(AccountSnapshotService.class);
+        AccountSnapshotView first = snapshots.form(id,
+            new AccountSnapshotRequest("first", LocalDate.parse("2026-12-23")));
         p03Time("2026-12-24T09:14:00");
-        accounts().cashFlow(id, new com.exchange.platform.research.api.request.AccountCashFlowRequest("deposit", "DEPOSIT", "200.00", "projection"));
+        accounts().cashFlow(id, new AccountCashFlowRequest("deposit", "DEPOSIT", "200.00", "projection"));
         p03Time("2026-12-24T18:01:00");
-        com.exchange.platform.research.api.response.AccountSnapshotView latest = snapshots.form(id,
-            new com.exchange.platform.research.api.request.AccountSnapshotRequest("second", java.time.LocalDate.parse("2026-12-24")));
-        com.exchange.platform.research.api.response.AccountReturnView result = research.getBean(com.exchange.platform.research.service.AccountReturnService.class).calculate(id,
-            new com.exchange.platform.research.api.request.AccountReturnRequest("nav", java.time.LocalDate.parse("2026-12-23"), java.time.LocalDate.parse("2026-12-24")));
+        AccountSnapshotView latest = snapshots.form(id,
+            new AccountSnapshotRequest("second", LocalDate.parse("2026-12-24")));
+        AccountReturnView result = research.getBean(AccountReturnService.class).calculate(id,
+            new AccountReturnRequest("nav", LocalDate.parse("2026-12-23"), LocalDate.parse("2026-12-24")));
         JsonNode lastPoint = json.readTree(result.resultJson()).path("points").get(1);
-        com.exchange.platform.research.api.response.AccountPortfolioView.Detail actual = portfolios().account("ACCOUNT:" + id, 1, 20);
+        AccountPortfolioView.Detail actual = portfolios().account("ACCOUNT:" + id, 1, 20);
         assertThat(actual.source().netValue()).isEqualTo(lastPoint.path("nav").asText());
         assertThat(actual.source().returnRate()).isEqualTo(lastPoint.path("dailyReturn").asText());
         assertThat(actual.source().returnId()).isEqualTo(result.id());
@@ -7253,7 +7395,7 @@ class StrategyTemplateIntegrationTest {
         assertThat(actual.source().account().benchmark().targetCode()).isEqualTo("000300.SH");
         assertThat(actual.currentTotalAssets()).isEqualTo("1200.00");
         assertThat(actual.currentCashWeight()).isEqualTo("1.000000000000000000");
-        java.util.Map<String, JsonNode> facts = p01AccountFacts();
+        Map<String, JsonNode> facts = p01AccountFacts();
         Files.writeString(directory.resolve("runner-coverage.json"), "[]");
         sql.update("UPDATE dataset SET dataset_status=0");
         for (int count = 0; count < 3; count++) {
@@ -7262,8 +7404,8 @@ class StrategyTemplateIntegrationTest {
         }
         assertThat(p01AccountFacts()).isEqualTo(facts);
         // A same-day fact invalidates the head; original ID/date/amount stays readable while current cash changes.
-        accounts().cashFlow(id, new com.exchange.platform.research.api.request.AccountCashFlowRequest("deposit-late", "DEPOSIT", "100.00", "invalidate"));
-        com.exchange.platform.research.api.response.AccountPortfolioView.Detail invalid = portfolios().account("ACCOUNT:" + id, 1, 20);
+        accounts().cashFlow(id, new AccountCashFlowRequest("deposit-late", "DEPOSIT", "100.00", "invalidate"));
+        AccountPortfolioView.Detail invalid = portfolios().account("ACCOUNT:" + id, 1, 20);
         assertThat(invalid.source().netValue()).isNull();
         assertThat(invalid.source().latestSnapshot().id()).isEqualTo(latest.id());
         assertThat(invalid.source().latestSnapshot().status()).isEqualTo("INVALIDATED");
@@ -7277,10 +7419,10 @@ class StrategyTemplateIntegrationTest {
         p03Time("2026-12-23T09:14:00");
         String id = h09Account("P01-READONLY");
         String derived = "ACCOUNT:" + id;
-        java.util.Map<String, JsonNode> before = p01AccountFacts();
+        Map<String, JsonNode> before = p01AccountFacts();
         String endpoint = root().replace("strategy-templates", "portfolios");
-        java.util.Map<String, Object> version = Map.of("version", 1);
-        java.util.List<java.util.Map<String, Object>> attempts = List.of(
+        Map<String, Object> version = Map.of("version", 1);
+        List<Map<String, Object>> attempts = List.of(
             Map.of("method", "POST", "path", "", "body", Map.of("code", "FORGED", "name", "forged", "source", "ACCOUNT")),
             Map.of("method", "POST", "path", "", "body", Map.of("id", derived, "code", "FORGED", "name", "forged")),
             Map.of("method", "PUT", "path", "/" + derived, "body", Map.of("code", "FORGED", "name", "forged", "version", 1)),
@@ -7295,23 +7437,23 @@ class StrategyTemplateIntegrationTest {
             Map.of("method", "POST", "path", "/" + derived + "/valuations", "body", Map.of("throughDate", "2026-12-23")),
             Map.of("method", "POST", "path", "/" + derived + "/strategy-runtime", "body", Map.of("arrangement", Map.of())),
             Map.of("method", "POST", "path", "/" + derived + "/strategy-runtime/status", "body", Map.of("running", true, "expectedRevision", 1)));
-        for (java.util.Map<String, Object> attempt : attempts) {
+        for (Map<String, Object> attempt : attempts) {
             String body;
             try {
                 body = http.exchange(endpoint + attempt.get("path"),
-                    org.springframework.http.HttpMethod.valueOf(attempt.get("method").toString()),
-                    new org.springframework.http.HttpEntity<>(attempt.get("body")), String.class).getBody();
-            } catch (org.springframework.web.client.HttpStatusCodeException rejected) {
+                    HttpMethod.valueOf(attempt.get("method").toString()),
+                    new HttpEntity<>(attempt.get("body")), String.class).getBody();
+            } catch (HttpStatusCodeException rejected) {
                 body = rejected.getResponseBodyAsString();
             }
             assertThat(json.readTree(body).path("code").asInt()).as(attempt.toString()).isEqualTo(40001);
         }
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> portfolios().update(derived, p01Input(publication, "FORGED"))).hasMessageContaining("只读");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> research.getBean(com.exchange.platform.research.service.PortfolioConfigurationService.class).submit(derived, 1)).hasMessageContaining("只读");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> research.getBean(com.exchange.platform.research.service.PortfolioValuationService.class).calculate(derived, null)).hasMessageContaining("只读");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> p03().adopt(derived, "missing")).hasMessageContaining("只读");
+        Assertions.assertThatThrownBy(() -> portfolios().update(derived, p01Input(publication, "FORGED"))).hasMessageContaining("只读");
+        Assertions.assertThatThrownBy(() -> research.getBean(PortfolioConfigurationService.class).submit(derived, 1)).hasMessageContaining("只读");
+        Assertions.assertThatThrownBy(() -> research.getBean(PortfolioValuationService.class).calculate(derived, null)).hasMessageContaining("只读");
+        Assertions.assertThatThrownBy(() -> p03().adopt(derived, "missing")).hasMessageContaining("只读");
         assertThat(p01AccountFacts()).isEqualTo(before);
-        assertThat(portfolios().get(derived).capabilities()).isEqualTo(new com.exchange.platform.research.api.response.PortfolioView.Operations(false, false, false, false));
+        assertThat(portfolios().get(derived).capabilities()).isEqualTo(new PortfolioView.Operations(false, false, false, false));
     }
 
     /** H outage is an explicit failed unified query; independent source remains queryable. */
@@ -7321,8 +7463,8 @@ class StrategyTemplateIntegrationTest {
         portfolios().create(p01Input(publication, "P01-AVAILABLE"));
         sql.execute("RENAME TABLE research_account TO p01_unavailable_account");
         try {
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> portfolios().page(null, null, null, null, null, 1, 20))
-                .isInstanceOf(org.springframework.dao.DataAccessException.class);
+            Assertions.assertThatThrownBy(() -> portfolios().page(null, null, null, null, null, 1, 20))
+                .isInstanceOf(DataAccessException.class);
             assertThat(portfolios().page(null, null, "INDEPENDENT", null, null, 1, 20).total()).isEqualTo(1);
         } finally {
             sql.execute("RENAME TABLE p01_unavailable_account TO research_account");
@@ -7330,8 +7472,8 @@ class StrategyTemplateIntegrationTest {
     }
 
     /** All owned facts, including S/H/P outputs, are compared before/after read and rejected writes. */
-    private java.util.Map<String, JsonNode> p01AccountFacts() {
-        java.util.Map<String, JsonNode> result = new java.util.LinkedHashMap<>();
+    private Map<String, JsonNode> p01AccountFacts() {
+        Map<String, JsonNode> result = new LinkedHashMap<>();
         for (String table : List.of("research_account", "research_account_event", "research_account_position",
                 "research_account_order", "research_account_action", "research_account_reservation",
                 "research_account_snapshot", "research_account_snapshot_head", "research_account_snapshot_position",
@@ -7360,9 +7502,9 @@ class StrategyTemplateIntegrationTest {
         p03Time("2026-12-23T09:15:00");
         h09().consume();
         p03Time("2026-12-23T18:01:00");
-        com.exchange.platform.research.api.response.AccountSnapshotView original = research.getBean(com.exchange.platform.research.service.AccountSnapshotService.class).form(id,
-            new com.exchange.platform.research.api.request.AccountSnapshotRequest("browser-close", java.time.LocalDate.parse("2026-12-23")));
-        java.util.Map<String, JsonNode> before = p01AccountFacts();
+        AccountSnapshotView original = research.getBean(AccountSnapshotService.class).form(id,
+            new AccountSnapshotRequest("browser-close", LocalDate.parse("2026-12-23")));
+        Map<String, JsonNode> before = p01AccountFacts();
         int gatewayPort = freePort();
         Path gatewayJar = Path.of("../../gateway-server/target/gateway-server-1.0.0-SNAPSHOT.jar").toAbsolutePath().normalize();
         ProcessBuilder builder = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-jar", gatewayJar.toString(),
@@ -7382,7 +7524,7 @@ class StrategyTemplateIntegrationTest {
                 "accountId", id, "otherAccountId", other, "snapshotId", original.id(), "date", original.tradeDate())));
             Process node = browser.redirectErrorStream(true).redirectOutput(directory.resolve("p01-account-browser.log").toFile()).start();
             processes.add(node);
-            java.util.Set<String> phases = new java.util.HashSet<>();
+            Set<String> phases = new HashSet<>();
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(100);
             while (node.isAlive() && System.nanoTime() < deadline) {
                 for (String phase : List.of("rebind", "offline")) {
@@ -7391,7 +7533,7 @@ class StrategyTemplateIntegrationTest {
                             assertThat(p01AccountFacts()).isEqualTo(before);
                             p03Time("2026-12-24T09:14:00");
                             h09Bind(publication, id, "MANUAL");
-                            accounts().update(id, new com.exchange.platform.research.api.request.AccountUpdateRequest(
+                            accounts().update(id, new AccountUpdateRequest(
                                 accounts().get(id).version(), "P01-ACCOUNT-UPDATED", null, null));
                             before = p01AccountFacts();
                         } else {
@@ -7419,16 +7561,16 @@ class StrategyTemplateIntegrationTest {
         hPublication("p01-account-concurrent", "0", List.of("000001.SZ"));
         p03Time("2026-12-23T18:01:00");
         String id = h09Account("P01-CONCURRENT");
-        research.getBean(com.exchange.platform.research.service.AccountSnapshotService.class).form(id,
-            new com.exchange.platform.research.api.request.AccountSnapshotRequest("before", java.time.LocalDate.parse("2026-12-23")));
-        java.util.concurrent.CountDownLatch changed = new java.util.concurrent.CountDownLatch(1);
-        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        research.getBean(AccountSnapshotService.class).form(id,
+            new AccountSnapshotRequest("before", LocalDate.parse("2026-12-23")));
+        CountDownLatch changed = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
         ExecutorService workers = Executors.newFixedThreadPool(2);
-        org.springframework.transaction.support.TransactionTemplate tx = new org.springframework.transaction.support.TransactionTemplate(
-            research.getBean(org.springframework.transaction.PlatformTransactionManager.class));
+        TransactionTemplate tx = new TransactionTemplate(
+            research.getBean(PlatformTransactionManager.class));
         try {
             Future<?> writer = workers.submit(() -> tx.execute(status -> {
-                accounts().cashFlow(id, new com.exchange.platform.research.api.request.AccountCashFlowRequest("concurrent", "DEPOSIT", "200.00", "projection"));
+                accounts().cashFlow(id, new AccountCashFlowRequest("concurrent", "DEPOSIT", "200.00", "projection"));
                 changed.countDown();
                 try {
                     assertThat(release.await(10, TimeUnit.SECONDS)).isTrue();
@@ -7439,15 +7581,15 @@ class StrategyTemplateIntegrationTest {
                 return null;
             }));
             assertThat(changed.await(10, TimeUnit.SECONDS)).isTrue();
-            Future<com.exchange.platform.research.api.response.AccountPortfolioView.Detail> reader = workers.submit(
+            Future<AccountPortfolioView.Detail> reader = workers.submit(
                 () -> portfolios().account("ACCOUNT:" + id, 1, 20));
-            com.exchange.platform.research.api.response.AccountPortfolioView.Detail old = reader.get(3, TimeUnit.SECONDS);
+            AccountPortfolioView.Detail old = reader.get(3, TimeUnit.SECONDS);
             assertThat(old.source().account().cash()).isEqualTo("1000.00");
             assertThat(old.source().account().version()).isEqualTo(1);
             assertThat(old.source().latestSnapshot().status()).isEqualTo("VALID");
             release.countDown();
             writer.get(10, TimeUnit.SECONDS);
-            com.exchange.platform.research.api.response.AccountPortfolioView.Detail fresh = portfolios().account("ACCOUNT:" + id, 1, 20);
+            AccountPortfolioView.Detail fresh = portfolios().account("ACCOUNT:" + id, 1, 20);
             assertThat(fresh.source().account().cash()).isEqualTo("1200.00");
             assertThat(fresh.source().account().version()).isEqualTo(2);
             assertThat(fresh.source().latestSnapshot().status()).isEqualTo("INVALIDATED");
@@ -7483,13 +7625,13 @@ class StrategyTemplateIntegrationTest {
         JsonNode plan = h09().plan(account, adopted.path("id").asText());
         h09().confirm(account, adopted.path("id").asText(), plan.path("revision").asLong());
         assertThat(originalGet("/decisions/" + dailyDecision + "/feedback/projection").at("/comparison/status").asText()).isEqualTo("UNKNOWN");
-        com.exchange.platform.research.service.AccountSnapshotService snapshots = research.getBean(com.exchange.platform.research.service.AccountSnapshotService.class);
+        AccountSnapshotService snapshots = research.getBean(AccountSnapshotService.class);
         p03Time("2026-12-23T18:01:00");
-        snapshots.form(account, new com.exchange.platform.research.api.request.AccountSnapshotRequest("g5-first", java.time.LocalDate.parse("2026-12-23")));
+        snapshots.form(account, new AccountSnapshotRequest("g5-first", LocalDate.parse("2026-12-23")));
         p03Time("2026-12-24T18:01:00");
-        snapshots.form(account, new com.exchange.platform.research.api.request.AccountSnapshotRequest("g5-second", java.time.LocalDate.parse("2026-12-24")));
-        com.exchange.platform.research.api.response.AccountReturnView dailyReturn = research.getBean(com.exchange.platform.research.service.AccountReturnService.class).calculate(account,
-            new com.exchange.platform.research.api.request.AccountReturnRequest("g5-return", java.time.LocalDate.parse("2026-12-23"), java.time.LocalDate.parse("2026-12-24")));
+        snapshots.form(account, new AccountSnapshotRequest("g5-second", LocalDate.parse("2026-12-24")));
+        AccountReturnView dailyReturn = research.getBean(AccountReturnService.class).calculate(account,
+            new AccountReturnRequest("g5-return", LocalDate.parse("2026-12-23"), LocalDate.parse("2026-12-24")));
         JsonNode dailyProjection = originalGet("/decisions/" + dailyDecision + "/feedback/projection?pageSize=100");
         assertThat(dailyProjection.at("/comparison/status").asText()).isEqualTo("AVAILABLE");
         assertThat(dailyProjection.at("/comparison/rows/0/difference").asText()).isEqualTo("0.000000000000000000");
@@ -7501,8 +7643,8 @@ class StrategyTemplateIntegrationTest {
         JsonNode pAdopted = p03().adopt(portfolio, pDecision);
         for (String date : List.of("2026-12-23", "2026-12-24")) {
             p03Time(date + "T18:01:00");
-            research.getBean(com.exchange.platform.research.service.PortfolioValuationService.class).calculate(portfolio,
-                new com.exchange.platform.research.api.request.PortfolioValuationRequest(java.time.LocalDate.parse(date), null, null));
+            research.getBean(PortfolioValuationService.class).calculate(portfolio,
+                new PortfolioValuationRequest(LocalDate.parse(date), null, null));
         }
         JsonNode pResults = originalGet("/decisions/" + pDecision + "/feedback/results?pageSize=1");
         assertThat(pResults.path("total").asInt()).isEqualTo(2);
@@ -7516,20 +7658,20 @@ class StrategyTemplateIntegrationTest {
         assertThat(originalGet("/decisions/" + pDecision).at("/investmentState/holdings").size()).isZero();
         assertThat(originalGet("/decisions/" + dailyDecision + "/feedback/results").at("/records/0/id").asText()).isEqualTo(dailyReturn.id());
         assertThat(originalGet("/decisions/" + historicalDecision + "/feedback/results").path("total").asInt()).isEqualTo(2);
-        com.exchange.platform.research.service.StrategyRuntimeQueryService query = research.getBean(com.exchange.platform.research.service.StrategyRuntimeQueryService.class);
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> query.feedbackOriginal(dailyDecision, "RESULT", pAdopted.path("id").asText())).hasMessageContaining("Scope");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> query.feedbackOriginal(pDecision, "PERFORMANCE", dailyReturn.id())).hasMessageContaining("Scope");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> query.feedbackOriginal(historicalDecision, "BACKTEST_ATTEMPT", "foreign-attempt")).hasMessageContaining("Scope");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> query.feedbackResults(pDecision, 0, 101)).hasMessageContaining("分页");
-        java.time.LocalDate from = java.time.LocalDate.parse("2026-12-23");
-        java.time.LocalDate to = java.time.LocalDate.parse("2026-12-24");
+        StrategyRuntimeQueryService query = research.getBean(StrategyRuntimeQueryService.class);
+        Assertions.assertThatThrownBy(() -> query.feedbackOriginal(dailyDecision, "RESULT", pAdopted.path("id").asText())).hasMessageContaining("Scope");
+        Assertions.assertThatThrownBy(() -> query.feedbackOriginal(pDecision, "PERFORMANCE", dailyReturn.id())).hasMessageContaining("Scope");
+        Assertions.assertThatThrownBy(() -> query.feedbackOriginal(historicalDecision, "BACKTEST_ATTEMPT", "foreign-attempt")).hasMessageContaining("Scope");
+        Assertions.assertThatThrownBy(() -> query.feedbackResults(pDecision, 0, 101)).hasMessageContaining("分页");
+        LocalDate from = LocalDate.parse("2026-12-23");
+        LocalDate to = LocalDate.parse("2026-12-24");
         assertThat(query.feedbackAnalyses(pDecision, null, null, 1, 20).total()).isZero();
-        JsonNode pAnalysis = research.getBean(com.exchange.platform.research.service.PortfolioPerformanceReportService.class)
-            .create(portfolio, from, to, null, "s07-p-analysis");
-        JsonNode pSecond = research.getBean(com.exchange.platform.research.service.PortfolioPerformanceReportService.class)
-            .create(portfolio, from, to, null, "s07-p-second");
-        JsonNode hAnalysis = research.getBean(com.exchange.platform.research.service.AccountPortfolioAnalysisService.class)
-            .create("ACCOUNT:" + account, dailyReturn.id(), "s07-account-analysis");
+        JsonNode pAnalysis = research.getBean(PortfolioPerformanceReportService.class)
+            .create(portfolio, from, to, null, "s07-p-analysis", null);
+        JsonNode pSecond = research.getBean(PortfolioPerformanceReportService.class)
+            .create(portfolio, from, to, null, "s07-p-second", null);
+        JsonNode hAnalysis = research.getBean(AccountPortfolioAnalysisService.class)
+            .create("ACCOUNT:" + account, LocalDate.parse(dailyReturn.startDate()), LocalDate.parse(dailyReturn.endDate()), "s07-account-analysis", null);
         assertThat(pAnalysis.at("/result/contributions/status").asText()).isEqualTo("AVAILABLE");
         assertThat(hAnalysis.at("/result/metrics/intervalReturn/value").asText()).isEqualTo("0.000000000000000000");
         assertThat(hAnalysis.at("/result/contributions/reconciled").asBoolean()).isTrue();
@@ -7543,10 +7685,10 @@ class StrategyTemplateIntegrationTest {
         assertThat(query.feedbackAnalyses(dailyDecision, from, to, 1, 20).records().get(0).id()).isEqualTo(hAnalysis.path("id").asText());
         assertThat(query.feedbackAnalyses(historicalDecision, null, null, 1, 20).records().get(0).id()).isEqualTo(analysis.path("id").asText());
         assertThat(query.feedbackAnalyses(historicalDecision, from, to, 1, 20).records()).isEmpty();
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> query.feedbackAnalyses(pDecision, from, null, 1, 20)).hasMessageContaining("日期");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> query.feedbackOriginal(pDecision, "PORTFOLIO_ANALYSIS", hAnalysis.path("id").asText())).hasMessageContaining("不存在");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> query.feedbackOriginal(dailyDecision, "ACCOUNT_ANALYSIS", pAnalysis.path("id").asText())).hasMessageContaining("原件");
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> query.feedbackOriginal(historicalDecision, "ACCOUNT_ANALYSIS", hAnalysis.path("id").asText())).hasMessageContaining("Scope");
+        Assertions.assertThatThrownBy(() -> query.feedbackAnalyses(pDecision, from, null, 1, 20)).hasMessageContaining("日期");
+        Assertions.assertThatThrownBy(() -> query.feedbackOriginal(pDecision, "PORTFOLIO_ANALYSIS", hAnalysis.path("id").asText())).hasMessageContaining("不存在");
+        Assertions.assertThatThrownBy(() -> query.feedbackOriginal(dailyDecision, "ACCOUNT_ANALYSIS", pAnalysis.path("id").asText())).hasMessageContaining("原件");
+        Assertions.assertThatThrownBy(() -> query.feedbackOriginal(historicalDecision, "ACCOUNT_ANALYSIS", hAnalysis.path("id").asText())).hasMessageContaining("Scope");
         p03().control(portfolio, p03().instance(portfolio).revision(), false);
         String dailyInstance = h09().current(account).path("instanceId").asText();
         h09().control(account, runtime().instance(dailyInstance).revision(), false);
@@ -7554,7 +7696,7 @@ class StrategyTemplateIntegrationTest {
         assertThat(replacement.id()).isNotEqualTo(dailyInstance);
         h09().control(account, replacement.revision(), false);
         // A later real external flow makes H originals stale; the already saved analysis stays unchanged.
-        accounts().cashFlow(account, new com.exchange.platform.research.api.request.AccountCashFlowRequest("s07-later-flow", "DEPOSIT", "1.00", "later binding"));
+        accounts().cashFlow(account, new AccountCashFlowRequest("s07-later-flow", "DEPOSIT", "1.00", "later binding"));
         assertThat(query.feedbackOriginal(dailyDecision, "PERFORMANCE", dailyReturn.id()).at("/data/status").asText()).isEqualTo("STALE");
         assertThat(query.feedbackOriginal(dailyDecision, "ACCOUNT_ANALYSIS", hAnalysis.path("id").asText()).at("/data/result")).isEqualTo(hAnalysis.path("result"));
         Files.writeString(directory.resolve("runner-coverage.json"), "[]");
@@ -7562,7 +7704,7 @@ class StrategyTemplateIntegrationTest {
         sql.update("DELETE FROM type_exchange_data.p03_prices");
         pythonProcess.destroy();
         assertThat(pythonProcess.waitFor(10, TimeUnit.SECONDS)).isTrue();
-        java.util.Map<String, JsonNode> before = g5Facts();
+        Map<String, JsonNode> before = g5Facts();
         try {
             for (String decision : List.of(pDecision, dailyDecision, historicalDecision)) {
                 g5ReadAllOriginals(decision);
@@ -7575,14 +7717,14 @@ class StrategyTemplateIntegrationTest {
                 .at("/data/result/metrics/cumulativeReturn/value").asText()).isEqualTo("0.050000000000000000");
             sql.execute("RENAME TABLE research_portfolio_snapshot TO g5_unavailable_snapshot");
             try {
-                org.assertj.core.api.Assertions.assertThatThrownBy(() -> query.feedbackResults(pDecision, 1, 20));
+                Assertions.assertThatThrownBy(() -> query.feedbackResults(pDecision, 1, 20));
                 assertThat(originalGet("/decisions/" + pDecision).path("result").isObject()).isTrue();
             } finally {
                 sql.execute("RENAME TABLE g5_unavailable_snapshot TO research_portfolio_snapshot");
             }
             sql.execute("RENAME TABLE research_portfolio_performance TO s07_unavailable_analysis");
             try {
-                org.assertj.core.api.Assertions.assertThatThrownBy(() -> query.feedbackAnalyses(pDecision, null, null, 1, 20));
+                Assertions.assertThatThrownBy(() -> query.feedbackAnalyses(pDecision, null, null, 1, 20));
                 assertThat(originalGet("/decisions/" + pDecision).path("result").isObject()).isTrue();
             } finally {
                 sql.execute("RENAME TABLE s07_unavailable_analysis TO research_portfolio_performance");
@@ -7661,8 +7803,8 @@ class StrategyTemplateIntegrationTest {
     }
 
     /** Snapshot originals across all three owners to prove that GETs do not produce facts. */
-    private java.util.Map<String, JsonNode> g5Facts() {
-        java.util.Map<String, JsonNode> result = p01AccountFacts();
+    private Map<String, JsonNode> g5Facts() {
+        Map<String, JsonNode> result = p01AccountFacts();
         for (String table : List.of("research_strategy_decision", "research_portfolio_adoption", "research_account_execution",
                 "research_backtest_task", "research_backtest_attempt", "research_backtest_event", "research_backtest_analysis", "research_portfolio_performance")) {
             result.put(table, new ObjectMapper().findAndRegisterModules().valueToTree(sql.queryForList("SELECT * FROM " + table + " ORDER BY id")));
@@ -7673,7 +7815,7 @@ class StrategyTemplateIntegrationTest {
     /** Actual custom bytes have already been cleaned; original analysis GET survives a stopped compute host. */
     private void s07CleanedOfflineAnalysis(String decision, String kind, JsonNode saved) throws Exception {
         Files.writeString(directory.resolve("runner-coverage.json"), "[]");
-        java.util.Map<String, JsonNode> before = g5Facts();
+        Map<String, JsonNode> before = g5Facts();
         pythonProcess.destroy();
         assertThat(pythonProcess.waitFor(10, TimeUnit.SECONDS)).isTrue();
         try {

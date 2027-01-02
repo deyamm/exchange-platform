@@ -23,7 +23,7 @@ class AccountAnalysisPlan(ReturnModel):
     schema_version: Literal[1] = 1
     account_id: str = Field(max_length=64)
     currency: str
-    return_id: str
+    return_id: str | None
     source_status: Literal["CURRENT", "STALE"]
     source_diagnostic: str | None = None
     return_plan: AccountReturnPlan

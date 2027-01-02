@@ -13,14 +13,19 @@ import com.exchange.platform.research.api.response.AccountReturnView;
 import com.exchange.platform.research.entity.Account;
 import com.exchange.platform.research.entity.AccountReturn;
 import com.exchange.platform.research.entity.AccountSnapshotHead;
+import com.exchange.platform.research.entity.HistoricalBinding;
 import com.exchange.platform.research.mapper.AccountMapper;
 import com.exchange.platform.research.mapper.AccountReturnMapper;
 import com.exchange.platform.research.mapper.AccountSnapshotHeadMapper;
 import com.exchange.platform.research.service.AccountReturnService;
+import com.exchange.platform.research.service.AccountService;
 import com.exchange.platform.research.service.support.AccountReturnInputs;
+import com.exchange.platform.research.service.support.HistoricalAccountState;
+import com.exchange.platform.research.service.support.ReportResultCheck;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -28,19 +33,20 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Set;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** H原收益只追加；账户锁使源指针、输入核对与结果提交处于同一事务。 */
+/** H收益只追加；账户锁使源指针、输入核对与结果提交处于同一事务。 */
 @Service
 @Transactional(rollbackFor = Exception.class)
 public class AccountReturnServiceImpl implements AccountReturnService {
-    private final com.exchange.platform.research.service.AccountService funds;
-    private final com.exchange.platform.research.service.support.HistoricalAccountState historicalState;
+    private final AccountService funds;
+    private final HistoricalAccountState historicalState;
     private final AccountMapper accounts;
     private final AccountReturnMapper returns;
     private final AccountSnapshotHeadMapper heads;
@@ -50,10 +56,10 @@ public class AccountReturnServiceImpl implements AccountReturnService {
     private final Clock clock;
     private final String owner;
 
-    /** 只消费H原事实与现有Python客户端，无P/S/B状态写入。 */
+    /** 只消费H账务事实与现有Python客户端，无P/S/B状态写入。 */
     public AccountReturnServiceImpl(AccountMapper accounts, AccountReturnMapper returns,
-            com.exchange.platform.research.service.AccountService funds,
-            com.exchange.platform.research.service.support.HistoricalAccountState historicalState,
+            AccountService funds,
+            HistoricalAccountState historicalState,
             AccountSnapshotHeadMapper heads, AccountReturnInputs inputs, DataServiceClient python,
             ObjectMapper json, Clock clock, @Value("${account.owner-id:PERSONAL}") String owner) {
         this.funds = funds;
@@ -68,6 +74,35 @@ public class AccountReturnServiceImpl implements AccountReturnService {
         this.owner = owner;
     }
 
+    /** 默认区间取最近一年日终事实，报告保存时间不参与选择。 */
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public AccountReturnView latest(String accountId) {
+        daily(accountId, false);
+        AccountSnapshotHead end = heads.selectOne(new QueryWrapper<AccountSnapshotHead>()
+                .eq("account_id", accountId).orderByDesc("trade_date").last("LIMIT 1"));
+        if (end == null) {
+            return null;
+        }
+        AccountSnapshotHead start = heads.selectOne(new QueryWrapper<AccountSnapshotHead>()
+                .eq("account_id", accountId).ge("trade_date", end.getTradeDate().minusDays(365))
+                .orderByAsc("trade_date").last("LIMIT 1"));
+        return query(accountId, start.getTradeDate(), end.getTradeDate());
+    }
+
+    /** 按已维护的日终事实计算展示结果，查询没有持久化副作用。 */
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public AccountReturnView query(String accountId, LocalDate start, LocalDate end) {
+        Account account = daily(accountId, false);
+        validate(new AccountReturnRequest("QUERY", start, end), false);
+        AccountReturnPlan plan = inputs.compile(account, start, end);
+        AccountReturnResult result = evaluate(plan);
+        return new AccountReturnView(null, start.toString(), end.toString(),
+                clock.instant().atOffset(ZoneOffset.ofHours(8)).toString(), "CURRENT", null,
+                account.getBenchmarkCode(), encode(result), encode(plan));
+    }
+
     /** {@inheritDoc} */
     @Override
     public AccountReturnView calculate(String accountId, AccountReturnRequest request) {
@@ -77,13 +112,13 @@ public class AccountReturnServiceImpl implements AccountReturnService {
     /** {@inheritDoc} */
     @Override
     public AccountReturnView calculateHistorical(
-            com.exchange.platform.research.service.AccountService.HistoricalContext context,
+            AccountService.HistoricalContext context,
             String accountId, AccountReturnRequest request) {
         Account account = historicalState.account(context, accountId, true);
-        com.exchange.platform.research.entity.HistoricalBinding binding = historicalState.binding(accountId, true);
+        HistoricalBinding binding = historicalState.binding(accountId, true);
         if (!Boolean.TRUE.equals(binding.getActive())
                 || !context.businessTime().toLocalDateTime().equals(binding.getLogicalTime())
-                || !java.time.ZoneOffset.ofHours(8).equals(context.businessTime().getOffset())) {
+                || !ZoneOffset.ofHours(8).equals(context.businessTime().getOffset())) {
             throw new BusinessException(40901, "历史收益需匹配有效尝试的逻辑时钟");
         }
         return calculate(account, request, context);
@@ -91,20 +126,20 @@ public class AccountReturnServiceImpl implements AccountReturnService {
 
     /** {@inheritDoc} */
     @Override
-    public AccountReturnView historical(com.exchange.platform.research.service.AccountService.HistoricalContext context,
+    public AccountReturnView historical(AccountService.HistoricalContext context,
             String accountId, String returnId) {
         funds.historical(context, accountId);
         Account account = accounts.selectById(accountId);
         AccountReturn row = returns.selectById(returnId);
         if (row == null || !accountId.equals(row.getAccountId())) {
-            throw new BusinessException(40401, "账户收益原结果不存在");
+            throw new BusinessException(40401, "账户收益已保存结果不存在");
         }
         return view(account, row, true);
     }
 
-    /** 共用原结果幂等、持久化和跨语言校验，历史差异只在输入原点。 */
+    /** 共用已保存结果幂等、持久化和跨语言校验，历史差异只在输入原点。 */
     private AccountReturnView calculate(Account account, AccountReturnRequest request,
-            com.exchange.platform.research.service.AccountService.HistoricalContext context) {
+            AccountService.HistoricalContext context) {
         String accountId = account.getId();
         validate(request, context != null);
         AccountReturn replay = returns.selectOne(new QueryWrapper<AccountReturn>()
@@ -117,18 +152,9 @@ public class AccountReturnServiceImpl implements AccountReturnService {
         }
         AccountReturnPlan plan = inputs.compile(account, request.startDate(), request.endDate(), context);
         String fixedInput = encode(plan);
-        if (fixedInput.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 8 * 1024 * 1024) {
-            throw new BusinessException(40901, "原收益输入超过8MiB资源边界，未裁剪任何事实");
-        }
-        AccountReturnResult result;
-        try {
-            result = python.evaluateAccountReturns(plan);
-            verify(plan, result);
-        } catch (RuntimeException failure) {
-            BusinessException error = new BusinessException(50301, "收益计算服务暂不可用或返回契约不一致，未保存结果");
-            error.initCause(failure);
-            throw error;
-        }
+        AccountReturnResult result = evaluate(plan);
+        ReportResultCheck.verify(
+                request.expectedResult(), json.valueToTree(result));
         AccountReturn row = new AccountReturn();
         row.setId(IdGenerator.generate("HRET"));
         row.setAccountId(accountId);
@@ -138,13 +164,29 @@ public class AccountReturnServiceImpl implements AccountReturnService {
         row.setBenchmarkCode(account.getBenchmarkCode());
         row.setInputJson(fixedInput);
         String fixedResult = encode(result);
-        if (fixedResult.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 8 * 1024 * 1024) {
-            throw new BusinessException(40901, "原收益结果超过8MiB资源边界，未保存部分结果");
-        }
         row.setResultJson(fixedResult);
         row.setCreatedAt(LocalDateTime.ofInstant(clock.instant().truncatedTo(ChronoUnit.MILLIS), ZoneOffset.UTC));
         returns.insert(row);
         return view(account, row, true);
+    }
+
+    /** 查询和保存共用资源限制与远程结果核对。 */
+    private AccountReturnResult evaluate(AccountReturnPlan plan) {
+        if (encode(plan).getBytes(StandardCharsets.UTF_8).length > 8 * 1024 * 1024) {
+            throw new BusinessException(40901, "收益输入超过8MiB");
+        }
+        try {
+            AccountReturnResult result = python.evaluateAccountReturns(plan);
+            verify(plan, result);
+            if (encode(result).getBytes(StandardCharsets.UTF_8).length > 8 * 1024 * 1024) {
+                throw new IllegalArgumentException("收益结果超过8MiB");
+            }
+            return result;
+        } catch (RuntimeException failure) {
+            BusinessException error = new BusinessException(50301, "收益计算暂不可用或数据核对失败");
+            error.initCause(failure);
+            throw error;
+        }
     }
 
     /** {@inheritDoc} */
@@ -166,7 +208,7 @@ public class AccountReturnServiceImpl implements AccountReturnService {
         Account account = daily(accountId, false);
         AccountReturn row = returns.selectById(returnId);
         if (row == null || !accountId.equals(row.getAccountId())) {
-            throw new BusinessException(40401, "账户收益原结果不存在");
+            throw new BusinessException(40401, "账户收益已保存结果不存在");
         }
         return view(account, row, true);
     }
@@ -178,16 +220,20 @@ public class AccountReturnServiceImpl implements AccountReturnService {
         for (Map<String, Object> snapshot : original.snapshots()) {
             expected.put(snapshot.get("tradeDate").toString(), snapshot.get("snapshotId") + ":" + snapshot.get("status"));
         }
+        if (original.baseline() != null) {
+            Map<String, Object> baseline = original.baseline();
+            expected.put(baseline.get("tradeDate").toString(), baseline.get("snapshotId") + ":" + baseline.get("status"));
+        }
         Map<String, String> current = new HashMap<>();
         for (AccountSnapshotHead head : heads.selectList(new QueryWrapper<AccountSnapshotHead>()
-                .eq("account_id", account.getId()).between("trade_date", row.getStartDate(), row.getEndDate()))) {
+                .eq("account_id", account.getId()).between("trade_date", original.baseline() == null ? row.getStartDate() : original.baselineDate(), row.getEndDate()))) {
             current.put(head.getTradeDate().toString(), head.getSnapshotId()
                 + (head.getInvalidatedBy() == null ? ":VALID" : ":INVALIDATED"));
         }
         boolean stale = !expected.equals(current) || !Objects.equals(row.getBenchmarkCode(), account.getBenchmarkCode());
         return new AccountReturnView(row.getId(), row.getStartDate().toString(), row.getEndDate().toString(),
             row.getCreatedAt().atOffset(ZoneOffset.UTC).withOffsetSameInstant(ZoneOffset.ofHours(8)).toString(),
-            stale ? "STALE" : "CURRENT", stale ? "源快照或账户基准已变化；保留原结果，请按原区间显式重算" : null,
+            stale ? "STALE" : "CURRENT", stale ? "源快照或账户基准已变化；保留已保存结果，请按原区间显式重算" : null,
             row.getBenchmarkCode(), full ? row.getResultJson() : null, full ? row.getInputJson() : null);
     }
 
@@ -196,7 +242,7 @@ public class AccountReturnServiceImpl implements AccountReturnService {
         return daily(id, true);
     }
 
-    /** 原结果GET不获取账务写锁；写路径仍使用同一归属条件及锁。 */
+    /** 已保存结果GET不获取账务写锁；写路径仍使用同一归属条件及锁。 */
     private Account daily(String id, boolean lock) {
         Account account = lock ? accounts.lockById(id) : accounts.selectById(id);
         if (account == null || !owner.equals(account.getOwnerId()) || !"DAILY".equals(account.getAccountType())
@@ -254,12 +300,12 @@ public class AccountReturnServiceImpl implements AccountReturnService {
         }
     }
 
-    /** 输入和结果在H同事务保存，原读不访问远端依赖。 */
+    /** 输入和结果在H同事务保存，读取不访问远端依赖。 */
     private String encode(Object value) {
         try {
             return json.writeValueAsString(value);
         } catch (JsonProcessingException failure) {
-            throw new IllegalStateException("H收益原结果无法保存", failure);
+            throw new IllegalStateException("H收益已保存结果无法保存", failure);
         }
     }
 

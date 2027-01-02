@@ -2,10 +2,11 @@ package com.exchange.platform.research.service;
 
 import com.exchange.platform.common.core.page.PageResult;
 import com.exchange.platform.research.api.request.AccountOrderRequest;
+import com.exchange.platform.research.api.response.AccountCorporateActionView;
 import com.exchange.platform.research.api.response.AccountOrderPreviewView;
 import com.exchange.platform.research.api.response.AccountOrderView;
 import com.exchange.platform.research.api.response.AccountPositionView;
-import com.exchange.platform.research.api.response.AccountCorporateActionView;
+import java.time.LocalDate;
 
 /** H-03/H-05日级委托与实际持仓业务。 */
 public interface AccountOrderService {
@@ -17,6 +18,9 @@ public interface AccountOrderService {
     PageResult<AccountCorporateActionView> corporateActions(String accountId, int pageNo, int pageSize);
     /** 事务内补齐本户已到期权益与委托，供资金流前使用。 */
     void synchronize(String accountId);
+
+    /** 日终恢复只推进到指定交易日。 */
+    void synchronizeThrough(String accountId, LocalDate through);
     int processDueOrders();
     /** 受信历史报价预览，显式传入时钟及task/attempt。 */
     AccountOrderPreviewView historicalPreview(AccountService.HistoricalContext context, String accountId, AccountOrderRequest request);

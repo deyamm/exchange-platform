@@ -149,29 +149,32 @@ def snapshot_point(snapshot, versions: list[int], prefixes: list[dict]) -> dict:
 
 def calculate_returns(plan: AccountReturnPlan, benchmark: dict | None = None) -> AccountReturnResult:
     """区间端点均为日终；任何缺失/失效/段变化都不能被收益比值桥接。"""
-    limit = 24900 if plan.origin is not None else 365
+    limit = 24900 if plan.historical else 365
     if (plan.start_date > plan.end_date or (plan.end_date - plan.start_date).days > limit
             or plan.dates != sorted(set(plan.dates))
             or plan.dates[0] != plan.start_date or plan.dates[-1] != plan.end_date):
         raise ValueError("invalid H return dates")
-    if plan.origin is None and (len(plan.dates) > 366 or len(plan.snapshots) > 366 or len(plan.benchmark.reads) > 366):
+    if not plan.historical and (len(plan.dates) > 366 or len(plan.snapshots) > 366 or len(plan.benchmark.reads) > 367):
         raise ValueError("daily H return exceeds 366 dates")
     origin = plan.origin
     if origin is not None:
         events = sorted(plan.events, key=lambda item: item.version)
-        if (not events or events[0].id != origin.event_id or events[0].version != origin.version
-                or events[0].event_type != "INITIAL" or events[0].segment != origin.segment
-                or number(events[0].cash_after) != number(origin.capital)
-                or number(events[0].shares_after) != number(origin.shares)
+        opening = next((item for item in events if item.id == origin.event_id and item.version == origin.version), None)
+        if (opening is None or opening.event_type not in {"INITIAL", "DEPOSIT"}
+                or opening.segment != origin.segment or number(opening.shares_before) != 0
+                or number(opening.cash_before) != 0
+                or number(opening.cash_after) != number(origin.capital)
+                or number(opening.shares_after) != number(origin.shares)
                 or number(origin.capital) <= 0 or number(origin.capital) != number(origin.shares)
-                or any(item.event_type in {"DEPOSIT", "WITHDRAW"} for item in events)
+                or plan.historical and (opening.event_type != "INITIAL" or any(
+                    item.event_type in {"DEPOSIT", "WITHDRAW"} for item in events))
                 or sum(item.event_type == "INITIAL" for item in events) != 1
-                or not events[0].calculation or "plan" not in events[0].calculation):
-            raise ValueError("invalid historical INITIAL origin")
+                or not opening.calculation or "plan" not in opening.calculation):
+            raise ValueError("invalid segment origin")
         instant = datetime.fromisoformat(origin.business_time.replace("Z", "+00:00"))
-        event_time = CashFlowPlan.model_validate(events[0].calculation["plan"]).business_time
+        event_time = CashFlowPlan.model_validate(opening.calculation["plan"]).business_time
         if (instant.tzinfo is None or event_time.tzinfo is None or instant != event_time
-                or instant.astimezone(ZoneInfo("Asia/Shanghai")).date() != plan.start_date):
+                or instant.astimezone(ZoneInfo("Asia/Shanghai")).date() > plan.start_date):
             raise ValueError("historical origin time mismatch")
     by_date = {item.trade_date: item for item in plan.snapshots}
     if len(by_date) != len(plan.snapshots) or not set(by_date).issubset(plan.dates):
@@ -180,9 +183,15 @@ def calculate_returns(plan: AccountReturnPlan, benchmark: dict | None = None) ->
         context.prec = 60
         context.rounding = ROUND_HALF_EVEN
         versions, prefixes = ledger_prefixes(plan.events)
+        if plan.baseline is not None and (plan.baseline_date != plan.baseline.trade_date
+                or plan.baseline.trade_date >= plan.start_date or origin is not None):
+            raise ValueError("invalid return baseline")
+        baseline = snapshot_point(plan.baseline, versions, prefixes) if plan.baseline else None
+        if baseline is not None and baseline.get("nav") is None:
+            baseline = None
         points = []
-        previous = None
-        block = 0
+        previous = baseline
+        block = 1 if baseline is not None else 0
         for day in plan.dates:
             point = snapshot_point(by_date[day], versions, prefixes) if day in by_date else dict(
                 tradeDate=day.isoformat(), snapshotId=None, segment=None, status="MISSING",
@@ -199,31 +208,34 @@ def calculate_returns(plan: AccountReturnPlan, benchmark: dict | None = None) ->
             else:
                 previous = None
             points.append(point)
-        complete = all(point["nav"] is not None and point["block"] == 1 for point in points)
-        first, last = points[0], points[-1]
+        complete = (baseline is not None or origin is not None) and all(
+            point["nav"] is not None and point["dailyReturn"] is not None and point["block"] == 1 for point in points)
+        first, last = baseline, points[-1]
+        baseline_nav = baseline["nav"] if baseline else ("1.000000000000000000" if origin else None)
         summary = dict(status="AVAILABLE" if complete else "UNAVAILABLE", intervalReturn=None,
                        intervalNetFlow=None, intervalInvestmentPnl=None, currentSegmentReturn=last["segmentReturn"],
-                       validSamples=sum(point["nav"] is not None for point in points),
+                       baselineNav=baseline_nav,
+                       baselineDate=plan.baseline_date.isoformat() if plan.baseline_date else None,
+                       baselineSnapshotId=plan.baseline.snapshot_id if plan.baseline else None,
+                       validSamples=sum(point["dailyReturn"] is not None for point in points),
                        diagnostic=None if complete else "区间含缺失、失效或净值段断点，不能连接计算区间收益")
         if origin is not None:
             complete = complete and all(point["segment"] == origin.segment for point in points)
             summary.update(status="AVAILABLE" if complete else "UNAVAILABLE", origin=origin.model_dump(mode="json", by_alias=True),
                            intervalBasis="INITIAL_TO_END_CLOSE")
         if complete:
-            flow = number(last["netContributions"]) - number(first["netContributions"])
-            summary.update(intervalReturn=text(number(last["nav"]) / number(first["nav"]) - 1),
+            starting_net = number(first["netContributions"]) if first else prefixes[bisect_right(versions, origin.version)]["net"]
+            starting_assets = number(first["totalAssets"]) if first else number(origin.capital)
+            flow = number(last["netContributions"]) - starting_net
+            summary.update(intervalReturn=text(number(last["nav"]) / number(baseline_nav) - 1),
                            intervalNetFlow=text(flow, 2), intervalInvestmentPnl=text(
-                               number(last["totalAssets"]) - number(first["totalAssets"]) - flow, 2))
-            if origin is not None:
-                flow = number(last["netContributions"]) - number(origin.capital)
-                summary.update(intervalReturn=text(number(last["nav"]) - 1), intervalNetFlow=text(flow, 2),
-                               intervalInvestmentPnl=text(number(last["totalAssets"]) - number(origin.capital) - flow, 2))
-        comparison = compare_benchmark(plan, points, benchmark)
+                               number(last["totalAssets"]) - starting_assets - flow, 2))
+        comparison = compare_benchmark(plan, points, benchmark, baseline_nav)
         return AccountReturnResult(start_date=plan.start_date, end_date=plan.end_date,
                                    points=points, summary=summary, benchmark=comparison)
 
 
-def compare_benchmark(plan: AccountReturnPlan, points: list[dict], benchmark: dict | None) -> dict:
+def compare_benchmark(plan: AccountReturnPlan, points: list[dict], benchmark: dict | None, baseline_nav: str | None) -> dict:
     """仅同一连续账户段的共同日期同起点比较，超额为两个区间收益之差。"""
     result = dict(status=plan.benchmark.status, code=plan.benchmark.code, name=plan.benchmark.name,
                   diagnostic=plan.benchmark.diagnostic, seriesType=None, returnBasis=None,
@@ -240,25 +252,30 @@ def compare_benchmark(plan: AccountReturnPlan, points: list[dict], benchmark: di
     if len(valid) != len(points) or len({point["block"] for point in valid}) != 1:
         result.update(status="UNAVAILABLE", diagnostic="账户区间含断点，基准不能跨断点比较")
         return result
-    return normalize_comparison(valid, benchmark, result)
+    return normalize_comparison(valid, benchmark, result,
+                                baseline_date=plan.baseline_date.isoformat() if plan.baseline_date else None,
+                                baseline_nav=baseline_nav)
 
 
-def normalize_comparison(valid: list[dict], benchmark: dict, result: dict) -> dict:
-    """已核连续净值与基准按共同日期归一；无任何账户/持仓状态依赖。"""
-    common = [point for point in valid if point["tradeDate"] in benchmark["values"]]
-    if len(common) < 2:
-        result.update(status="UNAVAILABLE", diagnostic="共同有效日期少于两个，比较不可用")
+def normalize_comparison(valid: list[dict], benchmark: dict, result: dict, *,
+                         baseline_date: str | None, baseline_nav: str | None) -> dict:
+    """首日前交易日为共同起点；行情缺失时不缩短用户所选区间。"""
+    values = benchmark["values"]
+    if (not baseline_date or baseline_nav is None or baseline_date not in values
+            or not valid or any(point["tradeDate"] not in values for point in valid)):
+        result.update(status="UNAVAILABLE", diagnostic="缺少区间起点或区间内的基准行情")
         return result
-    initial_nav = number(common[0]["nav"])
-    initial_price = number(benchmark["values"][common[0]["tradeDate"]])
+    initial_nav = number(baseline_nav)
+    initial_price = number(values[baseline_date])
     normalized = [dict(tradeDate=point["tradeDate"],
                        accountNav=text(number(point["nav"]) / initial_nav),
-                       benchmarkNav=text(number(benchmark["values"][point["tradeDate"]]) / initial_price))
-                  for point in common]
+                       benchmarkNav=text(number(values[point["tradeDate"]]) / initial_price))
+                  for point in valid]
     account_return = number(normalized[-1]["accountNav"]) - 1
     benchmark_return = number(normalized[-1]["benchmarkNav"]) - 1
-    result.update(status="AVAILABLE", commonDates=[point["tradeDate"] for point in common],
-                  points=normalized, accountReturn=text(account_return), benchmarkReturn=text(benchmark_return),
+    result.update(status="AVAILABLE", baselineDate=baseline_date, baselineNav=baseline_nav,
+                  commonDates=[point["tradeDate"] for point in valid], points=normalized,
+                  accountReturn=text(account_return), benchmarkReturn=text(benchmark_return),
                   excessReturn=text(account_return - benchmark_return), diagnostic=None)
     return result
 
@@ -275,9 +292,9 @@ async def read_benchmark(plan: AccountReturnPlan, reader=None) -> dict | None:
     evidence = []
     try:
         reads = plan.benchmark.reads
-        if len(reads) != len(plan.dates):
+        if len(reads) != len(plan.benchmark_dates):
             raise ValueError("基准日期读取计划不完整")
-        for day, raw in zip(plan.dates, reads):
+        for day, raw in zip(plan.benchmark_dates, reads):
             query = DatasetRowsQuery.model_validate(raw)
             fields = set(query.field_codes)
             if (query.dataset_code != "DS_INDEX_DAILY_PRICE" or query.target_type != "INDEX"

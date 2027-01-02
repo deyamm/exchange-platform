@@ -130,13 +130,13 @@ def verify_benchmark(plan, points):
     days = benchmark.get("commonDates", [])
     by_date = {point["tradeDate"]: point for point in points}
     if (
-        len(rows) < 2
+        len(rows) < 1
         or [row["tradeDate"] for row in rows] != days
         or days != sorted(set(days))
         or not set(days).issubset(by_date)
     ):
         raise ValueError("invalid original benchmark dates")
-    first = number(by_date[days[0]]["nav"])
+    first = number(plan.returns_result.summary["baselineNav"])
     for row in rows:
         if (
             number(row["accountNav"])
@@ -144,8 +144,9 @@ def verify_benchmark(plan, points):
             or number(row["benchmarkNav"]) <= 0
         ):
             raise ValueError("invalid original benchmark normalization")
-    if number(rows[0]["benchmarkNav"]) != ONE:
-        raise ValueError("benchmark must share initial origin")
+    if benchmark.get("baselineDate") != (plan.returns_input.baseline_date.isoformat()
+            if plan.returns_input.baseline_date else None):
+        raise ValueError("基准起点不一致")
     account = number(rows[-1]["accountNav"]) - ONE
     base = number(rows[-1]["benchmarkNav"]) - ONE
     if (

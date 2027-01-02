@@ -261,15 +261,17 @@ test(
         await waitFor(`document.querySelector('.account-tabs #tab-performance')`);
         await evaluate(`document.querySelector('.account-tabs #tab-performance').click()`);
         await click('选择收益区间');
-        await click('分析此区间');
-        await waitFor(
-          `document.querySelector('[data-testid="account-analysis"]')?.textContent.includes(${JSON.stringify(
-            spec.returnId,
-          )})`,
-        );
+        await waitFor(`(() => {
+          const inputs=[...document.querySelectorAll('.el-dialog .el-date-editor input')];
+          return inputs.length===2 && inputs.every(el=>el.value==='2026-12-17');
+        })()`);
+        await click('查询分析');
+        await waitFor(`document.querySelector('[data-testid="account-contribution"]')`);
+        await click('保存报告');
         await waitFor(
           `document.querySelector('[data-testid="account-contribution"]')?.innerText.includes('差额 0.00')`,
         );
+        await waitFor('!!window.testRouter.currentRoute.value.query.accountAnalysis');
         const reportId = await evaluate(
           'window.testRouter.currentRoute.value.query.accountAnalysis',
         );
@@ -311,6 +313,8 @@ test(
         return;
       }
       if (spec.performance) {
+        await waitFor(`document.querySelector('#tab-performance')`);
+        await evaluate(`document.querySelector('#tab-performance').click()`);
         const section = '[data-testid="portfolio-performance"]';
         const setDate = async (index, value) => {
           await evaluate(`(() => {
@@ -325,13 +329,16 @@ test(
         await setDate(0, '2026-12-17');
         await setDate(1, spec.expectedDate);
         await evaluate(`document.querySelector('[data-testid="performance-query"]').click()`);
+        await waitFor(`document.querySelector('[data-testid="performance-basis"]')`);
+        await click('保存报告');
         await waitFor(
-          `document.querySelector('[data-testid="performance-basis"]')?.innerText.includes('PPERF')`,
+          `document.querySelector('[data-testid="performance-basis"]')?.innerText.includes('已保存报告') && document.querySelector('${section}')?.innerText.includes('PPERF')`,
         );
         const basis = await evaluate(
           `document.querySelector('[data-testid="performance-basis"]').innerText`,
         );
-        const reportId = basis.match(/PPERF[A-Za-z0-9_-]+/)[0];
+        assert.match(basis, /2026-12-17/);
+        const reportId = (await evaluate(`document.querySelector('${section}').innerText`)).match(/PPERF[A-Za-z0-9_-]+/)[0];
         await waitFor(`document.querySelector('${section}')?.innerText.includes('1.81%')`);
         const text = await evaluate(`document.querySelector('${section}').innerText`);
         assert.match(text, /2.26%/);
@@ -362,21 +369,21 @@ test(
         );
         assert.equal(
           await evaluate(
-            `document.querySelector('[data-testid="performance-basis"]').innerText.includes('${reportId}')`,
+            `document.querySelector('[data-testid="performance-basis"]').innerText.includes('已保存报告') && document.querySelector('${section}').innerText.includes('${reportId}')`,
           ),
           true,
         );
         await evaluate('window.__p06ReloadMarker=true');
         await call('Page.reload');
-        await waitFor(
-          `!window.__p06ReloadMarker && document.querySelector('${section}')?.innerText.includes('${reportId}')`,
-        );
+        await waitFor(`!window.__p06ReloadMarker && document.querySelector('#tab-performance')`);
+        await evaluate(`document.querySelector('#tab-performance').click()`);
+        await waitFor(`document.querySelector('${section}')?.innerText.includes('查看结果')`);
         await evaluate(`(() => {
           const button=[...document.querySelectorAll('${section} button')].find(x=>x.innerText.includes('查看结果'));
           button.click();
         })()`);
         await waitFor(
-          `document.querySelector('[data-testid="performance-basis"]')?.innerText.includes('${reportId}')`,
+          `document.querySelector('[data-testid="performance-basis"]')?.innerText.includes('已保存报告') && document.querySelector('${section}')?.innerText.includes('${reportId}')`,
         );
         assert.equal(
           await evaluate(`document.querySelector('${section}').innerText.includes('1.81%')`),
@@ -958,28 +965,19 @@ test(
         await evaluate(`sessionStorage.setItem('portfolio-crud-complete','1')`);
         await evaluate(`window.testRouter.push('/portfolio/${portfolioId}')`);
       }
+      await waitFor(`document.querySelector('#tab-valuations')`);
+      await evaluate(`document.querySelector('#tab-valuations').click()`);
       await waitFor(
-        `document.querySelector('.el-date-editor input') && !document.querySelector('.valuations .el-loading-mask')`,
+        `document.querySelector('.valuations') && !document.querySelector('.valuations .el-loading-mask')`,
       );
-      if (spec.startEmpty) await waitFor(contains('净值尚未生成；发布后需计算交易日净值'));
       if (spec.revisionDate) {
         await rowClick(spec.revisionDate, '修正当日估值');
         await waitFor(`document.querySelector('.el-message-box input')`);
         await pause(350);
         await input('.el-message-box input', '隔离来源现金分红更正');
         await click('确定');
-      } else if (!spec.readOnly) {
-        await evaluate(
-          `(()=>{const input=document.querySelector('.el-date-editor input');input.value=${JSON.stringify(
-            spec.throughDate,
-          )};input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',bubbles:true}));input.blur()})()`,
-        );
-        await pause(300);
-        await click('计算至所选日期');
       }
       await waitFor(contains(Number(spec.expectedNav).toFixed(4)));
-      if (spec.expectedDays !== undefined)
-        await waitFor(contains(`本次完成${spec.expectedDays}个交易日`));
       await click('配置历史');
       await waitFor(`document.querySelector('.el-drawer')?.getBoundingClientRect().width>0`);
       for (const text of spec.expectedText || []) await waitFor(contains(text));
@@ -988,6 +986,8 @@ test(
       await pause(350);
       // 整页重载后必须仍能读到原事实；每个场景再对照SQL，而非只检查计算响应。
       await call('Page.reload');
+      await waitFor(`document.querySelector('#tab-valuations')`);
+      await evaluate(`document.querySelector('#tab-valuations').click()`);
       await waitFor(contains(Number(spec.expectedNav).toFixed(4)));
       await click('配置历史');
       await waitFor(contains(`当前权重与现金漂移来自 ${spec.expectedDate} 的估值记录`));

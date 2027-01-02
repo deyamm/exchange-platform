@@ -3,7 +3,7 @@
     <div class="snapshot-heading">
       <div>
         <h3>日终资产快照</h3>
-        <p>保存闭市资产事实，历史版本及当时依据完整保留。</p>
+        <p>日终自动更新</p>
       </div>
       <el-tag type="info">按交易日与修订查询</el-tag>
     </div>
@@ -18,12 +18,19 @@
           clearable
       /></label>
       <el-button :disabled="busy" @click="search">查询快照</el-button>
-      <el-button type="primary" :loading="busy" @click="form">形成日终快照</el-button>
     </div>
+    <el-alert
+      v-if="dailyStatus?.diagnostic"
+      type="warning"
+      :closable="false"
+      :title="dailyStatus.diagnostic"
+    >
+      <template #default
+        ><el-button link :loading="busy" @click="retryDaily">重试日终</el-button></template
+      >
+    </el-alert>
     <el-alert v-if="error" type="error" :title="error" :closable="false" />
-    <p class="query-caption">
-      当前查询：{{ queriedDate || '全部交易日' }}。修改日期后点击查询；形成日终为独立写入操作。
-    </p>
+    <p class="query-caption">当前查询：{{ queriedDate || '全部交易日' }}</p>
     <el-table
       :data="rows"
       empty-text="当前查询无日终快照"
@@ -91,7 +98,7 @@
           v-if="detail.status === 'INVALIDATED'"
           type="warning"
           :closable="false"
-          title="此快照待复核，请按交易日顺序显式更正后再使用。"
+          title="正在按交易日恢复快照"
         />
         <div class="snapshot-amounts">
           <article>
@@ -168,14 +175,16 @@ import { onBeforeUnmount, ref, watch } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import {
   getAccountSnapshots,
+  getAccountDailyValuation,
+  retryAccountDailyValuation,
   getAccountSnapshot,
-  formAccountSnapshot,
   correctAccountSnapshot,
 } from '/@/api/account/accountApi';
-import type { AccountSnapshotView } from '/@/types/account';
+import type { AccountSnapshotView, AccountDailyValuationView } from '/@/types/account';
 
 const props = defineProps<{ accountId: string; refreshToken?: number }>();
 const emit = defineEmits<{ (e: 'changed'): void }>();
+const dailyStatus = ref<AccountDailyValuationView | null>(null);
 const detailVisible = ref(false);
 const queriedDate = ref('');
 const tradeDate = ref('');
@@ -190,6 +199,23 @@ const error = ref('');
 let generation = 0;
 let listSerial = 0;
 let detailSerial = 0;
+
+/** 异常恢复成功后刷新记录，不要求用户指定补算区间。 */
+async function retryDaily() {
+  if (busy.value) return;
+  const epoch = generation;
+  busy.value = true;
+  try {
+    await retryAccountDailyValuation(props.accountId);
+    if (epoch !== generation) return;
+    await load();
+    emit('changed');
+  } catch (failure) {
+    if (epoch === generation) error.value = message(failure);
+  } finally {
+    if (epoch === generation) busy.value = false;
+  }
+}
 
 /** 不以HTTP失败抹掉已保存的原版本。 */
 function message(failure: unknown): string {
@@ -207,8 +233,12 @@ async function load() {
   const epoch = generation;
   loading.value = true;
   try {
-    const result = await getAccountSnapshots(props.accountId, queriedDate.value, pageNo.value);
+    const [result, status] = await Promise.all([
+      getAccountSnapshots(props.accountId, queriedDate.value, pageNo.value),
+      getAccountDailyValuation(props.accountId),
+    ]);
     if (epoch !== generation || serial !== listSerial) return;
+    dailyStatus.value = status;
     rows.value = result.records;
     total.value = result.total;
   } catch (failure) {
@@ -249,33 +279,26 @@ async function open(row: AccountSnapshotView) {
 }
 
 /** 丢响应或重载后同内容重用身份，成功后才清除。 */
-async function mutate(kind: 'form' | 'correct', snapshotId = '') {
+async function mutate(snapshotId: string) {
   if (busy.value) return;
-  const date = tradeDate.value.trim();
   const explanation = reason.value.trim();
-  if (kind === 'form' && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-    error.value = '请填写交易日，格式为 YYYY-MM-DD';
-    return;
-  }
-  if (kind === 'correct' && !explanation) {
+  if (!explanation) {
     error.value = '请填写更正原因';
     return;
   }
   const accountId = props.accountId;
   const epoch = generation;
-  const key =
-    'h-snapshot:' +
-    JSON.stringify([accountId, kind, kind === 'form' ? date : snapshotId, explanation]);
+  const key = 'h-snapshot:' + JSON.stringify([accountId, snapshotId, explanation]);
   busy.value = true;
   error.value = '';
   detailSerial++;
   try {
     const eventId = localStorage.getItem(key) || crypto.randomUUID();
     localStorage.setItem(key, eventId);
-    const result =
-      kind === 'form'
-        ? await formAccountSnapshot(accountId, { eventId, tradeDate: date })
-        : await correctAccountSnapshot(accountId, snapshotId, { eventId, reason: explanation });
+    const result = await correctAccountSnapshot(accountId, snapshotId, {
+      eventId,
+      reason: explanation,
+    });
     localStorage.removeItem(key);
     if (epoch !== generation) return;
     detail.value = result;
@@ -283,7 +306,7 @@ async function mutate(kind: 'form' | 'correct', snapshotId = '') {
     reason.value = '';
     await load();
     if (epoch === generation) {
-      ElMessage.success(kind === 'form' ? '日终快照已形成' : '已保存更正，旧版本保留');
+      ElMessage.success('已保存更正');
       emit('changed');
     }
   } catch (failure) {
@@ -291,11 +314,6 @@ async function mutate(kind: 'form' | 'correct', snapshotId = '') {
   } finally {
     if (epoch === generation) busy.value = false;
   }
-}
-
-/** 日终形成由服务端复核闭市和账务条件。 */
-function form() {
-  void mutate('form');
 }
 
 /** 绑定当前显示的前版，禁止旧异步响应替换更正目标。 */
@@ -313,8 +331,7 @@ async function correct() {
       '确认快照更正',
       { type: 'warning', confirmButtonText: '确认更正', cancelButtonText: '取消' },
     );
-    if (epoch === generation && detail.value?.id === current.id)
-      await mutate('correct', current.id);
+    if (epoch === generation && detail.value?.id === current.id) await mutate(current.id);
   } catch {
     /* 取消确认不形成业务事实。 */
   }
@@ -350,6 +367,7 @@ watch(
     queriedDate.value = '';
     detailVisible.value = false;
     rows.value = [];
+    dailyStatus.value = null;
     detail.value = null;
     reason.value = '';
     error.value = '';

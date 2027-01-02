@@ -1,6 +1,7 @@
 package com.exchange.platform.research.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.exchange.platform.common.core.enums.MarketAssetType;
 import com.exchange.platform.common.core.exception.BusinessException;
@@ -9,6 +10,7 @@ import com.exchange.platform.common.core.util.IdGenerator;
 import com.exchange.platform.data.client.DataServiceClient;
 import com.exchange.platform.data.client.dto.AccountActionPlan;
 import com.exchange.platform.data.client.dto.AccountActionResult;
+import com.exchange.platform.data.client.dto.AccountMarketResult;
 import com.exchange.platform.data.client.dto.AccountTradePlan;
 import com.exchange.platform.data.client.dto.AccountTradeResult;
 import com.exchange.platform.research.api.request.AccountOrderRequest;
@@ -18,21 +20,30 @@ import com.exchange.platform.research.mapper.*;
 import com.exchange.platform.research.service.AccountOrderService;
 import com.exchange.platform.research.service.AccountService;
 import com.exchange.platform.research.service.support.*;
+import com.exchange.platform.research.service.support.AccountAccountingHistory;
+import com.exchange.platform.research.service.support.TradingDayWindow;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-
+import feign.FeignException;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.*;
+import java.time.LocalDate;
+import java.time.ZonedDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.HexFormat;
+import java.util.Map;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
-
-import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.time.*;
-import java.time.temporal.ChronoUnit;
-import java.util.*;
 
 /** H订单/持仓事务；账户行锁串行化同户现金、订单及数量成本。 */
 @Service
@@ -43,6 +54,7 @@ public class AccountOrderServiceImpl implements AccountOrderService {
     private final AccountPositionMapper positions;
     private final AccountActionMapper actions;
     private final AccountExecutionMapper executions;
+    private final AccountAccountingHistory accountingHistory;
     private final AccountSnapshotHeadMapper snapshotHeads;
     private final AccountService accountService;
     private final PortfolioMemberResolver stocks;
@@ -64,6 +76,7 @@ public class AccountOrderServiceImpl implements AccountOrderService {
             AccountActionMapper actions,
             AccountExecutionMapper executions,
             AccountSnapshotHeadMapper snapshotHeads,
+            AccountAccountingHistory accountingHistory,
             AccountService accountService,
             PortfolioMemberResolver stocks,
             AccountMarketData market,
@@ -72,7 +85,7 @@ public class AccountOrderServiceImpl implements AccountOrderService {
             DataServiceClient python,
             ObjectMapper json,
             Clock clock,
-            org.springframework.transaction.PlatformTransactionManager manager,
+            PlatformTransactionManager manager,
             @Value("${account.owner-id:PERSONAL}") String owner,
             @Value("${account.trade.fee:0.00}") String fee) {
         this.accounts = accounts;
@@ -81,6 +94,7 @@ public class AccountOrderServiceImpl implements AccountOrderService {
         this.actions = actions;
         this.executions = executions;
         this.snapshotHeads = snapshotHeads;
+        this.accountingHistory = accountingHistory;
         this.accountService = accountService;
         this.stocks = stocks;
         this.market = market;
@@ -122,25 +136,25 @@ public class AccountOrderServiceImpl implements AccountOrderService {
         String code = stockCode(request.assetCode());
         Instant submitted = instant(context);
         LocalDate today = submitted.atZone(TradingDayWindow.ZONE).toLocalDate();
-        java.util.Map<
-                        java.time.LocalDate,
-                        com.exchange.platform.research.service.support.TradingDayWindow.Day>
+        Map<
+                        LocalDate,
+                        TradingDayWindow.Day>
                 calendar = calendars.read(today, true);
         LocalDate effective = planDate == null ? window.next(submitted, calendar) : planDate;
-        com.exchange.platform.research.service.support.TradingDayWindow.Day day =
+        TradingDayWindow.Day day =
                 calendar.get(effective);
         if (day == null || day.previousTradingDate() == null) {
             throw new BusinessException(50301, "交易日历缺少前一交易日");
         }
         String name = stocks.resolveAt(MarketAssetType.STOCK, code, effective).assetName();
         Instant visible = submitted;
-        com.exchange.platform.data.client.dto.AccountMarketResult quote =
+        AccountMarketResult quote =
                 market.evaluate(code, effective, day.previousTradingDate(), visible, false);
         BigDecimal price = decimal(quote.referencePrice());
         BigDecimal required =
                 "BUY".equals(side)
                         ? price.multiply(quantity)
-                                .setScale(2, java.math.RoundingMode.HALF_EVEN)
+                                .setScale(2, RoundingMode.HALF_EVEN)
                                 .add(fee)
                         : ZERO;
         AccountPosition position = position(account.getId(), code);
@@ -310,10 +324,10 @@ public class AccountOrderServiceImpl implements AccountOrderService {
                         requiredCash);
         try {
             byte[] digest =
-                    java.security.MessageDigest.getInstance("SHA-256")
-                            .digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            return java.util.HexFormat.of().formatHex(digest);
-        } catch (java.security.NoSuchAlgorithmException impossible) {
+                    MessageDigest.getInstance("SHA-256")
+                            .digest(value.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException impossible) {
             throw new IllegalStateException(impossible);
         }
     }
@@ -389,16 +403,16 @@ public class AccountOrderServiceImpl implements AccountOrderService {
             return new PageResult<>(pageNo, pageSize, page.getTotal(), List.of());
         }
         Instant visibleAt = clock.instant();
-        java.time.ZonedDateTime local = visibleAt.atZone(TradingDayWindow.ZONE);
+        ZonedDateTime local = visibleAt.atZone(TradingDayWindow.ZONE);
         LocalDate today = local.toLocalDate();
         boolean beforeCutover = local.toLocalTime().isBefore(LocalTime.of(9, 15));
         LocalDate anchor = beforeCutover ? today.minusDays(1) : today;
-        java.util.Map<
-                        java.time.LocalDate,
-                        com.exchange.platform.research.service.support.TradingDayWindow.Day>
+        Map<
+                        LocalDate,
+                        TradingDayWindow.Day>
                 calendar = calendars.read(anchor, false);
         LocalDate effectiveDate = window.lastOnOrBefore(anchor, calendar);
-        com.exchange.platform.research.service.support.TradingDayWindow.Day day =
+        TradingDayWindow.Day day =
                 calendar.get(effectiveDate);
         if (day == null || day.previousTradingDate() == null) {
             throw new BusinessException(50301, "持仓估值交易日链不完整");
@@ -413,7 +427,7 @@ public class AccountOrderServiceImpl implements AccountOrderService {
                         .map(
                                 position -> {
                                     try {
-                                        com.exchange.platform.data.client.dto.AccountMarketResult
+                                        AccountMarketResult
                                                 quote =
                                                         market.evaluate(
                                                                 position.getAssetCode(),
@@ -430,13 +444,13 @@ public class AccountOrderServiceImpl implements AccountOrderService {
                                                         .multiply(decimal(price))
                                                         .setScale(
                                                                 2,
-                                                                java.math.RoundingMode.HALF_EVEN);
+                                                                RoundingMode.HALF_EVEN);
                                         BigDecimal cost =
                                                 position.getQuantity()
                                                         .multiply(position.getAverageCost())
                                                         .setScale(
                                                                 2,
-                                                                java.math.RoundingMode.HALF_EVEN);
+                                                                RoundingMode.HALF_EVEN);
                                         return new AccountPositionView(
                                                 position.getAssetCode(),
                                                 position.getAssetName(),
@@ -535,7 +549,7 @@ public class AccountOrderServiceImpl implements AccountOrderService {
                                                 .eq("status", "FILLED")));
                 filled += after - before;
             } catch (RuntimeException failure) {
-                org.slf4j.LoggerFactory.getLogger(getClass())
+                LoggerFactory.getLogger(getClass())
                         .warn(
                                 "H account securities sync deferred for account {}: {}",
                                 account.getId(),
@@ -555,8 +569,7 @@ public class AccountOrderServiceImpl implements AccountOrderService {
                         status ->
                                 orders.update(
                                         null,
-                                        new com.baomidou.mybatisplus.core.conditions.update
-                                                                .UpdateWrapper<
+                                        new UpdateWrapper<
                                                         AccountOrder>()
                                                 .eq("account_id", failedAccountId)
                                                 .eq("status", "PENDING")
@@ -582,7 +595,18 @@ public class AccountOrderServiceImpl implements AccountOrderService {
         synchronize(accountId, null);
     }
 
+    /** 日终补算最多推进到目标交易日，不受重试当天影响。 */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void synchronizeThrough(String accountId, LocalDate through) {
+        synchronize(accountId, null, through);
+    }
+
     private void synchronize(String accountId, AccountService.HistoricalContext context) {
+        synchronize(accountId, context, null);
+    }
+
+    private void synchronize(String accountId, AccountService.HistoricalContext context, LocalDate through) {
         Account account = executionAccount(accountId, true, context);
         if (account.getSecuritiesDiagnostic() != null) {
             account.setSecuritiesDiagnostic(null);
@@ -602,7 +626,7 @@ public class AccountOrderServiceImpl implements AccountOrderService {
                         == 0) {
             return;
         }
-        LocalDate today = instant(context).atZone(TradingDayWindow.ZONE).toLocalDate();
+        LocalDate today = through == null ? instant(context).atZone(TradingDayWindow.ZONE).toLocalDate() : through;
         Map<LocalDate, TradingDayWindow.Day> days = calendars.read(today, false);
         LocalDate last = window.lastOnOrBefore(today, days);
         if (instant(context).isBefore(window.cutover(last))) {
@@ -624,11 +648,11 @@ public class AccountOrderServiceImpl implements AccountOrderService {
         if (start == null || start.isAfter(last)) {
             return;
         }
-        if (java.time.temporal.ChronoUnit.DAYS.between(start, last) >= TradingDayWindow.MAX_DAYS) {
+        if (ChronoUnit.DAYS.between(start, last) >= TradingDayWindow.MAX_DAYS) {
             throw new BusinessException(50301, "证券补齐跨度超过已验证日历窗口");
         }
         for (LocalDate date = start; !date.isAfter(last); date = date.plusDays(1)) {
-            com.exchange.platform.research.service.support.TradingDayWindow.Day day =
+            TradingDayWindow.Day day =
                     days.get(date);
             if (day == null) {
                 throw new BusinessException(50301, "证券补齐交易日历缺失");
@@ -657,6 +681,9 @@ public class AccountOrderServiceImpl implements AccountOrderService {
             account = executionAccount(accountId, true, context);
             account.setSecuritiesDate(date);
             accounts.replace(account);
+            if (context == null) {
+                accountingHistory.capture(accountId, date);
+            }
         }
     }
 
@@ -676,7 +703,7 @@ public class AccountOrderServiceImpl implements AccountOrderService {
                                 .gt("quantity", ZERO)
                                 .orderByAsc("asset_code"));
         for (AccountPosition position : holdings) {
-            com.exchange.platform.data.client.dto.AccountMarketResult quote =
+            AccountMarketResult quote =
                     market.evaluate(
                             position.getAssetCode(),
                             date,
@@ -704,7 +731,7 @@ public class AccountOrderServiceImpl implements AccountOrderService {
                         decimal(quote.referencePrice())
                                 .multiply(BigDecimal.ONE.add(stockPerShare))
                                 .add(dividendPerShare)
-                                .setScale(18, java.math.RoundingMode.HALF_EVEN);
+                                .setScale(18, RoundingMode.HALF_EVEN);
                 AccountActionPlan plan =
                         new AccountActionPlan(
                                 1,
@@ -723,15 +750,15 @@ public class AccountOrderServiceImpl implements AccountOrderService {
                 BigDecimal expected =
                         position.getQuantity()
                                 .multiply(decimal(String.valueOf(raw.get("cash_div_tax"))))
-                                .setScale(2, java.math.RoundingMode.HALF_EVEN);
+                                .setScale(2, RoundingMode.HALF_EVEN);
                 BigDecimal ratio = BigDecimal.ONE.add(decimal(String.valueOf(raw.get("stk_div"))));
                 BigDecimal expectedPosition =
                         position.getQuantity()
                                 .multiply(ratio)
-                                .setScale(18, java.math.RoundingMode.HALF_EVEN);
+                                .setScale(18, RoundingMode.HALF_EVEN);
                 BigDecimal expectedCost =
                         position.getAverageCost()
-                                .divide(ratio, 18, java.math.RoundingMode.HALF_EVEN);
+                                .divide(ratio, 18, RoundingMode.HALF_EVEN);
                 BigDecimal expectedReference = decimal(quote.referencePrice());
                 if (decimal(result.cashCredit()).compareTo(expected) != 0
                         || decimal(result.positionAfter()).compareTo(expectedPosition) != 0
@@ -782,16 +809,16 @@ public class AccountOrderServiceImpl implements AccountOrderService {
             reject(order, position(order.getAccountId(), order.getAssetCode()), context);
             return true;
         }
-        java.util.Map<
-                        java.time.LocalDate,
-                        com.exchange.platform.research.service.support.TradingDayWindow.Day>
+        Map<
+                        LocalDate,
+                        TradingDayWindow.Day>
                 calendar = calendars.read(order.getEffectiveDate(), false);
-        com.exchange.platform.research.service.support.TradingDayWindow.Day day =
+        TradingDayWindow.Day day =
                 calendar.get(order.getEffectiveDate());
         if (day == null || day.previousTradingDate() == null) {
             throw new BusinessException(50301, "交易日历缺少前一交易日");
         }
-        com.exchange.platform.data.client.dto.AccountMarketResult quote =
+        AccountMarketResult quote =
                 market.evaluate(
                         order.getAssetCode(),
                         order.getEffectiveDate(),
@@ -832,7 +859,7 @@ public class AccountOrderServiceImpl implements AccountOrderService {
             verifyTrade(plan, result);
         } catch (RuntimeException failure) {
             if (failure instanceof BusinessException business && business.getCode() == 50301
-                    || failure instanceof feign.FeignException remote && remote.status() != 422) {
+                    || failure instanceof FeignException remote && remote.status() != 422) {
                 throw new BusinessException(50301, "成交核算服务暂不可用，委托保留待重试");
             }
             reject(order, position, context);
@@ -913,7 +940,7 @@ public class AccountOrderServiceImpl implements AccountOrderService {
         order.setProcessedAt(utc(instant(context)));
         orders.update(
                 null,
-                new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<AccountOrder>()
+                new UpdateWrapper<AccountOrder>()
                         .eq("id", order.getId())
                         .set("status", "FILLED")
                         .set("diagnostic", null)
@@ -955,28 +982,28 @@ public class AccountOrderServiceImpl implements AccountOrderService {
         BigDecimal feeValue = decimal(plan.fee());
         BigDecimal priorQuantity = decimal(plan.positionBefore());
         BigDecimal priorCost = decimal(plan.averageCostBefore());
-        BigDecimal gross = quantity.multiply(price).setScale(2, java.math.RoundingMode.HALF_EVEN);
+        BigDecimal gross = quantity.multiply(price).setScale(2, RoundingMode.HALF_EVEN);
         BigDecimal delta;
         BigDecimal after;
         BigDecimal cost;
         BigDecimal realized;
         if ("BUY".equals(plan.side())) {
             delta = gross.add(feeValue).negate();
-            after = priorQuantity.add(quantity).setScale(18, java.math.RoundingMode.HALF_EVEN);
+            after = priorQuantity.add(quantity).setScale(18, RoundingMode.HALF_EVEN);
             cost =
                     priorQuantity
                             .multiply(priorCost)
                             .add(gross)
                             .add(feeValue)
-                            .divide(after, 18, java.math.RoundingMode.HALF_EVEN);
+                            .divide(after, 18, RoundingMode.HALF_EVEN);
             realized = ZERO;
         } else {
             delta = gross.subtract(feeValue);
-            after = priorQuantity.subtract(quantity).setScale(18, java.math.RoundingMode.HALF_EVEN);
+            after = priorQuantity.subtract(quantity).setScale(18, RoundingMode.HALF_EVEN);
             cost = after.signum() == 0 ? ZERO : priorCost;
             realized =
                     delta.subtract(quantity.multiply(priorCost))
-                            .setScale(2, java.math.RoundingMode.HALF_EVEN);
+                            .setScale(2, RoundingMode.HALF_EVEN);
         }
         if (decimal(result.grossAmount()).compareTo(gross) != 0
                 || decimal(result.cashDelta()).compareTo(delta) != 0
@@ -1258,7 +1285,7 @@ public class AccountOrderServiceImpl implements AccountOrderService {
             BigDecimal gross =
                     order.getQuantity()
                             .multiply(order.getReferencePrice())
-                            .setScale(2, java.math.RoundingMode.HALF_EVEN);
+                            .setScale(2, RoundingMode.HALF_EVEN);
             if ("SELL".equals(order.getSide())) {
                 power = power.add(gross.subtract(order.getFee()));
             } else {
@@ -1278,10 +1305,11 @@ public class AccountOrderServiceImpl implements AccountOrderService {
         current.setVersion(current.getVersion() + 1);
         current.setUpdatedAt(now());
         accounts.replace(current);
-        snapshotHeads.invalidateState(
-                id,
-                instant(context).atZone(TradingDayWindow.ZONE).toLocalDate(),
-                "STATE:" + current.getVersion());
+        if (context == null) {
+            snapshotHeads.invalidateState(id, accountingHistory.accountingDate(id, instant(context)),
+                    "STATE:" + current.getVersion());
+            accountingHistory.changed(id, instant(context));
+        }
     }
 
     private String identity(String value) {
@@ -1296,8 +1324,8 @@ public class AccountOrderServiceImpl implements AccountOrderService {
             byte[] digest =
                     MessageDigest.getInstance("SHA-256")
                             .digest((event + ":" + suffix).getBytes(StandardCharsets.UTF_8));
-            return "H" + java.util.HexFormat.of().formatHex(digest).substring(0, 63);
-        } catch (java.security.NoSuchAlgorithmException impossible) {
+            return "H" + HexFormat.of().formatHex(digest).substring(0, 63);
+        } catch (NoSuchAlgorithmException impossible) {
             throw new IllegalStateException(impossible);
         }
     }
@@ -1311,7 +1339,7 @@ public class AccountOrderServiceImpl implements AccountOrderService {
     }
 
     private String money(BigDecimal value) {
-        return value.setScale(2, java.math.RoundingMode.HALF_EVEN).toPlainString();
+        return value.setScale(2, RoundingMode.HALF_EVEN).toPlainString();
     }
 
     private String encode(Object value) {

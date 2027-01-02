@@ -14,15 +14,15 @@
         >
       </article>
       <article class="metric">
-        <span>已保存单位净值</span><strong>{{ formatNav(lastPoint?.nav) }}</strong
+        <span>单位净值</span><strong>{{ formatNav(lastPoint?.nav) }}</strong
         ><small>{{
           lastPoint
             ? `${lastPoint.tradeDate} · 净值段 ${lastPoint.segment}`
-            : '尚无有效的已保存净值'
+            : '尚无有效日终净值'
         }}</small>
       </article>
       <article class="metric">
-        <span>已保存区间收益</span
+        <span>区间收益</span
         ><strong :class="pnlClass(trustedResult?.summary.intervalReturn)">{{
           formatRatio(
             trustedResult?.summary.status === 'AVAILABLE'
@@ -38,7 +38,7 @@
         <div class="section-heading">
           <div>
             <h3>账户表现</h3>
-            <p>{{ returnCaption }} · 最近一次保存结果</p>
+            <p>{{ returnCaption }}</p>
           </div>
           <el-button link type="primary" @click="emit('navigate', 'returns')"
             >收益分析 <el-icon><ArrowRight /></el-icon
@@ -51,8 +51,8 @@
             v-else
             :description="
               returnRecord?.status === 'STALE'
-                ? '保存依据已变化，请到收益分析显式重算'
-                : '尚无可用的已保存收益结果'
+                ? '计算依据已变化，请重新查询收益'
+                : '尚无可用的日终收益'
             "
             :image-size="70"
             ><el-button @click="emit('navigate', 'returns')">查看收益分析</el-button></el-empty
@@ -175,9 +175,9 @@
                   ? '读取失败'
                   : returnRecord
                   ? returnRecord.status === 'STALE'
-                    ? '已变化，待显式重算'
-                    : '原引用未变化；可用性按结果显示'
-                  : '尚无保存记录'
+                    ? '依据已变化'
+                    : '日终收益'
+                  : '尚无日终收益'
               }}
             </dd>
           </div>
@@ -194,7 +194,7 @@
       </aside>
     </div>
     <p class="footnote">
-      当前资金按账户账务展示；资产构成及持仓摘录取同一日终，净值和收益取标明区间的已保存结果。
+      当前资金按账户账务展示；资产构成及持仓摘录取同一日终，净值和收益取标明区间的日终记录。
     </p>
   </section>
 </template>
@@ -210,8 +210,7 @@ import { formatMoney, formatNav, formatQuantity, formatRatio } from '/@/utils/in
 import {
   getAccountSnapshots,
   getAccountSnapshot,
-  getAccountReturns,
-  getAccountReturn,
+  queryAccountReturns,
 } from '/@/api/account/accountApi';
 import { getDailyBinding } from '/@/api/account/strategyRuntimeApi';
 import type { DailyBinding } from '/@/api/account/strategyRuntimeApi';
@@ -271,7 +270,7 @@ const returnCaption = computed(() =>
     ? '收益读取失败'
     : returnRecord.value
     ? `${returnRecord.value.startDate} 至 ${returnRecord.value.endDate}`
-    : '尚无已保存区间',
+    : '尚无日终收益',
 );
 const hasWarning = computed(
   () =>
@@ -304,7 +303,7 @@ const compositionOption = computed<EChartsOption>(() => ({
   ],
 }));
 
-/** 摘要只做原读，三个数据源独立失败；不扫描分页伪造“最新有效”结论。 */
+/** 摘要只做读取，三个数据源独立失败；不扫描分页伪造“最新有效”结论。 */
 async function load() {
   const token = ++generation;
   const id = props.account.id;
@@ -335,13 +334,11 @@ async function load() {
     })(),
     (async () => {
       try {
-        const page = await getAccountReturns(id);
-        const record = page.records[0];
-        const detail = record ? await getAccountReturn(id, record.id) : null;
+        const detail = await queryAccountReturns(id);
         if (token !== generation) return;
         returnRecord.value = detail;
         if (detail && !readReturnResult(detail.resultJson))
-          returnError.value = '已保存收益格式不可识别，请查看原计算依据';
+          returnError.value = '收益格式不可识别，请查看计算依据';
       } catch (e) {
         if (token === generation) returnError.value = errorMessage(e);
       } finally {

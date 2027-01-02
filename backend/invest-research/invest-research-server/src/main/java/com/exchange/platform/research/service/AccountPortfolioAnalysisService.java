@@ -2,15 +2,19 @@ package com.exchange.platform.research.service;
 
 import com.exchange.platform.common.core.page.PageResult;
 import com.fasterxml.jackson.databind.JsonNode;
+import java.time.LocalDate;
 
-/** P账户来源分析，H原收益必须已存在；保存P原件不回写H。 */
+/** P按日期查询账户分析，保存报告不回写H账务。 */
 public interface AccountPortfolioAnalysisService {
-    /** 显式消费指定H原收益并保存P分析原件。 */
-    JsonNode create(String portfolioId, String returnId, String eventId);
+    /** 保存日期区间分析，可核对页面已查询的结果。 */
+    JsonNode create(String portfolioId, LocalDate from, LocalDate to, String eventId, JsonNode expectedResult);
 
-    /** 校验归属并读取完整原件，不调用计算服务。 */
+    /** 日期查询不新增报告。 */
+    JsonNode query(String portfolioId, LocalDate from, LocalDate to);
+
+    /** 校验归属并读取完整记录，不调用计算服务。 */
     JsonNode get(String portfolioId, String reportId);
 
-    /** 稳定分页读取账户原件摘要。 */
+    /** 稳定分页读取账户记录摘要。 */
     PageResult<JsonNode> page(String portfolioId, int pageNo, int pageSize);
 }

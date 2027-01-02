@@ -4,20 +4,23 @@ import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.exchange.platform.common.core.exception.BusinessException;
 import com.exchange.platform.research.api.response.AccountReturnView;
 import com.exchange.platform.research.api.response.AccountView;
-import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.exchange.platform.research.entity.AccountAction;
 import com.exchange.platform.research.entity.AccountEvent;
 import com.exchange.platform.research.entity.AccountOrder;
-import com.exchange.platform.research.entity.AccountAction;
+import com.exchange.platform.research.mapper.AccountActionMapper;
 import com.exchange.platform.research.mapper.AccountEventMapper;
 import com.exchange.platform.research.mapper.AccountOrderMapper;
-import com.exchange.platform.research.mapper.AccountActionMapper;
 import com.exchange.platform.research.service.AccountReturnService;
 import com.exchange.platform.research.service.AccountService;
 import com.exchange.platform.research.service.AccountSnapshotService;
 import com.exchange.platform.research.service.DailyAccountAnalysisFactsService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -37,7 +40,7 @@ public class DailyAccountAnalysisFactsServiceImpl implements DailyAccountAnalysi
     private final ObjectMapper json;
     private final AccountSnapshotService snapshots;
 
-    /** 仅依赖H所属原读和映射，不运行账务同步。 */
+    /** 仅依赖H所属读取和映射，不运行账务同步。 */
     public DailyAccountAnalysisFactsServiceImpl(AccountReturnService returns, AccountService accounts,
             AccountEventMapper events, AccountOrderMapper orders, AccountActionMapper actions, ObjectMapper json,
             AccountSnapshotService snapshots) {
@@ -50,12 +53,16 @@ public class DailyAccountAnalysisFactsServiceImpl implements DailyAccountAnalysi
         this.snapshots = snapshots;
     }
 
-    /** 只由H既有个人/DAILY守卫授权；原收益身份和当前有效性分别保留。 */
+    /** 日期查询直接消费日终事实。 */
     @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public JsonNode read(String accountId, String returnId) {
+    public JsonNode read(String accountId, LocalDate start, LocalDate end) {
+        return project(accountId, returns.query(accountId, start, end));
+    }
+
+    /** 收益查询与报告回看共用H事实归属核对。 */
+    private JsonNode project(String accountId, AccountReturnView original) {
         AccountView account = accounts.get(accountId);
-        AccountReturnView original = returns.get(accountId, returnId);
         ObjectNode result = json.createObjectNode().put("accountId", accountId)
             .put("currency", account.currency()).put("returnId", original.id())
             .put("sourceStatus", original.status()).put("sourceDiagnostic", original.diagnostic());
@@ -83,7 +90,7 @@ public class DailyAccountAnalysisFactsServiceImpl implements DailyAccountAnalysi
                 continue;
             }
             AccountEvent row = byId.get(event.path("id").asText());
-            if (row == null || !type.equals(row.getEventType()) || row.getCashDelta().compareTo(new java.math.BigDecimal(event.path("cashDelta").asText())) != 0
+            if (row == null || !type.equals(row.getEventType()) || row.getCashDelta().compareTo(new BigDecimal(event.path("cashDelta").asText())) != 0
                     || tree(row.getResultJson()).path("version").asLong() != event.path("version").asLong()) {
                 throw new BusinessException(50301, "H原资金事件身份/数值不匹配");
             }
@@ -97,14 +104,14 @@ public class DailyAccountAnalysisFactsServiceImpl implements DailyAccountAnalysi
             String code;
             String fee = "0.00";
             if ("DIVIDEND".equals(type)) {
-                if (action == null || new java.math.BigDecimal(tree(action.getResultJson()).at("/result/cashCredit").asText())
+                if (action == null || new BigDecimal(tree(action.getResultJson()).at("/result/cashCredit").asText())
                         .compareTo(row.getCashDelta()) != 0) {
                     throw new BusinessException(50301, "H原权益资金未核对");
                 }
                 code = action.getAssetCode();
             } else {
                 if (order == null || !"FILLED".equals(order.getStatus())
-                        || new java.math.BigDecimal(tree(order.getResultJson()).at("/result/cashDelta").asText())
+                        || new BigDecimal(tree(order.getResultJson()).at("/result/cashDelta").asText())
                             .compareTo(row.getCashDelta()) != 0) {
                     throw new BusinessException(50301, "H原成交资金未核对");
                 }
@@ -122,7 +129,7 @@ public class DailyAccountAnalysisFactsServiceImpl implements DailyAccountAnalysi
     private JsonNode tree(String value) {
         try {
             return json.readTree(value);
-        } catch (java.io.IOException failure) {
+        } catch (IOException failure) {
             throw new IllegalStateException("H原分析依据损坏", failure);
         }
     }

@@ -1,29 +1,33 @@
 package com.exchange.platform.research.service.support;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.exchange.platform.collection.api.response.execution.MetricDatasetExecutionView;
 import com.exchange.platform.common.core.exception.BusinessException;
 import com.exchange.platform.data.client.dto.AccountReturnPlan;
 import com.exchange.platform.data.client.dto.DatasetRowsQuery;
-import com.exchange.platform.collection.api.response.execution.MetricDatasetExecutionView;
 import com.exchange.platform.research.api.response.AccountSnapshotView;
 import com.exchange.platform.research.entity.Account;
 import com.exchange.platform.research.entity.AccountEvent;
 import com.exchange.platform.research.mapper.AccountEventMapper;
+import com.exchange.platform.research.service.AccountService;
 import com.exchange.platform.research.service.AccountSnapshotService;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.springframework.stereotype.Component;
 
-/** 在账户锁内将H不可变原事实编译为可信收益计划，不重建过去持仓。 */
+/** 在账户锁内将H不可变账务事实编译为可信收益计划，不重建过去持仓。 */
 @Component
 public class AccountReturnInputs {
     private final AccountSnapshotService snapshots;
@@ -34,7 +38,7 @@ public class AccountReturnInputs {
     private final ObjectMapper json;
     private final Clock clock;
 
-    /** 复用H快照原读及既有M/A只读边界，不增加数据源或采集任务。 */
+    /** 复用H快照读取及既有M/A只读边界，不增加数据源或采集任务。 */
     public AccountReturnInputs(AccountSnapshotService snapshots, AccountEventMapper events,
             PublishedTradingCalendar calendars, DailyPriceData daily, AccountBenchmarkResolver benchmarks,
             ObjectMapper json, Clock clock) {
@@ -52,10 +56,10 @@ public class AccountReturnInputs {
         return compile(account, start, end, null);
     }
 
-    /** H历史输入从原INITIAL流水固定份额原点，不构造伪日终。 */
+    /** H历史输入从初始资金流水固定份额原点，不构造伪日终。 */
     public AccountReturnPlan compile(Account account, LocalDate start, LocalDate end,
-            com.exchange.platform.research.service.AccountService.HistoricalContext context) {
-        java.time.Instant asOf = context == null ? clock.instant() : context.businessTime().toInstant();
+            AccountService.HistoricalContext context) {
+        Instant asOf = context == null ? clock.instant() : context.businessTime().toInstant();
         if (asOf.isBefore(end.atTime(15, 0).atZone(TradingDayWindow.ZONE).toInstant())) {
             throw new BusinessException(40901, "收益终点尚未闭市");
         }
@@ -92,29 +96,44 @@ public class AccountReturnInputs {
             throw new BusinessException(40901, "资金事件超过本次已验证收益规模，未保存结果");
         }
         List<Map<String, Object>> facts = ledger.stream().map(this::event).toList();
+        LocalDate baselineDate = calendar.get(start).previousTradingDate();
+        List<AccountSnapshotView> preceding = baselineDate == null ? List.of() : context == null
+                ? snapshots.series(account.getId(), baselineDate, baselineDate)
+                : snapshots.historicalSeries(context, account.getId(), baselineDate, baselineDate);
+        Map<String, Object> baseline = preceding.isEmpty() ? null : snapshot(preceding.get(0));
         Map<String, Object> origin = null;
-        if (context != null) {
-            AccountEvent initial = ledger.stream().filter(row -> "INITIAL".equals(row.getEventType())).findFirst()
-                    .orElseThrow(() -> new BusinessException(40901, "历史账户缺少原初始资金事实"));
-            if (ledger.stream().filter(row -> "INITIAL".equals(row.getEventType())).count() != 1) {
-                throw new BusinessException(40901, "历史账户原初始资金不唯一");
-            }
-            if (!start.equals(initial.getBusinessTime().atOffset(java.time.ZoneOffset.UTC)
+        // 初始资金或清空后重新入金可以建立净值段；缺少普通前收时不能默认净值1。
+        long endpointVersion = sources.isEmpty() ? -1 : ((Number) sources.get(0).get("accountVersion")).longValue();
+        AccountEvent opening = ledger.stream()
+                .filter(row -> List.of("INITIAL", "DEPOSIT").contains(row.getEventType()))
+                .filter(row -> row.getSharesBefore().signum() == 0 && row.getSharesAfter().signum() > 0)
+                .filter(row -> tree(row.getResultJson()).path("version").asLong() <= endpointVersion)
+                .filter(row -> context != null ? "INITIAL".equals(row.getEventType())
+                        : start.equals(row.getEffectiveDate()))
+                .max(Comparator.comparingLong(row -> tree(row.getResultJson()).path("version").asLong()))
+                .orElse(null);
+        if (opening != null && (baseline == null || !opening.getSegment().equals(baseline.get("segment")))) {
+            if (context != null && !start.equals(opening.getBusinessTime().atOffset(ZoneOffset.UTC)
                     .atZoneSameInstant(TradingDayWindow.ZONE).toLocalDate())) {
-                throw new BusinessException(40001, "历史收益必须从原INITIAL所在交易日开始");
+                throw new BusinessException(40001, "历史收益必须从初始资金所在交易日开始");
             }
-            origin = Map.of("eventId", initial.getId(), "version",
-                    tree(initial.getResultJson()).required("version").longValue(),
-                    "capital", initial.getCashAfter().toPlainString(), "shares",
-                    initial.getSharesAfter().toPlainString(),
-                    "segment", initial.getSegment(), "businessTime",
-                    initial.getBusinessTime().atOffset(java.time.ZoneOffset.UTC).toString());
+            baseline = null;
+            origin = Map.of("eventId", opening.getId(), "version",
+                    tree(opening.getResultJson()).required("version").longValue(),
+                    "capital", opening.getCashAfter().toPlainString(), "shares", opening.getSharesAfter().toPlainString(),
+                    "segment", opening.getSegment(), "businessTime",
+                    opening.getBusinessTime().atOffset(ZoneOffset.UTC).toString());
         }
-        return new AccountReturnPlan(1, start, end, dates, sources, facts, benchmark(account, dates, context != null),
-                origin);
+        List<LocalDate> benchmarkDates = new ArrayList<>();
+        if (baselineDate != null) {
+            benchmarkDates.add(baselineDate);
+        }
+        benchmarkDates.addAll(dates);
+        return new AccountReturnPlan(1, start, end, dates, sources, facts,
+                benchmark(account, benchmarkDates, context != null), origin, baseline, baselineDate, context != null);
     }
 
-    /** 原输入中的Decimal通过BigDecimal树解析，禁止默认DoubleNode丢失份额精度。 */
+    /** 输入中的Decimal通过BigDecimal树解析，禁止默认DoubleNode丢失份额精度。 */
     private Map<String, Object> snapshot(AccountSnapshotView source) {
         JsonNode basis = tree(source.basisJson());
         Map<String, Object> value = new LinkedHashMap<>();
@@ -145,7 +164,7 @@ public class AccountReturnInputs {
         return value;
     }
 
-    /** 原响应的账户version是已有单调账务身份，不能按事件随机ID推断水位。 */
+    /** 事件响应的账户version是已有单调账务身份，不能按事件随机ID推断水位。 */
     private Map<String, Object> event(AccountEvent source) {
         Map<String, Object> value = new LinkedHashMap<>();
         value.put("id", source.getId());
@@ -198,7 +217,7 @@ public class AccountReturnInputs {
         try {
             return json.reader().with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).readTree(value);
         } catch (JsonProcessingException failure) {
-            throw new IllegalStateException("H原收益输入无法读取", failure);
+            throw new IllegalStateException("H收益输入无法读取", failure);
         }
     }
 }

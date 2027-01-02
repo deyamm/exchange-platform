@@ -54,6 +54,8 @@ test(
         if(url.endsWith('/snapshots')&&this.empty)return {records:[],total:0};
         if(url.endsWith('/snapshots'))return {records:[structuredClone(this.snapshot),...(this.oldSnapshot?[this.oldSnapshot]:[])],total:this.oldSnapshot?2:1};
         if(url.includes('/snapshots/'))return structuredClone(url.endsWith('/SN1')&&this.oldSnapshot?this.oldSnapshot:this.snapshot);
+        if(url.endsWith('/daily-valuations'))return null;
+        if(url.endsWith('/returns/series'))return this.empty?null:{...structuredClone(this.saved),id:null,startDate:config?.params?.startDate||this.saved.startDate,endDate:config?.params?.endDate||this.saved.endDate};
         if(url.endsWith('/returns')&&this.empty)return {records:[],total:0};
         if(url.endsWith('/returns'))return {records:[{...structuredClone(this.saved),resultJson:null,inputJson:null}],total:1};
         if(url.includes('/returns/'))return structuredClone(this.saved);
@@ -297,8 +299,8 @@ test(
         true,
         'input changes never relabel original results',
       );
-      await click('#pane-returns button', '历史计算记录');
-      await waitFor(visibleText('.el-drawer', '历史收益计算记录'));
+      await click('#pane-returns button', '已保存报告');
+      await waitFor(visibleText('.el-drawer', '已保存收益报告'));
       const before = await evaluate(`window.fixture.writes.length`);
       await click('.el-drawer button', '查看收益');
       await waitFor(
@@ -340,10 +342,13 @@ test(
       );
       shot = await call('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
       await fs.writeFile('/tmp/task-opt-002-returns.png', Buffer.from(shot.data, 'base64'));
-      await click('#pane-returns button', '计算并保存收益');
+      await click('#pane-returns button', '查询收益');
       await waitFor(visibleText('[data-testid=return-detail]', '2026-12-21 至 2026-12-22'));
+      assert.equal(await evaluate(`window.fixture.writes.filter(w=>w.url.endsWith('/returns')).length`),0);
+      await click('#pane-returns button', '保存报告');
+      await waitFor(`window.fixture.writes.filter(w=>w.url.endsWith('/returns')).length===1`);
       const writesAfterCalculation = await evaluate(`window.fixture.writes.length`);
-      await click('#pane-returns button', '刷新收益');
+      await click('#pane-returns button', '刷新');
       await pause(100);
       assert.equal(await evaluate(`window.fixture.writes.length`), writesAfterCalculation);
       await tab('资金管理');
@@ -476,7 +481,7 @@ test(
         true,
       );
       await tab('收益分析');
-      await waitFor(visibleText('#pane-returns', '尚未选择已保存收益'));
+      await waitFor(visibleText('#pane-returns', '暂无日终收益'));
       assert.equal(
         await evaluate(`document.querySelector('[data-testid=return-detail]')===null`),
         true,

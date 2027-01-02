@@ -55,6 +55,7 @@ def order(identity, side, quantity, price, cash, position, cost, expected, fee="
 def plan(prices=("11", "9.9"), cash=False):
     """1000初始、10股@10；首日1010，次日999。现金场景为1000恒定。"""
     original = base()
+    original["historical"] = True
     original.update(endDate=DATES[len(prices) - 1], dates=DATES[: len(prices)])
     original["origin"] = dict(
         eventId="1",
@@ -207,18 +208,19 @@ class BacktestAnalysisTest(unittest.TestCase):
             seriesType="PRICE_INDEX",
             returnBasis="PRICE_RETURN",
             commonDates=DATES[:2],
-            accountReturn="-0.010891089108910891",
+            baselineDate="2026-12-16",
+            accountReturn="-0.001000000000000000",
             benchmarkReturn="0.020000000000000000",
-            excessReturn="-0.030891089108910891",
+            excessReturn="-0.021000000000000000",
             points=[
                 dict(
                     tradeDate=DATES[0],
-                    accountNav="1.000000000000000000",
+                    accountNav="1.010000000000000000",
                     benchmarkNav="1.000000000000000000",
                 ),
                 dict(
                     tradeDate=DATES[1],
-                    accountNav="0.989108910891089109",
+                    accountNav="0.999000000000000000",
                     benchmarkNav="1.020000000000000000",
                 ),
             ],

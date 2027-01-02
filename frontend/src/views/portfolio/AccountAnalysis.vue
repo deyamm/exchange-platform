@@ -14,6 +14,9 @@
         <el-button type="primary" :disabled="busy" @click="chooseReturns('structure')"
           >选择收益区间</el-button
         >
+        <el-button :disabled="busy || !report || !!report.id" @click="analyze(true)"
+          >保存报告</el-button
+        >
       </div>
       <el-alert
         v-if="error"
@@ -104,7 +107,7 @@
         </div>
         <details class="basis-details">
           <summary>分析依据</summary>
-          <p>分析编号：{{ report.id }} · 收益编号：{{ report.returnId }}</p>
+          <p v-if="report.id">分析编号：{{ report.id }}</p>
           <p>
             日终编号：{{ report.result.structure.snapshotId || '暂无' }} · 修订
             {{ report.result.structure.revision ?? '暂无' }} · 账务版本
@@ -115,7 +118,7 @@
           </p>
         </details>
       </template>
-      <el-empty v-else description="选择已保存的收益区间，查看组合结构" />
+      <el-empty v-else description="选择交易日区间，查看组合结构" />
     </section>
   </el-tab-pane>
   <el-tab-pane label="组合表现" name="performance" lazy>
@@ -132,6 +135,9 @@
         </div>
         <el-button type="primary" :disabled="busy" @click="chooseReturns('performance')"
           >选择收益区间</el-button
+        >
+        <el-button :disabled="busy || !report || !!report.id" @click="analyze(true)"
+          >保存报告</el-button
         >
       </div>
       <el-alert
@@ -354,7 +360,7 @@
             </el-table>
           </el-collapse-item>
           <el-collapse-item title="分析依据" name="basis">
-            <p>分析编号：{{ report.id }} · 收益编号：{{ report.returnId }}</p>
+            <p v-if="report.id">分析编号：{{ report.id }}</p>
             <p>保存时间：{{ report.createdAt }}</p>
             <p v-if="report.result.componentMarketPerformance.diagnostic">
               {{ accountMessage(report.result.componentMarketPerformance.diagnostic) }}
@@ -362,7 +368,7 @@
           </el-collapse-item>
         </el-collapse>
       </template>
-      <el-empty v-else description="选择已保存的收益区间，查看组合表现" />
+      <el-empty v-else description="选择交易日区间，查看组合表现" />
     </section>
   </el-tab-pane>
   <el-tab-pane label="分析历史" name="analysis-history">
@@ -396,7 +402,6 @@
         <el-table-column prop="toDate" label="结束日期" min-width="130" />
         <el-table-column prop="createdAt" label="保存时间" min-width="180" />
         <el-table-column prop="id" label="分析编号" min-width="170" show-overflow-tooltip />
-        <el-table-column prop="returnId" label="收益编号" min-width="170" show-overflow-tooltip />
         <el-table-column label="操作" width="110" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" :disabled="busy" @click="open(row)">查看结果</el-button>
@@ -414,57 +419,20 @@
   </el-tab-pane>
   <el-dialog
     v-model="returnsOpen"
-    title="选择收益区间"
-    width="min(900px, 95vw)"
+    title="选择交易日区间"
+    width="min(640px, 95vw)"
     :close-on-click-modal="!busy"
-    :close-on-press-escape="!busy"
-    :show-close="!busy"
   >
-    <el-alert
-      v-if="returnsError || error"
-      type="error"
-      :title="accountMessage(returnsError || error)"
-      :closable="false"
-      show-icon
-    />
-    <div class="section-toolbar compact">
-      <span class="subtle">已保存的账户收益</span>
-      <el-button :loading="returnsLoading" :disabled="busy" @click="loadReturns"
-        >刷新收益</el-button
-      >
-    </div>
-    <el-table
-      :data="returns"
-      row-key="id"
-      v-loading="returnsLoading || busy"
-      empty-text="暂无收益记录，请先在账户中计算收益"
-      stripe
-    >
-      <el-table-column prop="startDate" label="开始日期" min-width="130" />
-      <el-table-column prop="endDate" label="结束日期" min-width="130" />
-      <el-table-column label="状态" min-width="110">
-        <template #default="{ row }">
-          <el-tag :type="row.status === 'CURRENT' ? 'success' : 'warning'">{{
-            accountStatusText(row.status)
-          }}</el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column prop="createdAt" label="保存时间" min-width="180" />
-      <el-table-column label="操作" width="130" fixed="right">
-        <template #default="{ row }">
-          <el-button type="primary" link :disabled="busy" @click="analyze(row.id)"
-            >分析此区间</el-button
-          >
-        </template>
-      </el-table-column>
-    </el-table>
-    <el-pagination
-      v-model:current-page="returnPage"
-      :page-size="20"
-      :total="returnTotal"
-      layout="total, prev, pager, next"
-      @current-change="loadReturns"
-    />
+    <el-alert v-if="error" type="error" :title="accountMessage(error)" :closable="false" />
+    <el-form label-position="top" @submit.prevent="analyze()">
+      <el-form-item label="起始交易日">
+        <el-date-picker v-model="fromDate" value-format="YYYY-MM-DD" :disabled="busy" />
+      </el-form-item>
+      <el-form-item label="结束交易日">
+        <el-date-picker v-model="toDate" value-format="YYYY-MM-DD" :disabled="busy" />
+      </el-form-item>
+      <el-button type="primary" native-type="submit" :loading="busy">查询分析</el-button>
+    </el-form>
   </el-dialog>
 </template>
 
@@ -480,13 +448,13 @@ import {
   distributionText,
 } from '/@/utils/accountPortfolioDisplay';
 import { useRoute, useRouter } from 'vue-router';
-import { getAccountReturns } from '/@/api/account/accountApi';
+import { getAccountSnapshots } from '/@/api/account/accountApi';
 import {
   createAccountAnalysis,
+  queryAccountAnalysis,
   getAccountAnalysis,
   pageAccountAnalyses,
 } from '/@/api/portfolio/portfolioApi';
-import type { AccountReturnView } from '/@/types/account';
 import type { AccountAnalysisReport, AnalysisMetric } from '/@/types/portfolio/accountAnalysis';
 import { valuationPercent } from '/@/utils/portfolioValuation';
 
@@ -495,18 +463,16 @@ const props = defineProps<{ portfolioId: string; accountId: string }>();
 const emit = defineEmits<{ (event: 'select-tab', tab: string): void }>();
 const returnsOpen = ref(false);
 const targetTab = ref('performance');
-const returnsLoading = ref(false);
 const historyLoading = ref(false);
-const returnsError = ref('');
 const historyError = ref('');
 const route = useRoute();
 const router = useRouter();
-const returns = ref<AccountReturnView[]>([]);
+const fromDate = ref('');
+const toDate = ref('');
+let committed: { from: string; to: string } | null = null;
 const history = ref<AccountAnalysisReport[]>([]);
 const report = ref<AccountAnalysisReport | null>(null);
-const returnPage = ref(1),
-  returnTotal = ref(0),
-  historyPage = ref(1),
+const historyPage = ref(1),
   historyTotal = ref(0);
 const error = ref(''),
   busy = ref(false);
@@ -515,7 +481,7 @@ const error = ref(''),
 function chooseReturns(tab: string) {
   targetTab.value = tab;
   returnsOpen.value = true;
-  void loadReturns();
+  void setDefaultDates();
 }
 
 /** 仅绘图时转近似数；缺失点保留断线，表格继续使用精确文本。 */
@@ -542,29 +508,24 @@ const navCurve = computed<EChartsOption>(() => {
 });
 
 let serial = 0,
-  returnSerial = 0,
+  dateSerial = 0,
   historySerial = 0;
 const ratio = (value?: string | null) => (value == null ? '不可用' : `${valuationPercent(value)}%`);
 const metricPercent = (value?: AnalysisMetric) => (value?.value == null ? '—' : ratio(value.value));
 const percent = (value?: AnalysisMetric) =>
   value?.value == null ? accountMessage(value?.reason) || '不可用' : ratio(value.value);
 
-/** 收益与历史分别隔离请求，分页/身份切换后迟到响应不可覆盖。 */
-async function loadReturns() {
-  const n = ++returnSerial;
-  returnsLoading.value = true;
-  returnsError.value = '';
+/** 日期默认取已维护的最新日终，不依赖收益报告。 */
+async function setDefaultDates() {
+  const n = ++dateSerial;
   try {
-    const page = await getAccountReturns(props.accountId, returnPage.value);
-    if (n === returnSerial) {
-      returns.value = page.records;
-      returnTotal.value = page.total;
-    }
+    const page = await getAccountSnapshots(props.accountId);
+    if (n !== dateSerial || !page.records.length) return;
+    if (!toDate.value) toDate.value = page.records[0].tradeDate;
+    if (!fromDate.value) fromDate.value = page.records[page.records.length - 1].tradeDate;
   } catch (failure) {
-    if (n === returnSerial)
-      returnsError.value = failure instanceof Error ? failure.message : '账户收益读取失败';
-  } finally {
-    if (n === returnSerial) returnsLoading.value = false;
+    if (n === dateSerial)
+      error.value = failure instanceof Error ? failure.message : '日终记录读取失败';
   }
 }
 async function loadHistory() {
@@ -584,35 +545,44 @@ async function loadHistory() {
     if (n === historySerial) historyLoading.value = false;
   }
 }
-/** 按所选收益记录分析，失败保留上次成功结果及其区间。 */
-async function analyze(returnId: string) {
+/** 日期筛选直接查询，成功后固定保存所用区间。 */
+async function analyze(save = false) {
+  if (busy.value) return;
+  const from = save ? committed?.from : fromDate.value;
+  const to = save ? committed?.to : toDate.value;
+  if (!from || !to || from > to) {
+    error.value = '请选择有效起止交易日';
+    return;
+  }
   const n = ++serial;
-  const id = props.portfolioId;
   busy.value = true;
   error.value = '';
   try {
-    const value = await createAccountAnalysis(
-      id,
-      returnId,
-      `account-analysis-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`,
-    );
+    const key = 'p-account-analysis:' + JSON.stringify([props.portfolioId, from, to]);
+    const eventId = save ? localStorage.getItem(key) || crypto.randomUUID() : '';
+    if (save) localStorage.setItem(key, eventId);
+    const value = save
+      ? await createAccountAnalysis(props.portfolioId, from, to, eventId, report.value?.result)
+      : await queryAccountAnalysis(props.portfolioId, from, to);
+    if (save) localStorage.removeItem(key);
     if (n !== serial) return;
     report.value = value;
+    committed = { from, to };
     returnsOpen.value = false;
     emit('select-tab', targetTab.value);
-    await router.replace({ query: { ...route.query, accountAnalysis: value.id } });
-    void loadHistory();
+    if (save) {
+      await router.replace({ query: { ...route.query, accountAnalysis: value.id } });
+      void loadHistory();
+    }
   } catch (failure) {
-    if (n === serial)
-      error.value = `账户分析失败；保留上次成功结果：${
-        failure instanceof Error ? failure.message : '服务暂不可用'
-      }`;
+    if (n === serial) error.value = failure instanceof Error ? failure.message : '账户分析失败';
   } finally {
     if (n === serial) busy.value = false;
   }
 }
 /** 按记录编号恢复已保存分析，不重新计算。 */
 async function open(row: Pick<AccountAnalysisReport, 'id'>) {
+  if (!row.id) return;
   const n = ++serial;
   busy.value = true;
   error.value = '';
@@ -632,20 +602,20 @@ watch(
   () => [props.portfolioId, props.accountId],
   () => {
     serial++;
-    returnSerial++;
+    dateSerial++;
     historySerial++;
-    returns.value = [];
     history.value = [];
     report.value = null;
+    committed = null;
+    fromDate.value = '';
+    toDate.value = '';
     returnsOpen.value = false;
     targetTab.value = 'performance';
     busy.value = false;
     error.value = '';
-    returnPage.value = 1;
     historyPage.value = 1;
-    returnTotal.value = 0;
     historyTotal.value = 0;
-    void loadReturns();
+    void setDefaultDates();
     void loadHistory();
     if (typeof route.query.accountAnalysis === 'string')
       void open({ id: route.query.accountAnalysis });
@@ -654,7 +624,7 @@ watch(
 );
 onBeforeUnmount(() => {
   serial++;
-  returnSerial++;
+  dateSerial++;
   historySerial++;
 });
 watch(

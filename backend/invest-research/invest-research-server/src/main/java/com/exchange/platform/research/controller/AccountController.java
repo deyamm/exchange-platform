@@ -1,19 +1,23 @@
 package com.exchange.platform.research.controller;
 
+import com.exchange.platform.common.core.exception.BusinessException;
 import com.exchange.platform.common.core.page.PageResult;
 import com.exchange.platform.common.core.result.ApiResponse;
 import com.exchange.platform.common.server.support.RequestIdHolder;
 import com.exchange.platform.research.api.request.*;
 import com.exchange.platform.research.api.response.*;
-import com.exchange.platform.research.service.AccountService;
+import com.exchange.platform.research.service.AccountDailyValuationService;
 import com.exchange.platform.research.service.AccountOrderService;
-import com.exchange.platform.research.service.AccountSnapshotService;
 import com.exchange.platform.research.service.AccountReturnService;
+import com.exchange.platform.research.service.AccountService;
+import com.exchange.platform.research.service.AccountSnapshotService;
+import java.time.LocalDate;
 import java.util.List;
 import javax.servlet.http.HttpServletRequest;
 import javax.validation.Valid;
 import javax.validation.constraints.Max;
 import javax.validation.constraints.Min;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
@@ -22,14 +26,16 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/v1/research/accounts")
 public class AccountController {
+    private final AccountDailyValuationService dailyValuation;
     private final AccountService service;
     private final AccountOrderService orderService;
     private final AccountSnapshotService snapshots;
     private final AccountReturnService returns;
 
     /** Controller只绑定协议并委托本域Service事务。 */
-    public AccountController(AccountService service, AccountOrderService orderService,
+    public AccountController(AccountDailyValuationService dailyValuation, AccountService service, AccountOrderService orderService,
             AccountSnapshotService snapshots, AccountReturnService returns) {
+        this.dailyValuation = dailyValuation;
         this.service = service;
         this.orderService = orderService;
         this.snapshots = snapshots;
@@ -43,7 +49,16 @@ public class AccountController {
         return ApiResponse.success(returns.calculate(id, request), RequestIdHolder.getRequestId(http));
     }
 
-    /** 原收益记录摘要分页，不重新请求行情或计算。 */
+    /** 日期筛选只查询，不生成报告。 */
+    @GetMapping("/{id}/returns/series")
+    public ApiResponse<AccountReturnView> returnSeries(@PathVariable String id,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+            HttpServletRequest http) {
+        return ApiResponse.success(startDate == null && endDate == null ? returns.latest(id) : returns.query(id, startDate, endDate), RequestIdHolder.getRequestId(http));
+    }
+
+    /** 收益记录摘要分页，不重新请求行情或计算。 */
     @GetMapping("/{id}/returns")
     public ApiResponse<PageResult<AccountReturnView>> returnPage(@PathVariable String id,
             @RequestParam(defaultValue = "1") @Min(1) int pageNo,
@@ -51,7 +66,7 @@ public class AccountController {
         return ApiResponse.success(returns.page(id, pageNo, pageSize), RequestIdHolder.getRequestId(http));
     }
 
-    /** 回看指定原分析；源变更仅提示失效，不覆盖原结果。 */
+    /** 回看指定原分析；源变更仅提示失效，不覆盖已保存结果。 */
     @GetMapping("/{id}/returns/{returnId}")
     public ApiResponse<AccountReturnView> returnDetail(@PathVariable String id, @PathVariable String returnId,
             HttpServletRequest http) {
@@ -124,7 +139,7 @@ public class AccountController {
     public ApiResponse<AccountOrderView> submitOrder(@PathVariable String id,
             @Valid @RequestBody AccountOrderRequest request, HttpServletRequest http) {
         if (request.previewFingerprint() == null || request.previewFingerprint().isBlank()) {
-            throw new com.exchange.platform.common.core.exception.BusinessException(40001, "提交前请先完成预览");
+            throw new BusinessException(40001, "提交前请先完成预览");
         }
         return ApiResponse.success(orderService.submit(id, request), RequestIdHolder.getRequestId(http));
     }
@@ -160,24 +175,30 @@ public class AccountController {
         return ApiResponse.success(orderService.corporateActions(id, pageNo, pageSize), RequestIdHolder.getRequestId(http));
     }
 
-    /** 显式形成已闭市日终事实，价格及账务输入只能来自服务端。 */
-    @PostMapping("/{id}/snapshots")
-    public ApiResponse<AccountSnapshotView> formSnapshot(@PathVariable String id,
-            @Valid @RequestBody AccountSnapshotRequest request, HttpServletRequest http) {
-        return ApiResponse.success(snapshots.form(id, request), RequestIdHolder.getRequestId(http));
+    /** 日终失败状态与完成时间可独立查看。 */
+    @GetMapping("/{id}/daily-valuations")
+    public ApiResponse<AccountDailyValuationView> dailyStatus(@PathVariable String id, HttpServletRequest http) {
+        return ApiResponse.success(dailyValuation.status(id), RequestIdHolder.getRequestId(http));
+    }
+
+    /** 异常恢复入口，普通日期筛选不触发维护。 */
+    @PostMapping("/{id}/daily-valuations/retry")
+    public ApiResponse<Void> retryDaily(@PathVariable String id, HttpServletRequest http) {
+        dailyValuation.retry(id);
+        return ApiResponse.success(null, RequestIdHolder.getRequestId(http));
     }
 
     /** 按交易日过滤原修订版本，分页不重算。 */
     @GetMapping("/{id}/snapshots")
     public ApiResponse<PageResult<AccountSnapshotView>> snapshotPage(@PathVariable String id,
-            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso =
-                org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate tradeDate,
+            @RequestParam(required = false) @DateTimeFormat(iso =
+                DateTimeFormat.ISO.DATE) LocalDate tradeDate,
             @RequestParam(defaultValue = "1") @Min(1) int pageNo,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int pageSize, HttpServletRequest http) {
         return ApiResponse.success(snapshots.page(id, tradeDate, pageNo, pageSize), RequestIdHolder.getRequestId(http));
     }
 
-    /** 查询指定账户原快照及逐证券估值证据。 */
+    /** 查询指定账户快照及逐证券估值证据。 */
     @GetMapping("/{id}/snapshots/{snapshotId}")
     public ApiResponse<AccountSnapshotView> snapshot(@PathVariable String id, @PathVariable String snapshotId,
             HttpServletRequest http) {

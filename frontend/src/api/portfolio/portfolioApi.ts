@@ -1,15 +1,19 @@
 import http from '/@/utils/http';
 import type { AccountAnalysisReport } from '/@/types/portfolio/accountAnalysis';
 
-/** 只传H原收益身份；不向分析请求提交页面自造的资产数值。 */
+/** 保存所选日期分析，页面结果只用于核对。 */
 export function createAccountAnalysis(
   id: string,
-  returnId: string,
+  fromDate: string,
+  toDate: string,
   eventId: string,
+  expectedResult?: AccountAnalysisReport['result'],
 ): Promise<AccountAnalysisReport> {
   return http.post(`/api/v1/research/portfolios/${encodeURIComponent(id)}/account-analysis`, {
-    returnId,
+    fromDate,
+    toDate,
     eventId,
+    expectedResult,
   });
 }
 export function getAccountAnalysis(id: string, reportId: string): Promise<AccountAnalysisReport> {
@@ -53,7 +57,7 @@ export function getPortfolioStructure(
   return http.get(`/api/v1/research/portfolios/${encodeURIComponent(id)}/structure`, { params });
 }
 
-/** 读取P保存的原结果，查询不会触发市场取数或重算。 */
+/** 读取P保存的已保存结果，查询不会触发市场取数或重算。 */
 export function getPortfolioValuations(id: string, pageNo = 1): Promise<PortfolioValuationState> {
   return http.get(`/api/v1/research/portfolios/${encodeURIComponent(id)}/valuations`, {
     params: { pageNo, pageSize: 20 },
@@ -236,7 +240,7 @@ export function getAccountPortfolio(
   });
 }
 
-/** 汇总选中DAILY账户的H原日终；差异账户由服务端诊断并排除出完整总额。 */
+/** 汇总选中DAILY账户的H日终；差异账户由服务端诊断并排除出完整总额。 */
 export function summarizeDailyAccounts(
   accountIds: string[],
   tradeDate: string,
@@ -284,15 +288,18 @@ export function summarizeDailyAccounts(
   });
 }
 
-/** 分析并保存原件；相同eventId重试返回原件，不重取市场数据。 */
+/** 分析并保存记录；相同eventId重试返回记录，不重取市场数据。 */
 export function createPortfolioPerformance(
   id: string,
-  request: import('/@/types/portfolio/performance').PerformanceRequest & { eventId: string },
+  request: import('/@/types/portfolio/performance').PerformanceRequest & {
+    eventId: string;
+    expectedResult?: unknown;
+  },
 ): Promise<import('/@/types/portfolio/performance').PortfolioPerformanceReport> {
   return http.post(`/api/v1/research/portfolios/${encodeURIComponent(id)}/performance`, request);
 }
 
-/** 原结果重载无计算/行情副作用。 */
+/** 已保存结果重载无计算/行情副作用。 */
 export function getPortfolioPerformanceReport(
   id: string,
   reportId: string,
@@ -304,12 +311,31 @@ export function getPortfolioPerformanceReport(
   );
 }
 
-/** 原件历史按日期/ID倒序，每页20条。 */
+/** 记录历史按日期/ID倒序，每页20条。 */
 export function getPortfolioPerformanceHistory(
   id: string,
   pageNo = 1,
 ): Promise<PageResult<import('/@/types/portfolio/performance').PortfolioPerformanceReport>> {
   return http.get(`/api/v1/research/portfolios/${encodeURIComponent(id)}/performance/results`, {
     params: { pageNo, pageSize: 20 },
+  });
+}
+
+/** 查询组合表现，不保存报告。 */
+export function queryPortfolioPerformance(
+  id: string,
+  params: import('/@/types/portfolio/performance').PerformanceRequest,
+): Promise<import('/@/types/portfolio/performance').PortfolioPerformanceResult> {
+  return http.get(`/api/v1/research/portfolios/${encodeURIComponent(id)}/performance`, { params });
+}
+
+/** 账户分析直接按日期读取日终事实。 */
+export function queryAccountAnalysis(
+  id: string,
+  fromDate: string,
+  toDate: string,
+): Promise<AccountAnalysisReport> {
+  return http.get(`/api/v1/research/portfolios/${encodeURIComponent(id)}/account-analysis`, {
+    params: { fromDate, toDate },
   });
 }

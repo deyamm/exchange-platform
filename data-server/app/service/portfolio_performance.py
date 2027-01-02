@@ -295,7 +295,9 @@ def calculate_performance(
                     for point in points
                     if point["tradeDate"] in benchmark["values"]
                 ]
-                normalize_comparison(points, benchmark, comparison)
+                normalize_comparison(points, benchmark, comparison,
+                                     baseline_date=first.previous_date.isoformat() if first else None,
+                                     baseline_nav=text(base) if base is not None else None)
                 comparison["excludedDates"] = [
                     d.isoformat()
                     for d in expected
@@ -383,7 +385,7 @@ def calculate_performance(
                         else "等权缺成员观察或原序列不完整，不将全现金期记为等权零收益"
                     ),
                     "行业无历史分类版本，按UNKNOWN单列；理论价值单位不是实际金额盈亏",
-                    "基准使用共同日终日期同起点，其起点可与含首日收益的主区间不同",
+                    "账户与基准区间均包含首日收益",
                 ]
                 if text
             ],

@@ -105,9 +105,9 @@ export interface AccountCorporateActionView {
 
 export type AccountPage = PageResult<AccountView>;
 
-/** 日终区间原收益；源修订后保留旧结果并标记需要显式重算。 */
+/** 日终区间收益；源修订后保留旧结果并标记需要显式重算。 */
 export interface AccountReturnView {
-  id: string;
+  id: string | null;
   startDate: string;
   endDate: string;
   createdAt: string;
@@ -172,7 +172,7 @@ export interface AccountReturnResult {
   };
 }
 
-/** H日终原事实，修订状态与金额分开呈现。 */
+/** H日终账务事实，修订状态与金额分开呈现。 */
 export interface AccountSnapshotView {
   id: string;
   tradeDate: string;
@@ -189,8 +189,25 @@ export interface AccountSnapshotView {
   invalidatedBy: string | null;
   basisJson: string | null;
   positions: {
-    assetCode: string; assetName: string; quantity: string; frozenQuantity: string;
-    averageCost: string; price: string; marketValue: string; sourceDate: string;
-    valuationStatus: string; evidenceJson: string;
+    assetCode: string;
+    assetName: string;
+    quantity: string;
+    frozenQuantity: string;
+    averageCost: string;
+    price: string;
+    marketValue: string;
+    sourceDate: string;
+    valuationStatus: string;
+    evidenceJson: string;
   }[];
+}
+
+/** 日终处理状态与资产日期分别显示。 */
+export interface AccountDailyValuationView {
+  tradeDate: string;
+  cutoffAt: string;
+  status: 'WAITING' | 'COMPLETE';
+  attempts: number;
+  diagnostic: string | null;
+  completedAt: string | null;
 }

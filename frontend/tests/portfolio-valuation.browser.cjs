@@ -202,20 +202,8 @@ test(
       assert.equal(await evaluate(`(document.body?.innerText || "").includes('50.20')`), true);
       await evaluate(`document.querySelector('.el-dialog__headerbtn').click()`);
       await pause(400);
-      // 日期选择器的真实输入/确认流程。
-      await evaluate(
-        `(()=>{const input=document.querySelector('.el-date-editor input');input.value='2026-12-18';input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',bubbles:true}));input.blur()})()`,
-      );
-      await pause(300);
-      await click('计算至所选日期');
-      await waitFor(`window.fixture.calls.length===1`);
-      assert.equal(await evaluate(`window.fixture.calls[0].throughDate`), '2026-12-18');
-      await waitFor(`(document.body?.innerText || "").includes('本次完成1个交易日')`);
-      await evaluate(`window.fixture.fail=true`);
-      await click('计算至所选日期');
-      await waitFor(`(document.body?.innerText || "").includes('缺少收盘价')`);
-      assert.equal(await evaluate(`(document.body?.innerText || "").includes('1.0060')`), true);
-      await evaluate(`window.fixture.fail=false`);
+      assert.equal(await evaluate(`document.querySelector('.valuations .el-date-editor')===null`), true);
+      assert.equal(await evaluate(`window.fixture.calls.length`), 0, 'reading daily valuations never creates them');
       await click('修正当日估值');
       await waitFor(`document.querySelector('.el-message-box')`);
       await pause(350);
@@ -233,7 +221,7 @@ test(
       await evaluate(`window.fixture.id.value='empty'`);
       await pause(800);
       await waitFor(
-        `(document.body?.innerText || "").includes('净值尚未生成；发布后需计算交易日净值')`,
+        `(document.body?.innerText || "").includes('发布后按交易日自动更新净值')`,
       );
       assert.equal(await evaluate(`(document.body?.innerText || "").includes('1.0060')`), false);
       assert.deepEqual(errors, []);

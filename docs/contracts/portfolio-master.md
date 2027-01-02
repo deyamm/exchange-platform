@@ -40,9 +40,9 @@ D7/G2由`PortfolioStrategyService`统一运行期归档：锁外准备日历，g
 
 每个服务器个人归属（`account.owner-id`，默认PERSONAL）的DAILY账户恰有一个`ACCOUNT:<H账户ID>`身份，无P主档/成员行；编码、名称、说明、基准、状态、version和时间继承H，类型继承CUSTOM/STRATEGY。换管理方式、策略或固定版本不换身份；HISTORICAL、其他owner和缺失账户拒绝，不能从HTTP覆盖归属。assetTypes/fixedAssetType为STOCK，calculationProperty为TRADABLE，memberCount为H当前非零实际持仓数；策略关联取当前H固定binding。所有capabilities=false。
 
-`GET /{id}/account?pageNo=1&pageSize=20`（1～100）返回`AccountPortfolioView.Detail`：source含H AccountView、原策略ID/版本/版本ID、latestSnapshot摘要、已保存原收益的netValue/returnRate/returnId及缺失原因；positions是当前H持仓分页（assetCode升序），含实际数量/冻结量、平均成本、剩余成本、已实现盈亏及费用。当前市值/权重只在最新H原日终VALID且accountVersion等于当前修订时引用，valuationDate保留该原日终交易日；比例为0～1的18位十进制字符串。纯现金当前总资产直接取实际现金，正总资产现金权重为1；零总资产权重未知。缺失/失效/修订不符时当前市值/权重为null并诊断，原快照的ID/日期/金额仍保留。当前账务businessTime与原日终日期分列，不把原日终持仓冒充当前数量。
+`GET /{id}/account?pageNo=1&pageSize=20`（1～100）返回AccountPortfolioView.Detail。source包括H账户、策略引用、最新日终和每日维护的净值与当日收益；positions是实际持仓分页。当前市值与权重要求最新有效日终匹配最新财务状态，名称等资料编辑不使其失效。纯现金总资产直接取当前现金，零资产权重未知；其余缺失或不匹配时返回诊断。当前账务与日终日期分别展示。
 
-统一摘要的净值/当日收益只引用已有H收益原结果：选endDate/createdAt/id倒序最近原结果，须CURRENT且有与最新VALID原快照ID及交易日一致的VALID点；保留原returnId，不推导份额净值，不回退其他旧日。缺失时latestNavDate/netValue/returnRate为null及原因。CURRENT仅说明原引用未变，不代表行情最新或比较可用。P不新建账户估值/净值账，无配置依据时不提供配置权重或偏离。
+统一摘要的净值和当日收益从与最新有效快照匹配的AccountDay读取，不依赖已保存收益报告，不调用行情或Python。没有日终结果时返回空值及原因，不引用其他日期。P不建立第二套账户估值账。
 
 原日终历史和明细沿H `GET /accounts/{accountId}/snapshots[/{snapshotId}]`按原ID读取；前端`/account?account=<H账户ID>`直达原账户。原读与当前投影请求独立，依赖中断不遮蔽已保存H原件。统一来源查询遇H持久化故障明确失败，显式INDEPENDENT查询仍可独立使用，不静默丢失账户行。
 

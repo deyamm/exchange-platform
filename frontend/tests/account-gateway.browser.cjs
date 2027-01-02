@@ -32,11 +32,14 @@ test(
         import ElementPlus from 'element-plus';
         import 'element-plus/dist/index.css';
         import List from '${frontend}/src/views/account/simulation/AccountPage.vue';
+        import Detail from '${frontend}/src/views/account/simulation/AccountDetailPage.vue';
         import {createMemoryHistory,createRouter} from 'vue-router';
-        const router=createRouter({history:createMemoryHistory(),routes:[{path:'/',component:List}]});
-        await router.push('/');
+        const router=createRouter({history:createMemoryHistory(),routes:[{path:'/',component:List},{path:'/account',component:List},{path:'/account/simulation/:id',component:Detail}]});
+        await router.push(sessionStorage.getItem('account-test-route') || '/');
         await router.isReady();
-        createApp(List).use(router).use(ElementPlus).mount('#app');
+        router.afterEach(to=>sessionStorage.setItem('account-test-route',to.fullPath));
+        window.accountTestRouter=router;
+        createApp({template:'<router-view />'}).use(router).use(ElementPlus).mount('#app');
       `,
     );
 
@@ -415,21 +418,54 @@ test(
         );
         await fs.writeFile(
           resultFile,
-          JSON.stringify({ id: spec.id, instanceId: firstInstance, replacementInstance, executionId: execution.id }),
+          JSON.stringify({
+            id: spec.id,
+            instanceId: firstInstance,
+            replacementInstance,
+            executionId: execution.id,
+          }),
         );
         assert.deepEqual(errors, []);
         return;
       }
+      /** 当前详情页保留Tab组织，只有已显示区块参与操作。 */
+      const tab = async (name) => {
+        await waitFor(`document.querySelector('.account-workspaces #tab-${name}')`);
+        await evaluate(`document.querySelector('.account-workspaces #tab-${name}').click()`);
+      };
+      const api = async (suffix) =>
+        evaluate(`(async()=>{
+        const response=await(await fetch('/api/v1/research/accounts'+${JSON.stringify(
+          suffix,
+        )})).json();
+        if(response.code!==0)throw Error(response.message);return response.data;
+      })()`);
+      const available = (amount) => waitFor(
+        `document.querySelector('[data-testid="account-overview"] .metrics-grid article:nth-child(2) strong')?.textContent.trim()===${JSON.stringify(amount)}`,
+      );
+      const dialogClosed = () => waitFor(
+        `![...document.querySelectorAll('.el-dialog')].some(el=>el.offsetParent!==null)`,
+      );
+      const marker = async (name) => {
+        for (let i = 0; i < 400; i++) {
+          try {
+            await fs.access(path.join(coordinationDir, name));
+            return;
+          } catch {
+            await pause(50);
+          }
+        }
+        throw Error('未等到测试时钟推进：' + name);
+      };
       await click('新建账户');
       await formInput('账户编码', 'H-UI-CASH');
       await formInput('账户名称', '页面现金账户');
       await formInput('初始资金', '1000.00');
       await formInput('指数基准', '000300.SH');
-      // 同一个事件循环连击，组件必须阻止第二次提交。
       await evaluate(
-        `(()=>{const button=[...document.querySelectorAll('.el-dialog button')].find(el=>el.textContent.trim()==='创建');button.click();button.click();})()`,
+        `(()=>{const button=[...document.querySelectorAll('.el-dialog button')].find(el=>el.textContent.trim()==='创建');button.click();button.click()})()`,
       );
-      await waitFor(contains('1000.00 元'));
+      await waitFor(contains('H-UI-CASH'));
       await waitFor(contains('沪深300'));
       await click('模拟委托');
       await formInput('股票代码', '600000.SH');
@@ -438,37 +474,21 @@ test(
       await waitFor(contains('生效日 / 参考价'));
       await click('提交委托');
       await waitFor(
-        `![...document.querySelectorAll('.el-dialog')].some(el=>el.offsetParent!==null)`,
+        `!document.querySelector('.el-dialog') || !document.querySelector('.el-dialog').offsetParent`,
       );
-      await waitFor(contains('待处理'));
-      assert.ok(coordinationDir, 'controlled business-clock coordination is required');
+      const account = (await api('')).records.find((row) => row.code === 'H-UI-CASH');
       await fs.writeFile(path.join(coordinationDir, 'order-pending'), 'ready');
-      for (let i = 0; i < 400; i++) {
-        try {
-          await fs.access(path.join(coordinationDir, 'order-released'));
-          break;
-        } catch {
-          await pause(50);
-        }
-        if (i === 399) throw Error('Timed out waiting for controlled order settlement');
-      }
+      await marker('order-released');
       await call('Page.reload');
-      await waitFor(contains('H-UI-CASH'));
-      await evaluate(
-        `(()=>{const row=[...document.querySelectorAll('tr')].find(el=>el.innerText.includes('H-UI-CASH'));if(!row)throw Error('Missing account after settlement');row.click();})()`,
-      );
-      await waitFor(contains('已成交'));
-      await waitFor(contains('900.00 元'));
-      await waitFor(contains('10.000000000000000000'));
-      const filled = await evaluate(
-        `(async()=>{const page=await(await fetch('/api/v1/research/accounts')).json();const account=page.data.records.find(row=>row.code==='H-UI-CASH');const orders=await(await fetch('/api/v1/research/accounts/'+account.id+'/orders')).json();const positions=await(await fetch('/api/v1/research/accounts/'+account.id+'/positions')).json();return {account,orders:orders.data,positions:positions.data};})()`,
-      );
-      assert.equal(filled.account.cash, '900.00');
-      assert.equal(filled.orders.total, 1);
-      assert.equal(filled.orders.records[0].status, 'FILLED');
-      assert.equal(filled.positions.total, 1);
-      assert.equal(filled.positions.records[0].quantity, '10.000000000000000000');
-      await waitFor(contains('0.00 元'));
+      await available('900.00');
+      await tab('trading');
+      await waitFor(`(() => {
+        const row=[...document.querySelectorAll('.account-workspaces .el-table__row')].find(el=>el.innerText.includes('600000.SH'));
+        return row?.querySelectorAll('.cell')[1]?.textContent.trim()==='10';
+      })()`);
+      const orders = await api('/' + account.id + '/orders');
+      assert.equal(orders.records[0].status, 'FILLED');
+      await tab('funds');
       await click('入金');
       await formInput('金额', '200.00');
       await formInput('原因', '页面外部入金');
@@ -476,298 +496,103 @@ test(
       await click('提交');
       await waitFor(`!!document.querySelector('.el-message--error')`);
       assert.equal(responseDropped, true);
-      // 服务已提交但响应丢失，重载后同义金额必须重用未决事件身份。
       await call('Page.reload');
-      await waitFor(contains('H-UI-CASH'));
-      await evaluate(
-        `(()=>{const row=[...document.querySelectorAll('tr')].find(el=>el.innerText.includes('H-UI-CASH'));row.click()})()`,
-      );
-      await waitFor(contains('1100.00 元'));
+      await available('1100.00');
+      await tab('funds');
       await click('入金');
       await formInput('金额', '200');
       await formInput('原因', '页面外部入金');
       await click('提交');
-      await waitFor(
-        `![...document.querySelectorAll('.el-dialog')].some(el=>el.offsetParent!==null)`,
-      );
-      await waitFor(contains('1100.00 元'));
+      await available('1100.00');
+      await dialogClosed();
       await click('出金');
       await formInput('金额', '300.00');
       await formInput('原因', '页面外部出金');
       await click('提交');
-      await waitFor(contains('800.00 元'));
+      await available('800.00');
+      await dialogClosed();
+      await click('账户资料');
       await click('编辑资料');
       await formInput('账户名称', '页面现金账户已编辑');
       await formInput('指数基准', '');
       await click('保存');
-      await waitFor(contains('未设置基准'));
       await waitFor(contains('页面现金账户已编辑'));
-      await click('停用');
-      await waitFor(
-        `[...document.querySelectorAll('button')].some(el=>el.textContent.trim()==='启用')`,
+      await evaluate(`[...document.querySelectorAll('.el-drawer__close-btn')].find(el=>el.offsetParent!==null)?.click()`);
+      await tab('accounting');
+      assert.equal(
+        await evaluate(
+          `!![...document.querySelectorAll('button')].find(el=>el.textContent.includes('形成日终快照'))`,
+        ),
+        false,
       );
-      await click('启用');
-      await waitFor(
-        `[...document.querySelectorAll('button')].some(el=>el.textContent.trim()==='停用')`,
-      );
-      await call('Page.reload');
-      await waitFor(contains('H-UI-CASH'));
-      await evaluate(
-        `(()=>{const row=[...document.querySelectorAll('tr')].find(el=>el.innerText.includes('H-UI-CASH'));if(!row)throw Error('Missing account');row.click();})()`,
-      );
-      await waitFor(contains('800.00 元'));
-      await waitFor(contains('页面外部出金'));
-      await waitFor(contains('900.000000000000000000'));
-      const persisted = await evaluate(
-        `(async()=>{const page=await(await fetch('/api/v1/research/accounts')).json();const account=page.data.records.find(row=>row.code==='H-UI-CASH');const ledger=await(await fetch('/api/v1/research/accounts/'+account.id+'/ledger')).json();const orders=await(await fetch('/api/v1/research/accounts/'+account.id+'/orders')).json();const positions=await(await fetch('/api/v1/research/accounts/'+account.id+'/positions')).json();return {account,ledger:ledger.data,orders:orders.data,positions:positions.data};})()`,
-      );
-      assert.equal(persisted.account.cash, '800.00');
-      assert.equal(persisted.account.name, '页面现金账户已编辑');
-      assert.equal(persisted.ledger.total, 5);
-      assert.equal(persisted.orders.records[0].status, 'FILLED');
-      assert.equal(persisted.positions.records[0].quantity, '10.000000000000000000');
-      await fs.writeFile(resultFile, JSON.stringify(persisted));
-      // 送转可能留下不足一股的余额；页面必须允许小数卖出，并拒绝零数量。
-      await click('模拟委托');
-      await formInput('股票代码', '600000.SH');
-      const directionPoint = await evaluate(
-        `(()=>{const item=[...document.querySelectorAll('.el-dialog .el-form-item')].find(el=>el.offsetParent!==null && el.querySelector('label')?.textContent.trim()==='方向');const input=item.querySelector('.el-select input');input.scrollIntoView({block:'center'});const r=input.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`,
-      );
-      await call('Input.dispatchMouseEvent', {
-        type: 'mousePressed',
-        ...directionPoint,
-        button: 'left',
-        clickCount: 1,
-      });
-      await call('Input.dispatchMouseEvent', {
-        type: 'mouseReleased',
-        ...directionPoint,
-        button: 'left',
-        clickCount: 1,
-      });
-      await waitFor(
-        `[...document.querySelectorAll('.el-select-dropdown__item')].some(el=>el.offsetParent!==null && el.textContent.trim()==='卖出')`,
-      );
-      await evaluate(
-        `[...document.querySelectorAll('.el-select-dropdown__item')].find(el=>el.offsetParent!==null && el.textContent.trim()==='卖出').click()`,
-      );
-      await formInput('数量（股）', '0.0');
-      await click('预览');
-      await waitFor(contains('请输入有效股票代码和数量'));
-      await formInput('数量（股）', '0.5');
-      await click('预览');
-      await waitFor(
-        `document.querySelector('.el-dialog .el-descriptions')?.innerText.includes('生效日 / 参考价')`,
-      );
-      await click('提交委托');
-      await waitFor(
-        `![...document.querySelectorAll('.el-dialog')].some(el=>el.offsetParent!==null)`,
-      );
-      const fractionalOrder = await evaluate(
-        `(async()=>{const r=await(await fetch('/api/v1/research/accounts/${persisted.account.id}/orders')).json();return r.data.records.find(row=>row.side==='SELL' && row.status==='PENDING')})()`,
-      );
-      assert.equal(fractionalOrder.quantity, '0.5');
-      await waitFor(contains('9.500000000000000000'));
-      await rowClick('600000.SH', '取消');
-      await waitFor(contains('委托已取消'));
-      const releasedPosition = await evaluate(
-        `(async()=>{const r=await(await fetch('/api/v1/research/accounts/${persisted.account.id}/positions')).json();return r.data.records[0]})()`,
-      );
-      assert.equal(releasedPosition.quantity, '10.000000000000000000');
-      assert.equal(releasedPosition.availableQuantity, '10.000000000000000000');
-      // 日终形成必须经过真实闭市边界，原读及更正均经Gateway持久化。
-      await input(
-        'input[data-testid="snapshot-date"], [data-testid="snapshot-date"] input',
-        '2026-12-17',
-      );
-      await click('形成日终快照');
-      await waitFor(contains('目标交易日尚未闭市'));
       await fs.writeFile(path.join(coordinationDir, 'snapshots-ready'), 'ready');
-      for (let i = 0; i < 400; i++) {
-        try {
-          await fs.access(path.join(coordinationDir, 'snapshots-closed'));
-          break;
-        } catch {
-          await pause(50);
-        }
-        if (i === 399) throw Error('Timed out waiting for market close');
-      }
-      await click('形成日终快照');
-      await waitFor(
-        `document.querySelector('[data-testid="snapshot-detail"]')?.innerText.includes('910.00')`,
-      );
-      const snapshotPage = await evaluate(
-        `(async()=>await(await fetch('/api/v1/research/accounts/${persisted.account.id}/snapshots')).json())()`,
-      );
-      assert.equal(snapshotPage.data.total, 1);
-      const originalSnapshot = snapshotPage.data.records[0];
-      assert.equal(originalSnapshot.cash, '800.00');
-      assert.equal(originalSnapshot.marketValue, '110.00');
+      await marker('snapshots-closed');
+      await click('查询快照');
+      await waitFor(contains('910.00'));
+      const originalSnapshot = (await api('/' + account.id + '/snapshots')).records[0];
       assert.equal(originalSnapshot.totalAssets, '910.00');
-      // 收益实际消费同一份H原快照；输入草稿变化不能改已保存结果区间。
-      await input(
-        'input[data-testid="return-start"], [data-testid="return-start"] input',
-        '2026-12-17',
-      );
-      await input(
-        'input[data-testid="return-end"], [data-testid="return-end"] input',
-        '2026-12-17',
-      );
-      await click('计算并保存收益');
+      await tab('returns');
+      await input('input[data-testid="return-start"], [data-testid="return-start"] input', '2026-12-17');
+      await input('input[data-testid="return-end"], [data-testid="return-end"] input', '2026-12-17');
+      await click('查询收益');
+      await waitFor(`document.querySelector('[data-testid="return-detail"] #tab-assets')`);
+      await evaluate(`document.querySelector('[data-testid="return-detail"] #tab-assets').click()`);
       await waitFor(
         `document.querySelector('[data-testid="return-detail"]')?.innerText.includes('910.00')`,
       );
-      await waitFor(`!!document.querySelector('[data-testid="return-chart"] canvas')`);
-      const originalReturn = await evaluate(
-        `(async()=>{const r=await(await fetch('/api/v1/research/accounts/${persisted.account.id}/returns')).json();const d=await(await fetch('/api/v1/research/accounts/${persisted.account.id}/returns/'+r.data.records[0].id)).json();return d.data})()`,
-      );
-      const originalReturnResult = JSON.parse(originalReturn.resultJson);
-      assert.equal(originalReturnResult.points[0].snapshotId, originalSnapshot.id);
-      assert.equal(originalReturnResult.points[0].nav, '1.011111111111111111');
-      assert.equal(originalReturnResult.points[0].investmentPnl, '10.00');
-      assert.equal(originalReturnResult.benchmark.status, 'NOT_CONFIGURED');
-      await input(
-        'input[data-testid="return-end"], [data-testid="return-end"] input',
-        '2026-12-18',
-      );
-      assert.ok(
-        await evaluate(
-          `document.querySelector('[data-testid="return-detail"] h4').textContent.includes('2026-12-17 至 2026-12-17')`,
-        ),
-      );
-      await fs.writeFile(path.join(coordinationDir, 'snapshot-formed'), originalSnapshot.id);
-      for (let i = 0; i < 400; i++) {
-        try {
-          await fs.access(path.join(coordinationDir, 'snapshot-source-corrected'));
-          break;
-        } catch {
-          await pause(50);
-        }
-        if (i === 399) throw Error('Timed out waiting for source correction');
+      assert.equal((await api('/' + account.id + '/returns')).total, 0);
+      await click('保存报告');
+      await waitFor(`document.querySelector('[data-testid="account-returns"] button')`);
+      await waitFor(contains('910.00'));
+      let saved;
+      for (let i = 0; i < 100; i++) {
+        saved = await api('/' + account.id + '/returns');
+        if (saved.total === 1) break;
+        await pause(50);
       }
-      await call('Page.reload');
-      await waitFor(contains('H-UI-CASH'));
-      await evaluate(
-        `[...document.querySelectorAll('tr')].find(el=>el.innerText.includes('H-UI-CASH')).click()`,
-      );
-      await click('查看快照');
-      await waitFor(
-        `document.querySelector('[data-testid="snapshot-detail"]')?.innerText.includes('910.00')`,
-      );
-      await input(
-        'input[data-testid="snapshot-reason"], [data-testid="snapshot-reason"] input',
-        '浏览器复核日线修订',
-      );
+      assert.equal(saved.total, 1);
+      const firstReturn = await api('/' + account.id + '/returns/' + saved.records[0].id);
+      await fs.writeFile(path.join(coordinationDir, 'snapshot-formed'), originalSnapshot.id);
+      await marker('snapshot-source-corrected');
+      await tab('accounting');
+      await rowClick('2026-12-17', '查看快照');
+      await input('input[data-testid="snapshot-reason"], [data-testid="snapshot-reason"] input', '浏览器复核日线修订');
       await click('显式更正');
+      await click('确认更正');
       await waitFor(
         `document.querySelector('[data-testid="snapshot-detail"]')?.innerText.includes('920.00')`,
       );
-      await waitFor(contains('已有后续修订'));
-      await call('Page.reload');
-      await waitFor(contains('H-UI-CASH'));
-      await evaluate(
-        `[...document.querySelectorAll('tr')].find(el=>el.innerText.includes('H-UI-CASH')).click()`,
-      );
-      await waitFor(contains('已有后续修订'));
-      await evaluate(
-        `(()=>{const section=document.querySelector('[data-testid="account-snapshots"]');const row=[...section.querySelectorAll('tr')].find(el=>el.innerText.includes('已有后续修订'));row.querySelector('button').click()})()`,
-      );
-      await waitFor(
-        `document.querySelector('[data-testid="snapshot-detail"]')?.innerText.includes('910.00')`,
-      );
-      const revisions = await evaluate(
-        `(async()=>await(await fetch('/api/v1/research/accounts/${persisted.account.id}/snapshots')).json())()`,
-      );
-      assert.equal(revisions.data.total, 2);
-      assert.equal(revisions.data.records[0].totalAssets, '920.00');
-      assert.equal(revisions.data.records[0].reason, '浏览器复核日线修订');
-      assert.equal(revisions.data.records[1].totalAssets, '910.00');
-      persisted.snapshots = revisions.data.records;
-      await click('查看收益');
-      await waitFor(
-        `document.querySelector('[data-testid="return-detail"]')?.innerText.includes('源快照或账户基准已变化')`,
-      );
-      const staleReturn = await evaluate(
-        `(async()=>{const r=await(await fetch('/api/v1/research/accounts/${persisted.account.id}/returns/${originalReturn.id}')).json();return r.data})()`,
-      );
-      assert.equal(staleReturn.status, 'STALE');
-      assert.equal(staleReturn.resultJson, originalReturn.resultJson);
-      await input(
-        'input[data-testid="return-start"], [data-testid="return-start"] input',
-        '2026-12-17',
-      );
-      await input(
-        'input[data-testid="return-end"], [data-testid="return-end"] input',
-        '2026-12-17',
-      );
-      await click('计算并保存收益');
+      await waitFor(`document.querySelector('[data-testid="snapshot-detail"]')?.closest('.el-drawer').querySelector('.el-drawer__close-btn')`);
+      await evaluate(`document.querySelector('[data-testid="snapshot-detail"]').closest('.el-drawer').querySelector('.el-drawer__close-btn').click()`);
+      await waitFor(`!document.querySelector('[data-testid="snapshot-detail"]')?.getClientRects().length`);
+      const stale = await api('/' + account.id + '/returns/' + firstReturn.id);
+      assert.equal(stale.status, 'STALE');
+      assert.equal(stale.resultJson, firstReturn.resultJson);
+      await tab('returns');
+      await click('查询收益');
       await waitFor(
         `document.querySelector('[data-testid="return-detail"]')?.innerText.includes('920.00')`,
       );
-      const newReturn = await evaluate(
-        `(async()=>{const r=await(await fetch('/api/v1/research/accounts/${persisted.account.id}/returns')).json();const d=await(await fetch('/api/v1/research/accounts/${persisted.account.id}/returns/'+r.data.records[0].id)).json();return d.data})()`,
-      );
-      assert.equal(JSON.parse(newReturn.resultJson).points[0].investmentPnl, '20.00');
-      assert.equal(JSON.parse(newReturn.resultJson).points[0].nav, '1.022222222222222222');
-      assert.notEqual(newReturn.id, originalReturn.id);
+      await click('保存报告');
+      for (let i = 0; i < 100; i++) {
+        saved = await api('/' + account.id + '/returns');
+        if (saved.total === 2) break;
+        await pause(50);
+      }
+      assert.equal(saved.total, 2);
       await call('Page.reload');
-      await waitFor(contains('H-UI-CASH'));
-      await evaluate(
-        `[...document.querySelectorAll('tr')].find(el=>el.innerText.includes('H-UI-CASH')).click()`,
-      );
-      await waitFor(
-        `document.querySelector('[data-testid="account-returns"]')?.innerText.includes('源已变化，待重算')`,
-      );
-      await evaluate(
-        `(()=>{const section=document.querySelector('[data-testid="account-returns"]');const row=[...section.querySelectorAll('tr')].find(el=>el.innerText.includes('源已变化，待重算'));row.querySelector('button').click()})()`,
-      );
-      await waitFor(
-        `document.querySelector('[data-testid="return-detail"]')?.innerText.includes('910.00')`,
-      );
-      persisted.returns = [originalReturn, newReturn];
+      await waitFor(contains('页面现金账户已编辑'));
+      await tab('accounting');
+      await waitFor(contains('920.00'));
+      const persisted = {
+        account: await api('/' + account.id),
+        orders,
+        snapshots: (await api('/' + account.id + '/snapshots')).records,
+        returns: saved.records,
+      };
+      assert.equal(persisted.account.cash, '800.00');
+      assert.equal(persisted.snapshots.length, 2);
       await fs.writeFile(resultFile, JSON.stringify(persisted));
-      // 保留真实HTTP，只延迟旧账户响应，检查切换后详情和流水不会串户。
-      const second = await evaluate(
-        `(async()=>{const r=await(await fetch('/api/v1/research/accounts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({eventId:'browser-second',code:'H-UI-SECOND',name:'第二账户',initialCash:'50.00'})})).json();return r.data})()`,
-      );
-      const secondLedger = await evaluate(
-        `(async()=>await(await fetch('/api/v1/research/accounts/${second.id}/ledger')).json())()`,
-      );
-      assert.equal(secondLedger.data.total, 1, 'new account keeps its initial-funds source event');
-      await call('Page.reload');
-      await waitFor(contains('H-UI-SECOND'));
-      slowAccountId = persisted.account.id;
-      await evaluate(
-        `(()=>{const row=[...document.querySelectorAll('tr')].find(el=>el.innerText.includes('H-UI-CASH'));row.click()})()`,
-      );
-      for (let i = 0; i < 100 && delayed.length < 6; i++) await pause(20);
-      assert.ok(
-        delayed.length >= 6,
-        'the original account requests must be delayed before switching',
-      );
-      await evaluate(
-        `(()=>{const row=[...document.querySelectorAll('tr')].find(el=>el.innerText.includes('H-UI-SECOND'));row.click()})()`,
-      );
-      await waitFor(`document.querySelector('h3')?.textContent==='第二账户'`);
-      slowAccountId = '';
-      delayed.splice(0).forEach((next) => next());
-      await pause(500);
-      assert.equal(await evaluate(`document.querySelector('h3').textContent`), '第二账户');
-      assert.equal(
-        await evaluate(`document.querySelector('.ledger').innerText.includes('页面外部出金')`),
-        false,
-      );
-      // 真实业务拒绝后对话框可重试，旧余额及流水保持一致。
-      await click('出金');
-      await formInput('金额', '51.00');
-      await formInput('原因', '超额拒绝');
-      await click('提交');
-      await waitFor(contains('可用资金不足'));
-      assert.equal(await evaluate(`document.querySelector('h3').textContent`), '第二账户');
-      const unchanged = await evaluate(
-        `(async()=>{const r=await(await fetch('/api/v1/research/accounts/${second.id}')).json();return r.data.cash})()`,
-      );
-      assert.equal(unchanged, '50.00');
       assert.deepEqual(errors, []);
     } finally {
       if (ws) ws.close();

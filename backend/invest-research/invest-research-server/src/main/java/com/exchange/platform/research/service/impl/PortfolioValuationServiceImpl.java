@@ -1,24 +1,5 @@
 package com.exchange.platform.research.service.impl;
 
-import com.exchange.platform.research.service.support.AccountPortfolioIdentity;
-
-import java.math.BigDecimal;
-import java.time.Clock;
-import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.time.LocalTime;
-import java.time.ZoneId;
-import java.time.ZoneOffset;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionTemplate;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.exchange.platform.common.core.exception.BusinessException;
 import com.exchange.platform.common.core.page.PageResult;
 import com.exchange.platform.common.core.util.IdGenerator;
@@ -39,11 +20,32 @@ import com.exchange.platform.research.mapper.PortfolioMapper;
 import com.exchange.platform.research.mapper.PortfolioSnapshotMapper;
 import com.exchange.platform.research.mapper.PortfolioValuationAttemptMapper;
 import com.exchange.platform.research.service.PortfolioValuationService;
+import com.exchange.platform.research.service.support.AccountPortfolioIdentity;
+import com.exchange.platform.research.service.support.DailyValuationSchedule;
 import com.exchange.platform.research.service.support.PortfolioValuationData;
 import com.exchange.platform.research.service.support.PublishedTradingCalendar;
 import com.exchange.platform.research.service.support.TradingDayWindow;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import feign.FeignException;
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import org.springframework.dao.DataAccessException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
-/** 每日同主档锁事务；只追加原快照，远端读取/计算失败不留下半日结果。 */
+/** 每日同主档锁事务；只追加快照，远端读取/计算失败不留下半日结果。 */
 @Service
 public class PortfolioValuationServiceImpl implements PortfolioValuationService {
     private static final ZoneId SHANGHAI = ZoneId.of("Asia/Shanghai");
@@ -58,13 +60,16 @@ public class PortfolioValuationServiceImpl implements PortfolioValuationService 
     private final ObjectMapper json;
     private final Clock clock;
     private final TransactionTemplate transaction;
+    private final DailyValuationSchedule schedule;
 
     /** 远端组件均为只读；本地日事务不声称跨服务写入回滚。 */
     public PortfolioValuationServiceImpl(PortfolioMapper portfolios, PortfolioConfigurationMapper configurations,
             PortfolioConfigurationMemberMapper members, PortfolioSnapshotMapper snapshots,
             PublishedTradingCalendar calendar, PortfolioValuationData data, DataServiceClient python,
             ObjectMapper json, Clock clock, PlatformTransactionManager transactionManager,
-            PortfolioValuationAttemptMapper attempts) {
+            PortfolioValuationAttemptMapper attempts,
+            DailyValuationSchedule schedule) {
+        this.schedule = schedule;
         this.portfolios = portfolios;
         this.configurations = configurations;
         this.members = members;
@@ -108,7 +113,7 @@ public class PortfolioValuationServiceImpl implements PortfolioValuationService 
                 throw failure;
             }
             diagnostic = failure.getMessage();
-        } catch (org.springframework.dao.DataAccessException failure) {
+        } catch (DataAccessException failure) {
             recordAttempt(id, request, started, calculated, false, "快照事务失败，请核对数据库后重试");
             throw new BusinessException(50303, "快照事务失败，当日未提交；请核对数据库后重试");
         }
@@ -116,7 +121,9 @@ public class PortfolioValuationServiceImpl implements PortfolioValuationService 
         if (!complete && diagnostic == null) {
             diagnostic = "本次已达到90个交易日，请继续按顺序补算";
         }
-        recordAttempt(id, request, started, calculated, complete, diagnostic);
+        if (calculated > 0 || !complete || diagnostic != null) {
+            recordAttempt(id, request, started, calculated, complete, diagnostic);
+        }
         return new PortfolioValuationRunView(calculated, latest == null ? null : latest.getTradeDate(), complete, diagnostic);
     }
 
@@ -139,10 +146,10 @@ public class PortfolioValuationServiceImpl implements PortfolioValuationService 
     private void validateRequest(PortfolioValuationRequest request) {
         LocalDateTime now = LocalDateTime.ofInstant(clock.instant(), SHANGHAI);
         if (request == null || request.throughDate() == null || request.throughDate().isAfter(now.toLocalDate())
-                || request.throughDate().equals(now.toLocalDate()) && now.toLocalTime().isBefore(LocalTime.of(18, 0))
+                || clock.instant().isBefore(schedule.cutoff(request.throughDate()))
                 || request.revisesSnapshotId() != null && (request.reason() == null || request.reason().isBlank())
                 || request.reason() != null && request.reason().length() > 500) {
-            throw new BusinessException(40001, "估值截止日须已收盘；显式修订须指定原快照及不超过500字符的原因");
+            throw new BusinessException(40001, "估值截止日须已收盘；显式修订须指定快照及不超过500字符的原因");
         }
     }
 
@@ -172,7 +179,7 @@ public class PortfolioValuationServiceImpl implements PortfolioValuationService 
         if (request.revisesSnapshotId() != null) {
             revised = snapshots.current(id, request.throughDate());
             if (revised == null || !request.revisesSnapshotId().equals(revised.getId())) {
-                throw new BusinessException(40904, "修订原快照已变化，请重新读取当前有效记录");
+                throw new BusinessException(40904, "修订快照已变化，请重新读取当前有效记录");
             }
             start = revised.getTradeDate();
             if (start.isAfter(through)) {
@@ -263,7 +270,7 @@ public class PortfolioValuationServiceImpl implements PortfolioValuationService 
             return output;
         } catch (BusinessException failure) {
             throw failure;
-        } catch (feign.FeignException failure) {
+        } catch (FeignException failure) {
             String detail = failure.status() == 422 ? failure.contentUTF8() : "Python服务不可用";
             throw new BusinessException(50303, "P-04 " + plan.tradeDate() + " 数据/计算未就绪：" + detail);
         } catch (RuntimeException failure) {
@@ -346,12 +353,12 @@ public class PortfolioValuationServiceImpl implements PortfolioValuationService 
         require(id);
         PortfolioSnapshot snapshot = snapshots.selectById(snapshotId);
         if (snapshot == null || !id.equals(snapshot.getPortfolioId())) {
-            throw new BusinessException(40401, "组合原快照不存在");
+            throw new BusinessException(40401, "组合快照不存在");
         }
         return view(snapshot);
     }
 
-    /** 原读取不依赖市场服务、当前草稿或重算。 */
+    /** 读取取不依赖市场服务、当前草稿或重算。 */
     private PortfolioSnapshotView view(PortfolioSnapshot snapshot) {
         Map<String, Object> output = json.convertValue(result(snapshot), new TypeReference<Map<String, Object>>() { });
         return new PortfolioSnapshotView(snapshot.getId(), snapshot.getTradeDate(), snapshot.getRevision(),
@@ -372,7 +379,7 @@ public class PortfolioValuationServiceImpl implements PortfolioValuationService 
         try {
             return json.readValue(snapshot.getResultJson(), PortfolioValuationResult.class);
         } catch (JsonProcessingException failure) {
-            throw new BusinessException(50303, "原快照格式无效：" + snapshot.getId());
+            throw new BusinessException(50303, "快照格式无效：" + snapshot.getId());
         }
     }
 
@@ -381,7 +388,7 @@ public class PortfolioValuationServiceImpl implements PortfolioValuationService 
         try {
             return json.writeValueAsString(value);
         } catch (JsonProcessingException failure) {
-            throw new BusinessException(50303, "原快照序列化失败");
+            throw new BusinessException(50303, "快照序列化失败");
         }
     }
 }
